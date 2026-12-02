@@ -323,14 +323,16 @@ def _register_repositories_route(app):
                     application = latest.get(key)
                     if application is None:
                         continue
+                    repository = user.repositories.get(key) or {}
+                    can_trigger = bool(repository.get("can_trigger"))
                     items.append({
                         "name": github_auth.repository_name(application) or key,
                         "private": None,
-                        "html_url": "",
-                        "default_branch": "",
-                        "description": "",
-                        "can_trigger": False,
-                        "can_rename": False,
+                        "html_url": repository.get("html_url", ""),
+                        "default_branch": repository.get("default_branch", ""),
+                        "description": repository.get("description", ""),
+                        "can_trigger": can_trigger,
+                        "can_rename": can_trigger,
                         "registered": False,
                         "display_name": _application_name(key, application),
                         "latest_scan": _scan_summary(application),
