@@ -84,7 +84,22 @@
     }
 }
 
+/* Phones: two KPI cards per row, one per row on the narrowest screens. */
 @media (max-width: 720px) {
+    .kpi-grid {
+        gap: 12px;
+    }
+
+    .kpi-grid > * {
+        grid-column: span 6 !important;
+    }
+
+    .kpi-grid > .span-12 {
+        grid-column: span 12 !important;
+    }
+}
+
+@media (max-width: 420px) {
     .kpi-grid > * {
         grid-column: span 12 !important;
     }
@@ -132,11 +147,13 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    white-space: nowrap;
 }
 
 .rating__stars {
     position: relative;
     display: inline-block;
+    flex: none;
     color: var(--border-strong);
     letter-spacing: 2px;
     font-size: 16px;
@@ -240,6 +257,7 @@
     font-weight: 700;
     color: #fff;
     border: 1px solid transparent;
+    white-space: nowrap;
 }
 
 .chip-count.critical {
@@ -282,10 +300,12 @@
     font-weight: 700;
     font-size: 12px;
     color: #fff;
+    white-space: nowrap;
 }
 
 .pill {
     display: inline-block;
+    white-space: nowrap;
     border-radius: 999px;
     padding: 2px 10px;
     font-size: 11px;
@@ -389,8 +409,9 @@ table.data tr.row-low td:first-child {
     margin-top: 4px;
 }
 
-/* Tables turn into stacked cards where a row cannot fit a phone. */
-@media (max-width: 720px) {
+/* Tables turn into stacked cards where a row cannot fit: phones and
+   portrait tablets, where the content column is under ~800px wide. */
+@media (max-width: 860px) {
     table.data thead {
         display: none;
     }
