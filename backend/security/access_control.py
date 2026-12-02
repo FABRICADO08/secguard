@@ -6,7 +6,8 @@ import re
 from typing import Any
 
 from backend.config import settings
-from backend.storage import portfolio_settings
+from backend.portfolio.teams import granted
+from backend.storage import portfolio_settings, teams as team_store
 
 DOCUMENT = "access_control"
 ADMIN = "SEC_Administrator"
@@ -46,8 +47,35 @@ def role_for(login: str | None) -> str | None:
 
 
 def assigned_applications(login: str) -> set[str]:
-    entry = _document()["users"].get(_normalise_login(login)) or {}
-    return {str(value).strip().lower() for value in entry.get("applications", []) if str(value).strip()}
+    """Direct assignments plus applications granted through team membership."""
+    key = _normalise_login(login)
+    entry = _document()["users"].get(key) or {}
+    direct = {str(value).strip().lower() for value in entry.get("applications", []) if str(value).strip()}
+    return direct | granted(key, team_store.load())
+
+
+def grant_application(login: str, application: str) -> None:
+    key = _normalise_login(login)
+    application_key_value = str(application or "").strip().lower()
+    if not key or not application_key_value or is_administrator(key):
+        return
+    data = _document()
+    entry = dict(data["users"].get(key) or {})
+    entry["role"] = USER
+    entry["applications"] = sorted(set(entry.get("applications") or []) | {application_key_value})
+    data["users"][key] = entry
+    portfolio_settings.save(DOCUMENT, data)
+
+
+def revoke_application(login: str, application: str) -> None:
+    key = _normalise_login(login)
+    application_key_value = str(application or "").strip().lower()
+    data = _document()
+    entry = dict(data["users"].get(key) or {})
+    entry["applications"] = sorted(set(entry.get("applications") or []) - {application_key_value})
+    if entry:
+        data["users"][key] = entry
+        portfolio_settings.save(DOCUMENT, data)
 
 
 def application_key(application: dict[str, Any]) -> str:
