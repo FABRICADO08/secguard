@@ -20,6 +20,7 @@ from backend.platforms.mendix.service import analyze_model
 from backend.route_applications import register_routes as register_application_routes
 from backend.route_api_keys import register_routes as register_api_key_routes
 from backend.route_audit import register_routes as register_audit_routes
+from backend.route_access_control import register_routes as register_access_control_routes
 from backend.route_discovery import register_routes as register_discovery_routes
 from backend.route_fixes import register_routes as register_fix_routes
 from backend.route_frontend import register_routes as register_frontend_routes
@@ -143,6 +144,7 @@ register_team_routes(app)
 register_ticket_routes(app)
 register_fix_routes(app)
 register_audit_routes(app)
+register_access_control_routes(app)
 register_api_key_routes(app)
 
 
