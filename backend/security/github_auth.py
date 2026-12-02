@@ -391,7 +391,7 @@ def _save_session(profile: dict[str, Any], token: str, repositories: list[dict[s
         raise SignInError(503)
 
 
-@blueprint.get("/auth/github/callback")
+@blueprint.get("/auth/github/callback", strict_slashes=False)
 def callback():
     """Validate OAuth state, exchange the code, and persist the session."""
     if not enabled():
