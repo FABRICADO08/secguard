@@ -368,11 +368,12 @@ def _register_application_management_routes(app):
         scan_actions_url = (
             f"{repository['html_url']}/actions/workflows/{settings.GITHUB_WORKFLOW}"
         )
-        try:
-            dispatched = github_auth.dispatch_workflow(user, repository)
-            first_scan_started = dispatched.status_code == 204
-        except github_auth.requests.RequestException:
-            first_scan_started = False
+        if all(workflow.get(flag) for flag in ("daily_schedule", "manual_dispatch", "oidc_upload", "main_checkout")):
+            try:
+                dispatched = github_auth.dispatch_workflow(user, repository)
+                first_scan_started = dispatched.status_code == 204
+            except github_auth.requests.RequestException:
+                first_scan_started = False
 
         return jsonify({
             "success": True,
