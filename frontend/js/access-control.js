@@ -17,14 +17,16 @@ function roleLabel(role) {
 
 function renderUser(user, index) {
     const isAdmin = user.role === "SEC_Administrator";
+    const teamApps = user.team_applications || [];
     const options = applications.map(app => {
-        const checked = (user.applications || []).includes(app.key);
+        const viaTeam = teamApps.includes(app.key);
+        const checked = viaTeam || (user.applications || []).includes(app.key);
         return `
             <label class="access-app-option">
                 <input type="checkbox" data-app="${escapeHtml(app.key)}" data-index="${index}"
-                    ${checked ? "checked" : ""} ${isAdmin ? "disabled" : ""}>
+                    ${checked ? "checked" : ""} ${isAdmin || viaTeam ? "disabled" : ""}>
                 <span><strong>${escapeHtml(app.name)}</strong>
-                    <small>${escapeHtml(app.platform)} · ${escapeHtml(app.key)}</small></span>
+                    <small>${escapeHtml(app.platform)} · ${escapeHtml(app.key)}${viaTeam ? " · Team membership" : ""}</small></span>
             </label>
         `;
     }).join("");
@@ -46,7 +48,7 @@ function renderUser(user, index) {
             <div class="access-user-card__apps">
                 <div class="access-user-card__apps-head">
                     <div><strong>Application access</strong>
-                        <small>${isAdmin ? "Administrators automatically access every application." : `${(user.applications || []).length} assigned application(s)`}</small>
+                        <small>${isAdmin ? "Administrators automatically access every application." : `${(user.applications || []).length + teamApps.length} assigned application(s)`}</small>
                     </div>
                     <button class="button button--ghost button--small" type="button" data-toggle-apps="${index}">
                         ${isAdmin ? "Global access" : "Manage access"}
