@@ -8,7 +8,7 @@ from typing import Any
 from flask import g, jsonify, request
 
 from backend.config import settings
-from backend.security import api_keys
+from backend.security import api_keys, github_oidc
 
 SCAN = "scan"
 
@@ -53,6 +53,9 @@ def request_is_authorized(scope: str = ADMIN) -> bool:
     reverse proxy every forwarded request looks local, so a proxied request
     is refused and the deployment has to configure a token.
     """
+
+    if scope == SCAN and github_oidc.request_is_trusted_scan():
+        return True
 
     if _presented_token().startswith(api_keys.PREFIX):
         key = presented_key()
