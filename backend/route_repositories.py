@@ -372,7 +372,7 @@ def _register_application_management_routes(app):
             dispatched = github_auth.dispatch_workflow(user, repository)
             first_scan_started = dispatched.status_code == 204
         except github_auth.requests.RequestException:
-            current_app.logger.exception("Initial SecGuard scan dispatch failed for %s", repository["name"])
+            first_scan_started = False
 
         return jsonify({
             "success": True,
