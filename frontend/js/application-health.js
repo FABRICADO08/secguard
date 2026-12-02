@@ -449,7 +449,7 @@ function render(application, access) {
             run.disabled = true;
 
             try {
-                const baseline = report.generated_at || application.updated_at || "";
+                const baseline = application.updated_at || report.generated_at || "";
                 const result = await triggerRepositoryScan(meta.name);
 
                 notice.innerHTML = `
