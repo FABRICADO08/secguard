@@ -318,49 +318,91 @@ def _register_repositories_route(app):
         )
 
 
-def _register_application_management_routes(app):
+def _registration_error(user, full_name):
+    """Return the repository and an API error when registration is not allowed."""
+    if user is None:
+        return None, (jsonify({"success": False, "error": "Sign in with GitHub first."}), 401)
+    if not full_name:
+        return None, (jsonify({"success": False, "error": "Enter a valid GitHub repository URL, such as https://github.com/owner/repository."}), 400)
+    repository = user.repositories.get(full_name.lower())
+    if repository is None:
+        return None, (jsonify({"success": False, "error": "This repository is not accessible to your signed-in GitHub account."}), 404)
+    if not repository.get("can_trigger"):
+        return None, (jsonify({"success": False, "error": "You need write access to register and run scans for this repository."}), 403)
+    if str(repository.get("default_branch") or "").lower() != "main":
+        return None, (jsonify({
+            "success": False,
+            "error": "This repository's default branch is not 'main'. SecGuard schedules GitHub Actions workflows only from the default branch, so change the repository default branch to main before registering it."
+        }), 409)
+    return repository, None
+
+
+def _install_registration_workflow(user, repository):
+    """Install or validate the repository workflow and normalize GitHub errors."""
+    try:
+        return github_workflow.ensure_workflow(github_auth, user, repository), None
+    except github_workflow.WorkflowInstallError as error:
+        if error.status_code in (403, 404):
+            message = (
+                "GitHub did not allow workflow installation. Reconnect SecGuard "
+                "and approve the GitHub 'workflow' permission, then try again."
+            )
+            return None, (jsonify({"success": False, "error": message}), 403)
+        return None, (jsonify({
+            "success": False,
+            "error": "SecGuard could not install the workflow. Try again later.",
+        }), 502)
+    except github_auth.requests.RequestException:
+        return None, (jsonify({
+            "success": False,
+            "error": "Could not reach GitHub while installing the SecGuard workflow. Try again.",
+        }), 502)
+
+
+def _start_initial_repository_scan(user, repository, workflow):
+    """Dispatch the first scan only when the workflow can upload trusted results."""
+    required = ("daily_schedule", "manual_dispatch", "oidc_upload", "main_checkout")
+    if not all(workflow.get(flag) for flag in required):
+        return False
+    try:
+        return github_auth.dispatch_workflow(user, repository).status_code == 204
+    except github_auth.requests.RequestException:
+        return False
+
+
+def _register_repository_application_route(app):
     @app.post("/api/repositories/register")
     def register_repository_application():
         user = github_auth.current_user()
-        if user is None:
-            return jsonify({"success": False, "error": "Sign in with GitHub first."}), 401
         full_name = _repository_from_url((request.get_json(silent=True) or {}).get("url"))
-        if not full_name:
-            return jsonify({"success": False, "error": "Enter a valid GitHub repository URL, such as https://github.com/owner/repository."}), 400
-        repository = user.repositories.get(full_name.lower())
-        if repository is None:
-            return jsonify({"success": False, "error": "This repository is not accessible to your signed-in GitHub account."}), 404
-        if not repository.get("can_trigger"):
-            return jsonify({"success": False, "error": "You need write access to register and run scans for this repository."}), 403
-        try:
-            workflow = github_workflow.ensure_workflow(github_auth, user, repository)
-        except github_workflow.WorkflowInstallError as error:
-            if error.status_code in (403, 404):
-                message = (
-                    "GitHub did not allow workflow installation. Reconnect SecGuard "
-                    "and approve the GitHub 'workflow' permission, then try again."
-                )
-                return jsonify({"success": False, "error": message}), 403
-            return jsonify({
-                "success": False,
-                "error": "SecGuard could not install the workflow. Try again later.",
-            }), 502
-        except github_auth.requests.RequestException:
-            return jsonify({
-                "success": False,
-                "error": "Could not reach GitHub while installing the SecGuard workflow. Try again.",
-            }), 502
+        repository, error = _registration_error(user, full_name)
+        if error:
+            return error
+        workflow, error = _install_registration_workflow(user, repository)
+        if error:
+            return error
 
         registered = _managed_repositories(user)
         registered.add(full_name.lower())
         _save_managed_repositories(user, registered)
+        from backend.security import github_oidc
+        github_oidc.trust_repository(repository["name"], user.login)
+
+        first_scan_started = _start_initial_repository_scan(user, repository, workflow)
+        scan_actions_url = (
+            f"{repository['html_url']}/actions/workflows/{settings.GITHUB_WORKFLOW}"
+        )
         return jsonify({
             "success": True,
             "repository": repository["name"],
             **workflow,
+            "first_scan_started": first_scan_started,
+            "scan_actions_url": scan_actions_url,
             "schedule_time": "06:00 UTC (08:00 South Africa time)",
         }), 201
 
+
+def _register_repository_unregistration_route(app):
     @app.delete("/api/repositories/<owner>/<name>/registration")
     def unregister_repository_application(owner, name):
         user = github_auth.current_user()
@@ -372,8 +414,14 @@ def _register_application_management_routes(app):
             return jsonify({"success": False, "error": "Application is not registered."}), 404
         registered.remove(full_name)
         _save_managed_repositories(user, registered)
+        from backend.security import github_oidc
+        github_oidc.untrust_repository(full_name, user.login)
         return jsonify({"success": True})
 
+
+def _register_application_management_routes(app):
+    _register_repository_application_route(app)
+    _register_repository_unregistration_route(app)
 
 def _register_refresh_route(app):
     @app.post("/api/repositories/refresh")

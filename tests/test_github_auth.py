@@ -172,19 +172,25 @@ def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
     assert len(repositories) == 1
 
 
-def test_manual_scan_dispatches_the_workflow(client, github):
-    assert client.post("/api/repositories/acme/api/scan").status_code == 401
-    sign_in(client)
-
-    response = client.post("/api/repositories/acme/api/scan")
-    assert response.status_code == 404
-    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+def _assert_registered_repository_can_be_scanned(client, github):
+    registered = client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+    assert registered.status_code == 201
+    assert registered.get_json()["first_scan_started"] is True
+    from backend.security import github_oidc
+    assert github_oidc._trusted("acme/api")
     response = client.post("/api/repositories/acme/api/scan")
     assert response.status_code == 202
     method, url, kwargs = github[-1]
-    assert method == "POST" and url.endswith("/repos/acme/api/actions/workflows/secguard.yml/dispatches")
+    assert method == "POST"
+    assert url.endswith("/repos/acme/api/actions/workflows/secguard.yml/dispatches")
     assert kwargs["json"] == {"ref": "main"}
 
+
+def test_manual_scan_dispatches_the_workflow(client, github):
+    assert client.post("/api/repositories/acme/api/scan").status_code == 401
+    sign_in(client)
+    assert client.post("/api/repositories/acme/api/scan").status_code == 404
+    _assert_registered_repository_can_be_scanned(client, github)
     assert client.post("/api/repositories/acme/docs/scan").status_code == 403
     assert client.post("/api/repositories/other/secret/scan").status_code == 404
 

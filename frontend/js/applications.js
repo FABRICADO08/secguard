@@ -447,6 +447,12 @@ function render(data, settings) {
         const input = document.getElementById("repositoryUrl");
         const button = document.getElementById("addRepositoryButton");
         const notice = document.getElementById("addRepositoryNotice");
+        const submittedRepository = input.value.trim()
+            .replace(/^https:\/\/(?:www\.)?github\.com\//i, "")
+            .replace(/\.git\/?$/i, "").replace(/\/$/, "").toLowerCase();
+        const previousScanTime = data.repositories.find(
+            item => item.name.toLowerCase() === submittedRepository
+        )?.latest_scan?.updated_at || "";
         button.disabled = true;
         notice.innerHTML = "";
         try {
@@ -470,9 +476,22 @@ function render(data, settings) {
             } else {
                 capabilities.push("manual scans need the workflow_dispatch trigger");
             }
-            notice.innerHTML = result.workflow_installed && result.daily_schedule && result.manual_dispatch
-                ? `<div class="notice notice--success">Application added. ${result.workflow_created ? "SecGuard installed .github/workflows/secguard.yml on the repository's default branch." : "The existing SecGuard workflow was detected and left unchanged."} Daily scans are scheduled for 08:00 South African time and manual dispatch is enabled. Add the SECGUARD_URL repository variable and SECGUARD_API_TOKEN repository secret to publish results to this dashboard.</div>`
-                : `<div class="notice notice--warning">Application added, but ${capabilities.join("; ")}. Review .github/workflows/secguard.yml before relying on scheduled scans.</div>`;
+            const workflowReady = result.workflow_installed && result.daily_schedule && result.manual_dispatch && result.oidc_upload && result.main_checkout;
+            notice.innerHTML = workflowReady
+                ? `<div class="notice notice--success" role="status">
+                    <strong>Application connected.</strong>
+                    ${result.workflow_created ? "SecGuard installed its scan workflow." : "The existing SecGuard workflow was preserved."}
+                    Daily scans are scheduled for 08:00 SAST. GitHub OIDC securely authenticates report uploads—no repository secret setup is required.
+                    ${result.first_scan_started
+                        ? " Your first scan has been queued now."
+                        : " The application is registered, but the first scan could not be queued. Use Run scan or inspect the workflow."}
+                    <a href="${escapeHtml(result.scan_actions_url || "")}" target="_blank" rel="noopener">View scan workflow</a>
+                    ${result.first_scan_started ? '<span id="firstScanProgress">Waiting for the first report…</span>' : ""}
+                </div>`
+                : `<div class="notice notice--warning" role="status">
+                    <strong>Application connected with setup warnings.</strong>
+                    ${capabilities.join("; ")}. Review the workflow configuration before relying on scheduled scans.
+                </div>`;
             input.value = "";
             const [freshData, freshSettings] = await Promise.all([
                 getJson("/api/repositories"),
@@ -481,6 +500,27 @@ function render(data, settings) {
             render(freshData, freshSettings);
             const refreshedNotice = document.getElementById("addRepositoryNotice");
             if (refreshedNotice) refreshedNotice.innerHTML = notice.innerHTML;
+            if (result.first_scan_started) {
+                for (let attempt = 0; attempt < 40; attempt += 1) {
+                    await new Promise(resolve => window.setTimeout(resolve, 15000));
+                    try {
+                        const latest = await getJson("/api/repositories");
+                        const current = latest.repositories.find(
+                            item => item.name.toLowerCase() === result.repository.toLowerCase()
+                        )?.latest_scan;
+                        if (current?.updated_at && current.updated_at !== previousScanTime) {
+                            window.location.reload();
+                            return;
+                        }
+                    } catch {
+                        // Keep monitoring while GitHub Actions publishes the first report.
+                    }
+                    const progress = document.getElementById("firstScanProgress");
+                    if (progress) progress.textContent = `First scan is still running… (${attempt + 1}/40)`;
+                }
+                const progress = document.getElementById("firstScanProgress");
+                if (progress) progress.textContent = "The first report has not arrived yet. Check the workflow run for details.";
+            }
         } catch (error) {
             notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
             button.disabled = false;
@@ -526,15 +566,43 @@ function render(data, settings) {
         try {
             const result = await triggerRepositoryScan(button.dataset.scan);
 
+            const repositoryName = button.dataset.scan;
+            const row = button.closest("tr");
+            const previousScan = data.repositories.find(item => item.name.toLowerCase() === repositoryName.toLowerCase())?.latest_scan;
+            const previousUpdatedAt = previousScan?.updated_at || "";
             notice.innerHTML = `
-                <div class="notice notice--success">
-                    Scan started for ${escapeHtml(button.dataset.scan)}.
-                    Results appear here when the workflow finishes.
-                    <a href="${escapeHtml(result.actions_url)}" target="_blank" rel="noopener">
-                        Follow it on GitHub
-                    </a>
+                <div class="notice notice--info" role="status" aria-live="polite">
+                    <strong>Scan queued for ${escapeHtml(repositoryName)}.</strong>
+                    SecGuard is waiting for GitHub Actions to finish and publish the report.
+                    <a href="${escapeHtml(result.actions_url)}" target="_blank" rel="noopener">View workflow</a>
+                    <span id="portfolioScanProgress">Waiting for scan results…</span>
                 </div>
             `;
+            if (row) row.classList.add("is-scanning");
+
+            let completed = false;
+            for (let attempt = 0; attempt < 40; attempt += 1) {
+                await new Promise(resolve => window.setTimeout(resolve, 15000));
+                try {
+                    const latest = await getJson("/api/repositories");
+                    const current = latest.repositories.find(
+                        item => item.name.toLowerCase() === repositoryName.toLowerCase()
+                    )?.latest_scan;
+                    if (current?.updated_at && current.updated_at !== previousUpdatedAt) {
+                        completed = true;
+                        window.location.reload();
+                        return;
+                    }
+                } catch {
+                    // Continue polling after temporary network or API failures.
+                }
+                const progress = document.getElementById("portfolioScanProgress");
+                if (progress) progress.textContent = `Scan still running… (${attempt + 1}/40)`;
+            }
+            button.disabled = false;
+            if (row) row.classList.remove("is-scanning");
+            const progress = document.getElementById("portfolioScanProgress");
+            if (progress) progress.textContent = "No new report has arrived yet. Check the workflow run for its current status.";
         } catch (error) {
             button.disabled = false;
 

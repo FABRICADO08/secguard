@@ -449,19 +449,42 @@ function render(application, access) {
             run.disabled = true;
 
             try {
+                const baseline = application.updated_at || report.generated_at || "";
                 const result = await triggerRepositoryScan(meta.name);
 
                 notice.innerHTML = `
-                    <div class="notice notice--success">
-                        Scan started. Results appear when the workflow finishes.
+                    <div class="notice notice--info" role="status" aria-live="polite">
+                        Scan queued. This workspace will refresh when the new report is published.
                         <a href="${escapeHtml(result.actions_url)}" target="_blank" rel="noopener">
-                            Follow it on GitHub
+                            View workflow
                         </a>
+                        <span id="scanProgress">Waiting for GitHub Actions…</span>
                     </div>
                 `;
+
+                for (let attempt = 0; attempt < 40; attempt += 1) {
+                    await new Promise(resolve => window.setTimeout(resolve, 15000));
+                    try {
+                        const latest = await getJson(
+                            `/api/applications/${encodeURIComponent(applicationId)}`
+                        );
+                        const updatedAt = latest.application && latest.application.updated_at;
+                        if (updatedAt && updatedAt !== baseline) {
+                            window.location.reload();
+                            return;
+                        }
+                    } catch {
+                        // Keep monitoring through transient API or network errors.
+                    }
+                    const progress = document.getElementById("scanProgress");
+                    if (progress) progress.textContent = `Still waiting… (${attempt + 1}/40)`;
+                }
+
+                run.disabled = false;
+                const progress = document.getElementById("scanProgress");
+                if (progress) progress.textContent = "The scan is taking longer than expected. Check the workflow status.";
             } catch (error) {
                 run.disabled = false;
-
                 notice.innerHTML = `
                     <div class="notice notice--error">${escapeHtml(error.message)}</div>
                 `;
