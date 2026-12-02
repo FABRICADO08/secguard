@@ -35,8 +35,8 @@ def _payload():
 def register_routes(app):
     @app.get("/api/objectives")
     def get_objectives():
-        if _signed_out() and not can_edit():
-            return jsonify({"success": False, "error": "Sign in with GitHub to see the objectives."}), 401
+        if not can_edit():
+            return jsonify({"success": False, "error": "Only SEC_Administrator can view global objectives."}), 403
         return jsonify(_payload())
 
     @app.put("/api/objectives")
