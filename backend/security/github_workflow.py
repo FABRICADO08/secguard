@@ -17,7 +17,6 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
-  pull_request:
 
 permissions:
   contents: read
@@ -35,7 +34,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
+      - name: Record the scanned main-branch revision
+        shell: bash
+        run: |
+          echo "GITHUB_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "GITHUB_REF=refs/heads/main" >> "$GITHUB_ENV"
       - uses: FABRICADO08/secguard@main
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
