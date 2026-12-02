@@ -12,7 +12,7 @@ from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
 from backend.repository.sbom import cyclonedx, spdx
-from backend.security import github_auth, github_workflow
+from backend.security import access_control, github_auth, github_workflow
 from backend.security.auth import SCAN, request_is_authorized, require_scope
 from backend.security.rate_limit import rate_limited
 from backend.storage import application_names
@@ -256,66 +256,100 @@ def _repository_from_url(value):
     )
     return f"{match.group(1)}/{match.group(2)}" if match else None
 
+def _scanned_repository_item(key, application, user):
+    repository = user.repositories.get(key) or {}
+    can_trigger = bool(repository.get("can_trigger"))
+    return {
+        "name": github_auth.repository_name(application) or key,
+        "private": repository.get("private"),
+        "html_url": repository.get("html_url", ""),
+        "default_branch": repository.get("default_branch", ""),
+        "description": repository.get("description", ""),
+        "can_trigger": can_trigger,
+        "can_rename": can_trigger,
+        "registered": False,
+        "display_name": _application_name(key, application),
+        "latest_scan": _scan_summary(application),
+    }
+
+
+def _local_repository_items(latest):
+    return [
+        {
+            "name": application.get("repository") or application.get("name"),
+            "private": None,
+            "html_url": "",
+            "default_branch": "",
+            "description": "",
+            "can_trigger": False,
+            "can_rename": True,
+            "display_name": _application_name(key, application),
+            "latest_scan": _scan_summary(application),
+        }
+        for key, application in latest.items()
+    ]
+
+
+def _registered_repository_items(user, latest):
+    registered = _managed_repositories(user)
+    items = [
+        {
+            **repository,
+            "can_rename": repository["can_trigger"],
+            "registered": True,
+            "display_name": _application_name(key, latest.get(key)),
+            "latest_scan": _scan_summary(latest.get(key)),
+        }
+        for key, repository in user.repositories.items()
+        if key in registered
+    ]
+    return items + _team_granted_items(user, latest)
+
+
+def _append_missing_repository_items(items, user, latest, allowed):
+    known = {str(item.get("name") or "").lower() for item in items}
+    for key in sorted(allowed - known):
+        application = latest.get(key)
+        if application is not None:
+            items.append(_scanned_repository_item(key, application, user))
+
+
+def _user_repository_items(user, latest):
+    items = _registered_repository_items(user, latest)
+    is_admin = access_control.is_administrator(user.login)
+    allowed = set(latest) if is_admin else access_control.assigned_applications(user.login)
+    _append_missing_repository_items(items, user, latest, allowed)
+    if not is_admin:
+        items = [
+            item for item in items
+            if access_control.can_access_key(user.login, item.get("name", ""))
+        ]
+    return items
+
+
+def _repository_portfolio_payload(items):
+    objectives = objective_store.load()
+    teams = team_store.load()
+    for item in items:
+        item["teams"] = teams_for(str(item["name"]), teams)
+        if item["latest_scan"] is not None:
+            item["latest_scan"]["objectives"] = evaluate(objectives, item["latest_scan"])
+    items.sort(key=lambda item: (item["latest_scan"] is None, str(item["name"]).lower()))
+    return {"success": True, "github_enabled": github_auth.enabled(), "objectives": objectives, "repositories": items}
+
+
 def _register_repositories_route(app):
     @app.get("/api/repositories")
     def repositories():
         latest = _latest_repository_scans()
         if not github_auth.enabled():
-            items = [
-                {
-                    "name": application.get("repository") or application.get("name"),
-                    "private": None,
-                    "html_url": "",
-                    "default_branch": "",
-                    "description": "",
-                    "can_trigger": False,
-                    "can_rename": True,
-                    "display_name": _application_name(key, application),
-                    "latest_scan": _scan_summary(application),
-                }
-                for key, application in latest.items()
-            ]
+            items = _local_repository_items(latest)
         else:
             user = github_auth.current_user()
             if user is None:
-                return jsonify(
-                    {
-                        "success": False,
-                        "error": "Sign in with GitHub to see your applications.",
-                    }
-                ), 401
-            registered = _managed_repositories(user)
-            items = [
-                {
-                    **repository,
-                    "can_rename": repository["can_trigger"],
-                    "registered": True,
-                    "display_name": _application_name(key, latest.get(key)),
-                    "latest_scan": _scan_summary(latest.get(key)),
-                }
-                for key, repository in user.repositories.items()
-                if key in registered
-            ] + _team_granted_items(user, latest)
-        objectives = objective_store.load()
-        teams = team_store.load()
-        for item in items:
-            item["teams"] = teams_for(str(item["name"]), teams)
-            if item["latest_scan"] is not None:
-                item["latest_scan"]["objectives"] = evaluate(objectives, item["latest_scan"])
-        items.sort(
-            key=lambda item: (
-                item["latest_scan"] is None,
-                str(item["name"]).lower(),
-            )
-        )
-        return jsonify(
-            {
-                "success": True,
-                "github_enabled": github_auth.enabled(),
-                "objectives": objectives,
-                "repositories": items,
-            }
-        )
+                return jsonify({"success": False, "error": "Sign in with GitHub to see your applications."}), 401
+            items = _user_repository_items(user, latest)
+        return jsonify(_repository_portfolio_payload(items))
 
 
 def _registration_error(user, full_name):
@@ -385,6 +419,7 @@ def _register_repository_application_route(app):
         registered = _managed_repositories(user)
         registered.add(full_name.lower())
         _save_managed_repositories(user, registered)
+        access_control.grant_application(user.login, full_name)
         from backend.security import github_oidc
         github_oidc.trust_repository(repository["name"], user.login)
 
@@ -414,6 +449,7 @@ def _register_repository_unregistration_route(app):
             return jsonify({"success": False, "error": "Application is not registered."}), 404
         registered.remove(full_name)
         _save_managed_repositories(user, registered)
+        access_control.revoke_application(user.login, full_name)
         from backend.security import github_oidc
         github_oidc.untrust_repository(full_name, user.login)
         return jsonify({"success": True})
@@ -453,10 +489,8 @@ def _register_scan_route(app):
         )
         if error:
             return error
-        if f"{owner}/{name}".lower() not in _managed_repositories(user):
-            return jsonify(
-                {"success": False, "error": "Add this repository to My Applications before starting a scan."}
-            ), 404
+        if not access_control.can_access_key(user.login, f"{owner}/{name}"):
+            return jsonify({"success": False, "error": "Application not found."}), 404
         try:
             response = github_auth.dispatch_workflow(user, repository)
         except github_auth.requests.RequestException:
@@ -482,6 +516,8 @@ def _register_rename_route(app):
             if error:
                 return error
             full_name = repository["name"]
+            if not access_control.can_access_key(user.login, full_name):
+                return jsonify({"success": False, "error": "Application not found."}), 404
         elif not request_is_authorized():
             return jsonify(
                 {

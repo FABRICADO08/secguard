@@ -356,3 +356,16 @@ Target policy is enforced before the first request, again on every redirect hop,
 Only scan applications you are authorised to test. The scanner is passive apart from unauthenticated GET requests to common paths; it does not attempt exploitation.
 
 Existing `secguard.yml` files are preserved rather than replaced. If an existing workflow does not include the OIDC upload permission and main-branch checkout used by SecGuard, the Applications page reports the missing capabilities and does not claim that the first scan has been queued. Update that workflow before relying on scheduled or manual dashboard uploads.
+
+## Role-based access control
+
+SecGuard uses two application roles:
+
+- **SEC_Administrator** has full platform access: every application, all findings and reports, global objectives, teams, audit history, user and role administration, and protected administration APIs.
+- **SEC_User** has access only to applications explicitly assigned to that GitHub login by an administrator, or granted through membership of a team that owns the application. Unassigned application IDs return 404 even when requested directly. A user's GitHub repository permission does not, by itself, grant access to SecGuard application data.
+
+The first administrator is bootstrapped through the Azure App Service application setting **`SECGUARD_ADMINS`**, containing comma-separated GitHub usernames. For the repository owner account, set it to the exact GitHub login, for example `FABRICADO08`, then restart the App Service and sign in again. Environment-configured administrators are protected from demotion in the UI. Additional administrators can be assigned the `SEC_Administrator` role from **Administration → Access management**.
+
+Administrators add GitHub usernames, select `SEC_User` or `SEC_Administrator`, and assign one or more scanned applications. Direct assignments are stored in the shared `portfolio_settings` document, so they survive restarts and are shared across workers. Registering a repository automatically grants the registering account membership of that application. Removing the registration removes that direct grant; team membership grants remain until the team assignment is changed.
+
+Access is enforced server-side for application details, findings, quality, SBOMs, portfolio summaries and other application-scoped routes. The navigation also hides global scan and settings tools from `SEC_User`; hiding controls is only a usability measure, not the security boundary. GitHub itself still controls whether a signed-in user can trigger or rename a repository workflow.

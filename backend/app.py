@@ -7,7 +7,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, redirect, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from backend.config import observability, settings
@@ -20,6 +20,7 @@ from backend.platforms.mendix.service import analyze_model
 from backend.route_applications import register_routes as register_application_routes
 from backend.route_api_keys import register_routes as register_api_key_routes
 from backend.route_audit import register_routes as register_audit_routes
+from backend.route_access_control import register_routes as register_access_control_routes
 from backend.route_discovery import register_routes as register_discovery_routes
 from backend.route_fixes import register_routes as register_fix_routes
 from backend.route_frontend import register_routes as register_frontend_routes
@@ -121,6 +122,22 @@ def add_security_headers(response):
 
 
 @app.before_request
+def restrict_administrator_pages():
+    """Keep global scan, settings and access administration out of SEC_User reach."""
+    if not github_auth.enabled() or request.path not in {
+        "/index.html", "/settings.html", "/access-control.html"
+    }:
+        return None
+    user = github_auth.current_user()
+    if user is None:
+        return redirect("/login.html")
+    from backend.security import access_control
+    if not access_control.is_administrator(user.login):
+        return jsonify({"success": False, "error": "This page requires SEC_Administrator."}), 403
+    return None
+
+
+@app.before_request
 def hide_inaccessible_applications():
     """Treat a repository the signed-in user cannot read as nonexistent."""
     application_id = (request.view_args or {}).get("application_id")
@@ -143,6 +160,7 @@ register_team_routes(app)
 register_ticket_routes(app)
 register_fix_routes(app)
 register_audit_routes(app)
+register_access_control_routes(app)
 register_api_key_routes(app)
 
 

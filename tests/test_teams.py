@@ -71,7 +71,7 @@ def _assert_granted_application_is_read_only(client):
 def _assert_members_are_hidden_from_non_admins(client):
     teams = client.get("/api/teams").get_json()
     assert teams["can_edit"] is False and teams["teams"][0]["members"] == []
-    assert teams["teams"][1]["applications"] == ["acme/docs"]
+    assert teams["teams"][1]["applications"] == []
 
 
 def test_signed_out_users_cannot_read_teams(client, github, monkeypatch):
