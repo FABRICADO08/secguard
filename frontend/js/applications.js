@@ -368,7 +368,7 @@ function render(data, settings) {
 
             <p class="card__subtitle">
                 ${scanned.length} of ${data.repositories.length} scanned.
-                Scans run daily at 06:00 UTC; use Run scan to start one now.
+                Daily and manual scanning availability is checked when you add each repository.
             </p>
 
             <div class="table-wrap">
@@ -415,11 +415,20 @@ function render(data, settings) {
             if (!response.ok || !result.success) {
                 throw new Error(result.error || "Could not add this application.");
             }
-            notice.innerHTML = result.daily_schedule
-                ? '<div class="notice notice--success">Application added. Daily scans are configured for 06:00 UTC (08:00 South Africa time). You can also run scans manually below.</div>'
-                : result.workflow_installed
-                    ? '<div class="notice notice--warning">Application added, but its SecGuard workflow has no daily schedule. Add a schedule trigger to .github/workflows/secguard.yml to enable automatic scans. Manual scans are available below.</div>'
-                    : '<div class="notice notice--warning">Application added, but the SecGuard workflow is missing. Add .github/workflows/secguard.yml to this repository before manual or daily scans can run.</div>';
+            const capabilities = [];
+            if (result.daily_schedule) {
+                capabilities.push("daily scans are configured (workflow schedule detected)");
+            } else {
+                capabilities.push("daily scans are not configured");
+            }
+            if (result.manual_dispatch) {
+                capabilities.push("manual scans are enabled");
+            } else {
+                capabilities.push("manual scans need the workflow_dispatch trigger");
+            }
+            notice.innerHTML = result.workflow_installed && result.daily_schedule && result.manual_dispatch
+                ? `<div class="notice notice--success">Application added. ${capabilities.join("; ")}. The bundled SecGuard schedule runs at 06:00 UTC (08:00 South Africa time).</div>`
+                : `<div class="notice notice--warning">Application added, but ${capabilities.join("; ")}. Update .github/workflows/secguard.yml to enable the missing trigger(s).</div>`;
             input.value = "";
             const [freshData, freshSettings] = await Promise.all([
                 getJson("/api/repositories"),
