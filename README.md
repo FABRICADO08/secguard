@@ -1,4 +1,4 @@
-# secguard
+# Secguard
 
 Application security intelligence platform.
 
