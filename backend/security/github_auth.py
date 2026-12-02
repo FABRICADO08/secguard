@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -38,6 +39,8 @@ TIMEOUT = 15
 MAX_REPOSITORY_PAGES = 10
 
 blueprint = Blueprint("github_auth", __name__)
+
+logger = logging.getLogger("secguard.auth")
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -267,15 +270,22 @@ def login():
     # handshake state cannot travel in the signed cookie (Flask cookies are
     # not shared across workers and a new key is drawn on restart when
     # SECGUARD_SECRET_KEY is unset) — keep it in the shared store instead.
-    session_store.put(
-        "pending",
-        state,
-        {
-            "verifier": verifier,
-            "next": safe_next(request.args.get("next", "")),
-            "expires": time.time() + session_store.PENDING_TTL_SECONDS,
-        },
-    )
+    try:
+        session_store.put(
+            "pending",
+            state,
+            {
+                "verifier": verifier,
+                "next": safe_next(request.args.get("next", "")),
+                "expires": time.time() + session_store.PENDING_TTL_SECONDS,
+            },
+        )
+    except Exception:
+        # Typically an unreachable database or an unwritable data/ folder.
+        # Log the cause for the operator and show the sign-in page rather
+        # than a bare 500.
+        logger.exception("Could not store the GitHub sign-in state")
+        return _sign_in_failed(503)
 
     query = urlencode(
         {
@@ -335,28 +345,68 @@ def _store_github_session(
     return session_id
 
 
+class SignInError(Exception):
+    """A sign-in step failed; ``status`` is the HTTP status to answer with."""
+
+    def __init__(self, status: int):
+        super().__init__(status)
+        self.status = status
+
+
+def _take_pending(state: str, code: str) -> dict[str, Any]:
+    """Consume the handshake saved by /login; popping makes it single-use."""
+    if not state or not code:
+        raise SignInError(400)
+
+    try:
+        pending = session_store.pop("pending", state)
+    except Exception:
+        logger.exception("Could not read the GitHub sign-in state")
+        raise SignInError(503)
+
+    # Expired or forged handshakes fail closed.
+    if pending is None:
+        raise SignInError(400)
+
+    return pending
+
+
+def _fetch_profile(code: str, verifier: str) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
+    try:
+        token = _exchange_code(code, verifier)
+        if not token:
+            raise SignInError(400)
+        profile, repositories = _github_profile_and_repositories(token)
+    except (requests.RequestException, ValueError):
+        raise SignInError(502)
+
+    return token, profile, repositories
+
+
+def _save_session(profile: dict[str, Any], token: str, repositories: list[dict[str, Any]]) -> None:
+    try:
+        _store_github_session(profile, token, repositories)
+    except Exception:
+        logger.exception("Could not store the GitHub session")
+        raise SignInError(503)
+
+
 @blueprint.get("/auth/github/callback")
 def callback():
     """Validate OAuth state, exchange the code, and persist the session."""
     if not enabled():
         return _not_configured()
-    state = request.args.get("state", "")
+
     code = request.args.get("code", "")
-    # Popping makes every state single-use; expired handshakes fail closed.
-    pending = session_store.pop("pending", state) if state else None
-    if pending is None or not code:
-        return _sign_in_failed(400)
-    verifier = str(pending.get("verifier") or "")
-    landing = safe_next(str(pending.get("next") or ""))
+
     try:
-        token = _exchange_code(code, verifier)
-        if not token:
-            return _sign_in_failed(400)
-        profile, repositories = _github_profile_and_repositories(token)
-    except (requests.RequestException, ValueError):
-        return _sign_in_failed(502)
-    _store_github_session(profile, token, repositories)
-    return redirect(landing)
+        pending = _take_pending(request.args.get("state", ""), code)
+        token, profile, repositories = _fetch_profile(code, str(pending.get("verifier") or ""))
+        _save_session(profile, token, repositories)
+    except SignInError as error:
+        return _sign_in_failed(error.status)
+
+    return redirect(safe_next(str(pending.get("next") or "")))
 
 
 @blueprint.post("/auth/logout")

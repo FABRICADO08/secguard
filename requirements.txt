@@ -4,4 +4,4 @@ beautifulsoup4==4.15.0
 gunicorn==26.2.0
 packaging==26.3
 tomli==2.5.0; python_version < "3.11"
-pg8000==1.31.5
+pg8000==1.31.7
