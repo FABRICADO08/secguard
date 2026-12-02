@@ -8,7 +8,7 @@ ingest = auth_tests.ingest
 
 
 def test_sec_user_only_sees_explicitly_assigned_applications(client, github, tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "ADMINS", frozenset())
+    monkeypatch.setattr(settings, "ADMINS", frozenset({"rootadmin"}))
     first = ingest(client, tmp_path, "acme/billing")
     second = ingest(client, tmp_path, "acme/catalog")
     sign_in(client)
