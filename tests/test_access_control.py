@@ -27,8 +27,8 @@ def test_sec_user_only_sees_explicitly_assigned_applications(client, github, tmp
 
 def test_sec_administrator_can_access_every_application_and_manage_roles(client, github, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "ADMINS", frozenset({"octo"}))
-    first = ingest(client, tmp_path / "first", "acme/billing")
-    second = ingest(client, tmp_path / "second", "acme/catalog")
+    first = ingest(client, tmp_path, "acme/billing")
+    second = ingest(client, tmp_path, "acme/catalog")
     sign_in(client)
 
     assert access_control.role_for("octo") == access_control.ADMIN
@@ -41,7 +41,7 @@ def test_sec_administrator_can_access_every_application_and_manage_roles(client,
 
 def test_only_administrator_can_change_roles_and_assignments(client, github, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "ADMINS", frozenset())
-    application_id = ingest(client, tmp_path / "first", "acme/billing")
+    application_id = ingest(client, tmp_path, "acme/billing")
     sign_in(client)
     payload = {"users": [{
         "login": "octo",
