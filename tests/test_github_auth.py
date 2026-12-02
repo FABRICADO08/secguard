@@ -46,6 +46,10 @@ def github(monkeypatch):
             return FakeResponse(payload=REPOS)
         if url.endswith("/dispatches"):
             return FakeResponse(204)
+        if "/contents/.github/workflows/secguard.yml" in url and method == "GET":
+            return FakeResponse(404)
+        if "/contents/.github/workflows/secguard.yml" in url and method == "PUT":
+            return FakeResponse(201, {"content": {"path": ".github/workflows/secguard.yml"}})
         return FakeResponse(404)
 
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "client")
@@ -470,8 +474,14 @@ def test_user_can_register_repository_by_url_and_only_registered_apps_are_listed
     )
     assert added.status_code == 201
     assert added.get_json()["success"] is True
-    assert added.get_json()["daily_schedule"] is False
-    assert added.get_json()["manual_dispatch"] is False
+    assert added.get_json()["workflow_created"] is True
+    assert added.get_json()["workflow_path"] == ".github/workflows/secguard.yml"
+    assert added.get_json()["daily_schedule"] is True
+    assert added.get_json()["manual_dispatch"] is True
+    assert any(
+        method == "PUT" and url.endswith("/contents/.github/workflows/secguard.yml")
+        for method, url, _ in github
+    )
 
     listed = client.get("/api/repositories").get_json()["repositories"]
     assert [item["name"] for item in listed] == ["acme/api"]
