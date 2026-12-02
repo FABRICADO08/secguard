@@ -2,6 +2,7 @@ from backend.config import settings
 from backend.security import access_control
 from tests import test_github_auth as auth_tests
 
+github = auth_tests.github
 sign_in = auth_tests.sign_in
 ingest = auth_tests.ingest
 
