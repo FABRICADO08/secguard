@@ -362,7 +362,7 @@ def _register_application_management_routes(app):
         try:
             schedule = _workflow_schedule_status(user, repository)
         except github_auth.requests.RequestException:
-            schedule = {"workflow_installed": False, "daily_schedule": False}
+            schedule = {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
         return jsonify({
             "success": True,
             "repository": repository["name"],
