@@ -17,6 +17,7 @@ from backend.security.auth import SCAN, request_is_authorized, require_scope
 from backend.security.rate_limit import rate_limited
 from backend.storage import application_names
 from backend.storage import objectives as objective_store
+from backend.storage import sessions as session_store
 from backend.storage import teams as team_store
 from backend.storage.findings import save_findings
 from backend.storage.scans import (
@@ -229,6 +230,56 @@ def _team_granted_items(user, latest: dict[str, dict]) -> list[dict]:
     ]
 
 
+def _managed_repositories(user):
+    """Load the repositories explicitly registered by this signed-in user."""
+    stored = session_store.get("managed_repositories", user.login) or {}
+    return set(stored.get("repositories") or [])
+
+
+def _save_managed_repositories(user, repositories):
+    """Persist the user's application portfolio independently of the login session."""
+    session_store.put(
+        "managed_repositories",
+        user.login,
+        {"repositories": sorted(set(repositories)), "expires": 4102444800},
+    )
+
+
+def _repository_from_url(value):
+    """Accept only canonical HTTPS GitHub repository URLs."""
+    import re
+
+    match = re.fullmatch(
+        r"https://(?:www\.)?github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?",
+        str(value or "").strip(),
+        re.IGNORECASE,
+    )
+    return f"{match.group(1)}/{match.group(2)}" if match else None
+
+def _workflow_schedule_status(user, repository):
+    """Inspect the configured workflow so the UI never claims an absent daily schedule."""
+    path = f"/repos/{repository['name']}/contents/.github/workflows/{settings.GITHUB_WORKFLOW}"
+    response = github_auth._api("GET", path, user.token)
+    if response.status_code != 200:
+        return {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
+    try:
+        import base64
+        import re
+        content = base64.b64decode(response.json().get("content") or "").decode("utf-8", "replace")
+    except (ValueError, TypeError):
+        return {"workflow_installed": True, "daily_schedule": False, "manual_dispatch": False}
+    scheduled = bool(
+        re.search(r"(?m)^\s*schedule\s*:", content)
+        and re.search(r"(?m)^\s*cron\s*:", content)
+    )
+    manual = bool(re.search(r"(?m)^\s*workflow_dispatch\s*:", content))
+    return {
+        "workflow_installed": True,
+        "daily_schedule": scheduled,
+        "manual_dispatch": manual,
+    }
+
+
 def _register_repositories_route(app):
     @app.get("/api/repositories")
     def repositories():
@@ -257,14 +308,17 @@ def _register_repositories_route(app):
                         "error": "Sign in with GitHub to see your applications.",
                     }
                 ), 401
+            registered = _managed_repositories(user)
             items = [
                 {
                     **repository,
                     "can_rename": repository["can_trigger"],
+                    "registered": True,
                     "display_name": _application_name(key, latest.get(key)),
                     "latest_scan": _scan_summary(latest.get(key)),
                 }
                 for key, repository in user.repositories.items()
+                if key in registered
             ] + _team_granted_items(user, latest)
         objectives = objective_store.load()
         teams = team_store.load()
@@ -286,6 +340,48 @@ def _register_repositories_route(app):
                 "repositories": items,
             }
         )
+
+
+def _register_application_management_routes(app):
+    @app.post("/api/repositories/register")
+    def register_repository_application():
+        user = github_auth.current_user()
+        if user is None:
+            return jsonify({"success": False, "error": "Sign in with GitHub first."}), 401
+        full_name = _repository_from_url((request.get_json(silent=True) or {}).get("url"))
+        if not full_name:
+            return jsonify({"success": False, "error": "Enter a valid GitHub repository URL, such as https://github.com/owner/repository."}), 400
+        repository = user.repositories.get(full_name.lower())
+        if repository is None:
+            return jsonify({"success": False, "error": "This repository is not accessible to your signed-in GitHub account."}), 404
+        if not repository.get("can_trigger"):
+            return jsonify({"success": False, "error": "You need write access to register and run scans for this repository."}), 403
+        registered = _managed_repositories(user)
+        registered.add(full_name.lower())
+        _save_managed_repositories(user, registered)
+        try:
+            schedule = _workflow_schedule_status(user, repository)
+        except github_auth.requests.RequestException:
+            schedule = {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
+        return jsonify({
+            "success": True,
+            "repository": repository["name"],
+            **schedule,
+            "schedule_time": "06:00 UTC (08:00 South Africa time)",
+        }), 201
+
+    @app.delete("/api/repositories/<owner>/<name>/registration")
+    def unregister_repository_application(owner, name):
+        user = github_auth.current_user()
+        if user is None:
+            return jsonify({"success": False, "error": "Sign in with GitHub first."}), 401
+        full_name = f"{owner}/{name}".lower()
+        registered = _managed_repositories(user)
+        if full_name not in registered:
+            return jsonify({"success": False, "error": "Application is not registered."}), 404
+        registered.remove(full_name)
+        _save_managed_repositories(user, registered)
+        return jsonify({"success": True})
 
 
 def _register_refresh_route(app):
@@ -318,6 +414,10 @@ def _register_scan_route(app):
         )
         if error:
             return error
+        if f"{owner}/{name}".lower() not in _managed_repositories(user):
+            return jsonify(
+                {"success": False, "error": "Add this repository to My Applications before starting a scan."}
+            ), 404
         try:
             response = github_auth.dispatch_workflow(user, repository)
         except github_auth.requests.RequestException:
@@ -364,6 +464,7 @@ def register_routes(app, compatibility):
     _register_sbom_route(app)
     _register_quality_route(app)
     _register_repositories_route(app)
+    _register_application_management_routes(app)
     _register_refresh_route(app)
     _register_scan_route(app)
     _register_rename_route(app)

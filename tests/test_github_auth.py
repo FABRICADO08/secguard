@@ -57,6 +57,7 @@ def github(monkeypatch):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(scans, "APPLICATIONS_DIR", tmp_path / "applications")
+    monkeypatch.setattr(session_store, "SESSIONS_DIR", tmp_path / "sessions")
     app_module.app.config.update(TESTING=True)
     return app_module.app.test_client()
 
@@ -153,6 +154,7 @@ def _assert_signed_out_results_are_hidden(client, visible_id):
 
 
 def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     listed = {item["id"] for item in client.get("/api/applications").get_json()["applications"]}
     assert listed == {visible_id}
     assert client.get(f"/api/applications/{visible_id}/quality").status_code == 200
@@ -161,15 +163,18 @@ def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
         assert client.get(f"/api/applications/{hidden_id}{path}").status_code == 404
 
     repositories = client.get("/api/repositories").get_json()["repositories"]
-    assert [item["name"] for item in repositories] == ["acme/api", "acme/docs"]
+    assert [item["name"] for item in repositories] == ["acme/api"]
     assert repositories[0]["latest_scan"]["id"] == visible_id
-    assert repositories[1]["latest_scan"] is None
+    assert len(repositories) == 1
 
 
 def test_manual_scan_dispatches_the_workflow(client, github):
     assert client.post("/api/repositories/acme/api/scan").status_code == 401
     sign_in(client)
 
+    response = client.post("/api/repositories/acme/api/scan")
+    assert response.status_code == 404
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     response = client.post("/api/repositories/acme/api/scan")
     assert response.status_code == 202
     method, url, kwargs = github[-1]
@@ -207,6 +212,7 @@ def test_rename_application(client, github, tmp_path):
     assert client.put("/api/repositories/acme/api/name", json={"name": "Billing"}).status_code == 401
 
     sign_in(client)
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     _assert_repositories_can_be_renamed(client)
     _assert_application_rename_succeeds(client, application_id)
     _assert_renamed_name_is_used_for_new_scans(client, tmp_path)
@@ -215,7 +221,7 @@ def test_rename_application(client, github, tmp_path):
 
 def _assert_repositories_can_be_renamed(client):
     listed = client.get("/api/repositories").get_json()["repositories"]
-    assert [(item["display_name"], item["can_rename"]) for item in listed] == [("api", True), ("docs", False)]
+    assert [(item["display_name"], item["can_rename"]) for item in listed] == [("api", True)]
 
 
 def _assert_application_rename_succeeds(client, application_id):
@@ -449,3 +455,34 @@ def test_callback_shows_the_sign_in_page_when_state_cannot_be_read(client, githu
 
     assert response.status_code == 503
     assert b"login" in response.data.lower()
+
+
+
+def test_user_can_register_repository_by_url_and_only_registered_apps_are_listed(client, github):
+    sign_in(client)
+
+    invalid = client.post("/api/repositories/register", json={"url": "https://example.com/acme/api"})
+    assert invalid.status_code == 400
+
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+    assert added.status_code == 201
+    assert added.get_json()["success"] is True
+    assert added.get_json()["daily_schedule"] is False
+    assert added.get_json()["manual_dispatch"] is False
+
+    listed = client.get("/api/repositories").get_json()["repositories"]
+    assert [item["name"] for item in listed] == ["acme/api"]
+
+    assert client.post("/api/repositories/acme/api/scan").status_code == 202
+
+
+def test_user_cannot_register_repository_without_write_access(client, github):
+    sign_in(client)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/docs"},
+    )
+    assert response.status_code == 403

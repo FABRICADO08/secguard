@@ -61,6 +61,12 @@ Every `POST`, `PUT`, `PATCH` and `DELETE` request, plus each GitHub sign-in, is 
 
 The **CI** workflow runs the tests and the self-scan (`python -m backend.repository scan . --offline`, which must report no findings) on every pull request and push to main, and the Azure deploy workflow runs the tests before it deploys. Make **CI / test** a required status check on `main` (**Settings → Rules → Rulesets**) so a failing PR cannot merge.
 
+## GitHub application monitoring
+
+Sign in with GitHub, open **My Applications**, and add each repository with its HTTPS URL (for example, `https://github.com/owner/repository`). SecGuard checks that the signed-in account can write to the repository and stores the registration against that GitHub login. Your portfolio shows only the repositories you register, plus read-only applications granted through team membership.
+
+Each registered repository must contain `.github/workflows/secguard.yml` on its default branch. That workflow must include a GitHub Actions `schedule` trigger for daily scans and `workflow_dispatch` for manual scans. The bundled SecGuard workflow currently schedules at **06:00 UTC (08:00 South Africa time)**. SecGuard checks the workflow when you add the repository and warns if it is missing or has no schedule; it does not claim that an unscheduled repository is monitored daily. Use **Run scan** in My Applications to trigger an immediate scan. Removing an application from your SecGuard portfolio does not delete the GitHub repository.
+
 ## API
 
 | Endpoint | Description |
@@ -292,7 +298,7 @@ For every Mendix project (`*.mpr`, outside `node_modules`, `deployment`, `releas
 
 ### Sign in with GitHub
 
-With GitHub sign-in configured, SecGuard automatically redirects signed-out visitors to GitHub; if they already have a GitHub session and have approved SecGuard, they return without another sign-in step. Otherwise GitHub prompts them to sign in or approve access. After GitHub confirms the account, the user returns to the page they asked for, and the top bar shows their GitHub account on every page. **My Applications** lists every application whose repository the signed-in account can read, under its application name, like a Sigrid system, each with its latest scan and health grade; selecting one opens its **Application Health** page (vulnerable dependencies with the minimum fixing version, licences, freshness, code quality, SBOM downloads). Scans of repositories the user cannot read are hidden from every application, findings, SBOM and portfolio endpoint. **Run scan** starts the repository's SecGuard workflow and needs write access.
+With GitHub sign-in configured, SecGuard automatically redirects signed-out visitors to GitHub; if they already have a GitHub session and have approved SecGuard, they return without another sign-in step. Otherwise GitHub prompts them to sign in or approve access. After GitHub confirms the account, the user returns to the page they asked for, and the top bar shows their GitHub account on every page. **My Applications** lists the GitHub repositories you explicitly register by URL (plus read-only applications granted through team membership), under their application names, like Sigrid systems, each with its latest scan and health grade; selecting one opens its **Application Health** page (vulnerable dependencies with the minimum fixing version, licences, freshness, code quality, SBOM downloads). Scans of repositories the user cannot read are hidden from every application, findings, SBOM and portfolio endpoint. **Run scan** starts the repository's SecGuard workflow and needs write access.
 
 Each application has its own name, as in Sigrid, independent of the GitHub repository it is attached to. Set it in the workflow with `application-name:` (or the `SECGUARD_APPLICATION_NAME` repository variable used by the bundled workflow), or with **Rename** on the Application Health page (`PUT /api/repositories/<owner>/<repo>/name`, needs write access). A name set in SecGuard wins over the workflow's; without either, the repository name without its owner is used.
 

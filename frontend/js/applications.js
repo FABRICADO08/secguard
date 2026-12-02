@@ -314,6 +314,33 @@ function render(data, settings) {
     view.innerHTML = `
         <div id="scanNotice"></div>
 
+        <section class="card">
+            <div class="card__head"><h2>Add an application</h2></div>
+            <p class="card__subtitle">
+                Paste a GitHub repository URL. SecGuard will add it to your
+                monitoring portfolio after checking your repository access.
+            </p>
+            <form id="addRepositoryForm">
+                <div class="field">
+                    <label for="repositoryUrl">GitHub repository URL</label>
+                    <input
+                        type="url"
+                        id="repositoryUrl"
+                        name="url"
+                        placeholder="https://github.com/owner/repository"
+                        required
+                        autocomplete="url"
+                    >
+                </div>
+                <div class="toolbar">
+                    <button class="button" type="submit" id="addRepositoryButton">
+                        Add application
+                    </button>
+                </div>
+            </form>
+            <div id="addRepositoryNotice" aria-live="polite"></div>
+        </section>
+
         ${objectivesCard(settings, data.repositories)}
 
         ${teamsCard(data.repositories)}
@@ -341,7 +368,7 @@ function render(data, settings) {
 
             <p class="card__subtitle">
                 ${scanned.length} of ${data.repositories.length} scanned.
-                Scans run daily at 06:00 UTC; use Run scan to start one now.
+                Daily and manual scanning availability is checked when you add each repository.
             </p>
 
             <div class="table-wrap">
@@ -369,6 +396,52 @@ function render(data, settings) {
     const search = document.getElementById("applicationSearch");
     const filter = document.getElementById("teamFilter");
     const pdf = document.getElementById("portfolioPdf");
+
+    const addForm = document.getElementById("addRepositoryForm");
+    addForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const input = document.getElementById("repositoryUrl");
+        const button = document.getElementById("addRepositoryButton");
+        const notice = document.getElementById("addRepositoryNotice");
+        button.disabled = true;
+        notice.innerHTML = "";
+        try {
+            const response = await apiFetch("/api/repositories/register", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ url: input.value.trim() }),
+            });
+            const result = await response.json();
+            if (!response.ok || !result.success) {
+                throw new Error(result.error || "Could not add this application.");
+            }
+            const capabilities = [];
+            if (result.daily_schedule) {
+                capabilities.push("daily scans are configured (workflow schedule detected)");
+            } else {
+                capabilities.push("daily scans are not configured");
+            }
+            if (result.manual_dispatch) {
+                capabilities.push("manual scans are enabled");
+            } else {
+                capabilities.push("manual scans need the workflow_dispatch trigger");
+            }
+            notice.innerHTML = result.workflow_installed && result.daily_schedule && result.manual_dispatch
+                ? `<div class="notice notice--success">Application added. ${capabilities.join("; ")}. The bundled SecGuard schedule runs at 06:00 UTC (08:00 South Africa time).</div>`
+                : `<div class="notice notice--warning">Application added, but ${capabilities.join("; ")}. Update .github/workflows/secguard.yml to enable the missing trigger(s).</div>`;
+            input.value = "";
+            const [freshData, freshSettings] = await Promise.all([
+                getJson("/api/repositories"),
+                getJson("/api/objectives"),
+            ]);
+            render(freshData, freshSettings);
+            const refreshedNotice = document.getElementById("addRepositoryNotice");
+            if (refreshedNotice) refreshedNotice.innerHTML = notice.innerHTML;
+        } catch (error) {
+            notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
+            button.disabled = false;
+        }
+    });
 
     const paint = () => {
         const term = search.value.trim().toLowerCase();
