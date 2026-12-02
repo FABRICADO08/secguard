@@ -319,7 +319,7 @@ def _register_repositories_route(app):
                 }
                 for key, repository in user.repositories.items()
                 if key in registered
-            ]
+            ] + _team_granted_items(user, latest)
         objectives = objective_store.load()
         teams = team_store.load()
         for item in items:
