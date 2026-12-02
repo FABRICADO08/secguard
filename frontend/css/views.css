@@ -1286,3 +1286,11 @@ button:disabled, .button:disabled { cursor: not-allowed; }
 @media (prefers-reduced-motion: reduce) {
     .button, .chip, .nav__link, .system-tabs a { transition: none !important; }
 }
+
+.notice--info {
+    border-color: #cbdcf4;
+    background: #f1f6fd;
+    color: #244b7f;
+}
+.notice--info a { font-weight: 700; }
+.notice--info #scanProgress { display: block; margin-top: 5px; color: #62758f; }
