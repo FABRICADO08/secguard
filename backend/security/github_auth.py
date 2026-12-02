@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -38,6 +39,8 @@ TIMEOUT = 15
 MAX_REPOSITORY_PAGES = 10
 
 blueprint = Blueprint("github_auth", __name__)
+
+logger = logging.getLogger("secguard.auth")
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -267,15 +270,22 @@ def login():
     # handshake state cannot travel in the signed cookie (Flask cookies are
     # not shared across workers and a new key is drawn on restart when
     # SECGUARD_SECRET_KEY is unset) — keep it in the shared store instead.
-    session_store.put(
-        "pending",
-        state,
-        {
-            "verifier": verifier,
-            "next": safe_next(request.args.get("next", "")),
-            "expires": time.time() + session_store.PENDING_TTL_SECONDS,
-        },
-    )
+    try:
+        session_store.put(
+            "pending",
+            state,
+            {
+                "verifier": verifier,
+                "next": safe_next(request.args.get("next", "")),
+                "expires": time.time() + session_store.PENDING_TTL_SECONDS,
+            },
+        )
+    except Exception:
+        # Typically an unreachable database or an unwritable data/ folder.
+        # Log the cause for the operator and show the sign-in page rather
+        # than a bare 500.
+        logger.exception("Could not store the GitHub sign-in state")
+        return _sign_in_failed(503)
 
     query = urlencode(
         {
@@ -343,7 +353,11 @@ def callback():
     state = request.args.get("state", "")
     code = request.args.get("code", "")
     # Popping makes every state single-use; expired handshakes fail closed.
-    pending = session_store.pop("pending", state) if state else None
+    try:
+        pending = session_store.pop("pending", state) if state else None
+    except Exception:
+        logger.exception("Could not read the GitHub sign-in state")
+        return _sign_in_failed(503)
     if pending is None or not code:
         return _sign_in_failed(400)
     verifier = str(pending.get("verifier") or "")
@@ -355,7 +369,11 @@ def callback():
         profile, repositories = _github_profile_and_repositories(token)
     except (requests.RequestException, ValueError):
         return _sign_in_failed(502)
-    _store_github_session(profile, token, repositories)
+    try:
+        _store_github_session(profile, token, repositories)
+    except Exception:
+        logger.exception("Could not store the GitHub session")
+        return _sign_in_failed(503)
     return redirect(landing)
 
 

@@ -422,3 +422,30 @@ def test_responses_carry_security_headers(client):
     assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
     assert headers["X-Content-Type-Options"] == "nosniff"
     assert headers["X-Frame-Options"] == "DENY"
+
+
+def test_login_shows_the_sign_in_page_when_state_cannot_be_stored(client, github, monkeypatch, caplog):
+    def broken_put(*args, **kwargs):
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(session_store, "put", broken_put)
+
+    with caplog.at_level("ERROR", logger="secguard.auth"):
+        response = client.get("/auth/github/login?next=/index.html")
+
+    assert response.status_code == 503
+    assert b"login" in response.data.lower()
+    assert "Could not store the GitHub sign-in state" in caplog.text
+    assert "read-only file system" in caplog.text
+
+
+def test_callback_shows_the_sign_in_page_when_state_cannot_be_read(client, github, monkeypatch):
+    def broken_pop(*args, **kwargs):
+        raise OSError("database unreachable")
+
+    monkeypatch.setattr(session_store, "pop", broken_pop)
+
+    response = client.get("/auth/github/callback?state=abc&code=def")
+
+    assert response.status_code == 503
+    assert b"login" in response.data.lower()
