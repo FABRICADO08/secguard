@@ -7,7 +7,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from flask import Flask, jsonify, request
+from flask import Flask, jsonify, redirect, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 from backend.config import observability, settings
