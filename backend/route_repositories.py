@@ -12,7 +12,7 @@ from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
 from backend.repository.sbom import cyclonedx, spdx
-from backend.security import github_auth, github_workflow
+from backend.security import access_control, github_auth, github_workflow
 from backend.security.auth import SCAN, request_is_authorized, require_scope
 from backend.security.rate_limit import rate_limited
 from backend.storage import application_names
@@ -296,6 +296,47 @@ def _register_repositories_route(app):
                 for key, repository in user.repositories.items()
                 if key in registered
             ] + _team_granted_items(user, latest)
+
+            if access_control.is_administrator(user.login):
+                known = {str(item.get("name") or "").lower() for item in items}
+                for key, application in latest.items():
+                    if key in known:
+                        continue
+                    items.append({
+                        "name": github_auth.repository_name(application) or key,
+                        "private": None,
+                        "html_url": "",
+                        "default_branch": "",
+                        "description": "",
+                        "can_trigger": False,
+                        "can_rename": False,
+                        "registered": False,
+                        "display_name": _application_name(key, application),
+                        "latest_scan": _scan_summary(application),
+                    })
+            else:
+                assigned = access_control.assigned_applications(user.login)
+                known = {str(item.get("name") or "").lower() for item in items}
+                for key in sorted(assigned - known):
+                    application = latest.get(key)
+                    if application is None:
+                        continue
+                    items.append({
+                        "name": github_auth.repository_name(application) or key,
+                        "private": None,
+                        "html_url": "",
+                        "default_branch": "",
+                        "description": "",
+                        "can_trigger": False,
+                        "can_rename": False,
+                        "registered": False,
+                        "display_name": _application_name(key, application),
+                        "latest_scan": _scan_summary(application),
+                    })
+                items = [
+                    item for item in items
+                    if access_control.can_access_key(user.login, item.get("name", ""))
+                ]
         objectives = objective_store.load()
         teams = team_store.load()
         for item in items:
