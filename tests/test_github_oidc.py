@@ -7,7 +7,7 @@ class _Key:
 
 class _JwkClient:
     def get_signing_key_from_jwt(self, token):
-        assert token == "signed-token"
+        assert token == "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOmFjbWUvcmVwbzp...".signature"
         return _Key()
 
 
@@ -27,7 +27,7 @@ def test_oidc_accepts_registered_main_schedule(monkeypatch):
     monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: _claims())
     monkeypatch.setattr(github_oidc, "_trusted", lambda repository: repository == "acme/portal")
 
-    assert github_oidc.verify_request("signed-token", "https://secguard.example")["repository"] == "Acme/Portal"
+    assert github_oidc.verify_request("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOmFjbWUvcmVwbzp...".signature", "https://secguard.example")["repository"] == "Acme/Portal"
 
 
 def test_oidc_rejects_unregistered_repository(monkeypatch):
@@ -35,7 +35,7 @@ def test_oidc_rejects_unregistered_repository(monkeypatch):
     monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: _claims())
     monkeypatch.setattr(github_oidc, "_trusted", lambda repository: False)
 
-    assert github_oidc.verify_request("signed-token", "https://secguard.example") is None
+    assert github_oidc.verify_request("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOmFjbWUvcmVwbzp...".signature", "https://secguard.example") is None
 
 
 def test_oidc_rejects_non_main_or_untrusted_trigger(monkeypatch):
@@ -48,7 +48,7 @@ def test_oidc_rejects_non_main_or_untrusted_trigger(monkeypatch):
         _claims(workflow_ref="Acme/Portal/.github/workflows/other.yml@refs/heads/main"),
     ):
         monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, value=claims, **kwargs: value)
-        assert github_oidc.verify_request("signed-token", "https://secguard.example") is None
+        assert github_oidc.verify_request("eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOmFjbWUvcmVwbzp...".signature", "https://secguard.example") is None
 
 
 def test_scan_authorization_accepts_a_verified_github_oidc_identity(monkeypatch):
@@ -59,7 +59,7 @@ def test_scan_authorization_accepts_a_verified_github_oidc_identity(monkeypatch)
         github_oidc,
         "verify_request",
         lambda token, audience: {"repository": "Acme/Portal"}
-        if token == "signed-token" and audience == "https://secguard.example"
+        if token == "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOmFjbWUvcmVwbzp...".signature" and audience == "https://secguard.example"
         else None,
     )
     app = Flask(__name__)
