@@ -53,6 +53,11 @@ def assigned_applications(login: str) -> set[str]:
     return direct | granted(key, team_store.load())
 
 
+def team_applications(login: str) -> set[str]:
+    """Applications granted by the user's team memberships."""
+    return granted(_normalise_login(login), team_store.load())
+
+
 def grant_application(login: str, application: str) -> None:
     key = _normalise_login(login)
     app_key = str(application or "").strip().lower()
