@@ -246,23 +246,15 @@ def _save_managed_repositories(user, repositories):
 
 
 def _repository_from_url(value):
-    """Accept only canonical GitHub repository URLs, not arbitrary web targets."""
-    from urllib.parse import urlsplit
+    """Accept only canonical HTTPS GitHub repository URLs."""
+    import re
 
-    raw = str(value or "").strip()
-    parts = urlsplit(raw)
-    if parts.scheme != "https" or parts.netloc.lower() not in {"github.com", "www.github.com"}:
-        return None
-    segments = [part for part in parts.path.strip("/").split("/") if part]
-    if len(segments) != 2:
-        return None
-    owner, name = segments
-    if name.endswith(".git"):
-        name = name[:-4]
-    if not owner or not name or owner in {".", ".."} or name in {".", ".."} or any(ch in owner + name for ch in (":", "\\")):
-        return None
-    return f"{owner}/{name}"
-
+    match = re.fullmatch(
+        r"https://(?:www\\.)?github\\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+?)(?:\\.git)?/?",
+        str(value or "").strip(),
+        re.IGNORECASE,
+    )
+    return f"{match.group(1)}/{match.group(2)}" if match else None
 
 def _workflow_schedule_status(user, repository):
     """Inspect the configured workflow so the UI never claims an absent daily schedule."""
