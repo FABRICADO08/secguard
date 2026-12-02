@@ -503,7 +503,7 @@ def test_existing_workflow_is_preserved_when_registering_repository(client, gith
     import base64
 
     sign_in(client)
-    existing = "name: Existing workflow\\non:\\n  workflow_dispatch:\\n"
+    existing = "name: Existing workflow" + chr(10) + "on:" + chr(10) + "  workflow_dispatch:" + chr(10)
     calls = []
 
     def existing_workflow(method, path, token, **kwargs):
