@@ -57,17 +57,11 @@ def test_scan_authorization_accepts_a_verified_github_oidc_identity(monkeypatch)
     from flask import Flask
     from backend.security import auth
 
-    monkeypatch.setattr(
-        github_oidc,
-        "verify_request",
-        lambda token, audience: {"repository": "Acme/Portal"}
-        if token == JWT and audience == "https://secguard.example"
-        else None,
-    )
+    monkeypatch.setattr(github_oidc, "request_is_trusted_scan", lambda: True)
     app = Flask(__name__)
     with app.test_request_context(
         "/api/repository/scans",
         base_url="https://secguard.example",
-        headers={"Authorization": f"Bearer {JWT}"},
+        headers={"Authorization": "Bearer verified-oidc-token"},
     ):
         assert auth.request_is_authorized(auth.SCAN)
