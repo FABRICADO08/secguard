@@ -53,7 +53,11 @@ def assigned_applications(login: str) -> set[str]:
 def application_key(application: dict[str, Any]) -> str:
     repository = application.get("repository")
     if isinstance(repository, dict):
-        repository = (repository.get("repository") or {}).get("name") or repository.get("name")
+        nested = repository.get("repository")
+        if isinstance(nested, dict):
+            repository = nested.get("name") or repository.get("name")
+        else:
+            repository = nested or repository.get("name")
     if repository:
         return str(repository).strip().lower()
     return str(application.get("id") or "").strip().lower()
