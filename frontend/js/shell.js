@@ -207,6 +207,19 @@ async function fillUserSlot() {
         slot.innerHTML = userChipMarkup(me);
         bindSignOut();
     }
+
+    if (me.user && me.user.can_manage_access) {
+        const drawer = document.getElementById("navDrawer");
+        if (drawer && !drawer.querySelector('[data-admin-navigation]')) {
+            drawer.insertAdjacentHTML("beforeend", `
+                <div class="nav__group" data-admin-navigation>Administration</div>
+                <a class="nav__link ${window.location.pathname === "/access-control.html" ? "is-active" : ""}"
+                    href="/access-control.html">
+                    ${icon("settings")}<span>Access management</span>
+                </a>
+            `);
+        }
+    }
 }
 
 
