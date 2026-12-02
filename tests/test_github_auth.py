@@ -178,7 +178,11 @@ def test_manual_scan_dispatches_the_workflow(client, github):
 
     response = client.post("/api/repositories/acme/api/scan")
     assert response.status_code == 404
-    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+    registered = client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+    assert registered.status_code == 201
+    assert registered.get_json()["first_scan_started"] is True
+    from backend.security import github_oidc
+    assert github_oidc._trusted("acme/api")
     response = client.post("/api/repositories/acme/api/scan")
     assert response.status_code == 202
     method, url, kwargs = github[-1]
