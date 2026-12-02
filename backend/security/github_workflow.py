@@ -17,8 +17,6 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
-  push:
-    branches: [main]
   pull_request:
 
 permissions:
