@@ -426,6 +426,7 @@ def _register_repository_application_route(app):
         registered = _managed_repositories(user)
         registered.add(full_name.lower())
         _save_managed_repositories(user, registered)
+        access_control.grant_application(user.login, full_name)
         from backend.security import github_oidc
         github_oidc.trust_repository(repository["name"], user.login)
 
@@ -455,6 +456,7 @@ def _register_repository_unregistration_route(app):
             return jsonify({"success": False, "error": "Application is not registered."}), 404
         registered.remove(full_name)
         _save_managed_repositories(user, registered)
+        access_control.revoke_application(user.login, full_name)
         from backend.security import github_oidc
         github_oidc.untrust_repository(full_name, user.login)
         return jsonify({"success": True})
