@@ -100,37 +100,21 @@ function navigationFor(scope, active, applicationId) {
                     ],
                 },
                 {
-                    label: "Quality Aspects",
+                    label: "Application Quality",
                     links: [
-                        {
-                            id: "health",
-                            icon: "repository",
-                            text: "Application Health",
-                            href: `/application-health.html${suffix}`,
-                        },
-                        {
-                            id: "security",
-                            icon: "security",
-                            text: "Security",
-                            href: `/system-security.html${suffix}`,
-                        },
-                        {
-                            id: "surface",
-                            icon: "surface",
-                            text: "Attack Surface",
-                            href: `/attack-surface.html${suffix}`,
-                        },
+                        { id: "health", icon: "overview", text: "Application Health", href: `/application-health.html${suffix}` },
+                        { id: "security", icon: "security", text: "Security", href: `/system-security.html${suffix}` },
+                        { id: "opensource", icon: "repository", text: "Open Source", href: `/application-health.html${suffix}#open-source` },
+                        { id: "maintainability", icon: "overview", text: "Maintainability", href: `/application-health.html${suffix}#maintainability` },
+                        { id: "dependencies", icon: "repository", text: "Dependencies & Licences", href: `/application-health.html${suffix}#dependencies` },
+                        { id: "codequality", icon: "overview", text: "Code Quality", href: `/application-health.html${suffix}#code-quality` },
+                        { id: "surface", icon: "surface", text: "Attack Surface", href: `/attack-surface.html${suffix}` },
                     ],
                 },
                 {
-                    label: "Findings",
+                    label: "Analysis",
                     links: [
-                        {
-                            id: "findings",
-                            icon: "security",
-                            text: "All Findings",
-                            href: `/findings.html${suffix}`,
-                        },
+                        { id: "findings", icon: "security", text: "All Findings", href: `/findings.html${suffix}` },
                     ],
                 },
             ],
