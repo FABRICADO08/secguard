@@ -82,6 +82,6 @@ def request_is_trusted_scan() -> bool:
     if not header.lower().startswith("bearer "):
         return False
     token = header[7:].strip()
-    if not token or token.startswith("sgk_"):
+    if not token or token.startswith("sgk_") or token.count(".") != 2:
         return False
     return verify_request(token, request.host_url.rstrip("/")) is not None
