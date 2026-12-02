@@ -311,15 +311,58 @@ function applicationRow(repository) {
 function render(data, settings) {
     const scanned = data.repositories.filter(item => item.latest_scan);
 
-    view.innerHTML = `
-        <div id="scanNotice"></div>
+    const awaitingScan = data.repositories.length - scanned.length;
+    const measured = scanned.filter(item => item.latest_scan.objectives
+        && item.latest_scan.objectives.met !== null);
+    const meeting = measured.filter(item => item.latest_scan.objectives.met);
 
-        <section class="card">
-            <div class="card__head"><h2>Add an application</h2></div>
-            <p class="card__subtitle">
-                Paste a GitHub repository URL. SecGuard will add it to your
-                monitoring portfolio after checking your repository access.
-            </p>
+    view.innerHTML = `
+        <div class="applications-page">
+            <header class="applications-heading">
+                <div>
+                    <div class="eyebrow">SECURITY POSTURE MANAGEMENT</div>
+                    <h1>My Applications</h1>
+                    <p>Monitor repository security, quality and scan activity from one place.</p>
+                </div>
+                <div class="applications-heading__actions">
+                    <span class="status-indicator"><i></i> Portfolio overview</span>
+                    <a class="button button--ghost" href="/dashboard.html">View dashboard</a>
+                </div>
+            </header>
+
+            <div class="applications-metrics" aria-label="Portfolio summary">
+                <article class="metric-card">
+                    <span class="metric-card__label">Total applications</span>
+                    <strong class="metric-card__value">${data.repositories.length}</strong>
+                    <span class="metric-card__hint">Repositories in your portfolio</span>
+                </article>
+                <article class="metric-card">
+                    <span class="metric-card__label">Scanned applications</span>
+                    <strong class="metric-card__value">${scanned.length}</strong>
+                    <span class="metric-card__hint">At least one completed scan</span>
+                </article>
+                <article class="metric-card">
+                    <span class="metric-card__label">Awaiting first scan</span>
+                    <strong class="metric-card__value">${awaitingScan}</strong>
+                    <span class="metric-card__hint">No scan results recorded yet</span>
+                </article>
+                <article class="metric-card">
+                    <span class="metric-card__label">Meeting objectives</span>
+                    <strong class="metric-card__value">${meeting.length}<small> / ${measured.length}</small></strong>
+                    <span class="metric-card__hint">Among applications with measured objectives</span>
+                </article>
+            </div>
+
+            <div id="scanNotice" aria-live="polite"></div>
+
+            <section class="card add-application-card">
+                <div class="add-application-card__intro">
+                    <div class="section-icon" aria-hidden="true">+</div>
+                    <div>
+                        <h2>Add an application</h2>
+                        <p>Connect a GitHub repository to start monitoring its security posture.</p>
+                    </div>
+                </div>
             <form id="addRepositoryForm">
                 <div class="field">
                     <label for="repositoryUrl">GitHub repository URL</label>
@@ -339,9 +382,9 @@ function render(data, settings) {
                 </div>
             </form>
             <div id="addRepositoryNotice" aria-live="polite"></div>
-        </section>
+            </section>
 
-        ${objectivesCard(settings, data.repositories)}
+            ${objectivesCard(settings, data.repositories)}
 
         ${teamsCard(data.repositories)}
 
@@ -390,6 +433,7 @@ function render(data, settings) {
             </div>
 
         </section>
+        </div>
     `;
 
     const rows = document.getElementById("applicationRows");
