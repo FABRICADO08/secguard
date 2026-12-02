@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from flask import jsonify, request
 
-from backend.portfolio.applications import latest_repository_scans
 from backend.security import access_control, github_auth
 from backend.storage import portfolio_settings
 from backend.storage.scans import list_applications
@@ -16,13 +15,11 @@ def _is_admin() -> bool:
 
 
 def _application_options() -> list[dict]:
-    latest = latest_repository_scans()
     options = []
     for application in list_applications():
         key = access_control.application_key(application)
         if not key:
             continue
-        latest_record = latest.get(key)
         options.append({
             "key": key,
             "id": application.get("id"),
