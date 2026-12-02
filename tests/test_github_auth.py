@@ -163,7 +163,7 @@ def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
         assert client.get(f"/api/applications/{hidden_id}{path}").status_code == 404
 
     repositories = client.get("/api/repositories").get_json()["repositories"]
-    assert [item["name"] for item in repositories] == ["acme/api", "acme/docs"]
+    assert [item["name"] for item in repositories] == ["acme/api"]
     assert repositories[0]["latest_scan"]["id"] == visible_id
     assert repositories[1]["latest_scan"] is None
 
