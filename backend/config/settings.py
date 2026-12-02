@@ -100,7 +100,7 @@ TRUST_FIRST_FORWARDED_VALUE = _bool_env("SECGUARD_TRUST_FIRST_FORWARDED_VALUE")
 PROXY_DEPTH = _int_env("SECGUARD_PROXY_DEPTH", 0)
 
 # `repo` is needed to see private repositories and to start workflow runs.
-GITHUB_SCOPES = os.environ.get("SECGUARD_GITHUB_SCOPES", "repo read:user")
+GITHUB_SCOPES = os.environ.get("SECGUARD_GITHUB_SCOPES", "repo workflow read:user")
 
 GITHUB_URL = os.environ.get("SECGUARD_GITHUB_URL", "https://github.com").rstrip("/")
 

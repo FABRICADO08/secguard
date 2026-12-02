@@ -12,7 +12,7 @@ from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
 from backend.repository.sbom import cyclonedx, spdx
-from backend.security import github_auth
+from backend.security import github_auth, github_workflow
 from backend.security.auth import SCAN, request_is_authorized, require_scope
 from backend.security.rate_limit import rate_limited
 from backend.storage import application_names
@@ -256,30 +256,6 @@ def _repository_from_url(value):
     )
     return f"{match.group(1)}/{match.group(2)}" if match else None
 
-def _workflow_schedule_status(user, repository):
-    """Inspect the configured workflow so the UI never claims an absent daily schedule."""
-    path = f"/repos/{repository['name']}/contents/.github/workflows/{settings.GITHUB_WORKFLOW}"
-    response = github_auth._api("GET", path, user.token)
-    if response.status_code != 200:
-        return {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
-    try:
-        import base64
-        import re
-        content = base64.b64decode(response.json().get("content") or "").decode("utf-8", "replace")
-    except (ValueError, TypeError):
-        return {"workflow_installed": True, "daily_schedule": False, "manual_dispatch": False}
-    scheduled = bool(
-        re.search(r"(?m)^\s*schedule\s*:", content)
-        and re.search(r"(?m)^\s*cron\s*:", content)
-    )
-    manual = bool(re.search(r"(?m)^\s*workflow_dispatch\s*:", content))
-    return {
-        "workflow_installed": True,
-        "daily_schedule": scheduled,
-        "manual_dispatch": manual,
-    }
-
-
 def _register_repositories_route(app):
     @app.get("/api/repositories")
     def repositories():
@@ -356,17 +332,32 @@ def _register_application_management_routes(app):
             return jsonify({"success": False, "error": "This repository is not accessible to your signed-in GitHub account."}), 404
         if not repository.get("can_trigger"):
             return jsonify({"success": False, "error": "You need write access to register and run scans for this repository."}), 403
+        try:
+            workflow = github_workflow.ensure_workflow(github_auth, user, repository)
+        except github_workflow.WorkflowInstallError as error:
+            if error.status_code in (403, 404):
+                message = (
+                    "GitHub did not allow workflow installation. Reconnect SecGuard "
+                    "and approve the GitHub 'workflow' permission, then try again."
+                )
+                return jsonify({"success": False, "error": message}), 403
+            return jsonify({
+                "success": False,
+                "error": "SecGuard could not install the workflow. Try again later.",
+            }), 502
+        except github_auth.requests.RequestException:
+            return jsonify({
+                "success": False,
+                "error": "Could not reach GitHub while installing the SecGuard workflow. Try again.",
+            }), 502
+
         registered = _managed_repositories(user)
         registered.add(full_name.lower())
         _save_managed_repositories(user, registered)
-        try:
-            schedule = _workflow_schedule_status(user, repository)
-        except github_auth.requests.RequestException:
-            schedule = {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
         return jsonify({
             "success": True,
             "repository": repository["name"],
-            **schedule,
+            **workflow,
             "schedule_time": "06:00 UTC (08:00 South Africa time)",
         }), 201
 

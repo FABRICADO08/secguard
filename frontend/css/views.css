@@ -1153,3 +1153,42 @@ input:focus, select:focus, textarea:focus {
 @media (max-width: 380px) {
     .applications-metrics { grid-template-columns: 1fr; }
 }
+
+
+/* Per-application analysis navigation */
+.system-tabs {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0 0 18px;
+    padding: 6px;
+    overflow-x: auto;
+    border: 1px solid #e3e9f1;
+    border-radius: 11px;
+    background: #fff;
+    scrollbar-width: thin;
+}
+.system-tabs a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 7px;
+    color: #536277;
+    font-size: 11px;
+    font-weight: 650;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background .15s ease, color .15s ease;
+}
+.system-tabs a:hover {
+    color: #174ea6;
+    background: #f1f5fb;
+}
+.system-tabs a:focus-visible {
+    outline: 2px solid #2864c5;
+    outline-offset: 2px;
+}
+#maintainability, #open-source, #dependencies, #code-quality, #security-insights {
+    scroll-margin-top: 24px;
+}

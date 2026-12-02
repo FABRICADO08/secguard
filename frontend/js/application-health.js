@@ -281,6 +281,17 @@ function render(application, access) {
     view.innerHTML = `
         <div id="scanNotice"></div>
 
+        <nav class="system-tabs" aria-label="Application analysis sections">
+            <a href="/application.html?application=${encodeURIComponent(applicationId)}">Overview</a>
+            <a href="/system-security.html?application=${encodeURIComponent(applicationId)}">Security</a>
+            <a href="#open-source">Open Source</a>
+            <a href="#maintainability">Maintainability</a>
+            <a href="#dependencies">Dependencies &amp; Licences</a>
+            <a href="#code-quality">Code Quality</a>
+            <a href="/attack-surface.html?application=${encodeURIComponent(applicationId)}">Attack Surface</a>
+            <a href="/findings.html?application=${encodeURIComponent(applicationId)}">Findings</a>
+        </nav>
+
         <section class="card">
             <div class="card__head">
                 <h2 id="applicationName">${escapeHtml(application.name || systemName(meta.name))}</h2>
@@ -338,11 +349,15 @@ function render(application, access) {
                 `${(quality.findings || []).length} issues`)}
         </div>
 
-        ${maintainabilityCard(report.maintainability)}
+        <div id="maintainability">
+            ${maintainabilityCard(report.maintainability)}
+        </div>
 
-        ${mendixCard(report.mendix)}
+        <div id="architecture">
+            ${mendixCard(report.mendix)}
+        </div>
 
-        <section class="card">
+        <section class="card" id="security-insights">
             <div class="card__head">
                 <h2>Vulnerable dependencies (${vulnerable.length})</h2>
                 <span id="fixPullRequestSlot"></span>
@@ -359,9 +374,9 @@ function render(application, access) {
             )}
         </section>
 
-        <div class="grid-two">
+        <div class="grid-two" id="open-source">
             <section class="card">
-                <h2>Freshness</h2>
+                <h2>Dependency freshness</h2>
                 <div class="metric-list">
                     <div><strong>${freshness.freshness_index ?? "-"}${
                         freshness.freshness_index === null || freshness.freshness_index === undefined ? "" : "%"
@@ -388,7 +403,7 @@ function render(application, access) {
             </section>
         </div>
 
-        <section class="card">
+        <section class="card" id="code-quality">
             <h2>Code quality</h2>
             <div class="metric-list">
                 <div><strong>${Number(metrics.code_lines || 0)}</strong>
@@ -412,8 +427,8 @@ function render(application, access) {
             )}
         </section>
 
-        <section class="card">
-            <h2>Dependencies (${dependencies.length})</h2>
+        <section class="card" id="dependencies">
+            <h2>Open-source components (${dependencies.length})</h2>
             ${table(
                 ["Package", "Version", "Latest", "Behind", "Licence", "Reachability"],
                 dependencies.map(dependencyRow),
