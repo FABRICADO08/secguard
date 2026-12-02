@@ -462,31 +462,42 @@ def test_callback_shows_the_sign_in_page_when_state_cannot_be_read(client, githu
 
 
 
+def test_registration_rejects_non_github_repository_url(client, github):
+    sign_in(client)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://example.com/acme/api"},
+    )
+    assert response.status_code == 400
+
+
 def test_user_can_register_repository_by_url_and_only_registered_apps_are_listed(client, github):
     sign_in(client)
-
-    invalid = client.post("/api/repositories/register", json={"url": "https://example.com/acme/api"})
-    assert invalid.status_code == 400
-
     added = client.post(
         "/api/repositories/register",
         json={"url": "https://github.com/acme/api"},
     )
     assert added.status_code == 201
-    assert added.get_json()["success"] is True
-    assert added.get_json()["workflow_created"] is True
-    assert added.get_json()["workflow_path"] == ".github/workflows/secguard.yml"
-    assert added.get_json()["daily_schedule"] is True
-    assert added.get_json()["manual_dispatch"] is True
+    listed = client.get("/api/repositories").get_json()["repositories"]
+    assert [item["name"] for item in listed] == ["acme/api"]
+    assert client.post("/api/repositories/acme/api/scan").status_code == 202
+
+
+def test_registration_installs_daily_and_manual_workflow(client, github):
+    sign_in(client)
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+    result = added.get_json()
+    assert added.status_code == 201 and result["success"] is True
+    assert result["workflow_created"] is True
+    assert result["workflow_path"] == ".github/workflows/secguard.yml"
+    assert result["daily_schedule"] is True and result["manual_dispatch"] is True
     assert any(
         method == "PUT" and url.endswith("/contents/.github/workflows/secguard.yml")
         for method, url, _ in github
     )
-
-    listed = client.get("/api/repositories").get_json()["repositories"]
-    assert [item["name"] for item in listed] == ["acme/api"]
-
-    assert client.post("/api/repositories/acme/api/scan").status_code == 202
 
 
 def test_user_cannot_register_repository_without_write_access(client, github):
