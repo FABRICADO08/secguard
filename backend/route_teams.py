@@ -7,7 +7,7 @@ from flask import jsonify, request
 from backend.portfolio.applications import application_name, latest_repository_scans
 from backend.portfolio.teams import clean
 from backend.route_objectives import can_edit
-from backend.security import github_auth
+from backend.security import access_control, github_auth
 from backend.storage import teams as team_store
 
 
@@ -16,7 +16,7 @@ def _visible_keys() -> set[str] | None:
     if can_edit() or not github_auth.enabled():
         return None
     user = github_auth.current_user()
-    return github_auth.readable_keys(user) if user else set()
+    return access_control.assigned_applications(user.login) if user else set()
 
 
 def _payload() -> dict:
