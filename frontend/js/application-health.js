@@ -357,7 +357,7 @@ function render(application, access) {
             ${mendixCard(report.mendix)}
         </div>
 
-        <section class="card">
+        <section class="card" id="security-insights">
             <div class="card__head">
                 <h2>Vulnerable dependencies (${vulnerable.length})</h2>
                 <span id="fixPullRequestSlot"></span>
