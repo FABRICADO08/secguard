@@ -130,7 +130,7 @@ def restrict_administrator_pages():
         return None
     user = github_auth.current_user()
     if user is None:
-        return redirect(f"/login.html?next={request.path}")
+        return redirect("/login.html")
     from backend.security import access_control
     if not access_control.is_administrator(user.login):
         return jsonify({"success": False, "error": "This page requires SEC_Administrator."}), 403
