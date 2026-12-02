@@ -8,8 +8,8 @@ ingest = auth_tests.ingest
 
 def test_sec_user_only_sees_explicitly_assigned_applications(client, github, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "ADMINS", frozenset())
-    first = ingest(client, tmp_path / "first", "acme/billing")
-    second = ingest(client, tmp_path / "second", "acme/catalog")
+    first = ingest(client, tmp_path, "acme/billing")
+    second = ingest(client, tmp_path, "acme/catalog")
     sign_in(client)
 
     access_control.save_users([{
