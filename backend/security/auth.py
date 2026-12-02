@@ -61,6 +61,8 @@ def _master_token_authorized() -> bool:
 
 
 def _local_request_authorized() -> bool:
+    if _presented_token().startswith(api_keys.PREFIX):
+        return False
     if settings.API_TOKEN or any(header in request.headers for header in FORWARDING_HEADERS):
         return False
     return (request.remote_addr or "") in LOOPBACK_ADDRESSES
