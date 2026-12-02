@@ -309,6 +309,7 @@ def application_summary(data: dict[str, Any]) -> dict[str, Any]:
         "name": data.get("name"),
         "url": data.get("final_url"),
         "requested_url": data.get("requested_url"),
+        "target_url": data.get("target_url") or data.get("requested_url") or data.get("final_url"),
         "platform": data.get("platform", "Unknown"),
         "status": data.get("status", "unknown"),
         "created_at": data.get("created_at"),
