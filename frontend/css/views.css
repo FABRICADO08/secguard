@@ -1294,3 +1294,22 @@ button:disabled, .button:disabled { cursor: not-allowed; }
 }
 .notice--info a { font-weight: 700; }
 .notice--info #scanProgress { display: block; margin-top: 5px; color: #62758f; }
+
+/* Application portfolio workflow feedback */
+.applications-page .notice { line-height: 1.55; }
+.applications-page .notice strong { display: block; margin-bottom: 3px; }
+.applications-page .notice a { display: inline-block; margin-left: 5px; font-weight: 700; }
+.applications-page .notice--info span { display: block; margin-top: 5px; color: #62758f; }
+.applications-page tr.is-scanning { background: #f2f6fd; }
+.applications-page tr.is-scanning td:first-child { box-shadow: inset 3px 0 0 #2c69bd; }
+.applications-page .add-application-card { border-color: #dce6f3; }
+.applications-page .add-application-card input[type="url"] { min-height: 43px; }
+.applications-page .add-application-card .field label { margin-bottom: 7px; }
+.applications-page .empty { padding: 22px 14px; color: #69778b; text-align: center; }
+@media (max-width: 640px) {
+    .applications-page .applications-heading__actions { flex-wrap: wrap; }
+    .applications-page .applications-heading__actions .button { flex: 1 1 100%; }
+    .applications-page .card__head .toolbar { width: 100%; }
+    .applications-page .card__head .toolbar input,
+    .applications-page .card__head .toolbar select { min-width: 0; width: 100%; }
+}
