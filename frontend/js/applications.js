@@ -471,8 +471,8 @@ function render(data, settings) {
                 capabilities.push("manual scans need the workflow_dispatch trigger");
             }
             notice.innerHTML = result.workflow_installed && result.daily_schedule && result.manual_dispatch
-                ? `<div class="notice notice--success">Application added. ${capabilities.join("; ")}. The bundled SecGuard schedule runs at 06:00 UTC (08:00 South Africa time).</div>`
-                : `<div class="notice notice--warning">Application added, but ${capabilities.join("; ")}. Update .github/workflows/secguard.yml to enable the missing trigger(s).</div>`;
+                ? `<div class="notice notice--success">Application added. ${result.workflow_created ? "SecGuard installed .github/workflows/secguard.yml on the repository's default branch." : "The existing SecGuard workflow was detected and left unchanged."} Daily scans are scheduled for 08:00 South African time and manual dispatch is enabled. Add the SECGUARD_URL repository variable and SECGUARD_API_TOKEN repository secret to publish results to this dashboard.</div>`
+                : `<div class="notice notice--warning">Application added, but ${capabilities.join("; ")}. Review .github/workflows/secguard.yml before relying on scheduled scans.</div>`;
             input.value = "";
             const [freshData, freshSettings] = await Promise.all([
                 getJson("/api/repositories"),
