@@ -208,6 +208,10 @@ async function fillUserSlot() {
         bindSignOut();
     }
 
+    if (me.user && !me.user.can_manage_access) {
+        document.querySelectorAll('.nav__link[href="/index.html"], .nav__link[href="/settings.html"]').forEach(link => link.remove());
+    }
+
     if (me.user && me.user.can_manage_access) {
         const drawer = document.getElementById("navDrawer");
         if (drawer && !drawer.querySelector('[data-admin-navigation]')) {
