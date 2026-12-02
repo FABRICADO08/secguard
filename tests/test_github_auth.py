@@ -154,6 +154,7 @@ def _assert_signed_out_results_are_hidden(client, visible_id):
 
 
 def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     listed = {item["id"] for item in client.get("/api/applications").get_json()["applications"]}
     assert listed == {visible_id}
     assert client.get(f"/api/applications/{visible_id}/quality").status_code == 200
@@ -208,6 +209,7 @@ def test_rename_application(client, github, tmp_path):
     assert client.put("/api/repositories/acme/api/name", json={"name": "Billing"}).status_code == 401
 
     sign_in(client)
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     _assert_repositories_can_be_renamed(client)
     _assert_application_rename_succeeds(client, application_id)
     _assert_renamed_name_is_used_for_new_scans(client, tmp_path)
@@ -216,7 +218,7 @@ def test_rename_application(client, github, tmp_path):
 
 def _assert_repositories_can_be_renamed(client):
     listed = client.get("/api/repositories").get_json()["repositories"]
-    assert [(item["display_name"], item["can_rename"]) for item in listed] == [("api", True), ("docs", False)]
+    assert [(item["display_name"], item["can_rename"]) for item in listed] == [("api", True)]
 
 
 def _assert_application_rename_succeeds(client, application_id):
