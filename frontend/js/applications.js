@@ -470,7 +470,7 @@ function render(data, settings) {
             } else {
                 capabilities.push("manual scans need the workflow_dispatch trigger");
             }
-            const workflowReady = result.workflow_installed && result.daily_schedule && result.manual_dispatch;
+            const workflowReady = result.workflow_installed && result.daily_schedule && result.manual_dispatch && result.oidc_upload && result.main_checkout;
             notice.innerHTML = workflowReady
                 ? `<div class="notice notice--success" role="status">
                     <strong>Application connected.</strong>
