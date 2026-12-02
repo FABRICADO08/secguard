@@ -290,7 +290,7 @@ def _local_repository_items(latest):
     ]
 
 
-def _user_repository_items(user, latest):
+def _registered_repository_items(user, latest):
     registered = _managed_repositories(user)
     items = [
         {
@@ -302,14 +302,23 @@ def _user_repository_items(user, latest):
         }
         for key, repository in user.repositories.items()
         if key in registered
-    ] + _team_granted_items(user, latest)
-    is_admin = access_control.is_administrator(user.login)
-    allowed = set(latest) if is_admin else access_control.assigned_applications(user.login)
+    ]
+    return items + _team_granted_items(user, latest)
+
+
+def _append_missing_repository_items(items, user, latest, allowed):
     known = {str(item.get("name") or "").lower() for item in items}
     for key in sorted(allowed - known):
         application = latest.get(key)
         if application is not None:
             items.append(_scanned_repository_item(key, application, user))
+
+
+def _user_repository_items(user, latest):
+    items = _registered_repository_items(user, latest)
+    is_admin = access_control.is_administrator(user.login)
+    allowed = set(latest) if is_admin else access_control.assigned_applications(user.login)
+    _append_missing_repository_items(items, user, latest, allowed)
     if not is_admin:
         items = [
             item for item in items
