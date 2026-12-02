@@ -20,6 +20,9 @@ def test_sec_user_only_sees_explicitly_assigned_applications(client, github, tmp
     }])
 
     assert access_control.role_for("octo") == access_control.USER
+    assert client.get("/access-control.html").status_code == 403
+    assert client.get("/settings.html").status_code == 403
+    assert client.get("/index.html").status_code == 403
     assert client.get(f"/api/applications/{first}").status_code == 200
     assert client.get(f"/api/applications/{second}").status_code == 404
     visible = client.get("/api/applications").get_json()["applications"]
@@ -33,6 +36,9 @@ def test_sec_administrator_can_access_every_application_and_manage_roles(client,
     sign_in(client)
 
     assert access_control.role_for("octo") == access_control.ADMIN
+    assert client.get("/access-control.html").status_code == 200
+    assert client.get("/settings.html").status_code == 200
+    assert client.get("/index.html").status_code == 200
     assert client.get(f"/api/applications/{first}").status_code == 200
     assert client.get(f"/api/applications/{second}").status_code == 200
     response = client.get("/api/admin/access-control")
