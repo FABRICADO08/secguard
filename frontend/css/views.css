@@ -1313,3 +1313,61 @@ button:disabled, .button:disabled { cursor: not-allowed; }
     .applications-page .card__head .toolbar input,
     .applications-page .card__head .toolbar select { min-width: 0; width: 100%; }
 }
+
+/* ------------------------------------------------------------------------
+   Enterprise access-management workspace
+------------------------------------------------------------------------ */
+.admin-page { display: grid; gap: 20px; width: 100%; min-width: 0; }
+.admin-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; }
+.admin-heading h1 { margin: 5px 0 6px; font-size: clamp(25px, 3vw, 34px); letter-spacing: -.035em; }
+.admin-heading p { margin: 0; color: var(--ink-muted); font-size: 14px; }
+.eyebrow { color: var(--accent); font-size: 10px; font-weight: 800; letter-spacing: .13em; }
+.admin-heading__status { display: inline-flex; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--ink-muted); font-size: 12px; font-weight: 600; }
+.admin-heading__status i { width: 7px; height: 7px; border-radius: 50%; background: var(--resolved); }
+.access-role-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.access-role-card { position: relative; overflow: hidden; padding: 22px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.access-role-card--admin { border-top: 3px solid var(--accent); }
+.access-role-card__code { display: inline-flex; padding: 5px 9px; border-radius: 6px; background: var(--accent-soft); color: var(--accent-dark); font: 700 11px ui-monospace, monospace; }
+.access-role-card h2 { margin: 14px 0 7px; font-size: 18px; }
+.access-role-card p { max-width: 650px; min-height: 42px; margin: 0 0 16px; color: var(--ink-muted); line-height: 1.6; }
+.access-role-card__scope { color: var(--ink-muted); font-size: 11px; font-weight: 700; }
+.access-management { display: grid; gap: 18px; padding: 22px; }
+.access-management .card__head { align-items: flex-start; }
+.access-management .card__head h2 { font-size: 18px; }
+.access-management .card__head p { margin: 5px 0 0; }
+.access-add-user { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, .55fr) auto; gap: 12px; align-items: end; padding: 16px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface-muted); }
+.access-add-user .field { margin: 0; }
+.access-user-list { display: grid; gap: 12px; }
+.access-user-card { display: grid; grid-template-columns: minmax(180px, .8fr) minmax(170px, .5fr) minmax(260px, 1.5fr) auto; gap: 18px; align-items: start; padding: 16px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
+.access-user-card__identity { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.access-user-card__identity strong, .access-user-card__identity small, .access-app-option small { display: block; overflow-wrap: anywhere; }
+.access-user-card__identity small, .access-user-card__apps-head small { margin-top: 4px; color: var(--ink-muted); font-size: 11px; }
+.access-avatar { display: grid; flex: 0 0 38px; width: 38px; height: 38px; place-items: center; border-radius: 10px; background: var(--accent-soft); color: var(--accent-dark); font-weight: 800; }
+.access-user-card__role label { display: block; margin-bottom: 6px; color: var(--ink-muted); font-size: 11px; font-weight: 700; }
+.access-user-card__role select { width: 100%; min-height: 38px; }
+.access-user-card__apps-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.access-app-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-height: 240px; overflow: auto; margin-top: 12px; padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface-muted); }
+.access-app-option { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px; border-radius: 7px; background: var(--surface); cursor: pointer; }
+.access-app-option input { margin-top: 3px; }
+.access-app-option strong { display: block; font-size: 12px; overflow-wrap: anywhere; }
+.access-app-option small { margin-top: 3px; color: var(--ink-muted); font-size: 10px; }
+.access-user-card__actions { display: flex; justify-content: flex-end; }
+.access-footer { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+.button--small { min-height: 30px; padding: 5px 9px; font-size: 11px; }
+.button--danger { color: var(--critical); }
+.user-chip__identity { display: grid; gap: 1px; line-height: 1.2; }
+.user-chip__role { color: var(--ink-muted); font-size: 10px; }
+@media (max-width: 1100px) {
+    .access-user-card { grid-template-columns: minmax(160px, .8fr) minmax(150px, .6fr); }
+    .access-user-card__apps { grid-column: 1 / -1; }
+    .access-user-card__actions { grid-column: 2; grid-row: 1; }
+}
+@media (max-width: 680px) {
+    .access-role-grid { grid-template-columns: 1fr; }
+    .access-add-user { grid-template-columns: 1fr; }
+    .access-user-card { grid-template-columns: 1fr; gap: 12px; }
+    .access-user-card__apps, .access-user-card__actions { grid-column: auto; grid-row: auto; }
+    .access-app-picker { grid-template-columns: 1fr; }
+    .access-footer { align-items: stretch; flex-direction: column; }
+    .access-footer .button { width: 100%; }
+}
