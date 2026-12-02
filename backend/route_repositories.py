@@ -256,30 +256,6 @@ def _repository_from_url(value):
     )
     return f"{match.group(1)}/{match.group(2)}" if match else None
 
-def _workflow_schedule_status(user, repository):
-    """Inspect the configured workflow so the UI never claims an absent daily schedule."""
-    path = f"/repos/{repository['name']}/contents/.github/workflows/{settings.GITHUB_WORKFLOW}"
-    response = github_auth._api("GET", path, user.token)
-    if response.status_code != 200:
-        return {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
-    try:
-        import base64
-        import re
-        content = base64.b64decode(response.json().get("content") or "").decode("utf-8", "replace")
-    except (ValueError, TypeError):
-        return {"workflow_installed": True, "daily_schedule": False, "manual_dispatch": False}
-    scheduled = bool(
-        re.search(r"(?m)^\s*schedule\s*:", content)
-        and re.search(r"(?m)^\s*cron\s*:", content)
-    )
-    manual = bool(re.search(r"(?m)^\s*workflow_dispatch\s*:", content))
-    return {
-        "workflow_installed": True,
-        "daily_schedule": scheduled,
-        "manual_dispatch": manual,
-    }
-
-
 def _register_repositories_route(app):
     @app.get("/api/repositories")
     def repositories():
@@ -359,9 +335,16 @@ def _register_application_management_routes(app):
         try:
             workflow = github_workflow.ensure_workflow(github_auth, user, repository)
         except github_workflow.WorkflowInstallError as error:
-            return jsonify({"success": False, "error": str(error)}), (
-                403 if error.status_code in (403, 404) else 502
-            )
+            if error.status_code in (403, 404):
+                message = (
+                    "GitHub did not allow workflow installation. Reconnect SecGuard "
+                    "and approve the GitHub 'workflow' permission, then try again."
+                )
+                return jsonify({"success": False, "error": message}), 403
+            return jsonify({
+                "success": False,
+                "error": "SecGuard could not install the workflow. Try again later.",
+            }), 502
         except github_auth.requests.RequestException:
             return jsonify({
                 "success": False,
