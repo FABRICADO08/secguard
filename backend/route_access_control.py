@@ -41,6 +41,7 @@ def _users() -> list[dict]:
             "login": login,
             "role": value.get("role", access_control.USER),
             "applications": value.get("applications", []),
+            "team_applications": sorted(access_control.team_applications(login)),
             "protected": login in access_control.settings.ADMINS,
         }
         for login, value in sorted(entries.items())
