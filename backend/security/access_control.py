@@ -127,6 +127,8 @@ def save_users(users: list[dict[str, Any]]) -> None:
         applications = item.get("applications", [])
         if not _LOGIN.fullmatch(login):
             raise ValueError("Enter a valid GitHub username for every user.")
+        if login in clean_users:
+            raise ValueError(f"GitHub user {login} appears more than once.")
         if role not in ROLES:
             raise ValueError(f"Role for {login} must be {ADMIN} or {USER}.")
         if not isinstance(applications, list) or len(applications) > 500:
@@ -137,4 +139,9 @@ def save_users(users: list[dict[str, Any]]) -> None:
         if login in settings.ADMINS and role != ADMIN:
             raise ValueError(f"{login} is configured as an administrator and cannot be demoted here.")
         clean_users[login] = {"role": role, "applications": keys}
+    administrators = set(settings.ADMINS) | {
+        login for login, entry in clean_users.items() if entry["role"] == ADMIN
+    }
+    if not administrators:
+        raise ValueError("At least one SEC_Administrator must remain configured.")
     portfolio_settings.save(DOCUMENT, {"users": clean_users})
