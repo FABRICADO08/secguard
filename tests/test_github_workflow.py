@@ -3,13 +3,19 @@
 from backend.security.github_workflow import WORKFLOW_TEMPLATE
 
 
-def _assert_workflow_has_safe_triggers_and_permissions():
+def _assert_scheduled_and_manual_triggers():
     assert 'cron: "0 6 * * *"' in WORKFLOW_TEMPLATE
     assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
+
+
+def _assert_oidc_upload_and_main_checkout():
     assert "id-token: write" in WORKFLOW_TEMPLATE
     assert "server-url:" in WORKFLOW_TEMPLATE
     assert "FABRICADO08/secguard@main" in WORKFLOW_TEMPLATE
     assert "ref: main" in WORKFLOW_TEMPLATE
+
+
+def _assert_pull_request_and_push_scans_are_disabled():
     assert "GITHUB_SHA=" not in WORKFLOW_TEMPLATE
     assert "GITHUB_REF=" not in WORKFLOW_TEMPLATE
     assert "pull_request:" not in WORKFLOW_TEMPLATE
@@ -27,7 +33,9 @@ def _assert_workflow_status_reports_all_required_capabilities():
 
 
 def test_installed_workflow_scans_main_on_schedule_and_manual_dispatch_only():
-    _assert_workflow_has_safe_triggers_and_permissions()
+    _assert_scheduled_and_manual_triggers()
+    _assert_oidc_upload_and_main_checkout()
+    _assert_pull_request_and_push_scans_are_disabled()
     _assert_workflow_status_reports_all_required_capabilities()
 
 
