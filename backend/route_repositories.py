@@ -496,10 +496,8 @@ def _register_scan_route(app):
         )
         if error:
             return error
-        if f"{owner}/{name}".lower() not in _managed_repositories(user):
-            return jsonify(
-                {"success": False, "error": "Add this repository to My Applications before starting a scan."}
-            ), 404
+        if not access_control.can_access_key(user.login, f"{owner}/{name}"):
+            return jsonify({"success": False, "error": "Application not found."}), 404
         try:
             response = github_auth.dispatch_workflow(user, repository)
         except github_auth.requests.RequestException:
@@ -525,6 +523,8 @@ def _register_rename_route(app):
             if error:
                 return error
             full_name = repository["name"]
+            if not access_control.can_access_key(user.login, full_name):
+                return jsonify({"success": False, "error": "Application not found."}), 404
         elif not request_is_authorized():
             return jsonify(
                 {
