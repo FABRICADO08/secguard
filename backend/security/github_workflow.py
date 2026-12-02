@@ -57,10 +57,10 @@ class WorkflowInstallError(Exception):
 
 def _status(content: str) -> dict:
     scheduled = bool(
-        re.search(r"(?m)^\\s*schedule\\s*:", content)
-        and re.search(r"(?m)^\\s*cron\\s*:", content)
+        re.search(r"(?m)^\s*schedule\s*:", content)
+        and re.search(r"(?m)^\s*cron\s*:", content)
     )
-    manual = bool(re.search(r"(?m)^\\s*workflow_dispatch\\s*:", content))
+    manual = bool(re.search(r"(?m)^\s*workflow_dispatch\s*:", content))
     return {
         "workflow_installed": True,
         "daily_schedule": scheduled,
