@@ -429,7 +429,7 @@ def test_signed_out_api_callers_see_no_applications(client, github, tmp_path):
 
     sign_in(client)
     from backend.security import access_control
-    access_control.grant_application("octo", "url-scan")
+    access_control.grant_application("octo", "https://shop.test")
 
     assert [item["id"] for item in client.get("/api/applications").get_json()["applications"]] == ["url-scan"]
 
