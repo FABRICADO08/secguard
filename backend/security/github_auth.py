@@ -30,6 +30,7 @@ from flask import (
 )
 
 from backend.config import settings
+from backend.security import access_control
 from backend.portfolio.teams import granted
 from backend.storage import sessions as session_store
 from backend.storage import teams as team_store
@@ -185,33 +186,20 @@ def readable_keys(user: GitHubUser) -> set[str]:
     return set(user.repositories) | granted(user.login, team_store.load())
 
 
-def _user_can_view(user: GitHubUser | None, application: dict[str, Any], keys: set[str] | None = None) -> bool:
-    if user is None:
-        return False
-    if application.get("platform") != "Repository":
-        return True
-    return repository_name(application).lower() in (readable_keys(user) if keys is None else keys)
-
-
 def can_view(application: dict[str, Any]) -> bool:
-    """
-    Check whether the current user may access a stored application.
-
-    With GitHub sign-in enabled nothing is visible without a session, and
-    GitHub-connected applications also need read access to their repository.
-    """
-    return not enabled() or _user_can_view(current_user(), application)
+    """Enforce application membership for every application-scoped request."""
+    if not enabled():
+        return True
+    user = current_user()
+    return bool(user and access_control.can_access(user.login, application))
 
 
 def visible(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Filter application summaries to records visible to the current user."""
+    """Filter portfolio records to the current user's explicit assignments."""
     if not enabled():
         return applications
-
     user = current_user()
-    keys = readable_keys(user) if user else set()
-
-    return [application for application in applications if _user_can_view(user, application, keys)]
+    return access_control.visible_applications(user.login if user else None, applications)
 
 
 def _callback_url() -> str:
