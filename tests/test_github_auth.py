@@ -165,7 +165,7 @@ def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
     repositories = client.get("/api/repositories").get_json()["repositories"]
     assert [item["name"] for item in repositories] == ["acme/api"]
     assert repositories[0]["latest_scan"]["id"] == visible_id
-    assert repositories[1]["latest_scan"] is None
+    assert len(repositories) == 1
 
 
 def test_manual_scan_dispatches_the_workflow(client, github):
