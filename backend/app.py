@@ -122,6 +122,22 @@ def add_security_headers(response):
 
 
 @app.before_request
+def restrict_administrator_pages():
+    """Keep global scan, settings and access administration out of SEC_User reach."""
+    if not github_auth.enabled() or request.path not in {
+        "/index.html", "/settings.html", "/access-control.html"
+    }:
+        return None
+    user = github_auth.current_user()
+    if user is None:
+        return redirect(f"/login.html?next={request.path}")
+    from backend.security import access_control
+    if not access_control.is_administrator(user.login):
+        return jsonify({"success": False, "error": "This page requires SEC_Administrator."}), 403
+    return None
+
+
+@app.before_request
 def hide_inaccessible_applications():
     """Treat a repository the signed-in user cannot read as nonexistent."""
     application_id = (request.view_args or {}).get("application_id")
