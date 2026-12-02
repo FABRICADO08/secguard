@@ -447,6 +447,12 @@ function render(data, settings) {
         const input = document.getElementById("repositoryUrl");
         const button = document.getElementById("addRepositoryButton");
         const notice = document.getElementById("addRepositoryNotice");
+        const submittedRepository = input.value.trim()
+            .replace(/^https:\/\/(?:www\.)?github\.com\//i, "")
+            .replace(/\.git\/?$/i, "").replace(/\/$/, "").toLowerCase();
+        const previousScanTime = data.repositories.find(
+            item => item.name.toLowerCase() === submittedRepository
+        )?.latest_scan?.updated_at || "";
         button.disabled = true;
         notice.innerHTML = "";
         try {
@@ -480,6 +486,7 @@ function render(data, settings) {
                         ? " Your first scan has been queued now."
                         : " The application is registered, but the first scan could not be queued. Use Run scan or inspect the workflow."}
                     <a href="${escapeHtml(result.scan_actions_url || "")}" target="_blank" rel="noopener">View scan workflow</a>
+                    ${result.first_scan_started ? '<span id="firstScanProgress">Waiting for the first report…</span>' : ""}
                 </div>`
                 : `<div class="notice notice--warning" role="status">
                     <strong>Application connected with setup warnings.</strong>
@@ -493,6 +500,27 @@ function render(data, settings) {
             render(freshData, freshSettings);
             const refreshedNotice = document.getElementById("addRepositoryNotice");
             if (refreshedNotice) refreshedNotice.innerHTML = notice.innerHTML;
+            if (result.first_scan_started) {
+                for (let attempt = 0; attempt < 40; attempt += 1) {
+                    await new Promise(resolve => window.setTimeout(resolve, 15000));
+                    try {
+                        const latest = await getJson("/api/repositories");
+                        const current = latest.repositories.find(
+                            item => item.name.toLowerCase() === result.repository.toLowerCase()
+                        )?.latest_scan;
+                        if (current?.updated_at && current.updated_at !== previousScanTime) {
+                            window.location.reload();
+                            return;
+                        }
+                    } catch {
+                        // Keep monitoring while GitHub Actions publishes the first report.
+                    }
+                    const progress = document.getElementById("firstScanProgress");
+                    if (progress) progress.textContent = `First scan is still running… (${attempt + 1}/40)`;
+                }
+                const progress = document.getElementById("firstScanProgress");
+                if (progress) progress.textContent = "The first report has not arrived yet. Check the workflow run for details.";
+            }
         } catch (error) {
             notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
             button.disabled = false;
