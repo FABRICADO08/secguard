@@ -88,7 +88,7 @@ def application_key(application: dict[str, Any]) -> str:
             repository = nested or repository.get("name")
     if repository:
         return str(repository).strip().lower()
-    target = str(application.get("target_url") or "").strip().rstrip("/")
+    target = str(application.get("target_url") or application.get("requested_url") or application.get("final_url") or application.get("url") or "").strip().rstrip("/")
     if target:
         return target.lower()
     return str(application.get("id") or "").strip().lower()
