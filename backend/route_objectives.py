@@ -6,7 +6,7 @@ from flask import jsonify, request
 
 from backend.config import settings
 from backend.portfolio.objectives import CATALOGUE, clean
-from backend.security import github_auth
+from backend.security import access_control, github_auth
 from backend.security.auth import request_is_authorized
 from backend.storage import objectives as objective_store
 
@@ -16,7 +16,7 @@ def can_edit() -> bool:
     if request_is_authorized():
         return True
     user = github_auth.current_user() if github_auth.enabled() else None
-    return user is not None and user.login.lower() in settings.ADMINS
+    return user is not None and access_control.is_administrator(user.login)
 
 
 def _signed_out():
