@@ -40,42 +40,42 @@ def presented_key() -> dict[str, Any] | None:
     return g.api_key
 
 
-def request_is_authorized(scope: str = ADMIN) -> bool:
-    """
-    Scanning and deletion are privileged: they drive outbound traffic and
-    destroy stored results.
+def _github_administrator_authorized(scope: str) -> bool:
+    if scope != ADMIN or not github_auth.enabled():
+        return False
+    user = github_auth.current_user()
+    return bool(user and access_control.is_administrator(user.login))
 
-    With `SECGUARD_API_TOKEN` set a matching token is required. Without one
-    the endpoints stay open to the local UI but refuse remote callers, so an
-    unconfigured deployment cannot be driven from the network.
 
-    A loopback peer only proves locality for a direct connection: behind a
-    reverse proxy every forwarded request looks local, so a proxied request
-    is refused and the deployment has to configure a token.
-    """
+def _api_key_authorized(scope: str) -> bool:
+    if not _presented_token().startswith(api_keys.PREFIX):
+        return False
+    key = presented_key()
+    return bool(key and (scope in key["scopes"] or ADMIN in key["scopes"]))
 
-    if scope == SCAN and github_oidc.request_is_trusted_scan():
-        return True
 
-    user = github_auth.current_user() if github_auth.enabled() else None
-    if scope == ADMIN and user is not None and access_control.is_administrator(user.login):
-        return True
+def _master_token_authorized() -> bool:
+    if not settings.API_TOKEN:
+        return False
+    return hmac.compare_digest(_presented_token(), settings.API_TOKEN)
 
-    if _presented_token().startswith(api_keys.PREFIX):
-        key = presented_key()
-        return key is not None and (scope in key["scopes"] or ADMIN in key["scopes"])
 
-    if settings.API_TOKEN:
-
-        return hmac.compare_digest(
-            _presented_token(),
-            settings.API_TOKEN,
-        )
-
+def _local_request_authorized() -> bool:
     if any(header in request.headers for header in FORWARDING_HEADERS):
         return False
-
     return (request.remote_addr or "") in LOOPBACK_ADDRESSES
+
+
+def request_is_authorized(scope: str = ADMIN) -> bool:
+    """Check trusted scan, administrator, API-key, master-token or loopback access."""
+    if scope == SCAN and github_oidc.request_is_trusted_scan():
+        return True
+    return (
+        _github_administrator_authorized(scope)
+        or _api_key_authorized(scope)
+        or _master_token_authorized()
+        or _local_request_authorized()
+    )
 
 
 def require_scope(scope: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
