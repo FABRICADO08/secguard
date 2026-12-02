@@ -53,6 +53,7 @@ def test_team_membership_grants_read_only_access(client, github, tmp_path, monke
     auth_tests.ingest(client, tmp_path, "acme/api")
     monkeypatch.setattr(settings, "API_TOKEN", "token")
     auth_tests.sign_in(client)
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     assert client.get(f"/api/applications/{billing}").status_code == 404
     client.put("/api/teams", json=TEAMS, headers={"X-API-Key": "token"})
     assert client.get(f"/api/applications/{billing}").status_code == 200
