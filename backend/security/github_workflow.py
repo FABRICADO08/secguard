@@ -36,11 +36,6 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Record the scanned main-branch revision
-        shell: bash
-        run: |
-          echo "GITHUB_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          echo "GITHUB_REF=refs/heads/main" >> "$GITHUB_ENV"
       - uses: FABRICADO08/secguard@main
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
