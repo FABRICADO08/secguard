@@ -276,7 +276,7 @@ def _workflow_schedule_status(user, repository):
         content = base64.b64decode(response.json().get("content") or "").decode("utf-8", "replace")
     except (ValueError, TypeError):
         return {"workflow_installed": True, "daily_schedule": False}
-    scheduled = bool(re.search(r"(?m)^\\s*schedule\\s*:", content) and re.search(r"(?m)^\\s*cron\\s*:", content))
+    scheduled = bool(re.search(r"(?m)^\s*schedule\s*:", content) and re.search(r"(?m)^\s*cron\s*:", content))
     return {"workflow_installed": True, "daily_schedule": scheduled}
 
 
