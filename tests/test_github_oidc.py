@@ -1,6 +1,6 @@
 from backend.security import github_oidc
 
-JWT = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJyZXBvOmFjbWUvcmVwbzp... .signature"
+JWT = "abc.def.ghi"
 
 
 class _Key:
