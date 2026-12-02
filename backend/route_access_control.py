@@ -89,5 +89,5 @@ def register_routes(app):
         try:
             access_control.save_users(entries)
         except ValueError as error:
-            return jsonify({"success": False, "error": str(error)}), 400
+            return jsonify({"success": False, "error": "Invalid access configuration. Check usernames, roles, and application assignments."}), 400
         return jsonify({"success": True, "users": _users()})
