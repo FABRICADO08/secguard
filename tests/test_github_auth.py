@@ -428,6 +428,8 @@ def test_signed_out_api_callers_see_no_applications(client, github, tmp_path):
     assert client.get("/api/applications/url-scan/findings").status_code == 404
 
     sign_in(client)
+    from backend.security import access_control
+    access_control.grant_application("octo", "url-scan")
 
     assert [item["id"] for item in client.get("/api/applications").get_json()["applications"]] == ["url-scan"]
 
