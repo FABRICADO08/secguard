@@ -801,7 +801,10 @@ function userChipMarkup(me) {
             ${me.user.avatar_url
                 ? `<img src="${escapeHtml(me.user.avatar_url)}" alt="">`
                 : ""}
-            <span title="${escapeHtml(me.user.name || me.user.login)}">${escapeHtml(me.user.login)}</span>
+            <span class="user-chip__identity">
+                <span title="${escapeHtml(me.user.name || me.user.login)}">${escapeHtml(me.user.login)}</span>
+                <small class="user-chip__role">${escapeHtml(me.user.role || "SEC_User")}</small>
+            </span>
             <button class="button button--ghost" id="signOut" type="button">
                 Sign out
             </button>
