@@ -49,3 +49,23 @@ def test_oidc_rejects_non_main_or_untrusted_trigger(monkeypatch):
     ):
         monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, value=claims, **kwargs: value)
         assert github_oidc.verify_request("signed-token", "https://secguard.example") is None
+
+
+def test_scan_authorization_accepts_a_verified_github_oidc_identity(monkeypatch):
+    from flask import Flask
+    from backend.security import auth
+
+    monkeypatch.setattr(
+        github_oidc,
+        "verify_request",
+        lambda token, audience: {"repository": "Acme/Portal"}
+        if token == "signed-token" and audience == "https://secguard.example"
+        else None,
+    )
+    app = Flask(__name__)
+    with app.test_request_context(
+        "/api/repository/scans",
+        base_url="https://secguard.example",
+        headers={"Authorization": "Bearer signed-token"},
+    ):
+        assert auth.request_is_authorized(auth.SCAN)
