@@ -414,6 +414,10 @@ def _register_scan_route(app):
         )
         if error:
             return error
+        if f"{owner}/{name}".lower() not in _managed_repositories(user):
+            return jsonify(
+                {"success": False, "error": "Add this repository to My Applications before starting a scan."}
+            ), 404
         try:
             response = github_auth.dispatch_workflow(user, repository)
         except github_auth.requests.RequestException:
