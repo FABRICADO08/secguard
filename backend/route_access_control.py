@@ -47,6 +47,20 @@ def _users() -> list[dict]:
     ]
 
 
+def _access_payload_problem(entries, known: set[str]) -> str:
+    if not isinstance(entries, list) or len(entries) > 500:
+        return "Submit a valid list of up to 500 users."
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return "Each user entry must be an object."
+        assigned = entry.get("applications", [])
+        if not isinstance(assigned, list):
+            return "Application assignments must be a list."
+        if any(str(key).strip().lower() not in known for key in assigned):
+            return f"One or more application assignments for {entry.get('login', 'user')} do not exist."
+    return ""
+
+
 def register_routes(app):
     @app.get("/api/admin/access-control")
     def get_access_control():
@@ -68,15 +82,9 @@ def register_routes(app):
             return jsonify({"success": False, "error": "Only SEC_Administrator can manage users and roles."}), 403
         payload = request.get_json(silent=True) or {}
         entries = payload.get("users")
-        if not isinstance(entries, list) or len(entries) > 500:
-            return jsonify({"success": False, "error": "Submit a valid list of up to 500 users."}), 400
-        known = {item["key"] for item in _application_options()}
-        for entry in entries:
-            if not isinstance(entry, dict):
-                return jsonify({"success": False, "error": "Each user entry must be an object."}), 400
-            assigned = entry.get("applications", [])
-            if not isinstance(assigned, list) or any(str(key).strip().lower() not in known for key in assigned):
-                return jsonify({"success": False, "error": f"One or more application assignments for {entry.get('login', 'user')} do not exist."}), 400
+        problem = _access_payload_problem(entries, {item["key"] for item in _application_options()})
+        if problem:
+            return jsonify({"success": False, "error": problem}), 400
         try:
             access_control.save_users(entries)
         except ValueError as error:
