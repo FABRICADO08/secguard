@@ -59,10 +59,18 @@ def _status(content: str) -> dict:
         and re.search(r"(?m)^\s*(?:-\s*)?cron\s*:", content)
     )
     manual = bool(re.search(r"(?m)^\s*workflow_dispatch\s*:", content))
+    oidc_upload = bool(
+        re.search(r"(?m)^\s*id-token\s*:\s*write\s*$", content)
+        and "FABRICADO08/secguard@" in content
+        and "server-url:" in content
+    )
+    main_checkout = bool(re.search(r"(?m)^\s*ref:\s*main\s*$", content))
     return {
         "workflow_installed": True,
         "daily_schedule": scheduled,
         "manual_dispatch": manual,
+        "oidc_upload": oidc_upload,
+        "main_checkout": main_checkout,
     }
 
 
