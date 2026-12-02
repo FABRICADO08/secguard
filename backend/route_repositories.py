@@ -259,7 +259,7 @@ def _repository_from_url(value):
     owner, name = segments
     if name.endswith(".git"):
         name = name[:-4]
-    if not owner or not name or any(ch in owner + name for ch in (".", ":", "\\\\")):
+    if not owner or not name or owner in {".", ".."} or name in {".", ".."} or any(ch in owner + name for ch in (":", "\\")):
         return None
     return f"{owner}/{name}"
 
