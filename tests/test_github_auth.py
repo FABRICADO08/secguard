@@ -496,3 +496,32 @@ def test_user_cannot_register_repository_without_write_access(client, github):
         json={"url": "https://github.com/acme/docs"},
     )
     assert response.status_code == 403
+
+
+
+def test_existing_workflow_is_preserved_when_registering_repository(client, github, monkeypatch):
+    import base64
+
+    sign_in(client)
+    existing = "name: Existing workflow\\non:\\n  workflow_dispatch:\\n"
+    calls = []
+
+    def existing_workflow(method, path, token, **kwargs):
+        calls.append((method, path, kwargs))
+        return FakeResponse(
+            200,
+            {"content": base64.b64encode(existing.encode()).decode()},
+        )
+
+    monkeypatch.setattr(github_auth, "_api", existing_workflow)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+
+    assert response.status_code == 201
+    assert response.get_json()["workflow_created"] is False
+    assert response.get_json()["workflow_installed"] is True
+    assert response.get_json()["daily_schedule"] is False
+    assert response.get_json()["manual_dispatch"] is True
+    assert len(calls) == 1 and calls[0][0] == "GET"
