@@ -57,6 +57,7 @@ def github(monkeypatch):
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(scans, "APPLICATIONS_DIR", tmp_path / "applications")
+    monkeypatch.setattr(session_store, "SESSIONS_DIR", tmp_path / "sessions")
     app_module.app.config.update(TESTING=True)
     return app_module.app.test_client()
 
@@ -449,3 +450,33 @@ def test_callback_shows_the_sign_in_page_when_state_cannot_be_read(client, githu
 
     assert response.status_code == 503
     assert b"login" in response.data.lower()
+
+
+
+def test_user_can_register_repository_by_url_and_only_registered_apps_are_listed(client, github):
+    sign_in(client)
+
+    invalid = client.post("/api/repositories/register", json={"url": "https://example.com/acme/api"})
+    assert invalid.status_code == 400
+
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+    assert added.status_code == 201
+    assert added.get_json()["success"] is True
+    assert added.get_json()["daily_schedule"] is False
+
+    listed = client.get("/api/repositories").get_json()["repositories"]
+    assert [item["name"] for item in listed] == ["acme/api"]
+
+    assert client.post("/api/repositories/acme/api/scan").status_code == 202
+
+
+def test_user_cannot_register_repository_without_write_access(client, github):
+    sign_in(client)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/docs"},
+    )
+    assert response.status_code == 403
