@@ -12,7 +12,7 @@ from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
 from backend.repository.sbom import cyclonedx, spdx
-from backend.security import github_auth
+from backend.security import github_auth, github_workflow
 from backend.security.auth import SCAN, request_is_authorized, require_scope
 from backend.security.rate_limit import rate_limited
 from backend.storage import application_names
@@ -356,17 +356,25 @@ def _register_application_management_routes(app):
             return jsonify({"success": False, "error": "This repository is not accessible to your signed-in GitHub account."}), 404
         if not repository.get("can_trigger"):
             return jsonify({"success": False, "error": "You need write access to register and run scans for this repository."}), 403
+        try:
+            workflow = github_workflow.ensure_workflow(github_auth, user, repository)
+        except github_workflow.WorkflowInstallError as error:
+            return jsonify({"success": False, "error": str(error)}), (
+                403 if error.status_code in (403, 404) else 502
+            )
+        except github_auth.requests.RequestException:
+            return jsonify({
+                "success": False,
+                "error": "Could not reach GitHub while installing the SecGuard workflow. Try again.",
+            }), 502
+
         registered = _managed_repositories(user)
         registered.add(full_name.lower())
         _save_managed_repositories(user, registered)
-        try:
-            schedule = _workflow_schedule_status(user, repository)
-        except github_auth.requests.RequestException:
-            schedule = {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
         return jsonify({
             "success": True,
             "repository": repository["name"],
-            **schedule,
+            **workflow,
             "schedule_time": "06:00 UTC (08:00 South Africa time)",
         }), 201
 
