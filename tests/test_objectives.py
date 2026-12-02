@@ -136,7 +136,7 @@ def test_only_administrators_change_objectives(client, monkeypatch):
 
 def test_github_admins_change_objectives_and_others_cannot(client, github, monkeypatch):
     monkeypatch.setattr(settings, "API_TOKEN", "token")
-    assert client.get("/api/objectives").status_code == 401
+    assert client.get("/api/objectives").status_code == 403
     assert client.get("/api/objectives", headers={"X-API-Key": "token"}).get_json()["can_edit"] is True
     auth_tests.sign_in(client)
     assert client.put("/api/objectives", json={"max_critical": 1}).status_code == 403
