@@ -261,15 +261,23 @@ def _workflow_schedule_status(user, repository):
     path = f"/repos/{repository['name']}/contents/.github/workflows/{settings.GITHUB_WORKFLOW}"
     response = github_auth._api("GET", path, user.token)
     if response.status_code != 200:
-        return {"workflow_installed": False, "daily_schedule": False}
+        return {"workflow_installed": False, "daily_schedule": False, "manual_dispatch": False}
     try:
         import base64
         import re
         content = base64.b64decode(response.json().get("content") or "").decode("utf-8", "replace")
     except (ValueError, TypeError):
-        return {"workflow_installed": True, "daily_schedule": False}
-    scheduled = bool(re.search(r"(?m)^\s*schedule\s*:", content) and re.search(r"(?m)^\s*cron\s*:", content))
-    return {"workflow_installed": True, "daily_schedule": scheduled}
+        return {"workflow_installed": True, "daily_schedule": False, "manual_dispatch": False}
+    scheduled = bool(
+        re.search(r"(?m)^\s*schedule\s*:", content)
+        and re.search(r"(?m)^\s*cron\s*:", content)
+    )
+    manual = bool(re.search(r"(?m)^\s*workflow_dispatch\s*:", content))
+    return {
+        "workflow_installed": True,
+        "daily_schedule": scheduled,
+        "manual_dispatch": manual,
+    }
 
 
 def _register_repositories_route(app):
