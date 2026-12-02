@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from flask import jsonify, request
 
-from backend.config import settings
 from backend.portfolio.objectives import CATALOGUE, clean
 from backend.security import access_control, github_auth
 from backend.security.auth import request_is_authorized
