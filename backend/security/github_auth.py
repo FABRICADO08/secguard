@@ -421,7 +421,14 @@ def me():
             "github_enabled": enabled(),
             "authenticated": user is not None,
             "user": (
-                {"login": user.login, "name": user.name, "avatar_url": user.avatar_url, "repositories": len(user.repositories)}
+                {
+                    "login": user.login,
+                    "name": user.name,
+                    "avatar_url": user.avatar_url,
+                    "repositories": len(user.repositories),
+                    "role": access_control.role_for(user.login),
+                    "can_manage_access": access_control.is_administrator(user.login),
+                }
                 if user
                 else None
             ),
