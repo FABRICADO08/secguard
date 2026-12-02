@@ -143,7 +143,7 @@ function bind() {
                 ? [...new Set([...user.applications, key])]
                 : user.applications.filter(item => item !== key);
             const hint = document.querySelector(`[data-user-index="${input.dataset.index}"] .access-user-card__apps-head small`);
-            if (hint) hint.textContent = `${user.applications.length} assigned application(s)`;
+            if (hint) hint.textContent = `${user.applications.length + (user.team_applications || []).length} assigned application(s)`;
         });
     });
     document.querySelectorAll("[data-toggle-apps]").forEach(button => {
