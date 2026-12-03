@@ -73,11 +73,19 @@ def _configure_database(monkeypatch, url: str) -> None:
     monkeypatch.setattr(db, "_connector", lambda: pg8000.connect(**db._connection_kwargs(url)))
 
 
-def _seed_source_database() -> None:
+def _seed_source_database() -> str:
     scans.save_application(_application("old-scan", "2025-01-01T00:00:00+00:00"))
     scans.save_application(_application("latest-scan", "2026-12-02T00:00:00+00:00"))
     findings.save_findings("latest-scan", [{"id": "finding-restore-1", "severity": "high"}])
-    teams.save([{"id": "platform", "name": "Platform", "applications": ["latest-scan"]}])
+    deleted_id = f"privacy-after-backup-{uuid.uuid4().hex[:8]}"
+    deleted_application = _application(deleted_id, "2026-12-02T00:00:00+00:00")
+    deleted_application["repository"] = {"repository": {"name": f"example/{deleted_id}"}}
+    scans.save_application(deleted_application)
+    findings.save_findings(deleted_id, [{"id": "finding-delete-after-backup", "severity": "medium"}])
+    application_names.set_name(f"example/{deleted_id}", "Delete after backup")
+    triage.update_record(system_key(deleted_application), "finding-delete-after-backup",
+                         lambda previous: ({"status": "accepted_risk"}, ""))
+    teams.save([{"id": "platform", "name": "Platform", "applications": ["latest-scan", f"example/{deleted_id}"]}])
     objectives.save({"min_health": 90})
     audit.record({
         "at": 1796256000.0,
@@ -85,8 +93,9 @@ def _seed_source_database() -> None:
         "method": "POST",
         "path": "/api/restore-drill",
         "status": 200,
-        "address": "127.0.0.1",
+        "address": "",
     })
+    return deleted_id
 
 
 def _prepare_data_directory(root: Path) -> Path:
@@ -120,8 +129,8 @@ def _assert_restore_evidence(output_dir: Path) -> None:
     evidence = json.loads((output_dir / "result.json").read_text(encoding="utf-8"))
     assert evidence["status"] == "passed"
     assert evidence["schema_version"] == db.SCHEMA_VERSION
-    assert evidence["applications"] == 2
-    assert evidence["findings"] == 1
+    assert evidence["applications"] == 3
+    assert evidence["findings"] == 2
     assert evidence["audit_entries"] == 1
     assert evidence["restored_data_files"] == 2
     assert evidence["elapsed_seconds"] >= 0
@@ -169,7 +178,7 @@ def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch
     output_dir.mkdir(parents=True, exist_ok=True)
     try:
         _configure_database(monkeypatch, source_url)
-        _seed_source_database()
+        deleted_application_id = _seed_source_database()
         data_dir = _prepare_data_directory(tmp_path)
         _run_restore_script(source_url, target_url, data_dir, output_dir)
         _assert_restore_evidence(output_dir)
