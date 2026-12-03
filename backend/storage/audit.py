@@ -75,7 +75,7 @@ def record(entry: dict[str, Any]) -> None:
     with _LOCK:
         AUDIT_FILE.parent.mkdir(parents=True, exist_ok=True)
         with AUDIT_FILE.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\\n")
+            handle.write(line + "\n")
 
 
 def _parse(line: str) -> dict[str, Any] | None:
