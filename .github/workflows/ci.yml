@@ -25,7 +25,7 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: pip install -r requirements.txt -r requirements-dev.txt
+        run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 
       - name: Tests and backend coverage
         run: python -m pytest -q --cov=backend --cov-branch --cov-report=term-missing:skip-covered
@@ -81,7 +81,7 @@ jobs:
       - name: Resolve production dependencies and generate CycloneDX SBOM
         run: |
           python -m venv .sbom-runtime
-          .sbom-runtime/bin/python -m pip install -r requirements.txt
+          .sbom-runtime/bin/python -m pip install --require-hashes -r requirements.txt
           .sbom-runtime/bin/python -m pip freeze > "$RUNNER_TEMP/secguard-runtime-requirements.txt"
           cyclonedx-py requirements "$RUNNER_TEMP/secguard-runtime-requirements.txt" \
             --sv 1.6 --of JSON --output-reproducible \
