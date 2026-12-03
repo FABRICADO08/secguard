@@ -143,6 +143,9 @@ def _assert_audit_and_retention_survive_restore() -> None:
     with pytest.raises(Exception):
         with db._connection(init=audit._init_schema) as connection, connection.cursor() as cursor:
             cursor.execute("UPDATE audit_log SET actor = 'tampered'")
+    with pytest.raises(Exception):
+        with db._connection(init=audit._init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute("TRUNCATE TABLE audit_log")
     result = retention.prune(days=30, now=datetime(2026, 12, 3, tzinfo=UTC))
     assert result["deleted"] == ["old-scan"]
     assert not scans.application_exists("old-scan")

@@ -1,4 +1,5 @@
-"""Append-only, structured audit events with Postgres and JSONL backends."""
+"""Append-only, filterable audit history for security and business actions."""
+
 from __future__ import annotations
 
 import json
@@ -9,69 +10,115 @@ from typing import Any
 from backend.storage import db, scans
 
 AUDIT_FILE = scans.ROOT / "data" / "audit" / "audit.jsonl"
-FIELDS = ("at", "actor", "action", "target", "outcome", "correlation_id", "method", "path", "status", "address")
+FIELDS = ("at", "actor", "action", "target", "method", "path", "status", "outcome", "address", "request_id", "metadata")
+LEGACY_FIELDS = ("at", "actor", "method", "path", "status", "address")
 _LOCK = threading.Lock()
+
+
+def _normalise(entry: dict[str, Any]) -> dict[str, Any]:
+    """Add versioned event fields while keeping older JSONL rows readable."""
+    event = {name: entry.get(name) for name in LEGACY_FIELDS}
+    event.update({
+        "action": entry.get("action") or f"{entry.get('method', 'UNKNOWN').lower()}.{entry.get('path', 'unknown').strip('/').replace('/', '.')}",
+        "target": entry.get("target") or entry.get("path") or "",
+        "outcome": entry.get("outcome") or ("success" if int(entry.get("status", 0)) < 400 else "failure"),
+        "request_id": entry.get("request_id") or "",
+        "metadata": entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {},
+    })
+    return event
+
+
+def _create_audit_table(cursor) -> None:
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id BIGSERIAL PRIMARY KEY,
+            at DOUBLE PRECISION NOT NULL,
+            actor TEXT NOT NULL,
+            method TEXT NOT NULL,
+            path TEXT NOT NULL,
+            status INTEGER NOT NULL,
+            address TEXT NOT NULL,
+            action TEXT NOT NULL DEFAULT '',
+            target TEXT NOT NULL DEFAULT '',
+            outcome TEXT NOT NULL DEFAULT '',
+            request_id TEXT NOT NULL DEFAULT '',
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb
+        )
+        """
+    )
+
+
+def _add_audit_columns(cursor) -> None:
+    statements = (
+        "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS target TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS outcome TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS request_id TEXT NOT NULL DEFAULT ''",
+        "ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS metadata JSONB NOT NULL DEFAULT '{}'::jsonb",
+    )
+    for statement in statements:
+        cursor.execute(statement)
+
+
+def _install_append_only_triggers(cursor) -> None:
+    cursor.execute(
+        """
+        CREATE OR REPLACE FUNCTION audit_log_append_only() RETURNS trigger AS $$
+        BEGIN
+            RAISE EXCEPTION 'audit_log is append-only';
+        END
+        $$ LANGUAGE plpgsql
+        """
+    )
+    cursor.execute(
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_trigger
+                WHERE tgname = 'audit_log_append_only'
+                  AND tgrelid = 'audit_log'::regclass
+            ) THEN
+                CREATE TRIGGER audit_log_append_only BEFORE UPDATE OR DELETE ON audit_log
+                FOR EACH ROW EXECUTE FUNCTION audit_log_append_only();
+            END IF;
+            IF NOT EXISTS (
+                SELECT 1 FROM pg_trigger
+                WHERE tgname = 'audit_log_no_truncate'
+                  AND tgrelid = 'audit_log'::regclass
+            ) THEN
+                CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON audit_log
+                FOR EACH STATEMENT EXECUTE FUNCTION audit_log_append_only();
+            END IF;
+        END
+        $$
+        """
+    )
 
 
 def _init_schema(connection) -> None:
     with connection.cursor() as cursor:
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS audit_log (
-                id BIGSERIAL PRIMARY KEY,
-                at DOUBLE PRECISION NOT NULL,
-                actor TEXT NOT NULL,
-                method TEXT NOT NULL,
-                path TEXT NOT NULL,
-                status INTEGER NOT NULL,
-                address TEXT NOT NULL
-            )
-        """)
-        # Forward-compatible migration for databases created by earlier releases.
-        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT 'request'")
-        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS target TEXT NOT NULL DEFAULT ''")
-        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS outcome TEXT NOT NULL DEFAULT 'unknown'")
-        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS correlation_id TEXT NOT NULL DEFAULT ''")
-        cursor.execute("""
-            CREATE OR REPLACE FUNCTION audit_log_append_only() RETURNS trigger AS $$
-            BEGIN
-                RAISE EXCEPTION 'audit_log is append-only';
-            END
-            $$ LANGUAGE plpgsql
-        """)
-        cursor.execute("""
-            DO $$
-            BEGIN
-                IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'audit_log_append_only') THEN
-                    CREATE TRIGGER audit_log_append_only BEFORE UPDATE OR DELETE ON audit_log
-                    FOR EACH ROW EXECUTE FUNCTION audit_log_append_only();
-                END IF;
-            END
-            $$
-        """)
-
-
-def _normalise(entry: dict[str, Any]) -> dict[str, Any]:
-    row = dict(entry)
-    row.setdefault("action", row.get("method", "request"))
-    row.setdefault("target", row.get("path", ""))
-    row.setdefault("outcome", "success" if int(row.get("status", 500)) < 400 else "failure")
-    row.setdefault("correlation_id", "")
-    return {name: row.get(name, "") for name in FIELDS}
+        _create_audit_table(cursor)
+        _add_audit_columns(cursor)
+        _install_append_only_triggers(cursor)
 
 
 def record(entry: dict[str, Any]) -> None:
-    row = _normalise(entry)
-    values = tuple(row[name] for name in FIELDS)
+    event = _normalise(entry)
+    values = tuple(json.dumps(event[name], sort_keys=True) if name == "metadata" else event[name] for name in FIELDS)
     if db.use_database():
         with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
             cursor.execute(
-                """INSERT INTO audit_log
-                (at, actor, action, target, outcome, correlation_id, method, path, status, address)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
+                """
+                INSERT INTO audit_log
+                    (at, actor, action, target, method, path, status, outcome, address, request_id, metadata)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+                """,
                 values,
             )
         return
-    line = json.dumps(row, sort_keys=True)
+    line = json.dumps(event, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     with _LOCK:
         AUDIT_FILE.parent.mkdir(parents=True, exist_ok=True)
         with AUDIT_FILE.open("a", encoding="utf-8") as handle:
@@ -83,80 +130,96 @@ def _parse(line: str) -> dict[str, Any] | None:
         entry = json.loads(line)
     except json.JSONDecodeError:
         return None
-    if isinstance(entry, dict) and {"at", "actor", "method", "path", "status", "address"} <= entry.keys():
+    if isinstance(entry, dict) and all(name in entry for name in LEGACY_FIELDS):
         return _normalise(entry)
     return None
 
 
-def _file_entries(limit: int) -> list[dict[str, Any]]:
+def _matches(event: dict[str, Any], filters: dict[str, Any]) -> bool:
+    for name in ("actor", "action", "target", "outcome"):
+        value = str(filters.get(name) or "").strip().lower()
+        if value and value not in str(event.get(name) or "").lower():
+            return False
+    if filters.get("from_at") is not None and float(event["at"]) < float(filters["from_at"]):
+        return False
+    if filters.get("to_at") is not None and float(event["at"]) > float(filters["to_at"]):
+        return False
+    return True
+
+
+def _file_search(filters: dict[str, Any], limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
     if not AUDIT_FILE.exists():
-        return []
-    entries: deque[dict[str, Any]] = deque(maxlen=limit)
+        return [], 0
+    entries: deque[dict[str, Any]] = deque(maxlen=limit + offset)
+    total = 0
     with AUDIT_FILE.open(encoding="utf-8") as handle:
         for line in handle:
-            entry = _parse(line)
-            if entry is not None:
-                entries.append(entry)
-    return list(entries)
+            event = _parse(line)
+            if event is not None and _matches(event, filters):
+                total += 1
+                entries.append(event)
+    ordered = list(reversed(entries))
+    return ordered[offset:offset + limit], total
 
 
-def _database_recent(limit: int, filters: dict[str, str], offset: int) -> list[dict[str, Any]]:
-    """Run a parameterized Postgres query; filter values never enter SQL text."""
-    actor = filters.get("actor", "")
-    action = filters.get("action", "")
-    target = filters.get("target", "")
-    outcome = filters.get("outcome", "")
-    since = float(filters["since"]) if filters.get("since") else None
-    until = float(filters["until"]) if filters.get("until") else None
-    sql = """
-        SELECT at, actor, action, target, outcome, correlation_id, method, path, status, address
+def _sql_filter_params(filters: dict[str, Any]) -> tuple[Any, ...]:
+    values = []
+    for name in ("actor", "action", "target", "outcome"):
+        value = str(filters.get(name) or "").strip().lower()
+        values.extend((f"%{value}%" if value else None, f"%{value}%" if value else None))
+    from_at, to_at = filters.get("from_at"), filters.get("to_at")
+    values.extend((from_at, from_at, to_at, to_at))
+    return tuple(values)
+
+
+def _search_database(filters: dict[str, Any], limit: int, offset: int) -> tuple[list[dict[str, Any]], int]:
+    params = _sql_filter_params(filters)
+    count_sql = """
+        SELECT COUNT(*) FROM audit_log
+        WHERE (%s::text IS NULL OR LOWER(actor) LIKE %s::text)
+          AND (%s::text IS NULL OR LOWER(action) LIKE %s::text)
+          AND (%s::text IS NULL OR LOWER(target) LIKE %s::text)
+          AND (%s::text IS NULL OR LOWER(outcome) LIKE %s::text)
+          AND (%s::double precision IS NULL OR at >= %s::double precision)
+          AND (%s::double precision IS NULL OR at <= %s::double precision)
+    """
+    select_sql = """
+        SELECT at, actor, action, target, method, path, status, outcome, address, request_id, metadata
         FROM audit_log
-        WHERE (%s = '' OR actor ILIKE %s)
-          AND (%s = '' OR action ILIKE %s)
-          AND (%s = '' OR path ILIKE %s)
-          AND (%s = '' OR outcome ILIKE %s)
-          AND (%s::double precision IS NULL OR at >= %s)
-          AND (%s::double precision IS NULL OR at <= %s)
+        WHERE (%s::text IS NULL OR LOWER(actor) LIKE %s::text)
+          AND (%s::text IS NULL OR LOWER(action) LIKE %s::text)
+          AND (%s::text IS NULL OR LOWER(target) LIKE %s::text)
+          AND (%s::text IS NULL OR LOWER(outcome) LIKE %s::text)
+          AND (%s::double precision IS NULL OR at >= %s::double precision)
+          AND (%s::double precision IS NULL OR at <= %s::double precision)
         ORDER BY id DESC LIMIT %s OFFSET %s
     """
-    params = (
-        actor, f"%{actor}%", action, f"%{action}%", target, f"%{target}%",
-        outcome, f"%{outcome}%", since, since, until, until, limit, max(0, offset),
-    )
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute(sql, params)
+        cursor.execute(count_sql, params)
+        total = int(cursor.fetchone()[0])
+        cursor.execute(select_sql, params + (limit, offset))
         rows = cursor.fetchall()
-    return [dict(zip(FIELDS, row, strict=True)) for row in rows]
+    return _events_from_rows(rows), total
 
 
-def _filter_text(rows: list[dict[str, Any]], key: str, value: str) -> list[dict[str, Any]]:
-    needle = value.casefold()
-    if not needle:
-        return rows
-    return [row for row in rows if needle in str(row.get(key, "")).casefold()]
+def _events_from_rows(rows) -> list[dict[str, Any]]:
+    events = []
+    for row in rows:
+        event = dict(zip(FIELDS, row, strict=True))
+        if not isinstance(event.get("metadata"), dict):
+            event["metadata"] = db._as_dict(event["metadata"])
+        events.append(event)
+    return events
 
 
-def _filter_time(rows: list[dict[str, Any]], key: str, value: str, lower: bool) -> list[dict[str, Any]]:
-    if not value:
-        return rows
-    bound = float(value)
-    return [row for row in rows if row["at"] >= bound] if lower else [row for row in rows if row["at"] <= bound]
+def search(filters: dict[str, Any] | None = None, limit: int = 200, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
+    """Search newest-first with bounded page size and stable offset pagination."""
+    selected = filters or {}
+    if not db.use_database():
+        return _file_search(selected, limit, offset)
+    return _search_database(selected, limit, offset)
 
 
-def _file_recent(limit: int, filters: dict[str, str], offset: int) -> list[dict[str, Any]]:
-    """Filter the bounded file-backed history and apply offset pagination."""
-    rows = list(reversed(_file_entries(100000)))
-    for key in ("actor", "action", "target", "outcome"):
-        rows = _filter_text(rows, key, filters.get(key, ""))
-    rows = _filter_time(rows, "since", filters.get("since", ""), True)
-    rows = _filter_time(rows, "until", filters.get("until", ""), False)
-    return rows[max(0, offset):max(0, offset) + limit]
-
-
-def recent(limit: int, filters: dict[str, str] | None = None, offset: int = 0) -> list[dict[str, Any]]:
-    """Return newest-first events with optional exact-field and time-range filters."""
-    allowed = {"actor", "action", "target", "outcome", "since", "until"}
-    selected = {key: value for key, value in (filters or {}).items() if key in allowed and value}
-    if db.use_database():
-        return _database_recent(limit, selected, offset)
-    return _file_recent(limit, selected, offset)
+def recent(limit: int) -> list[dict[str, Any]]:
+    """Return newest audit entries first."""
+    return search(limit=limit)[0]

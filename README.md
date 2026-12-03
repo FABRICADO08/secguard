@@ -50,7 +50,9 @@ To send requests, dependencies and errors to Azure Application Insights, run `pi
 
 ## Audit log
 
-Every `POST`, `PUT`, `PATCH` and `DELETE` request, plus each GitHub sign-in, is recorded with the time, actor (`github:<login>`, `api-token`, `local` or `anonymous`), method, path (without the query string), response status and client address. Refused requests are recorded too. Request bodies are never stored. With Postgres the entries go to the `audit_log` table, where a trigger refuses `UPDATE` and `DELETE`. Without Postgres they are appended to `data/audit/audit.jsonl`. Deployment credentials (the API token, a scoped API key, or trusted local access) can read the newest entries with `GET /api/audit?limit=200` or download them with `GET /api/audit.csv` (at most 5000 entries).
+SecGuard records security- and business-significant state changes, denied operations, GitHub sign-in callbacks and audit exports. Events use the `secguard.audit.v1` schema with actor, action, target, timestamp, outcome, request/correlation ID and allow-listed metadata. Request bodies, query strings, authorization headers, tokens, webhook secrets and raw scanner evidence are never stored. Postgres rejects row UPDATE/DELETE and table TRUNCATE; the file backend is append-only through the application.
+
+Administrators can search `GET /api/audit` or export `GET /api/audit.json` and `GET /api/audit.csv`. All support ISO-8601 `from`/`to`, actor/action/target/outcome filters and bounded limit/offset pagination. JSON exports include schema, filters, pagination totals and SHA-256 integrity metadata; CSV exports include equivalent `X-SecGuard-Audit-*` headers and neutralize spreadsheet formulas. Export requests are themselves audited. See the [audit event matrix](docs/security/audit-event-matrix.md) for event coverage, schema, redaction and access policy.
 
 ## Tests
 
