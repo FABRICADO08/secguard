@@ -148,3 +148,23 @@ def test_runtime_and_development_dependencies_are_exact_pinned():
         _assert_hash_lock(lock)
     assert (ROOT / "requirements.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements.lock"
     assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements-dev.lock"
+
+
+
+def test_release_sbom_backfills_latest_release_and_supports_manual_run():
+    release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
+    assert "push:" in release and "branches: [main]" in release
+    assert "workflow_dispatch:" in release
+    assert "Require reproducible lockfiles in the selected release" in release
+    assert "requirements-dev.lock" in release
+    assert "gh release view --json tagName" in release
+    assert 'git checkout --detach "refs/tags/$RELEASE_TAG"' in release
+    assert 'test "$(git describe --tags --exact-match HEAD)" = "$RELEASE_TAG"' in release
+
+
+def test_azure_deployment_verifies_key_vault_references_without_printing_values():
+    deploy = (WORKFLOWS / "main_secguard.yml").read_text(encoding="utf-8")
+    assert "az webapp identity show" in deploy
+    assert "config/configreferences/appsettings?api-version=2025-03-01" in deploy
+    assert 'startswith("@Microsoft.KeyVault(")' in deploy
+    assert 'get("status") != "Resolved"' in deploy
