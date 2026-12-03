@@ -170,6 +170,7 @@ def test_azure_deployment_verifies_key_vault_references_without_printing_values(
     assert "No Key Vault is visible" in deploy
     assert "az keyvault list" in deploy
     assert "secguard-plain-settings.txt" in deploy
+    assert 'stream.write(", ".join(plain))' in deploy
     assert "config/configreferences/appsettings?api-version=2025-03-01" in deploy
     assert 'startswith("@Microsoft.KeyVault(")' in deploy
     assert 'get("status") != "Resolved"' in deploy
