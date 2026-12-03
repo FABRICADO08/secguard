@@ -102,15 +102,6 @@ def test_legal_hold_api_and_deletion_register_export(client, privacy_store):
         "reason": "Preserve evidence",
     })
     assert held.status_code == 201
-    duplicate = client.post("/api/privacy/legal-holds", json={
-        "hold_id": "hold-privacy-02",
-        "application_id": application["id"],
-        "reason": "Preserve evidence",
-    })
-    assert duplicate.status_code == 409
-    assert duplicate.get_json()["error"] == "Legal hold could not be created; verify the hold ID is unique."
-    malformed = client.post("/api/privacy/legal-holds", json=["invalid"])
-    assert malformed.status_code == 400
     blocked = client.delete(f"/api/applications/{application['id']}", json={"request_id": "privacy-req-0005"})
     assert blocked.status_code == 409
 
@@ -186,3 +177,18 @@ def test_idempotency_key_cannot_be_reused_for_another_application(client, privac
     conflict = execute(second["id"], "privacy-shared-request", "administrator")
     assert conflict["status"] == "conflict"
     assert scans.application_exists(second["id"])
+
+
+
+def test_duplicate_legal_hold_returns_safe_conflict(client, privacy_store):
+    application, _ = _seed("app-privacy-duplicate-hold")
+    payload = {"hold_id": "hold-privacy-duplicate", "application_id": application["id"], "reason": "Preserve evidence"}
+    assert client.post("/api/privacy/legal-holds", json=payload).status_code == 201
+    duplicate = client.post("/api/privacy/legal-holds", json=payload)
+    assert duplicate.status_code == 409
+    assert duplicate.get_json()["error"] == "Legal hold could not be created; verify the hold ID is unique."
+
+
+def test_malformed_legal_hold_body_returns_bad_request(client, privacy_store):
+    response = client.post("/api/privacy/legal-holds", json=["invalid"])
+    assert response.status_code == 400
