@@ -115,8 +115,8 @@ def _database_recent(limit: int, filters: dict[str, str], offset: int) -> list[d
           AND (%s = '' OR action ILIKE %s)
           AND (%s = '' OR path ILIKE %s)
           AND (%s = '' OR outcome ILIKE %s)
-          AND (%s IS NULL OR at >= %s)
-          AND (%s IS NULL OR at <= %s)
+          AND (%s::double precision IS NULL OR at >= %s)
+          AND (%s::double precision IS NULL OR at <= %s)
         ORDER BY id DESC LIMIT %s OFFSET %s
     """
     params = (
