@@ -125,8 +125,8 @@ def test_dependency_lock_pipeline_compiles_hashes_and_installs_strictly():
 
 
 def test_runtime_and_development_dependencies_are_exact_pinned():
-    files = (ROOT / "requirements.txt", ROOT / "requirements-dev.txt")
-    for path in files:
+    manifests = (ROOT / "requirements.in", ROOT / "requirements-dev.in")
+    for path in manifests:
         entries = [
             line.split("#", 1)[0].strip()
             for line in path.read_text(encoding="utf-8").splitlines()
@@ -134,3 +134,10 @@ def test_runtime_and_development_dependencies_are_exact_pinned():
         dependencies = [line for line in entries if line and not line.startswith("-")]
         assert dependencies
         assert all("==" in dependency for dependency in dependencies), (path, dependencies)
+
+    for path in (ROOT / "requirements.lock", ROOT / "requirements-dev.lock"):
+        content = path.read_text(encoding="utf-8")
+        assert "--hash=sha256:" in content, path
+        assert re.search(r"(?m)^[A-Za-z0-9_.-]+==[0-9]", content)
+    assert (ROOT / "requirements.txt").read_text(encoding="utf-8").strip() == "-r requirements.lock"
+    assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "-r requirements-dev.lock"
