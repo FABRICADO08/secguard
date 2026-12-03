@@ -13,6 +13,7 @@ def test_signed_in_users_can_view_all_applications_regardless_of_role(client, gi
     monkeypatch.setattr(settings, "ADMINS", frozenset({"rootadmin"}))
     first = ingest(client, tmp_path, "acme/billing")
     second = ingest(client, tmp_path, "acme/catalog")
+    assert client.get("/api/applications").get_json()["applications"] == []
     sign_in(client)
 
     access_control.save_users([{
