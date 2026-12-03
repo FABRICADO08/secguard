@@ -110,7 +110,7 @@ SecGuard's scan-retention job is not a complete data-subject erasure workflow. T
 1. Confirm the requester's authority and identify the exact application record. Record the request/ticket reference outside the data being deleted.
 2. If evidence must be retained, export the required scan/report and audit evidence first, under the organisation's access policy.
 3. Check for an active legal hold. The deletion API refuses to proceed while a hold is active.
-4. Export the current deletion register with `GET /api/privacy/deletions/export` and store the JSON outside the application database and backup provider. This external copy is the tombstone source for older backup restores.
+4. Export the current deletion register with `GET /api/privacy/deletions/export` and store the JSON outside the application database and backup provider as a baseline. After the deletion request reaches a terminal state, export it again; the post-deletion copy is the tombstone source for older backup restores.
 5. Submit deletion with a unique, stable idempotency key:
    ```http
    DELETE /api/applications/{application_id}
@@ -121,7 +121,7 @@ SecGuard's scan-retention job is not a complete data-subject erasure workflow. T
    {"request_id":"privacy-2026-000123"}
    ```
 6. A completed response means application records, findings, scan/evidence files, finding triage, team assignments and display-name overrides were removed. A 409 means a legal hold blocks deletion; a 207 means one or more cleanup steps failed. Retry the same request ID after resolving the reported failure; a completed retry is idempotent.
-7. Verify the application no longer appears in `GET /api/applications`, its detail endpoint returns 404, and the deletion register contains a completed event. Record the request ID and completion status in the organisation's privacy-request register.
+7. Export the deletion register again and verify it contains the request's completed event. Verify the application no longer appears in `GET /api/applications`, its detail endpoint returns 404, and app-scoped files, findings, triage and team references are gone. Record the request ID and completion status in the organisation's privacy-request register.
 
 ### Retention boundaries
 
