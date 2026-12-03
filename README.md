@@ -381,3 +381,6 @@ User-role enforcement is currently disabled. Every signed-in GitHub user can vie
 GitHub permissions still apply independently: users can only register, manually scan, or rename repositories for which their GitHub account has the required repository and workflow permissions. Anonymous visitors do not receive the shared application portfolio. Deployment-level API-key management and audit access continue to require deployment credentials; user-role assignments do not grant those privileges.
 
 Existing role and application-assignment records are retained but ignored. They can be reactivated in a future release after the role model and administration workflow are revisited.
+
+
+Security operations: [audit event coverage matrix](docs/security/audit-event-matrix.md), [secrets management](docs/security/secrets-management.md), [threat model](docs/security/threat-model.md).
