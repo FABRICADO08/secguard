@@ -30,7 +30,7 @@ For a deployment, set `SECGUARD_PRODUCTION=1`. SecGuard then refuses to start, n
 
 By default SecGuard stores scan results, findings and application names as JSON files under `data/` — no database is needed for local development.
 
-Set `POSTGRES_URL` (or `DATABASE_URL`) to a Postgres connection string to persist them in a database instead. This is the recommended setup for a deployed instance, where the filesystem is ephemeral. [Neon](https://neon.tech) serverless Postgres works out of the box: create a project, copy the connection string it shows (it already carries `sslmode=require`), and set it as an application setting — for example in Azure under **App Service → Settings → Environment variables**:
+Set `POSTGRES_URL` (or `DATABASE_URL`) to a Postgres connection string to persist them in a database instead. This is the recommended setup for a deployed instance, where the filesystem is ephemeral. [Neon](https://neon.tech) serverless Postgres works out of the box: create a project, copy the connection string (it already carries `sslmode=require`) into Azure Key Vault, then configure `POSTGRES_URL` as an App Service Key Vault reference under **App Service → Settings → Environment variables**. Enable the App Service managed identity and grant it only secret-read access to that vault:
 
 ```
 POSTGRES_URL=postgresql://<user>:<password>@<host>.neon.tech/<database>?sslmode=require
