@@ -122,6 +122,7 @@ jobs:
         run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json" --clobber
         if: steps.lockfiles.outputs.supported == 'true'
       - name: Retain SBOM as a workflow artifact
+        if: steps.lockfiles.outputs.supported == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: secguard-release-sbom-${{ steps.release.outputs.tag }}
