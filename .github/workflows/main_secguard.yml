@@ -122,12 +122,14 @@ jobs:
           fi
           identity_json="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --output json)"
           principal_id="$(python -c 'import json,sys; print(json.load(sys.stdin).get("principalId") or "")' <<< "$identity_json")"
+          if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
+            echo "These production settings must be migrated to Key Vault: $(paste -sd ', ' "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
+          fi
           if [ -z "$principal_id" ]; then
             echo "App Service system-assigned managed identity is not enabled." >&2
             exit 1
           fi
           if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
-            echo "These production settings must be migrated to Key Vault: $(paste -sd ', ' "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
             exit 1
           fi
           az rest --method get \
