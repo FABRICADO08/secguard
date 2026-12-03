@@ -114,7 +114,8 @@ def test_legal_hold_api_and_deletion_register_export(client, privacy_store):
     assert {"privacy.legal_hold.create", "privacy.legal_hold.release", "privacy.deletion_register.export"} <= actions
 
 
-def test_restore_replay_reapplies_completed_deletion_tombstones(client, privacy_store, tmp_path):
+@pytest.mark.parametrize("latest_state", ["started", "partial", "completed"])
+def test_restore_replay_reapplies_unfinished_and_completed_tombstones(client, privacy_store, tmp_path, latest_state):
     import json
     from scripts.replay_privacy_deletions import replay
 
@@ -124,7 +125,7 @@ def test_restore_replay_reapplies_completed_deletion_tombstones(client, privacy_
         "events": [{
             "request_id": "privacy-original-restore",
             "application_id": application["id"],
-            "event": "completed",
+            "event": latest_state,
             "actor": "administrator",
             "at": 10,
             "details": {},
@@ -142,3 +143,24 @@ def test_corrupt_deletion_register_fails_closed(privacy_store):
     with pytest.raises(RuntimeError, match="corrupt"):
         execute(application["id"], "privacy-req-corrupt", "administrator")
     assert scans.application_exists(application["id"])
+
+
+
+def test_unknown_application_is_not_reported_as_deleted(client, privacy_store):
+    result = execute("missing-application", "privacy-req-missing", "administrator")
+    assert result["status"] == "not_found"
+
+
+def test_postgres_mode_removes_application_filesystem_artifacts(tmp_path, monkeypatch):
+    from backend.storage import db, scans
+
+    applications = tmp_path / "applications"
+    app_dir = applications / "app-db-delete"
+    app_dir.mkdir(parents=True)
+    (app_dir / "report.zip").write_bytes(b"private report evidence")
+    monkeypatch.setattr(scans, "APPLICATIONS_DIR", applications)
+    monkeypatch.setattr(db, "use_database", lambda: True)
+    monkeypatch.setattr(db, "delete_application", lambda application_id: True)
+
+    assert scans.delete_application("app-db-delete") is True
+    assert not app_dir.exists()
