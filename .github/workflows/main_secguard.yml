@@ -90,13 +90,8 @@ jobs:
             exit 1
           fi
           resource_id="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query id -o tsv)"
-          principal_id="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --query principalId -o tsv)"
-          if [ -z "$principal_id" ] || [ "$principal_id" = "None" ]; then
-            echo "App Service system-assigned managed identity is not enabled." >&2
-            exit 1
-          fi
           az webapp config appsettings list --name "$APP_NAME" --resource-group "$resource_group" --output json > "$RUNNER_TEMP/secguard-appsettings.json"
-          python - "$RUNNER_TEMP/secguard-appsettings.json" <<'PY'
+          python - "$RUNNER_TEMP/secguard-appsettings.json" "$RUNNER_TEMP/secguard-plain-settings.txt" <<'PY'
           import json
           import sys
           items = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -111,10 +106,30 @@ jobs:
               "SECGUARD_AZURE_DEVOPS_TOKEN",
           ]
           required.extend(name for name in optional_secrets if settings.get(name))
-          missing = [name for name in required if not str(settings.get(name, "")).startswith("@Microsoft.KeyVault(")]
-          if missing:
-              raise SystemExit("Required App Service settings are missing or are not Key Vault references: " + ", ".join(missing))
+          plain = []
+          for name in required:
+              value = str(settings.get(name, ""))
+              status = "Key Vault reference" if value.startswith("@Microsoft.KeyVault(") else "plain or missing"
+              print(f"{name}: {status}")
+              if status != "Key Vault reference":
+                  plain.append(name)
+          with open(sys.argv[2], "w", encoding="utf-8") as stream:
+              stream.write("\\n".join(plain))
           PY
+          echo "Key Vaults visible to the deployment identity in this subscription:"
+          if ! az keyvault list --query "[].name" --output tsv; then
+            echo "Key Vault inventory is not readable by the deployment identity."
+          fi
+          identity_json="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --output json)"
+          principal_id="$(python -c 'import json,sys; print(json.load(sys.stdin).get("principalId") or "")' <<< "$identity_json")"
+          if [ -z "$principal_id" ]; then
+            echo "App Service system-assigned managed identity is not enabled." >&2
+            exit 1
+          fi
+          if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
+            echo "These production settings must be migrated to Key Vault: $(paste -sd ', ' "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
+            exit 1
+          fi
           az rest --method get \
             --url "https://management.azure.com${resource_id}/config/configreferences/appsettings?api-version=2025-03-01" \
             --output json > "$RUNNER_TEMP/secguard-keyvault-resolution.json"
