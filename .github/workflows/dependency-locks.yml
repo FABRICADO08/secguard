@@ -62,5 +62,7 @@ jobs:
           git add requirements.lock requirements-dev.lock
           if ! git diff --cached --quiet; then
             git commit -m "build: add hash-verified dependency locks"
+            git fetch origin feat/133-reproducible-release-sbom
+            git rebase FETCH_HEAD
             git push origin HEAD:feat/133-reproducible-release-sbom
           fi
