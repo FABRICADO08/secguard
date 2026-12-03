@@ -64,6 +64,7 @@ def test_refused_requests_are_recorded_as_anonymous(client):
     entry = _entries()[0]
     assert entry["actor"] == "anonymous" and entry["status"] == response.status_code
     assert entry["address"] == ""
+    assert "203.0.113.7" not in json.dumps(entry)
     assert entry["outcome"] == "denied"
 
 
