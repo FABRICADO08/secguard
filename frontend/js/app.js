@@ -40,10 +40,6 @@ view.innerHTML = `
             <a class="button button--ghost" href="/applications.html">Add an application</a>
         </div>
 
-        <div class="card__head">
-            <h2>Scan an application</h2>
-        </div>
-
         <p class="card__subtitle">
             Each application is scanned from its GitHub repository,
             including the Mendix model when the repository holds a Mendix
