@@ -505,3 +505,14 @@ button, input, select, textarea { font: inherit; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
 }
+
+/* Shared shell refinements */
+.topbar { backdrop-filter: saturate(150%) blur(12px); }
+.nav__link { transition: background .14s ease, color .14s ease; }
+.nav__link:focus-visible, .rail__item:focus-visible, .chip:focus-visible { outline:2px solid #6da1ee; outline-offset:2px; }
+.rail__item { min-height:48px; }
+.nav__link { min-height:42px; }
+.nav__head { min-height:34px; }
+@media (min-width: 1025px) {
+ .content { padding-top:28px; }
+}
