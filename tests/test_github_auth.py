@@ -160,16 +160,19 @@ def _assert_signed_out_results_are_hidden(client, visible_id):
 def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
     client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     listed = {item["id"] for item in client.get("/api/applications").get_json()["applications"]}
-    assert listed == {visible_id}
+    assert listed == {visible_id, hidden_id}
     assert client.get(f"/api/applications/{visible_id}/quality").status_code == 200
 
     for path in ("", "/findings", "/sbom", "/quality"):
-        assert client.get(f"/api/applications/{hidden_id}{path}").status_code == 404
+        assert client.get(f"/api/applications/{hidden_id}{path}").status_code == 200
 
     repositories = client.get("/api/repositories").get_json()["repositories"]
-    assert [item["name"] for item in repositories] == ["acme/api"]
-    assert repositories[0]["latest_scan"]["id"] == visible_id
-    assert len(repositories) == 1
+    by_name = {item["name"]: item for item in repositories}
+    assert set(by_name) == {"acme/api", "other/secret"}
+    assert by_name["acme/api"]["latest_scan"]["id"] == visible_id
+    assert by_name["other/secret"]["latest_scan"]["id"] == hidden_id
+    assert by_name["other/secret"]["can_trigger"] is False
+    assert len(repositories) == 2
 
 
 def _assert_registered_repository_can_be_scanned(client, github):
@@ -189,7 +192,7 @@ def _assert_registered_repository_can_be_scanned(client, github):
 def test_manual_scan_dispatches_the_workflow(client, github):
     assert client.post("/api/repositories/acme/api/scan").status_code == 401
     sign_in(client)
-    assert client.post("/api/repositories/acme/api/scan").status_code == 404
+    assert client.post("/api/repositories/acme/api/scan").status_code == 202
     _assert_registered_repository_can_be_scanned(client, github)
     assert client.post("/api/repositories/acme/docs/scan").status_code == 403
     assert client.post("/api/repositories/other/secret/scan").status_code == 404
