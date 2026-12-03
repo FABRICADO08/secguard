@@ -114,7 +114,7 @@ jobs:
               if status != "Key Vault reference":
                   plain.append(name)
           with open(sys.argv[2], "w", encoding="utf-8") as stream:
-              stream.write("\\n".join(plain))
+              stream.write(", ".join(plain))
           PY
           echo "Key Vaults visible to the deployment identity in this subscription:"
           vault_names="$(az keyvault list --query "[].name" --output tsv || true)"
@@ -125,7 +125,7 @@ jobs:
           fi
           principal_id="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --query principalId --output tsv || true)"
           if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
-            echo "These production settings must be migrated to Key Vault: $(paste -sd ', ' "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
+            echo "These production settings must be migrated to Key Vault: $(cat "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
           fi
           if [ -z "$principal_id" ] || [ "$principal_id" = "None" ]; then
             echo "App Service system-assigned managed identity is not enabled." >&2
