@@ -13,7 +13,7 @@ from typing import Any
 
 from backend.config import settings
 from backend.portfolio import triage as portfolio_triage
-from backend.storage import application_names, audit, scans, teams
+from backend.storage import application_names, audit, findings, scans, teams
 from backend.storage import triage as triage_store
 
 _LOCK = threading.Lock()
@@ -53,8 +53,8 @@ def _read_events(path: Path | None = None) -> list[dict[str, Any]]:
         for line in handle:
             try:
                 event = json.loads(line)
-            except json.JSONDecodeError:
-                continue
+            except json.JSONDecodeError as error:
+                raise DeletionLedgerUnavailable("The external deletion ledger is corrupt; restore must stop.") from error
             if isinstance(event, dict) and event.get("event"):
                 events.append(event)
     return events
@@ -67,7 +67,9 @@ def _append(event: dict[str, Any], path: Path | None = None) -> None:
         selected.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         descriptor = os.open(selected, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
-            os.write(descriptor, line)
+            written = 0
+            while written < len(line):
+                written += os.write(descriptor, line[written:])
             os.fsync(descriptor)
         finally:
             os.close(descriptor)
@@ -140,7 +142,7 @@ def preview(application_id: str) -> dict[str, Any]:
     return {
         "application_id": application_id,
         "exists": exists,
-        "findings": len(scans.load_findings(application_id)) if exists else 0,
+        "findings": len(findings.load_findings(application_id)) if exists else 0,
         "triage_records": len(records),
         "ticket_links": ticket_count,
         "team_references": team_count,
@@ -156,7 +158,7 @@ def preview(application_id: str) -> dict[str, Any]:
 def create_legal_hold(application_id: str, reason: str, actor: str, scope: str = "all", expires_at: float | None = None) -> dict[str, Any]:
     if not reason.strip():
         raise ValueError("A legal-hold reason is required.")
-    if scope not in {"all", "application", "findings", "files", "integration"}:
+    if scope not in {"all", "application", "findings", "files", "integration", "audit"}:
         raise ValueError("Unsupported legal-hold scope.")
     if not scans.application_exists(application_id):
         raise FileNotFoundError("Application not found.")
@@ -290,7 +292,7 @@ def request_delete(
     previous = _latest_request(events, request_id)
     if previous and not retry:
         return previous
-    holds = _active_holds(events, application_id)
+    holds = [hold for hold in _active_holds(events, application_id) if hold.get("scope") != "audit"]
     if holds:
         blocked = {
             "event": "deletion.blocked", "request_id": request_id,
@@ -369,7 +371,7 @@ def replay_ledger(ledger_file: str | Path, data_dir: str | Path) -> list[dict[st
             if status_event.get("event") == "deletion.blocked":
                 continue
             application_id = str(request_event.get("application_id") or "")
-            if holds_by_app.get(application_id):
+            if any(hold.get("scope") != "audit" for hold in holds_by_app.get(application_id, [])):
                 continue
             result = _cleanup(
                 application_id,
@@ -391,6 +393,13 @@ def replay_ledger(ledger_file: str | Path, data_dir: str | Path) -> list[dict[st
                 "external_followup": result["external_followup"], "at": time.time(),
             }
             _append(replayed, ledger)
+            audit.record({
+                "at": replayed["at"], "actor": "system:restore-replay",
+                "action": "privacy.deletion.replay", "target": f"application:{application_id}",
+                "method": "RESTORE", "path": "/api/restore/replay", "status": 200,
+                "outcome": "success", "address": "", "request_id": request_id,
+                "metadata": {"removed": result["removed"]},
+            })
             results.append(replayed)
     finally:
         scans.APPLICATIONS_DIR = original_apps
