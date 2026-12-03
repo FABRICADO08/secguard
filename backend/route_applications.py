@@ -12,7 +12,13 @@ from backend.platforms.outsystems.findings import (
 from backend.portfolio import triage
 from backend.portfolio.open_source import open_source_overview
 from backend.portfolio.summary import finding_key, portfolio_summary
-from backend.repository.findings import RULE_CATALOGUE as REPOSITORY_RULE_CATALOGUE
+from backend.repository.findings import (
+    CODE_SECURITY_RECOMMENDATIONS,
+    CODE_SECURITY_SEVERITY,
+    QUALITY_RECOMMENDATIONS,
+    QUALITY_SEVERITY,
+    RULE_CATALOGUE as REPOSITORY_RULE_CATALOGUE,
+)
 from backend.risk.scoring import summarize
 from backend.rules.engine import default_rules
 from backend.security import github_auth
@@ -30,22 +36,63 @@ from backend.tickets import sync as ticket_sync
 
 
 def _platform_rules(platform: str, catalogue: dict) -> list[dict]:
-    """Convert platform catalogue metadata into API response records."""
+    """Convert platform catalogue metadata into complete API response records."""
     return [
         {
             "id": rule_id,
             "title": metadata["title"],
-            "severity": "",
+            "severity": metadata.get("severity", "varies"),
             "category": metadata["category"],
-            "confidence": metadata["confidence"],
+            "confidence": metadata.get("confidence", "varies"),
             "platform": platform,
-            "cwe": metadata["cwe"],
-            "owasp": metadata["owasp"],
-            "description": "",
-            "recommendation": "",
+            "cwe": metadata.get("cwe", ""),
+            "owasp": metadata.get("owasp", ""),
+            "description": metadata.get("description") or metadata["title"],
+            "recommendation": metadata.get("recommendation") or
+                "Review the finding evidence and apply the least-privilege remediation for the affected component.",
+            "evidence": metadata.get("evidence") or
+                "Rule-specific observed evidence is attached to each emitted finding.",
         }
         for rule_id, metadata in catalogue.items()
     ]
+
+
+def _repository_rules() -> list[dict]:
+    """Build the repository rule catalogue from the same metadata used by findings."""
+    records = []
+    for rule_id, metadata in REPOSITORY_RULE_CATALOGUE.items():
+        recommendation = (
+            CODE_SECURITY_RECOMMENDATIONS.get(rule_id)
+            or QUALITY_RECOMMENDATIONS.get(rule_id)
+            or (
+                "Review the advisory, confirm the affected package and upgrade to the smallest "
+                "compatible fixed release."
+                if metadata["category"] == "supply-chain"
+                else "Review the organisation's licence policy and document the compatibility decision."
+                if metadata["category"] == "licensing"
+                else "Review the finding evidence and apply the least-privilege remediation."
+            )
+        )
+        severity = CODE_SECURITY_SEVERITY.get(
+            rule_id, QUALITY_SEVERITY.get(rule_id, "varies")
+        )
+        records.append({
+            **metadata,
+            "severity": severity,
+            "confidence": "varies",
+            "description": (
+                f"{metadata['title']}. SecGuard evaluates repository source, dependency "
+                "metadata, manifests or infrastructure configuration as applicable."
+            ),
+            "recommendation": recommendation,
+            "evidence": (
+                "The finding carries rule-specific file, line, package, version, advisory "
+                "or configuration evidence."
+            ),
+            "platform": "Repository",
+            "id": rule_id,
+        })
+    return records
 
 
 def _register_application_list_routes(app):
@@ -258,21 +305,15 @@ def _register_rules_route(app):
                 "cwe": rule.cwe,
                 "owasp": rule.owasp,
                 "description": rule.description,
-                "recommendation": rule.recommendation,
+                "recommendation": rule.recommendation or
+                    "Review the finding evidence and apply the recommended remediation.",
+                "evidence": "Observed evidence is attached to each emitted finding.",
             }
             for rule in default_rules()
         ]
         rules.extend(_platform_rules("Mendix", MENDIX_RULE_CATALOGUE))
         rules.extend(_platform_rules("OutSystems", OUTSYSTEMS_RULE_CATALOGUE))
-        rules.extend(
-            _platform_rules(
-                "Repository",
-                {
-                    rule_id: {**metadata, "confidence": ""}
-                    for rule_id, metadata in REPOSITORY_RULE_CATALOGUE.items()
-                },
-            )
-        )
+        rules.extend(_repository_rules())
         return jsonify({"success": True, "rules": rules})
 
 
