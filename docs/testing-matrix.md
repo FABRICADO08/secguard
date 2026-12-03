@@ -13,6 +13,7 @@ This matrix maps the current deterministic test suite to the production-critical
 | Repository scanner and reachability | `test_repository_scanner.py`, `test_native_reachability.py`, `test_maintainability.py` | End-to-end reports, reachability states, maintainability metrics, SARIF and report ingestion |
 | Vulnerability and supply-chain analysis | `test_repository_scanner.py`, `test_repository_ecosystems.py`, `test_repository_manifests.py` | OSV fixtures, advisory de-duplication, version ranges, typosquatting, release age, maintainers and licence verdicts |
 | Secret and code security analysis | `test_code_security.py`, `test_repository_scanner.py` | Working-tree secrets, placeholders and test-path exclusions, removed secrets in git history, language-specific unsafe patterns and redaction |
+| Infrastructure-as-code security | `test_infrastructure.py` | Docker/Containerfile, Kubernetes YAML, Terraform, GitHub Actions workflow permissions and injection, suppression, SARIF and report ingestion |
 | SBOM and SARIF output | `test_repository_scanner.py` | CycloneDX 1.5, SPDX 2.3, package URLs, vulnerability output and SARIF rules/results |
 
 ## Repository language and package-manager fixtures
@@ -46,6 +47,6 @@ The following ecosystems have deterministic manifest/lockfile fixtures in `test_
 
 ## Scope boundaries and follow-up
 
-- IaC-specific Docker, Kubernetes, Terraform, GitHub Actions and Azure Bicep rule packs are part of Phase 1 repository-scanning expansion. The current Phase 0 suite does not claim coverage for rules that have not yet been implemented; add fixtures alongside each new rule in that phase.
+- Existing IaC rules for Docker/Containerfile, Kubernetes, Terraform and GitHub Actions are covered by `tests/test_infrastructure.py`. Azure Bicep and additional cloud-provider patterns remain Phase 1 expansion; add fixtures alongside each new rule.
 - Registry and advisory behaviour in required CI uses deterministic fixtures/mocks or the offline mode. CI does not require live registry credentials or live GitHub OAuth credentials.
 - Coverage is reported, not yet enforced with a global percentage threshold. Establish and review the measured baseline before introducing a threshold, so the threshold cannot be set arbitrarily or hide untested high-risk paths.

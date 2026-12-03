@@ -66,12 +66,27 @@ def test_health(client):
     assert response.get_json()["status"] == "ok"
 
 
-def test_rules_catalogue_is_populated(client):
+def _has_complete_rule_metadata(rule):
+    required = {
+        "title", "severity", "category", "confidence", "platform",
+        "description", "recommendation", "evidence",
+    }
+    severities = {"critical", "high", "medium", "low", "informational", "varies"}
+    return (
+        required <= rule.keys()
+        and all(rule[field] for field in ("description", "recommendation", "evidence"))
+        and rule["severity"] in severities
+    )
+
+
+def test_rules_catalogue_is_populated_with_complete_metadata(client):
     payload = client.get("/api/rules").get_json()
+    rules = payload["rules"]
 
     assert payload["success"] is True
-    assert len(payload["rules"]) >= 20
-    assert all(rule["id"] for rule in payload["rules"])
+    assert len(rules) >= 20
+    assert all(rule["id"] for rule in rules)
+    assert all(_has_complete_rule_metadata(rule) for rule in rules)
 
 
 def test_rule_ids_are_unique(client):

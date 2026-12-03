@@ -25,6 +25,10 @@ PLATFORM = "OutSystems"
 RULE_CATALOGUE: dict[str, dict[str, str]] = {
     "OSSEC-101": {
         "title": "Screen is reachable without a role",
+        "severity": "high",
+        "description": "A screen can be reached without an assigned role, potentially exposing functionality or data to anonymous users.",
+        "recommendation": "Assign the intended application roles to the screen; keep anonymous access only where it is explicitly required and reviewed.",
+        "evidence": "Module, screen name, anonymous-access setting and configured roles.",
         "category": AUTHORIZATION,
         "confidence": CONFIRMED,
         "cwe": "CWE-306",
@@ -32,6 +36,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "OSSEC-102": {
         "title": "Exposed REST method requires no authentication",
+        "severity": "high",
+        "description": "An exposed REST method does not require authentication, allowing unauthenticated callers to invoke it.",
+        "recommendation": "Require the appropriate authentication scheme and verify that the method exposes only the intended data and operations.",
+        "evidence": "Module, REST API, method, HTTP verb and authentication setting.",
         "category": AUTHENTICATION,
         "confidence": CONFIRMED,
         "cwe": "CWE-306",
@@ -39,6 +47,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "OSSEC-103": {
         "title": "Public entity allows writes from consuming modules",
+        "severity": "high",
+        "description": "A public entity permits consuming modules to write data without a sufficiently restrictive boundary.",
+        "recommendation": "Remove public write access or enforce explicit module and role permissions for each write operation.",
+        "evidence": "Module, entity, public flag, write capability and consuming modules.",
         "category": AUTHORIZATION,
         "confidence": FIRM,
         "cwe": "CWE-284",
@@ -46,6 +58,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "OSSEC-104": {
         "title": "Site property ships a secret as its default value",
+        "severity": "high",
+        "description": "A site property contains a secret in its default value, risking disclosure through exports or environment configuration.",
+        "recommendation": "Remove the secret from the default value, rotate it, and inject it through the deployment secret store.",
+        "evidence": "Module, property name and secret-presence evidence; secret values are never returned.",
         "category": INFORMATION_DISCLOSURE,
         "confidence": CONFIRMED,
         "cwe": "CWE-798",
@@ -53,6 +69,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "OSSEC-105": {
         "title": "Sensitive attribute is stored unencrypted",
+        "severity": "high",
+        "description": "A sensitive attribute is stored without encryption, increasing exposure if the database or backups are accessed.",
+        "recommendation": "Enable the platform's supported encryption or tokenisation for sensitive values and restrict access to the attribute.",
+        "evidence": "Module, entity, attribute and sensitivity/encryption flags.",
         "category": INFORMATION_DISCLOSURE,
         "confidence": FIRM,
         "cwe": "CWE-311",
@@ -60,6 +80,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "OSSEC-106": {
         "title": "Advanced SQL expands a parameter inline",
+        "severity": "high",
+        "description": "A SQL statement expands an input parameter inline, creating an injection risk.",
+        "recommendation": "Use parameter binding for every user-controlled value and avoid concatenating input into SQL text.",
+        "evidence": "Module, query/action name and the parameter interpolation evidence.",
         "category": INPUT_VALIDATION,
         "confidence": FIRM,
         "cwe": "CWE-89",
@@ -67,6 +91,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "OSSEC-107": {
         "title": "Consumed API is called over plain HTTP",
+        "severity": "medium",
+        "description": "A consumed API uses plain HTTP, allowing traffic to be observed or modified in transit.",
+        "recommendation": "Use HTTPS with certificate validation and update the endpoint configuration.",
+        "evidence": "Module, consumed API name and endpoint scheme.",
         "category": TRANSPORT,
         "confidence": CONFIRMED,
         "cwe": "CWE-319",

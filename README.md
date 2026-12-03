@@ -69,6 +69,15 @@ Sign in with GitHub, open **My Applications**, and add each repository with its 
 
 When you add a repository, SecGuard requires its default branch to be `main`, then creates `.github/workflows/secguard.yml` if the file is absent. It does not overwrite an existing workflow. The installed workflow enables a daily schedule at **06:00 UTC (08:00 South Africa time)** and `workflow_dispatch` for manual scans. Registration immediately dispatches the first scan; later scans run daily or when you select **Run scan**. Both triggers check out and scan **only `main`**. Pull-request and feature-branch scans are disabled. Report uploads authenticate through GitHub Actions OIDC: SecGuard trusts only repositories registered in the portfolio, the `main` ref, and the installed `secguard.yml` workflow. No `SECGUARD_API_TOKEN` repository secret or manual per-repository secret setup is required. GitHub OAuth must include `repo workflow read:user`; if `SECGUARD_GITHUB_SCOPES` is explicitly set in Azure, update it to include `workflow`, then sign out and sign in again to grant the new permission. Removing an application from your SecGuard portfolio also removes its OIDC upload trust; it does not delete the GitHub repository.
 
+## Documentation
+
+- [Architecture and scan data flow](docs/architecture.md)
+- [Live rule catalogue and rule-authoring guidance](docs/rule-catalogue.md)
+- [Contributor setup and pull-request checklist](docs/contributing.md)
+- [Production deployment and rollback](docs/deployment.md)
+- [Operations: backup, restore, retention and deletion](docs/operations.md)
+- [Test and coverage matrix](docs/testing-matrix.md)
+
 ## API
 
 | Endpoint | Description |
