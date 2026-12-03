@@ -191,7 +191,9 @@ def can_view(application: dict[str, Any]) -> bool:
 
 
 def visible(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Do not filter the shared application portfolio by user role or assignment."""
+    """Share the full portfolio with signed-in users, but never anonymous visitors."""
+    if enabled() and current_user() is None:
+        return []
     return applications
 
 
