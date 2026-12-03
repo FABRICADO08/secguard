@@ -386,3 +386,6 @@ Existing role and application-assignment records are retained but ignored. They 
 
 
 Security operations: [audit event coverage matrix](docs/security/audit-event-matrix.md), [secrets management](docs/security/secrets-management.md), [threat model](docs/security/threat-model.md).
+
+
+Privacy and recovery: [data inventory and baseline retention](docs/privacy/data-inventory-and-retention.md), [operations runbook](docs/operations.md).
