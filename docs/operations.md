@@ -83,6 +83,10 @@ The `Backup and restore drill` workflow runs a real Postgres dump/restore agains
 
 Add a new numbered entry to `MIGRATIONS` in `backend/storage/db.py`; never edit a version that has already been applied. Migrations run in one transaction under an advisory lock the first time a process opens a connection. Take a backup before deploying a release that adds a migration.
 
+## Audit trail and exports
+
+The audit API records state-changing requests with actor, action/endpoint, target path, outcome, UTC timestamp and request correlation ID. It excludes request bodies, query strings, credentials, raw evidence and client IP addresses. Authenticated administrators can filter by ISO-8601 since/until, actor, action, target and outcome, and page using bounded limit/offset. CSV exports expose schema-version and SHA-256 integrity headers and create their own audit.export event. Postgres rejects ordinary audit UPDATE/DELETE operations. See [the audit event coverage matrix](security/audit-event-matrix.md) for workflow mapping.
+
 ## Retention
 
 `SECGUARD_SCAN_RETENTION_DAYS` (default `0`, keep everything) sets how many days a scan is kept after its last update. Each system's newest scan is always kept. Prune once a day:
