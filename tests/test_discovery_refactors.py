@@ -81,7 +81,7 @@ def test_technology_detection_preserves_platform_and_header_evidence():
 
 def test_runtime_dependencies_are_exactly_pinned():
     requirements = (
-        Path(__file__).resolve().parents[1] / "requirements.txt"
+        Path(__file__).resolve().parents[1] / "requirements.in"
     ).read_text(encoding="utf-8")
 
     for package in ("Flask==3.1.3", "requests==2.34.2", "beautifulsoup4==4.15.0"):
