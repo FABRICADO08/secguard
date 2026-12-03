@@ -82,3 +82,21 @@ def set_name(repository: str, name: str) -> None:
         temporary = path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(names, indent=2, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
+
+
+def remove_name(repository: str) -> bool:
+    """Remove the custom display name for a deleted repository application."""
+    key = repository.lower()
+    with _lock:
+        if db.use_database():
+            return db.remove_name(key)
+        names = _load()
+        if key not in names:
+            return False
+        del names[key]
+        path = _path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(names, indent=2, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
+        return True
