@@ -23,3 +23,8 @@ cyclonedx-py requirements resolved-runtime.txt \
 Review the generated package list after dependency changes. The SBOM is a point-in-time inventory; it does not prove that a component is safe or that all vulnerabilities are known. Pair it with Dependabot/GitHub advisory review and the repository scanner.
 
 The current artifact covers Python runtime dependencies. Add separate components and BOM evidence when SecGuard introduces additional build systems or deployable services.
+
+
+## Release-linked SBOM
+
+The `Release SBOM` workflow runs when a GitHub release is published. It checks out the exact release tag, installs the hash-locked production dependency set, creates a CycloneDX 1.6 JSON BOM, validates the required runtime components and embeds both the release tag and source commit in BOM metadata. The workflow uploads the JSON as a release asset named `secguard-release.cdx.json` and also retains a 90-day Actions artifact. The release asset remains available with the release metadata until the release asset is removed under the repository's release-retention policy.
