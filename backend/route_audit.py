@@ -101,8 +101,15 @@ def _forbidden():
     return jsonify({"success": False, "error": "Only SecGuard administrators can read the audit log."}), 403
 
 
+def _offset() -> int:
+    try:
+        return max(0, min(int(request.args.get("offset", 0)), 1000000))
+    except ValueError:
+        return 0
+
+
 def _entries():
-    return [{**entry, "time": _time(entry["at"])} for entry in audit.recent(_limit(), _filters())]
+    return [{**entry, "time": _time(entry["at"])} for entry in audit.recent(_limit(), _filters(), _offset())]
 
 
 def register_routes(app):
