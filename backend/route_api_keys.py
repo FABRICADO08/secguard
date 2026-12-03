@@ -20,7 +20,7 @@ def register_routes(app):
 
     @app.post("/api/keys")
     def create_api_key():
-        if not can_edit():
+        if not request_is_authorized():
             return jsonify(FORBIDDEN[0]), FORBIDDEN[1]
         name, scopes, days, error = api_keys.clean_request(request.get_json(silent=True) or {})
         if error:
@@ -30,7 +30,7 @@ def register_routes(app):
 
     @app.delete("/api/keys/<key_id>")
     def revoke_api_key(key_id: str):
-        if not can_edit():
+        if not request_is_authorized():
             return jsonify(FORBIDDEN[0]), FORBIDDEN[1]
         if not api_keys.revoke(key_id):
             return jsonify({"success": False, "error": "API key not found."}), 404
