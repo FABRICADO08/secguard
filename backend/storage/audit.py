@@ -100,34 +100,55 @@ def _file_entries(limit: int) -> list[dict[str, Any]]:
     return list(entries)
 
 
-def recent(limit: int, filters: dict[str, str] | None = None, offset: int = 0) -> list[dict[str, Any]]:
-    """Return newest-first events, applying exact server-side filters."""
-    filters = filters or {}
-    allowed = {"actor", "action", "target", "outcome", "since", "until"}
-    filters = {key: value for key, value in filters.items() if key in allowed and value}
-    if db.use_database():
-        clauses, params = [], []
-        for key, value in filters.items():
-            if key in {"since", "until"}:
-                clauses.append("at >= %s" if key == "since" else "at <= %s")
-                params.append(float(value))
-                continue
-            column = "path" if key == "target" else key
-            clauses.append(f"{column} ILIKE %s")
-            params.append(f"%{value}%")
-        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                f"SELECT at, actor, action, target, outcome, correlation_id, method, path, status, address FROM audit_log{where} ORDER BY id DESC LIMIT %s OFFSET %s",
-                (*params, limit, max(0, offset)),
-            )
-            rows = cursor.fetchall()
-        return [dict(zip(FIELDS, row, strict=True)) for row in rows]
+def _database_recent(limit: int, filters: dict[str, str], offset: int) -> list[dict[str, Any]]:
+    """Run a parameterized Postgres query; filter values never enter SQL text."""
+    actor = filters.get("actor", "")
+    action = filters.get("action", "")
+    target = filters.get("target", "")
+    outcome = filters.get("outcome", "")
+    since = float(filters["since"]) if filters.get("since") else None
+    until = float(filters["until"]) if filters.get("until") else None
+    sql = """
+        SELECT at, actor, action, target, outcome, correlation_id, method, path, status, address
+        FROM audit_log
+        WHERE (%s = '' OR actor ILIKE %s)
+          AND (%s = '' OR action ILIKE %s)
+          AND (%s = '' OR path ILIKE %s)
+          AND (%s = '' OR outcome ILIKE %s)
+          AND (%s IS NULL OR at >= %s)
+          AND (%s IS NULL OR at <= %s)
+        ORDER BY id DESC LIMIT %s OFFSET %s
+    """
+    params = (
+        actor, f"%{actor}%", action, f"%{action}%", target, f"%{target}%",
+        outcome, f"%{outcome}%", since, since, until, until, limit, max(0, offset),
+    )
+    with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+        cursor.execute(sql, params)
+        rows = cursor.fetchall()
+    return [dict(zip(FIELDS, row, strict=True)) for row in rows]
+
+
+def _file_recent(limit: int, filters: dict[str, str], offset: int) -> list[dict[str, Any]]:
+    """Filter the bounded file-backed history and apply offset pagination."""
     rows = list(reversed(_file_entries(100000)))
-    for key, value in filters.items():
-        if key in {"since", "until"}:
-            bound = float(value)
-            rows = [row for row in rows if (row["at"] >= bound if key == "since" else row["at"] <= bound)]
-        else:
-            rows = [row for row in rows if value.casefold() in str(row.get(key, "")).casefold()]
+    for key in ("actor", "action", "target", "outcome"):
+        value = filters.get(key, "").casefold()
+        if value:
+            rows = [row for row in rows if value in str(row.get(key, "")).casefold()]
+    if filters.get("since"):
+        lower = float(filters["since"])
+        rows = [row for row in rows if row["at"] >= lower]
+    if filters.get("until"):
+        upper = float(filters["until"])
+        rows = [row for row in rows if row["at"] <= upper]
     return rows[max(0, offset):max(0, offset) + limit]
+
+
+def recent(limit: int, filters: dict[str, str] | None = None, offset: int = 0) -> list[dict[str, Any]]:
+    """Return newest-first events with optional exact-field and time-range filters."""
+    allowed = {"actor", "action", "target", "outcome", "since", "until"}
+    selected = {key: value for key, value in (filters or {}).items() if key in allowed and value}
+    if db.use_database():
+        return _database_recent(limit, selected, offset)
+    return _file_recent(limit, selected, offset)
