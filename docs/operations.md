@@ -16,38 +16,68 @@ Production should run on Postgres. App Service's local disk is not backed up, an
 
 Production rate-limited routes require Postgres. The `rate_limits` table is shared across application workers and instances, and each request consumes budget through one atomic upsert. A missing or unavailable Postgres backend causes a fail-closed HTTP 503 response with `Retry-After: 30`; there is no production in-memory fallback. Alert on the structured error message `Shared rate-limit backend unavailable`, and restore database connectivity before reopening traffic. Local development without Postgres uses a process-local limiter and is suitable only for a single worker; it is not representative of a multi-worker deployment. The CI suite includes a real Postgres concurrency test; set `SECGUARD_TEST_POSTGRES_URL` to run that integration test locally.
 
+## Recovery objectives and ownership
+
+| Objective | Target | Current approval status |
+| --- | --- | --- |
+| Recovery point objective (RPO) | No more than 24 hours of committed application data | Proposed; SecGuard service-owner sign-off is required |
+| Recovery time objective (RTO) | Restore core service and validated data within 4 hours | Proposed; SecGuard service-owner sign-off is required |
+| Provider point-in-time recovery | Use the provider's available PITR window (Neon history or Azure Database for PostgreSQL configured retention) | Confirm the actual plan and retention in the provider console |
+
+The SecGuard service owner is incident commander and approves recovery/traffic cutover. The platform operator performs database and file restoration. The security owner controls backup encryption keys and restore credentials. The privacy/data owner supplies the deletion register and confirms that deletion requests are reapplied before traffic resumes. Record the named people and on-call contacts in the organisation's service register; do not rely on this repository as an on-call directory.
+
 ## Backups
 
-**Postgres.** Use your provider's point-in-time restore as the primary backup: Neon keeps history for its restore window, and Azure Database for PostgreSQL keeps 7–35 days. Also take a logical dump on a schedule, for example nightly, and keep it outside the database provider:
+**Scope and frequency**
+
+- **Postgres:** provider-managed PITR is the primary recovery path. Take a logical custom-format `pg_dump` at least nightly and after a material schema/data migration. Store it outside the database provider.
+- **File artefacts:** archive the complete `data/` tree at least nightly, including generated/uploaded reports, evidence files and any file-backed application state. App Service local disk is ephemeral; use durable object storage or a persistent volume for production data.
+- **Configuration:** retain a versioned inventory of setting names, non-secret values, Key Vault secret URIs, managed-identity IDs, database endpoint/region, application version and deployment commit. Never export secret values into the backup.
+- **Key material:** keep production secrets and encryption keys in Azure Key Vault. Enable soft delete and purge protection, document the vault's recovery procedure, and maintain a separately controlled Key Vault key/secret recovery process. Do not put key material in the database dump or file archive.
+
+**Frequency and retention**
+
+- Provider PITR: retain at least the provider's configured recovery window; verify the actual plan supports the service RPO.
+- Logical database dump and `data/` archive: nightly, with at least 35 days of retention unless the approved audit/privacy policy requires longer.
+- Monthly synthetic restore drill in GitHub Actions; quarterly restore of a recent representative non-production backup into an isolated recovery environment.
+- Keep the restore-drill result manifest, checksums, source commit, backup timestamp, measured duration, operator and any corrective actions in the operations evidence register.
+
+**Encryption and access**
+
+Use TLS for database connections and uploads. Provider storage must encrypt data at rest. Encrypt logical dumps and archives before or during transfer to object storage using the organisation's approved server-side/customer-managed encryption key. The backup writer identity may create/list backup objects but must not read application secrets or delete retained backups. Restore operators receive time-limited read access; key administrators are separate from restore operators. Require MFA for human access, log all reads/deletes, and test key recovery as part of the quarterly drill. Never attach a real production dump to a public GitHub Actions artifact.
+
+For a manual logical dump, use a restricted scratch directory and restrictive permissions:
 
 ```bash
-pg_dump --format=custom --no-owner --file="secguard-$(date +%F).dump" "$POSTGRES_URL"
+umask 077
+pg_dump --format=custom --no-owner --no-acl --file="secguard-$(date +%F).dump" "$POSTGRES_URL"
+pg_restore --list "secguard-$(date +%F).dump" > "secguard-$(date +%F).toc"
+sha256sum "secguard-$(date +%F).dump" > "secguard-$(date +%F).sha256"
 ```
 
-Keep dumps for at least as long as your audit evidence policy requires. Treat them as secrets: they contain session rows and GitHub repository details.
+Encrypt the dump and file archive using the approved backup-vault encryption policy before transferring them out of the restricted scratch directory. Treat both as highly sensitive: they contain sessions, GitHub repository details, audit data and uploaded artefacts.
 
-**File storage.** Stop the app or take a filesystem snapshot first, so files aren't copied mid-write. Then archive the whole `data/` directory:
+## Restore and restore-drill procedure
 
-```bash
-tar -czf "secguard-data-$(date +%F).tar.gz" data/
-```
-
-**Audit evidence.** For long-term retention, export the log as well: `GET /api/audit.csv` with an admin credential.
-
-## Restore
-
-1. Stop traffic: scale to zero, or stop the App Service.
-2. Postgres: restore point-in-time to a **new** database, or load a dump into an empty one:
+1. Declare the incident, record the recovery point, stop traffic or scale the application to zero, and open an incident record.
+2. Provision a **new, empty** Postgres database in the recovery region/provider. Do not overwrite the live database.
+3. Retrieve the encrypted dump/archive and the matching Key Vault recovery material using the break-glass procedure. Verify object checksums and decrypt in a restricted recovery workspace.
+4. For a logical database restore, run `pg_restore --no-owner --no-acl --exit-on-error --dbname="$NEW_POSTGRES_URL" secguard-YYYY-MM-DD.dump`. For PITR, restore to a new database at the selected timestamp.
+5. Restore the complete `data/` archive to an empty durable data directory. Verify the file checksum manifest before mounting it for the application.
+6. Run the repeatable drill script against the source and a separate empty target:
    ```bash
-   pg_restore --no-owner --dbname="$NEW_POSTGRES_URL" secguard-YYYY-MM-DD.dump
+   export SECGUARD_DRILL_SOURCE_POSTGRES_URL="$SOURCE_POSTGRES_URL"
+   export SECGUARD_DRILL_TARGET_POSTGRES_URL="$NEW_POSTGRES_URL"
+   export SECGUARD_DRILL_DATA_DIR="data"
+   export SECGUARD_DRILL_OUTPUT_DIR="/secure/recovery/secguard-drill"
+   bash scripts/restore_drill.sh
    ```
-   The `audit_log` append-only trigger blocks only `UPDATE` and `DELETE`, so restoring into an empty database works.
-   File storage: extract the archive over an empty `data/` directory.
-3. Point `POSTGRES_URL` at the restored database and deploy the **same or newer** release as the backup was taken with. An older release refuses a newer schema with `SchemaTooNew`.
-4. Check that `GET /api/health/ready` returns 200, that the portfolio lists the expected systems, and that `GET /api/audit` shows entries up to the backup time.
-5. Users sign in again if their sessions have expired.
+   The script refuses a non-empty target, creates a custom-format dump, verifies its restore catalogue, restores the database, archives/restores `data/`, verifies file hashes and records schema version, application/finding/audit counts and elapsed time in `result.json`. It does not print connection strings. Keep the output directory restricted; its dump and data archive are unencrypted working files and must be encrypted before external retention.
+7. Confirm schema migrations, expected application/finding rows, audit entries, append-only audit trigger, restored artefact contents and file hashes. Run the normal test suite and confirm `GET /api/health/ready` returns 200.
+8. Reapply all approved deletion requests from the external privacy-request register to the restored database and file store. Re-run configured retention pruning in dry-run mode, inspect the result, then apply it. Backups can contain records deleted after the backup timestamp; do not reopen traffic until those deletion requests are reapplied.
+9. Restore Key Vault references and managed-identity access, deploy the same or a compatible release, verify OAuth and a controlled test scan/report, then switch traffic. Record actual RPO, RTO, backup identifier, source commit, checksum, schema version, validation evidence, operator and incident approval.
 
-Rehearse a restore into a scratch database at least once a quarter, and record how long it took.
+The `Backup and restore drill` workflow runs a real Postgres dump/restore against an isolated Postgres 16 service with representative application, findings, portfolio, audit and file artefact data. It runs on pull requests, pushes to main, monthly and on manual dispatch. Its non-sensitive result/checksum evidence is retained as a 90-day workflow artifact. This is an automated synthetic drill; it does not replace the quarterly restore of a representative non-production backup or prove production provider PITR/Key Vault recovery.
 
 ## Schema changes
 
