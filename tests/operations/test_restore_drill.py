@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import UTC, datetime
 import shutil
 import subprocess
 import uuid
@@ -38,6 +39,7 @@ def _create_restore_database(source_url: str, target_name: str) -> str:
 
     admin_url = _database_url(source_url, "postgres")
     connection = pg8000.connect(**db._connection_kwargs(admin_url))
+    connection.autocommit = True
     try:
         with connection.cursor() as cursor:
             cursor.execute(f'CREATE DATABASE "{target_name}"')
@@ -148,7 +150,7 @@ def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch
 
         # Restored data remains subject to normal retention: old scans are
         # removed, while each system's newest scan remains available.
-        pruned = retention.prune(days=30, now=__import__("datetime").datetime(2026, 12, 3, tzinfo=__import__("datetime").UTC))
+        pruned = retention.prune(days=30, now=datetime(2026, 12, 3, tzinfo=UTC))
         assert pruned["deleted"] == ["old-scan"]
         assert not scans.application_exists("old-scan")
         assert scans.application_exists("latest-scan")
