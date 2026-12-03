@@ -6,9 +6,6 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 10
-    labels:
-      - dependencies
-      - security
 
   - package-ecosystem: github-actions
     directory: /
@@ -16,6 +13,3 @@ updates:
       interval: weekly
       day: monday
     open-pull-requests-limit: 10
-    labels:
-      - dependencies
-      - security
