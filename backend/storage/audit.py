@@ -129,19 +129,27 @@ def _database_recent(limit: int, filters: dict[str, str], offset: int) -> list[d
     return [dict(zip(FIELDS, row, strict=True)) for row in rows]
 
 
+def _filter_text(rows: list[dict[str, Any]], key: str, value: str) -> list[dict[str, Any]]:
+    needle = value.casefold()
+    if not needle:
+        return rows
+    return [row for row in rows if needle in str(row.get(key, "")).casefold()]
+
+
+def _filter_time(rows: list[dict[str, Any]], key: str, value: str, lower: bool) -> list[dict[str, Any]]:
+    if not value:
+        return rows
+    bound = float(value)
+    return [row for row in rows if row["at"] >= bound] if lower else [row for row in rows if row["at"] <= bound]
+
+
 def _file_recent(limit: int, filters: dict[str, str], offset: int) -> list[dict[str, Any]]:
     """Filter the bounded file-backed history and apply offset pagination."""
     rows = list(reversed(_file_entries(100000)))
     for key in ("actor", "action", "target", "outcome"):
-        value = filters.get(key, "").casefold()
-        if value:
-            rows = [row for row in rows if value in str(row.get(key, "")).casefold()]
-    if filters.get("since"):
-        lower = float(filters["since"])
-        rows = [row for row in rows if row["at"] >= lower]
-    if filters.get("until"):
-        upper = float(filters["until"])
-        rows = [row for row in rows if row["at"] <= upper]
+        rows = _filter_text(rows, key, filters.get(key, ""))
+    rows = _filter_time(rows, "since", filters.get("since", ""), True)
+    rows = _filter_time(rows, "until", filters.get("until", ""), False)
     return rows[max(0, offset):max(0, offset) + limit]
 
 
