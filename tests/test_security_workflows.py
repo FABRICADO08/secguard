@@ -94,6 +94,7 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
         },
         "dependency-locks.yml": {"compile": {"contents": "read"}},
         "release-sbom.yml": {"release-sbom": {"contents": "write"}},
+        "restore-drill.yml": {"postgres-restore-drill": {"contents": "read"}},
     }
     for filename, jobs in expected.items():
         source = (WORKFLOWS / filename).read_text(encoding="utf-8")
