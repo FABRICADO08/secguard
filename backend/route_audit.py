@@ -5,6 +5,7 @@ import csv
 import io
 import logging
 import time
+from datetime import datetime
 from datetime import UTC, datetime
 
 from flask import Response, jsonify, request
@@ -20,7 +21,7 @@ AUDITED_PATHS = frozenset({"/auth/github/callback"})
 UNROUTED_PATH = "(no matching route)"
 DEFAULT_LIMIT = 200
 MAX_LIMIT = 5000
-FILTERS = ("actor", "action", "target", "outcome")
+FILTERS = ("actor", "action", "target", "outcome", "since", "until")
 CSV_COLUMNS = ("time", "actor", "action", "target", "outcome", "correlation_id", "method", "path", "status")
 
 
@@ -49,7 +50,22 @@ def _limit() -> int:
 
 
 def _filters() -> dict[str, str]:
-    return {key: request.args[key][:128] for key in FILTERS if request.args.get(key)}
+    filters = {}
+    for key in FILTERS:
+        value = request.args.get(key)
+        if not value:
+            continue
+        if key in {"since", "until"}:
+            try:
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=UTC)
+                filters[key] = str(parsed.timestamp())
+            except ValueError:
+                continue
+        else:
+            filters[key] = value[:128]
+    return filters
 
 
 def _cell(value) -> str:
