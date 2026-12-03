@@ -429,11 +429,13 @@ def replay_ledger(ledger_file: str | Path, data_dir: str | Path) -> list[dict[st
                 }
                 _append(failure, ledger)
                 raise DeletionLedgerUnavailable("A deletion tombstone could not be fully replayed; keep the restored service offline.")
+            resolved_followup = status_event.get("event") == "deletion.external_followup_resolved"
+            followup = [] if resolved_followup else (result["external_followup"] or status_event.get("external_followup", []))
             replayed = {
                 "event": "deletion.replayed", "request_id": request_id,
                 "application_id": application_id,
-                "status": "partial" if result["external_followup"] else "completed",
-                "removed": result["removed"], "external_followup": result["external_followup"],
+                "status": "partial" if followup else "completed",
+                "removed": result["removed"], "external_followup": followup,
                 "at": time.time(),
             }
             _append(replayed, ledger)
