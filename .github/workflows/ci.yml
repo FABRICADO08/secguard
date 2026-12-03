@@ -85,7 +85,7 @@ jobs:
           python -m venv .sbom-runtime
           .sbom-runtime/bin/python -m pip install --require-hashes -r requirements.txt
           .sbom-runtime/bin/python -m pip freeze > "$RUNNER_TEMP/secguard-runtime-requirements.txt"
-          cyclonedx-py requirements "$RUNNER_TEMP/secguard-runtime-requirements.txt" \
+          .sbom-tools/bin/cyclonedx-py requirements "$RUNNER_TEMP/secguard-runtime-requirements.txt" \
             --sv 1.6 --of JSON --output-reproducible \
             --output-file "$RUNNER_TEMP/secguard-runtime.cdx.json"
 
