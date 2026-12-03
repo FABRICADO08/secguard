@@ -168,3 +168,12 @@ def test_postgres_mode_removes_application_filesystem_artifacts(tmp_path, monkey
 
     assert scans.delete_application("app-db-delete") is True
     assert not app_dir.exists()
+
+
+def test_idempotency_key_cannot_be_reused_for_another_application(client, privacy_store):
+    first, _ = _seed("app-privacy-owner")
+    second, _ = _seed("app-privacy-other")
+    assert execute(first["id"], "privacy-shared-request", "administrator")["status"] == "completed"
+    conflict = execute(second["id"], "privacy-shared-request", "administrator")
+    assert conflict["status"] == "conflict"
+    assert scans.application_exists(second["id"])
