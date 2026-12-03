@@ -32,8 +32,8 @@ jobs:
       - name: Generate release SBOM and bind it to release provenance
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
-          RELEASE_COMMIT: ${{ github.sha }}
         run: |
+          export RELEASE_COMMIT="$(git rev-parse HEAD)"
           .sbom-tools/bin/cyclonedx-py requirements "$RUNNER_TEMP/secguard-runtime.txt" \
             --sv 1.6 --of JSON --output-reproducible \
             --output-file "$RUNNER_TEMP/secguard-release.cdx.json"
