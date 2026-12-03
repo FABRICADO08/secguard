@@ -163,6 +163,26 @@ def _assert_audit_and_retention_survive_restore() -> None:
     assert scans.application_exists("latest-scan")
 
 
+def _assert_deletion_tombstone_replay(monkeypatch, source_url: str, target_url: str, application_id: str, tmp_path: Path) -> None:
+    from scripts.replay_privacy_deletions import replay
+
+    _configure_database(monkeypatch, source_url)
+    application = scans.load_application(application_id)
+    request_id = f"privacy-post-backup-{uuid.uuid4().hex[:12]}"
+    deleted = delete_application_privacy(application_id, request_id, "restore-drill")
+    assert deleted["status"] == "completed"
+    external_register = tmp_path / "external-privacy-register.json"
+    external_register.write_text(json.dumps({"events": privacy.events(request_id)}), encoding="utf-8")
+
+    _configure_database(monkeypatch, target_url)
+    result = replay(external_register)
+    assert result["replayed"] == 1 and result["failed"] == 0
+    assert not scans.application_exists(application_id)
+    assert findings.load_findings(application_id) == []
+    assert triage.load_system(system_key(application)) == {}
+    assert application_names.name_for(f"example/{application_id}") == ""
+    assert f"example/{application_id}" not in teams.load()[0]["applications"]
+
 def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch, tmp_path):
     source_url = os.environ.get("SECGUARD_TEST_POSTGRES_URL")
     if not source_url:
@@ -184,6 +204,7 @@ def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch
         _assert_restore_evidence(output_dir)
         _assert_restored_application(monkeypatch, target_url, output_dir)
         _assert_audit_and_retention_survive_restore()
+        _assert_deletion_tombstone_replay(monkeypatch, source_url, target_url, deleted_application_id, tmp_path)
     finally:
         db.reset()
         _drop_restore_database(source_url, target_name)
