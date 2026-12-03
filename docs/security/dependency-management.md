@@ -3,6 +3,8 @@
 ## Python dependencies
 
 - Keep direct runtime dependencies in `requirements.txt` and development/build tools in `requirements-dev.txt`.
+- Treat `requirements.lock` and `requirements-dev.lock` as the reproducible, hash-verified installation inputs. Regenerate them with the pinned pip-tools workflow when either input manifest changes; review and commit the resulting lock diff together with the manifest change.
+- CI and release builds install with `pip --require-hashes`; a version pin without an accepted artifact hash is not sufficient for those builds.
 - Pin every direct dependency to an exact version. Do not use floating ranges for production dependencies.
 - Dependabot checks pip dependencies weekly and proposes reviewed update pull requests.
 - Review transitive changes, release notes, license changes and known advisories before merging.
@@ -27,4 +29,4 @@
 
 ## Security checks
 
-Pull requests run CodeQL, Gitleaks, the full test suite, offline self-scan and the SBOM generation job. The repository scanner also analyses its own dependency and source inventory. A green test suite does not replace dependency-advisory review.
+Pull requests run CodeQL, Gitleaks, the full test suite, offline self-scan, lock generation/verification and the SBOM generation job. Published GitHub releases run the release SBOM workflow, which records the release tag and source commit in the CycloneDX metadata and uploads the SBOM as a durable release asset. The repository scanner also analyses its own dependency and source inventory. A green test suite does not replace dependency-advisory review.
