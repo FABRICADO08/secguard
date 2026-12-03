@@ -93,7 +93,7 @@ def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch
         scans.save_application(_application("latest-scan", "2026-12-02T00:00:00+00:00"))
         findings.save_findings("latest-scan", [{"id": "finding-restore-1", "severity": "high"}])
         teams.save([{"id": "platform", "name": "Platform", "applications": ["latest-scan"]}])
-        objectives.save({"security_score": 90})
+        objectives.save({"min_health": 90})
         audit.record({
             "at": 1796256000.0,
             "actor": "github:restore-drill",
@@ -141,7 +141,7 @@ def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch
         assert scans.load_application("latest-scan")["name"] == "latest-scan"
         assert findings.load_findings("latest-scan")[0]["id"] == "finding-restore-1"
         assert teams.load()[0]["name"] == "Platform"
-        assert objectives.load()["security_score"] == 90
+        assert objectives.load()["min_health"] == 90
         assert audit.recent(5)[0]["actor"] == "github:restore-drill"
 
         # Append-only audit protection must survive pg_dump/pg_restore.
