@@ -91,5 +91,6 @@ def execute(application_id: str, request_id: str, actor: str) -> dict[str, Any]:
     """Serialize the complete deletion lifecycle with legal-hold changes."""
     if not REQUEST_ID.fullmatch(request_id or ""):
         return {"status": "invalid", "error": "request_id must be 8-80 safe characters."}
-    with privacy.application_lock(application_id):
-        return _execute_locked(application_id, request_id, actor)
+    with privacy.application_lock(f"request:{request_id}"):
+        with privacy.application_lock(f"application:{application_id}"):
+            return _execute_locked(application_id, request_id, actor)
