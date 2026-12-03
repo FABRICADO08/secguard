@@ -227,10 +227,17 @@ def create_hold(hold_id: str, application_id: str, reason: str, actor: str) -> N
 
 
 def release_hold(hold_id: str, actor: str) -> bool:
-    holds = events() if db.use_database() else _read_holds()
-    hold = next((item for item in holds if item.get("hold_id") == hold_id), None)
-    if not hold:
-        return False
-    application_id = hold.get("application_id", "")
+    if db.use_database():
+        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT application_id FROM privacy_legal_holds WHERE hold_id = %s", (hold_id,))
+            row = cursor.fetchone()
+        if not row:
+            return False
+        application_id = row[0]
+    else:
+        hold = next((item for item in _read_holds() if item.get("hold_id") == hold_id), None)
+        if not hold:
+            return False
+        application_id = hold.get("application_id", "")
     with application_lock(application_id):
         return _release_hold_unlocked(hold_id, actor)
