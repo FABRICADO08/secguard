@@ -409,6 +409,11 @@ def set_name(repository: str, name: str) -> None:
             )
 
 
+def delete_name(repository: str) -> None:
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM application_names WHERE repository = %s", (repository.lower(),))
+
+
 # ------------------------------------------------------------- finding triage
 
 
@@ -418,6 +423,11 @@ def load_triage(system: str) -> dict[str, dict[str, Any]]:
         rows = cursor.fetchall()
 
     return {str(finding): _as_dict(data) for finding, data in rows}
+
+
+def delete_triage_system(system: str) -> None:
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM finding_triage WHERE system = %s", (system,))
 
 
 def update_triage(
