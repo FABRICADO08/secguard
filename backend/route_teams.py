@@ -37,8 +37,8 @@ def register_routes(app):
 
     @app.put("/api/teams")
     def put_teams():
-        if github_auth.enabled() and github_auth.current_user() is None:
-            return jsonify({"success": False, "error": "Sign in with GitHub to change teams."}), 401
+        if not can_edit():
+            return jsonify({"success": False, "error": "Sign in with GitHub or provide deployment credentials to change teams."}), 401
         teams, problem = clean(request.get_json(silent=True))
         if problem:
             return jsonify({"success": False, "error": problem}), 400
