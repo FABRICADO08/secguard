@@ -60,3 +60,39 @@ curl -fsS -X POST -H "Authorization: Bearer $SECGUARD_API_TOKEN" https://<host>/
 or run `python -m backend.storage.retention` on the host. Add `?dry_run=1` or `--dry-run` to see what would be removed. Each prune request is recorded in the audit log.
 
 Sessions expire on their own. The audit log is never pruned by SecGuard; archive and trim it according to your compliance policy, using a database role that bypasses the trigger.
+
+
+## Deletion and privacy requests
+
+SecGuard's scan-retention job is not a complete data-subject erasure workflow. Treat deletion requests as controlled operational tasks and follow the organisation's approved legal/privacy process.
+
+### Delete an application and its scan data
+
+1. Confirm the requester's authority and identify the exact application record. Record the request/ticket reference outside the data being deleted.
+2. If evidence must be retained, export the required scan/report and audit evidence first, under the organisation's access policy.
+3. Delete the application and its persisted findings with the authenticated administrative endpoint:
+   ```http
+   DELETE /api/applications/{application_id}
+   Authorization: Bearer <SECGUARD_API_TOKEN>
+   ```
+4. Verify the response is successful, then confirm the application no longer appears in `GET /api/applications` and its detail endpoint returns 404.
+5. Record completion and the affected application ID in the approved privacy-request register.
+
+### Retention boundaries
+
+- `SECGUARD_SCAN_RETENTION_DAYS` applies to old scan records and always preserves the newest scan for each system. It is not a per-person deletion mechanism.
+- The audit log is append-only and is not pruned by the scan-retention job. It may contain actor, request path, status and client address metadata. Do not silently edit or truncate audit evidence to satisfy an informal request.
+- Postgres backups, point-in-time recovery windows, logical dumps and file-storage archives may continue to contain deleted records until their documented expiry. Track deletion requests so restored data can be rechecked and the deletion reapplied before the restored service is reopened.
+- Session and GitHub trust records are separate from application scan records; application deletion does not itself revoke a user's GitHub authorization or remove every related audit entry.
+
+### Audit-log erasure and compliance boundary
+
+The Postgres audit table has a trigger that rejects ordinary UPDATE and DELETE operations. If a validated legal/privacy request requires removal or redaction of personal data from audit records, the data controller must approve the scope and retention basis. Use a separately authorized database-administration procedure, preserve required evidence and record the exception in the privacy-request register. For file storage, apply the equivalent controlled archive procedure. Do not bypass the append-only control as routine maintenance.
+
+These procedures support controlled retention and deletion operations; they do not by themselves certify GDPR or CCPA compliance. The organisation operating SecGuard remains responsible for defining lawful basis, response deadlines, data residency, backup expiry and evidence-retention requirements.
+
+## Related guides
+
+- [Architecture](architecture.md) explains the data flow and persistence boundaries.
+- [Deployment](deployment.md) documents production configuration, release and rollback.
+- [Testing matrix](testing-matrix.md) documents the deterministic test coverage.
