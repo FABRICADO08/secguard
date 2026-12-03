@@ -23,8 +23,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: Tests
-        run: python -m pytest -q
+      - name: Tests and backend coverage
+        run: python -m pytest -q --cov=backend --cov-branch --cov-report=term-missing:skip-covered
 
       - name: Self-scan
         run: |
