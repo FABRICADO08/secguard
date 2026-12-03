@@ -171,7 +171,7 @@ def _deletion_request_id(payload: dict) -> tuple[str, str]:
 
 
 def _deletion_http_status(result: dict) -> int:
-    return {"completed": 200, "held": 409, "partial": 207, "conflict": 409, "invalid": 400}.get(result["status"], 500)
+    return {"completed": 200, "held": 409, "partial": 207, "conflict": 409, "invalid": 400, "not_found": 404}.get(result["status"], 500)
 
 
 def _register_deletion_route(app):
