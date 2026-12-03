@@ -55,7 +55,7 @@ def _cleanup(application_id: str, details: dict[str, Any]) -> list[dict[str, str
     return failures
 
 
-def execute(application_id: str, request_id: str, actor: str) -> dict[str, Any]:
+def _execute_locked(application_id: str, request_id: str, actor: str) -> dict[str, Any]:
     """Delete all SecGuard-owned records; retries resume safely after partial failure."""
     if not REQUEST_ID.fullmatch(request_id or ""):
         return {"status": "invalid", "error": "request_id must be 8-80 safe characters."}
@@ -84,3 +84,12 @@ def execute(application_id: str, request_id: str, actor: str) -> dict[str, Any]:
         **details,
     })
     return {"status": "completed", "request_id": request_id, "application_id": application_id, "idempotent": False}
+
+
+
+def execute(application_id: str, request_id: str, actor: str) -> dict[str, Any]:
+    """Serialize the complete deletion lifecycle with legal-hold changes."""
+    if not REQUEST_ID.fullmatch(request_id or ""):
+        return {"status": "invalid", "error": "request_id must be 8-80 safe characters."}
+    with privacy.application_lock(application_id):
+        return _execute_locked(application_id, request_id, actor)
