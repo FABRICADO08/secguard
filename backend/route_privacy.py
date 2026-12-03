@@ -35,7 +35,7 @@ def register_routes(app):
         try:
             privacy.create_hold(hold_id, application_id, reason, actor())
         except ValueError as error:
-            return jsonify({"success": False, "error": str(error)}), 409
+            return jsonify({"success": False, "error": "Legal hold could not be created; verify the hold ID is unique."}), 409
         return jsonify({"success": True, "hold_id": hold_id, "application_id": application_id}), 201
 
     @app.delete("/api/privacy/legal-holds/<hold_id>")
