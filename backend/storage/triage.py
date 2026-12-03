@@ -36,7 +36,7 @@ def load_system(system: str) -> dict[str, dict[str, Any]]:
     """Triage records of one system, keyed by finding identity."""
     if db.use_database():
         return db.load_triage(system)
-    prefix = f"{system}\n"
+    prefix = f"{system}{chr(10)}"
     return {key[len(prefix):]: value for key, value in _load_file().items() if key.startswith(prefix)}
 
 
@@ -60,3 +60,22 @@ def update_record(
         temporary.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
         return record, problem
+
+
+def delete_system(system: str) -> int:
+    """Remove every persisted finding-workflow record for one system."""
+    if db.use_database():
+        return db.delete_triage_system(system)
+    prefix = f"{system}{chr(10)}"
+    with _lock:
+        records = _load_file()
+        keys = [key for key in records if key.startswith(prefix)]
+        for key in keys:
+            del records[key]
+        if keys:
+            path = _path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
+            temporary.replace(path)
+        return len(keys)

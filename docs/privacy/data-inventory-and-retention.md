@@ -1,0 +1,34 @@
+# Data inventory and baseline retention
+
+This inventory describes data SecGuard stores or processes. Customer-specific legal basis, data residency, retention periods and response deadlines remain the responsibility of the organisation operating the service.
+
+| Data category | Purpose | Sensitivity | Storage location | Deletion/retention treatment |
+| --- | --- | --- | --- | --- |
+| Application identity, target URLs and repository metadata | Portfolio and scan targeting | Customer confidential; may identify systems | Postgres applications table or data/applications/{id}/application.json | Removed by application deletion; backup tombstones reapplied after restore |
+| Scan results, findings, code/configuration evidence and generated artefacts | Security analysis and remediation | High; may contain proprietary code paths or vulnerability evidence | Postgres findings table and data/applications/{id}/ | Removed with application and its application directory |
+| Finding workflow, owners, reasons and history | Remediation accountability | Confidential; may contain employee identifiers | Postgres finding_triage or data/finding_triage.json | Removed by system-key cleanup when the application is deleted |
+| Custom application names and team/business-unit assignments | Portfolio organisation | Business confidential | Postgres application_names/portfolio_settings or data/*.json | Repository name and application references removed on deletion |
+| GitHub OAuth sessions and API-key metadata | Authentication and integration | Restricted; sessions contain provider tokens | Postgres sessions / API-key storage or data/sessions | Expire/revoke through session and API-key lifecycle; do not include raw tokens in exports |
+| Audit events | Security accountability and incident investigation | Confidential; actor and request metadata | Postgres audit_log or data/audit/audit.jsonl | Append-only; not deleted by scan retention; exceptions require data-controller approval and controlled DBA process |
+| Operational logs and telemetry | Reliability and incident response | May include actor, route and request ID; secrets must be excluded | Hosting logs / Application Insights | Apply hosting-provider retention and access policy |
+| Backups and restore evidence | Disaster recovery | High; contains copies of application and audit data | Encrypted external backup store and workflow drill artifacts | Expire under approved schedule; replay external deletion tombstones before reopening restored service |
+
+## Proposed baseline schedule (approval required)
+
+| Category | Proposed period | Rule |
+| --- | --- | --- |
+| Historical scans and findings | 90 days | Keep each system's newest scan; remove older history after 90 days |
+| Active application inventory | While registered | Delete on validated customer/application deletion request |
+| OAuth sessions | Provider/session expiry | Revoke on logout, account removal or suspected credential compromise |
+| Operational logs | 30 days | Hosting retention; no secrets or request bodies |
+| Audit events | 12 months | Preserve append-only unless a documented legal/privacy exception is approved |
+| Backup snapshots | 35 days minimum | Encrypted nightly backup; expire after the approved recovery window |
+| Restore drill evidence | 90 days | Retain non-sensitive checksums and outcome manifests only |
+
+These periods are proposed defaults, not approved policy. Production currently defaults scan retention to disabled (0 = keep indefinitely). Do not enable automated deletion or claim compliance until the service owner and privacy/data owner approve the schedule, lawful basis, backup expiry and audit-evidence exceptions.
+
+## Legal holds and deletion requests
+
+Legal holds are scoped to one application and require a unique hold ID, reason and administrator action. While an active hold exists, deletion is refused. Release is a separately authenticated, audited action. Deletion uses a stable request ID, records started/partial/completed events, and can be safely retried after partial failures. A completed request removes application and findings, app-scoped files/evidence, finding triage, team references and display-name overrides. Audit evidence is retained as an accountability record.
+
+Export the deletion register and retain it outside the database and backup provider. After restoring an older backup, replay its completed tombstones with scripts/replay_privacy_deletions.py before returning traffic. The replay command must report zero failures; unresolved partial deletions block reopening the service.

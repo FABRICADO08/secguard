@@ -74,7 +74,7 @@ Encrypt the dump and file archive using the approved backup-vault encryption pol
    ```
    The script refuses a non-empty target, creates a custom-format dump, verifies its restore catalogue, restores the database, archives/restores `data/`, verifies file hashes and records schema version, application/finding/audit counts and elapsed time in `result.json`. It does not print connection strings. Keep the output directory restricted; its dump and data archive are unencrypted working files and must be encrypted before external retention.
 7. Confirm schema migrations, expected application/finding rows, audit entries, append-only audit trigger, restored artefact contents and file hashes. Run the normal test suite and confirm `GET /api/health/ready` returns 200.
-8. Reapply all approved deletion requests from the external privacy-request register to the restored database and file store. Re-run configured retention pruning in dry-run mode, inspect the result, then apply it. Backups can contain records deleted after the backup timestamp; do not reopen traffic until those deletion requests are reapplied.
+8. Replay completed deletion tombstones from the external register before traffic resumes: save the exported JSON as /secure/recovery/privacy-register.json and run `python scripts/replay_privacy_deletions.py /secure/recovery/privacy-register.json`. The script reapplies every completed deletion request idempotently against the restored application and related stores. Confirm it reports zero failures. Re-run configured retention pruning in dry-run mode, inspect the result, then apply it. Backups can contain records deleted after the backup timestamp; do not reopen traffic until those tombstones are replayed.
 9. Restore Key Vault references and managed-identity access, deploy the same or a compatible release, verify OAuth and a controlled test scan/report, then switch traffic. Record actual RPO, RTO, backup identifier, source commit, checksum, schema version, validation evidence, operator and incident approval.
 
 The `Backup and restore drill` workflow runs a real Postgres dump/restore against an isolated Postgres 16 service with representative application, findings, portfolio, audit and file artefact data. It runs on pull requests, pushes to main, monthly and on manual dispatch. Its non-sensitive result/checksum evidence is retained as a 90-day workflow artifact. This is an automated synthetic drill; it does not replace the quarterly restore of a representative non-production backup or prove production provider PITR/Key Vault recovery.
@@ -86,6 +86,7 @@ Add a new numbered entry to `MIGRATIONS` in `backend/storage/db.py`; never edit 
 ## Audit trail and exports
 
 The audit API records state-changing requests with actor, action/endpoint, target path, outcome, UTC timestamp and request correlation ID. It excludes request bodies, query strings, credentials, raw evidence and client IP addresses. Authenticated administrators can filter by ISO-8601 since/until, actor, action, target and outcome, and page using bounded limit/offset. CSV exports expose schema-version and SHA-256 integrity headers and create their own audit.export event. Postgres rejects ordinary audit UPDATE/DELETE operations. See [the audit event coverage matrix](security/audit-event-matrix.md) for workflow mapping.
+
 
 ## Retention
 
@@ -108,18 +109,24 @@ SecGuard's scan-retention job is not a complete data-subject erasure workflow. T
 
 1. Confirm the requester's authority and identify the exact application record. Record the request/ticket reference outside the data being deleted.
 2. If evidence must be retained, export the required scan/report and audit evidence first, under the organisation's access policy.
-3. Delete the application and its persisted findings with the authenticated administrative endpoint:
+3. Check for an active legal hold. The deletion API refuses to proceed while a hold is active.
+4. Export the current deletion register with `GET /api/privacy/deletions/export` and store the JSON outside the application database and backup provider. This external copy is the tombstone source for older backup restores.
+5. Submit deletion with a unique, stable idempotency key:
    ```http
    DELETE /api/applications/{application_id}
    Authorization: Bearer <SECGUARD_API_TOKEN>
+   Idempotency-Key: privacy-2026-000123
+   Content-Type: application/json
+
+   {"request_id":"privacy-2026-000123"}
    ```
-4. Verify the response is successful, then confirm the application no longer appears in `GET /api/applications` and its detail endpoint returns 404.
-5. Record completion and the affected application ID in the approved privacy-request register.
+6. A completed response means application records, findings, scan/evidence files, finding triage, team assignments and display-name overrides were removed. A 409 means a legal hold blocks deletion; a 207 means one or more cleanup steps failed. Retry the same request ID after resolving the reported failure; a completed retry is idempotent.
+7. Verify the application no longer appears in `GET /api/applications`, its detail endpoint returns 404, and the deletion register contains a completed event. Record the request ID and completion status in the organisation's privacy-request register.
 
 ### Retention boundaries
 
 - `SECGUARD_SCAN_RETENTION_DAYS` applies to old scan records and always preserves the newest scan for each system. It is not a per-person deletion mechanism.
-- The audit log is append-only and is not pruned by the scan-retention job. It may contain actor, request path, status and client address metadata. Do not silently edit or truncate audit evidence to satisfy an informal request.
+- The audit log is append-only and is not pruned by the scan-retention job. It contains actor, request path, status and request correlation metadata; client IP addresses are excluded. Do not silently edit or truncate audit evidence to satisfy an informal request.
 - Postgres backups, point-in-time recovery windows, logical dumps and file-storage archives may continue to contain deleted records until their documented expiry. Track deletion requests so restored data can be rechecked and the deletion reapplied before the restored service is reopened.
 - Session and GitHub trust records are separate from application scan records; application deletion does not itself revoke a user's GitHub authorization or remove every related audit entry.
 

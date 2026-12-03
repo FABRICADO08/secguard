@@ -8,21 +8,21 @@ Postgres is the production persistence layer. JSON file storage is intended for 
 
 ## Required production settings
 
-Set these in the App Service configuration (or the equivalent secret/configuration store) before enabling production mode:
+Set non-secret values as ordinary App Service settings. Store every secret in Azure Key Vault and configure the App Service setting as a Key Vault reference before enabling production mode. Enable the App Service managed identity and grant it only the Key Vault secret-read role for the SecGuard vault.
 
 | Setting | Requirement |
 | --- | --- |
 | `SECGUARD_PRODUCTION` | Set to `1` to enable fail-fast production validation |
-| `POSTGRES_URL` or `DATABASE_URL` | TLS-enabled Postgres connection string |
+| `POSTGRES_URL` or `DATABASE_URL` | TLS-enabled Postgres connection string; Key Vault reference only |
 | `SECGUARD_GITHUB_CLIENT_ID` | GitHub OAuth application client ID |
-| `SECGUARD_GITHUB_CLIENT_SECRET` | GitHub OAuth application secret |
-| `SECGUARD_SECRET_KEY` | Long random session-signing key; keep stable across restarts and instances |
+| `SECGUARD_GITHUB_CLIENT_SECRET` | GitHub OAuth application secret; Key Vault reference only |
+| `SECGUARD_SECRET_KEY` | Long random session-signing key; Key Vault reference only; keep stable across restarts and instances |
 | `SECGUARD_SECURE_COOKIES` | Set to `1` when served over HTTPS |
-| `SECGUARD_API_TOKEN` | Long random administrative/API token; store as a secret |
+| `SECGUARD_API_TOKEN` | Long random administrative/API token; Key Vault reference only |
 
 Production startup rejects missing required values and refuses private-target scanning unless it is explicitly changed in code/configuration policy. Keep `SECGUARD_ALLOW_PRIVATE_TARGETS` off for the public service.
 
-Do not commit any of these values. Rotate them through the hosting secret store and redeploy; never put secrets in the frontend or repository workflow variables.
+A Key Vault reference uses the App Service reference form `@Microsoft.KeyVault(SecretUri=https://<vault-name>.vault.azure.net/secrets/<secret-name>/)`. Store only this reference string in App Service configuration; do not paste secret values into ordinary settings. Verify the managed identity can resolve every reference and that App Service reports each reference as resolved before enabling production traffic. Do not commit secret values, put them in the frontend or repository workflow variables, or expose them in logs. Rotate by updating the Key Vault secret version and restart/redeploy to refresh the reference.
 
 ## Optional settings
 
@@ -45,7 +45,7 @@ See `backend/config/settings.py` for the complete current environment-variable l
 1. Create the App Service with Python 3.12 on Linux. Set the startup command to `gunicorn --bind=0.0.0.0:8000 backend.app:app --workers 2 --timeout 120` (adjust the port only if the App Service plan specifies a different one).
 2. Provision Postgres and store its TLS-enabled connection string as `POSTGRES_URL` (or `DATABASE_URL`).
 3. Configure all required production settings above. Verify the GitHub OAuth callback URL and allowed scopes.
-4. Configure GitHub Actions Azure federated credentials for the deployment workflow. The workflow needs the repository secrets referenced by `.github/workflows/main_secguard.yml`.
+4. Configure GitHub Actions Azure federated credentials for the deployment workflow. The workflow uses OIDC and repository secrets for the Azure client, tenant and subscription identifiers only; it does not need a long-lived Azure client secret. Configure the App Service managed identity and Key Vault references separately.
 5. Enable the App Service build-during-deployment setting if using Oryx so `requirements.txt` is installed on the host.
 6. Run the CI workflow and deploy from `main`. Postgres schema migrations run transactionally on first use of each schema group.
 7. Verify `GET /api/health` and `GET /api/health/ready`; readiness must return HTTP 200 and report storage as `ok`.
