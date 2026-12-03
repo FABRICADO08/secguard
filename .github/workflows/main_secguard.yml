@@ -117,15 +117,17 @@ jobs:
               stream.write("\\n".join(plain))
           PY
           echo "Key Vaults visible to the deployment identity in this subscription:"
-          if ! az keyvault list --query "[].name" --output tsv; then
-            echo "Key Vault inventory is not readable by the deployment identity."
+          vault_names="$(az keyvault list --query "[].name" --output tsv || true)"
+          if [ -n "$vault_names" ]; then
+            printf '%s\\n' "$vault_names"
+          else
+            echo "No Key Vault is visible to the deployment identity."
           fi
-          identity_json="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --output json)"
-          principal_id="$(python -c 'import json,sys; print(json.load(sys.stdin).get("principalId") or "")' <<< "$identity_json")"
+          principal_id="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --query principalId --output tsv || true)"
           if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
             echo "These production settings must be migrated to Key Vault: $(paste -sd ', ' "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
           fi
-          if [ -z "$principal_id" ]; then
+          if [ -z "$principal_id" ] || [ "$principal_id" = "None" ]; then
             echo "App Service system-assigned managed identity is not enabled." >&2
             exit 1
           fi
