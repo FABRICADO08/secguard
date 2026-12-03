@@ -25,10 +25,10 @@ jobs:
           python -m venv .sbom-runtime
           .sbom-runtime/bin/python -m pip install --require-hashes -r requirements.lock
           .sbom-runtime/bin/python -m pip freeze > "$RUNNER_TEMP/secguard-runtime.txt"
-      - name: Install pinned CycloneDX generator
+      - name: Install hash-locked CycloneDX generator
         run: |
           python -m venv .sbom-tools
-          .sbom-tools/bin/python -m pip install cyclonedx-bom==9.0.0
+          .sbom-tools/bin/python -m pip install --require-hashes -r requirements-dev.lock
       - name: Generate release SBOM and bind it to release provenance
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
