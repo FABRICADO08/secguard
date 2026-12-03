@@ -1,0 +1,77 @@
+name: Release SBOM
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  release-sbom:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install exact locked runtime dependencies
+        run: |
+          python -m venv .sbom-runtime
+          .sbom-runtime/bin/python -m pip install --require-hashes -r requirements.lock
+          .sbom-runtime/bin/python -m pip freeze > "$RUNNER_TEMP/secguard-runtime.txt"
+      - name: Install pinned CycloneDX generator
+        run: |
+          python -m venv .sbom-tools
+          .sbom-tools/bin/python -m pip install cyclonedx-bom==9.0.0
+      - name: Generate release SBOM and bind it to release provenance
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          .sbom-tools/bin/cyclonedx-py requirements "$RUNNER_TEMP/secguard-runtime.txt" \
+            --sv 1.6 --of JSON --output-reproducible \
+            --output-file "$RUNNER_TEMP/secguard-release.cdx.json"
+          python - "$RUNNER_TEMP/secguard-release.cdx.json" <<'PY'
+          import json
+          import os
+          import sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as stream:
+              bom = json.load(stream)
+          if bom.get("bomFormat") != "CycloneDX" or bom.get("specVersion") != "1.6":
+              raise SystemExit("Unexpected CycloneDX format/version")
+          components = bom.get("components") or []
+          names = {str(item.get("name", "")).lower().replace("_", "-") for item in components}
+          required = {"flask", "requests", "beautifulsoup4", "gunicorn", "packaging", "pg8000", "pyjwt"}
+          missing = required - names
+          if missing:
+              raise SystemExit(f"SBOM missing runtime components: {sorted(missing)}")
+          metadata = bom.setdefault("metadata", {})
+          properties = metadata.setdefault("properties", [])
+          properties.extend([
+              {"name": "secguard:release-tag", "value": os.environ["RELEASE_TAG"]},
+              {"name": "secguard:source-commit", "value": os.environ["RELEASE_COMMIT"]},
+          ])
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(bom, stream, indent=2, sort_keys=True)
+              stream.write("\n")
+          print(f"Validated {len(components)} runtime components for {os.environ['RELEASE_TAG']}")
+          PY
+      - name: Upload SBOM to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json" --clobber
+      - name: Retain SBOM as a workflow artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-release-sbom-${{ github.event.release.tag_name }}
+          path: ${{ runner.temp }}/secguard-release.cdx.json
+          if-no-files-found: error
+          retention-days: 90
