@@ -1,4 +1,1 @@
-pytest==9.2.0
-ruff==0.17.6
-pytest-cov==7.1.0
-cyclonedx-bom==9.0.0
+-r requirements-dev.lock
