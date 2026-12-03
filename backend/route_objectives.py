@@ -11,7 +11,7 @@ from backend.storage import objectives as objective_store
 
 
 def can_edit() -> bool:
-    """Deployment administrators: the API token holder or a login in SECGUARD_ADMINS."""
+    """Allow deployment credentials or any signed-in GitHub user to edit shared objectives."""
     if request_is_authorized():
         return True
     user = github_auth.current_user() if github_auth.enabled() else None
