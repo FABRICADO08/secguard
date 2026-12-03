@@ -127,7 +127,7 @@ jobs:
           if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
             echo "These production settings must be migrated to Key Vault: $(paste -sd ', ' "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
           fi
-          if [ -z "$principal_id" ]; then
+          if [ -z "$principal_id" ] || [ "$principal_id" = "None" ]; then
             echo "App Service system-assigned managed identity is not enabled." >&2
             exit 1
           fi
