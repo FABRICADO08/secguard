@@ -30,7 +30,6 @@ from flask import (
 )
 
 from backend.config import settings
-from backend.security import access_control
 from backend.portfolio.teams import granted
 from backend.storage import sessions as session_store
 from backend.storage import teams as team_store
@@ -187,19 +186,15 @@ def readable_keys(user: GitHubUser) -> set[str]:
 
 
 def can_view(application: dict[str, Any]) -> bool:
-    """Enforce application membership for every application-scoped request."""
-    if not enabled():
-        return True
-    user = current_user()
-    return bool(user and access_control.can_access(user.login, application))
+    """Allow every authenticated SecGuard user to view every stored application."""
+    return not enabled() or current_user() is not None
 
 
 def visible(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Filter portfolio records to the current user's explicit assignments."""
-    if not enabled():
-        return applications
-    user = current_user()
-    return access_control.visible_applications(user.login if user else None, applications)
+    """Share the full portfolio with signed-in users, but never anonymous visitors."""
+    if enabled() and current_user() is None:
+        return []
+    return applications
 
 
 def _callback_url() -> str:
@@ -426,8 +421,6 @@ def me():
                     "name": user.name,
                     "avatar_url": user.avatar_url,
                     "repositories": len(user.repositories),
-                    "role": access_control.role_for(user.login),
-                    "can_manage_access": access_control.is_administrator(user.login),
                 }
                 if user
                 else None

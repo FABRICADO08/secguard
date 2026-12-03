@@ -11,7 +11,6 @@ from datetime import UTC, datetime
 from flask import Response, jsonify, request
 
 from backend.config import settings
-from backend.route_objectives import can_edit
 from backend.security import github_auth
 from backend.security.auth import presented_key, request_is_authorized
 from backend.storage import audit
@@ -93,14 +92,14 @@ def register_routes(app):
 
     @app.get("/api/audit")
     def audit_log():
-        if not can_edit():
+        if not request_is_authorized():
             return _forbidden()
         entries = [{**entry, "time": _time(entry["at"])} for entry in audit.recent(_limit())]
         return jsonify({"success": True, "entries": entries})
 
     @app.get("/api/audit.csv")
     def audit_log_csv():
-        if not can_edit():
+        if not request_is_authorized():
             return _forbidden()
         output = io.StringIO()
         writer = csv.writer(output)

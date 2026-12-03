@@ -8,7 +8,7 @@ from typing import Any
 from flask import g, jsonify, request
 
 from backend.config import settings
-from backend.security import access_control, api_keys, github_auth, github_oidc
+from backend.security import api_keys, github_oidc
 
 SCAN = "scan"
 
@@ -40,13 +40,6 @@ def presented_key() -> dict[str, Any] | None:
     return g.api_key
 
 
-def _github_administrator_authorized(scope: str) -> bool:
-    if scope != ADMIN or not github_auth.enabled():
-        return False
-    user = github_auth.current_user()
-    return bool(user and access_control.is_administrator(user.login))
-
-
 def _api_key_authorized(scope: str) -> bool:
     if not _presented_token().startswith(api_keys.PREFIX):
         return False
@@ -73,8 +66,7 @@ def request_is_authorized(scope: str = ADMIN) -> bool:
     if scope == SCAN and github_oidc.request_is_trusted_scan():
         return True
     return (
-        _github_administrator_authorized(scope)
-        or _api_key_authorized(scope)
+        _api_key_authorized(scope)
         or _master_token_authorized()
         or _local_request_authorized()
     )

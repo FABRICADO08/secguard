@@ -71,7 +71,7 @@ def test_pdf_reports_follow_github_access(client, github, tmp_path, monkeypatch)
     assert client.get(f"/api/applications/{application_id}/report.pdf").status_code == 404
     auth_tests.sign_in(client)
     assert client.get("/api/reports/portfolio.pdf").status_code == 200
-    assert client.get(f"/api/applications/{application_id}/report.pdf").status_code == 404
+    assert client.get(f"/api/applications/{application_id}/report.pdf").status_code == 200
 
 
 def test_scan_adding_a_finding_sends_an_alert(client, tmp_path, monkeypatch):

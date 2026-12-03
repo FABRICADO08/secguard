@@ -50,7 +50,7 @@ To send requests, dependencies and errors to Azure Application Insights, run `pi
 
 ## Audit log
 
-Every `POST`, `PUT`, `PATCH` and `DELETE` request, plus each GitHub sign-in, is recorded with the time, actor (`github:<login>`, `api-token`, `local` or `anonymous`), method, path (without the query string), response status and client address. Refused requests are recorded too. Request bodies are never stored. With Postgres the entries go to the `audit_log` table, where a trigger refuses `UPDATE` and `DELETE`. Without Postgres they are appended to `data/audit/audit.jsonl`. Administrators (the API token holder or a login in `SECGUARD_ADMINS`) can read the newest entries with `GET /api/audit?limit=200` or download them with `GET /api/audit.csv` (at most 5000 entries).
+Every `POST`, `PUT`, `PATCH` and `DELETE` request, plus each GitHub sign-in, is recorded with the time, actor (`github:<login>`, `api-token`, `local` or `anonymous`), method, path (without the query string), response status and client address. Refused requests are recorded too. Request bodies are never stored. With Postgres the entries go to the `audit_log` table, where a trigger refuses `UPDATE` and `DELETE`. Without Postgres they are appended to `data/audit/audit.jsonl`. Deployment credentials (the API token, a scoped API key, or trusted local access) can read the newest entries with `GET /api/audit?limit=200` or download them with `GET /api/audit.csv` (at most 5000 entries).
 
 ## Tests
 
@@ -239,7 +239,7 @@ Copy `integrations/github/secguard.yml` to `.github/workflows/secguard.yml` in e
 
 ### Objectives and pull-request gates
 
-Objectives are targets every application should meet: at most N critical or high findings, a minimum maintainability rating in stars, and a minimum health score. SecGuard administrators set them under **My Applications > Objectives** (`PUT /api/objectives`); the table shows whether each application meets them. Administrators are the holder of `SECGUARD_API_TOKEN` and the GitHub logins listed in `SECGUARD_ADMINS`.
+Objectives are targets every application should meet: at most N critical or high findings, a minimum maintainability rating in stars, and a minimum health score. Signed-in GitHub users can set them under **My Applications > Objectives** (`PUT /api/objectives`); the table shows whether each application meets them.
 
 On pull requests the action also scans the base commit and runs `python -m backend.repository gate`, which fails the check when the change
 
@@ -289,7 +289,7 @@ Every scan (GitHub upload, URL scan or Mendix/OutSystems model) syncs in the bac
 
 ### Teams and business units
 
-Administrators (the API token or a login in `SECGUARD_ADMINS`) define teams under **Settings > Teams and business units** (`PUT /api/teams`): a name, an optional business unit, the applications the team owns and its GitHub members. **My Applications** then shows a rollup per team and business unit, a filter for both, the team next to each application, and a **Portfolio PDF** for the selected team or business unit (`GET /api/reports/portfolio.pdf?team=<team id>` or `?unit=<business unit>`).
+Signed-in GitHub users define teams under **Settings > Teams and business units** (`PUT /api/teams`): a name, an optional business unit, the applications the team owns and its GitHub members. **My Applications** then shows a rollup per team and business unit, a filter for both, the team next to each application, and a **Portfolio PDF** for the selected team or business unit (`GET /api/reports/portfolio.pdf?team=<team id>` or `?unit=<business unit>`).
 
 Team members can read the team's applications even without access to the GitHub repository. That access is read-only: running a scan, renaming and changing finding status still need write access on GitHub. Only administrators see team members.
 
@@ -346,7 +346,7 @@ The response contains the token (`sgk_<id>_<secret>`). It is shown only once; Se
 | `SECGUARD_API_TOKEN` | empty | Shared secret for the scanning and delete endpoints, sent as `Authorization: Bearer <token>` or `X-API-Key`. When it is empty those endpoints only answer direct requests from the loopback interface — requests carrying `X-Forwarded-For`, `X-Real-IP` or `Forwarded` are refused, so a reverse proxy cannot make remote callers look local. Configure a token when serving SecGuard behind a proxy. Set it in the UI's *API token* field. |
 | `SECGUARD_ALLOW_PRIVATE_TARGETS` | `0` | Allow scanning targets that resolve to loopback, RFC1918, link-local or reserved addresses. Off by default, so the scanner cannot be pointed at internal services or cloud metadata endpoints. |
 | `SECGUARD_ALLOWED_TARGET_HOSTS` | empty | Comma-separated hostnames that may be scanned regardless of the address they resolve to, e.g. `127.0.0.1,localhost` for a local test target. |
-| `SECGUARD_ADMINS` | empty | Comma-separated GitHub logins that may change portfolio objectives. |
+| `SECGUARD_ADMINS` | empty | Reserved for future user-role administration; it does not currently restrict application access. |
 | `SECGUARD_RATE_LIMIT_REQUESTS` | `10` | Scan requests allowed per client address per window. |
 | `SECGUARD_RATE_LIMIT_WINDOW` | `60` | Rate-limit window in seconds. |
 | `POSTGRES_URL` / `DATABASE_URL` | empty | Postgres connection string (e.g. from Neon) that moves storage from JSON files to the database. See **Database**. |
@@ -357,15 +357,10 @@ Only scan applications you are authorised to test. The scanner is passive apart 
 
 Existing `secguard.yml` files are preserved rather than replaced. If an existing workflow does not include the OIDC upload permission and main-branch checkout used by SecGuard, the Applications page reports the missing capabilities and does not claim that the first scan has been queued. Update that workflow before relying on scheduled or manual dashboard uploads.
 
-## Role-based access control
+## User roles (paused)
 
-SecGuard uses two application roles:
+User-role enforcement is currently disabled. Every signed-in GitHub user can view the shared application portfolio and use the shared SecGuard workflows, regardless of any previously stored `SEC_Administrator` or `SEC_User` assignment. The `/access-control.html` page redirects to **My Applications**, and the legacy `/api/admin/access-control` endpoint returns 404 while role management is paused.
 
-- **SEC_Administrator** has full platform access: every application, all findings and reports, global objectives, teams, audit history, user and role administration, and protected administration APIs.
-- **SEC_User** has access only to applications explicitly assigned to that GitHub login by an administrator, or granted through membership of a team that owns the application. Unassigned application IDs return 404 even when requested directly. A user's GitHub repository permission does not, by itself, grant access to SecGuard application data.
+GitHub permissions still apply independently: users can only register, manually scan, or rename repositories for which their GitHub account has the required repository and workflow permissions. Anonymous visitors do not receive the shared application portfolio. Deployment-level API-key management and audit access continue to require deployment credentials; user-role assignments do not grant those privileges.
 
-The first administrator is bootstrapped through the Azure App Service application setting **`SECGUARD_ADMINS`**, containing comma-separated GitHub usernames. For the repository owner account, set it to the exact GitHub login, for example `FABRICADO08`, then restart the App Service and sign in again. Environment-configured administrators are protected from demotion in the UI. Additional administrators can be assigned the `SEC_Administrator` role from **Administration → Access management**.
-
-Administrators add GitHub usernames, select `SEC_User` or `SEC_Administrator`, and assign one or more scanned applications. Direct assignments are stored in the shared `portfolio_settings` document, so they survive restarts and are shared across workers. Registering a repository automatically grants the registering account membership of that application. Removing the registration removes that direct grant; team membership grants remain until the team assignment is changed.
-
-Access is enforced server-side for application details, findings, quality, SBOMs, portfolio summaries and other application-scoped routes. The navigation also hides global scan and settings tools from `SEC_User`; hiding controls is only a usability measure, not the security boundary. GitHub itself still controls whether a signed-in user can trigger or rename a repository workflow.
+Existing role and application-assignment records are retained but ignored. They can be reactivated in a future release after the role model and administration workflow are revisited.

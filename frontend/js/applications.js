@@ -330,6 +330,21 @@ function render(data, settings) {
                 </div>
             </header>
 
+            <nav class="workflow-steps" aria-label="Application monitoring workflow">
+                <div class="workflow-step ${data.repositories.length ? "is-complete" : "is-current"}">
+                    <span class="workflow-step__number">1</span>
+                    <div><strong>Connect repository</strong><span>Add the GitHub repository you want SecGuard to monitor.</span></div>
+                </div>
+                <div class="workflow-step ${data.repositories.length && !awaitingScan ? "is-complete" : data.repositories.length ? "is-current" : ""}">
+                    <span class="workflow-step__number">2</span>
+                    <div><strong>Run security scan</strong><span>Start a scan now or let the daily schedule run automatically.</span></div>
+                </div>
+                <div class="workflow-step ${data.repositories.length && !awaitingScan ? "is-current" : ""}">
+                    <span class="workflow-step__number">3</span>
+                    <div><strong>Review and improve</strong><span>Track findings, quality scores and objectives over time.</span></div>
+                </div>
+            </nav>
+
             <div class="applications-metrics" aria-label="Portfolio summary">
                 <article class="metric-card">
                     <span class="metric-card__label">Total applications</span>

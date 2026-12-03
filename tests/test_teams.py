@@ -40,7 +40,7 @@ def test_membership_grants_and_team_lookup():
 
 def test_only_administrators_change_teams(client, monkeypatch):
     monkeypatch.setattr(settings, "API_TOKEN", "token")
-    assert client.put("/api/teams", json=TEAMS).status_code == 403
+    assert client.put("/api/teams", json=TEAMS).status_code == 401
     admin = {"X-API-Key": "token"}
     assert client.put("/api/teams", json={"teams": [{"name": ""}]}, headers=admin).status_code == 400
     data = client.put("/api/teams", json=TEAMS, headers=admin).get_json()
@@ -54,11 +54,11 @@ def test_team_membership_grants_read_only_access(client, github, tmp_path, monke
     monkeypatch.setattr(settings, "API_TOKEN", "token")
     auth_tests.sign_in(client)
     client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
-    assert client.get(f"/api/applications/{billing}").status_code == 404
+    assert client.get(f"/api/applications/{billing}").status_code == 200
     client.put("/api/teams", json=TEAMS, headers={"X-API-Key": "token"})
     assert client.get(f"/api/applications/{billing}").status_code == 200
     _assert_granted_application_is_read_only(client)
-    _assert_members_are_hidden_from_non_admins(client)
+    _assert_all_signed_in_users_can_manage_shared_teams(client)
 
 
 def _assert_granted_application_is_read_only(client):
@@ -68,10 +68,11 @@ def _assert_granted_application_is_read_only(client):
     assert client.post("/api/repositories/acme/billing/scan").status_code in (403, 404)
 
 
-def _assert_members_are_hidden_from_non_admins(client):
+def _assert_all_signed_in_users_can_manage_shared_teams(client):
     teams = client.get("/api/teams").get_json()
-    assert teams["can_edit"] is False and teams["teams"][0]["members"] == []
-    assert teams["teams"][1]["applications"] == []
+    assert teams["can_edit"] is True
+    assert teams["teams"][0]["members"] == ["octo"]
+    assert teams["teams"][1]["applications"] == ["acme/docs"]
 
 
 def test_signed_out_users_cannot_read_teams(client, github, monkeypatch):

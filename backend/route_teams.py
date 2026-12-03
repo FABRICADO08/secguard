@@ -7,16 +7,13 @@ from flask import jsonify, request
 from backend.portfolio.applications import application_name, latest_repository_scans
 from backend.portfolio.teams import clean
 from backend.route_objectives import can_edit
-from backend.security import access_control, github_auth
+from backend.security import github_auth
 from backend.storage import teams as team_store
 
 
 def _visible_keys() -> set[str] | None:
-    """Application keys the caller may see, or None for everything."""
-    if can_edit() or not github_auth.enabled():
-        return None
-    user = github_auth.current_user()
-    return access_control.assigned_applications(user.login) if user else set()
+    """All signed-in users share the same application and team portfolio."""
+    return None
 
 
 def _payload() -> dict:
@@ -25,10 +22,10 @@ def _payload() -> dict:
     teams = []
     for team in team_store.load():
         applications = [key for key in team.get("applications", []) if visible is None or key in visible]
-        teams.append({**team, "applications": applications, "members": team.get("members", []) if editor else []})
+        teams.append({**team, "applications": applications, "members": team.get("members", [])})
     latest = latest_repository_scans()
     choices = [{"key": key, "name": application_name(key, scan)} for key, scan in sorted(latest.items())] if editor else []
-    return {"success": True, "teams": teams, "applications": choices, "can_edit": editor}
+    return {"success": True, "teams": teams, "applications": choices, "can_edit": editor or not github_auth.enabled()}
 
 
 def register_routes(app):
@@ -41,7 +38,7 @@ def register_routes(app):
     @app.put("/api/teams")
     def put_teams():
         if not can_edit():
-            return jsonify({"success": False, "error": "Only SecGuard administrators can change teams."}), 403
+            return jsonify({"success": False, "error": "Sign in with GitHub or provide deployment credentials to change teams."}), 401
         teams, problem = clean(request.get_json(silent=True))
         if problem:
             return jsonify({"success": False, "error": problem}), 400
