@@ -214,6 +214,10 @@ ALLOW_FILE_STORAGE = _bool_env("SECGUARD_ALLOW_FILE_STORAGE")
 # Scans older than this many days are pruned, except each system's newest; 0 keeps all.
 SCAN_RETENTION_DAYS = _int_env("SECGUARD_SCAN_RETENTION_DAYS", 0)
 
+# In production this must point to a durable, encrypted mount outside the
+# application data directory. Deletion is fail-closed when it is not configured.
+DELETION_LEDGER_PATH = os.environ.get("SECGUARD_DELETION_LEDGER_PATH", "").strip()
+
 # "json" emits one JSON object per line for log collectors; production defaults to it.
 LOG_FORMAT = os.environ.get("SECGUARD_LOG_FORMAT", "json" if PRODUCTION else "text").strip().lower()
 
