@@ -23,7 +23,7 @@ Each event uses schema `secguard.audit.v1` and contains:
 - `actor`: GitHub login, API-key ID, deployment API token, local operator or anonymous caller; never the credential itself
 - `action`: stable workflow action identifier
 - `target`: application, repository, finding, key, portfolio or audit-log identifier
-- `method`, `path`, `status`, `outcome` and `address`
+- `method`, `path`, `status` and `outcome`; client IP addresses are deliberately excluded
 - `request_id`: the same validated `X-Request-ID` returned in the HTTP response
 - `metadata`: allow-listed route metadata (Flask endpoint plus safe before/after status, owner and due-date fields for finding workflow changes)
 
