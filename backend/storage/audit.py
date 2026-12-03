@@ -1,9 +1,4 @@
-"""Append-only record of state-changing requests.
-
-Postgres keeps it in ``audit_log``, where a trigger refuses UPDATE and
-DELETE; without a database each entry is appended to a JSON-lines file.
-"""
-
+"""Append-only, structured audit events with Postgres and JSONL backends."""
 from __future__ import annotations
 
 import json
@@ -14,16 +9,13 @@ from typing import Any
 from backend.storage import db, scans
 
 AUDIT_FILE = scans.ROOT / "data" / "audit" / "audit.jsonl"
-
-FIELDS = ("at", "actor", "method", "path", "status", "address")
-
+FIELDS = ("at", "actor", "action", "target", "outcome", "correlation_id", "method", "path", "status", "address")
 _LOCK = threading.Lock()
 
 
 def _init_schema(connection) -> None:
     with connection.cursor() as cursor:
-        cursor.execute(
-            """
+        cursor.execute("""
             CREATE TABLE IF NOT EXISTS audit_log (
                 id BIGSERIAL PRIMARY KEY,
                 at DOUBLE PRECISION NOT NULL,
@@ -33,19 +25,20 @@ def _init_schema(connection) -> None:
                 status INTEGER NOT NULL,
                 address TEXT NOT NULL
             )
-            """
-        )
-        cursor.execute(
-            """
+        """)
+        # Forward-compatible migration for databases created by earlier releases.
+        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS action TEXT NOT NULL DEFAULT 'request'")
+        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS target TEXT NOT NULL DEFAULT ''")
+        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS outcome TEXT NOT NULL DEFAULT 'unknown'")
+        cursor.execute("ALTER TABLE audit_log ADD COLUMN IF NOT EXISTS correlation_id TEXT NOT NULL DEFAULT ''")
+        cursor.execute("""
             CREATE OR REPLACE FUNCTION audit_log_append_only() RETURNS trigger AS $$
             BEGIN
                 RAISE EXCEPTION 'audit_log is append-only';
             END
             $$ LANGUAGE plpgsql
-            """
-        )
-        cursor.execute(
-            """
+        """)
+        cursor.execute("""
             DO $$
             BEGIN
                 IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'audit_log_append_only') THEN
@@ -54,26 +47,35 @@ def _init_schema(connection) -> None:
                 END IF;
             END
             $$
-            """
-        )
+        """)
+
+
+def _normalise(entry: dict[str, Any]) -> dict[str, Any]:
+    row = dict(entry)
+    row.setdefault("action", row.get("method", "request"))
+    row.setdefault("target", row.get("path", ""))
+    row.setdefault("outcome", "success" if int(row.get("status", 500)) < 400 else "failure")
+    row.setdefault("correlation_id", "")
+    return {name: row.get(name, "") for name in FIELDS}
 
 
 def record(entry: dict[str, Any]) -> None:
-    values = tuple(entry[name] for name in FIELDS)
-
+    row = _normalise(entry)
+    values = tuple(row[name] for name in FIELDS)
     if db.use_database():
         with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "INSERT INTO audit_log (at, actor, method, path, status, address) VALUES (%s, %s, %s, %s, %s, %s)",
+                """INSERT INTO audit_log
+                (at, actor, action, target, outcome, correlation_id, method, path, status, address)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                 values,
             )
         return
-
-    line = json.dumps(dict(zip(FIELDS, values, strict=True)), sort_keys=True)
+    line = json.dumps(row, sort_keys=True)
     with _LOCK:
         AUDIT_FILE.parent.mkdir(parents=True, exist_ok=True)
         with AUDIT_FILE.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
+            handle.write(line + "\\n")
 
 
 def _parse(line: str) -> dict[str, Any] | None:
@@ -81,16 +83,14 @@ def _parse(line: str) -> dict[str, Any] | None:
         entry = json.loads(line)
     except json.JSONDecodeError:
         return None
-    if isinstance(entry, dict) and all(name in entry for name in FIELDS):
-        return entry
+    if isinstance(entry, dict) and {"at", "actor", "method", "path", "status", "address"} <= entry.keys():
+        return _normalise(entry)
     return None
 
 
 def _file_entries(limit: int) -> list[dict[str, Any]]:
-    """The last ``limit`` entries, oldest first, streaming so memory stays bounded."""
     if not AUDIT_FILE.exists():
         return []
-
     entries: deque[dict[str, Any]] = deque(maxlen=limit)
     with AUDIT_FILE.open(encoding="utf-8") as handle:
         for line in handle:
@@ -100,15 +100,26 @@ def _file_entries(limit: int) -> list[dict[str, Any]]:
     return list(entries)
 
 
-def recent(limit: int) -> list[dict[str, Any]]:
-    """The newest ``limit`` entries, newest first."""
+def recent(limit: int, filters: dict[str, str] | None = None) -> list[dict[str, Any]]:
+    """Return newest-first events, applying exact server-side filters."""
+    filters = filters or {}
+    allowed = {"actor", "action", "target", "outcome"}
+    filters = {key: value for key, value in filters.items() if key in allowed and value}
     if db.use_database():
+        clauses, params = [], []
+        for key, value in filters.items():
+            column = "path" if key == "target" else key
+            clauses.append(f"{column} ILIKE %s")
+            params.append(f"%{value}%")
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
             cursor.execute(
-                "SELECT at, actor, method, path, status, address FROM audit_log ORDER BY id DESC LIMIT %s",
-                (limit,),
+                f"SELECT at, actor, action, target, outcome, correlation_id, method, path, status, address FROM audit_log{where} ORDER BY id DESC LIMIT %s",
+                (*params, limit),
             )
             rows = cursor.fetchall()
         return [dict(zip(FIELDS, row, strict=True)) for row in rows]
-
-    return list(reversed(_file_entries(limit)))
+    rows = list(reversed(_file_entries(100000)))
+    for key, value in filters.items():
+        rows = [row for row in rows if value.casefold() in str(row.get(key, "")).casefold()]
+    return rows[:limit]
