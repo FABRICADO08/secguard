@@ -156,3 +156,22 @@ def test_rate_limited_endpoint_returns_503_when_shared_store_is_down(monkeypatch
     assert status == 503
     assert response.get_json()["reason"] == "rate_limit_unavailable"
     assert response.headers["Retry-After"] == "30"
+
+def test_production_backend_recovers_after_transient_database_outage(database, monkeypatch):
+    monkeypatch.setattr(settings, "PRODUCTION", True)
+    monkeypatch.setattr(settings, "RATE_LIMIT_REQUESTS", 1)
+    monkeypatch.setattr(settings, "RATE_LIMIT_WINDOW_SECONDS", 60)
+    monkeypatch.setattr(db, "use_database", lambda: True)
+    monkeypatch.setattr(rate_limit, "shared_limiter", rate_limit.PostgresRateLimiter())
+
+    def unreachable(init=None):
+        raise OSError("temporary database outage")
+
+    monkeypatch.setattr(db, "_connection", unreachable)
+    with pytest.raises(rate_limit.RateLimitBackendUnavailable):
+        rate_limit._check("scan:198.51.100.9")
+
+    # Restore the shared store without restarting the application process.
+    monkeypatch.setattr(db, "_connection", database.connection)
+    assert rate_limit._check("scan:198.51.100.9") is None
+    assert isinstance(rate_limit._check("scan:198.51.100.9"), float)
