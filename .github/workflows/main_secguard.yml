@@ -78,13 +78,6 @@ jobs:
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_9E0DB50C00AA4E33A98E3C2FD9742A22 }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_3D58C66EF34848F1B3F1CBA6A269F3FF }}
 
-      - name: 'Deploy to Azure Web App'
-        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
-        id: deploy-to-webapp
-        with:
-          app-name: 'SecGuard'
-          slot-name: 'Production'
-
       - name: Verify managed identity and Key Vault reference resolution
         shell: bash
         env:
@@ -130,4 +123,10 @@ jobs:
               raise SystemExit("Key Vault references are not resolved: " + ", ".join(unresolved))
           print("App Service managed identity is enabled and all required Key Vault references are resolved.")
           PY
-          
+
+      - name: 'Deploy to Azure Web App'
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
+        id: deploy-to-webapp
+        with:
+          app-name: 'SecGuard'
+          slot-name: 'Production'
