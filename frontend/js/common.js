@@ -716,25 +716,33 @@ async function deleteSystem(system) {
         identifiers.push(system.id);
     }
 
-    let failure = "";
-
+    const failures = [];
     for (const identifier of identifiers) {
+        const requestId = globalThis.crypto?.randomUUID?.()
+            || `ui-delete-${Date.now()}-${Math.random().toString(16).slice(2)}`;
         const response = await apiFetch(
             `/api/applications/${encodeURIComponent(identifier)}`,
-            { method: "DELETE" }
+            {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    reason: "User-requested deletion from the SecGuard portfolio",
+                    request_id: requestId,
+                }),
+            }
         );
-
-        if (response.ok || response.status === 404) {
+        const data = await response.json().catch(() => ({}));
+        if (response.ok && data.status === "completed") {
             continue;
         }
-
-        const data = await response.json().catch(() => ({}));
-
-        failure = data.error || "Delete failed.";
+        const followUp = (data.external_followup || [])
+            .map(item => item.action || item.component)
+            .join("; ");
+        failures.push(data.error || followUp || `Deletion of ${identifier} is ${data.status || "not confirmed"}.`);
     }
 
-    if (failure) {
-        throw new Error(failure);
+    if (failures.length) {
+        throw new Error(failures.join("\\n"));
     }
 }
 
