@@ -12,7 +12,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
-from backend.storage import audit, db, findings, objectives, retention, scans, teams
+from backend.storage import application_names, audit, db, findings, objectives, privacy, retention, scans, teams, triage
+from backend.privacy.deletion import execute as delete_application_privacy
+from backend.portfolio.triage import system_key
 
 
 def _application(application_id: str, updated_at: str) -> dict:
@@ -176,3 +178,71 @@ def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch
     finally:
         db.reset()
         _drop_restore_database(source_url, target_name)
+
+
+def _seed_postgres_privacy_case():
+    application_id = f"privacy-{uuid.uuid4().hex[:12]}"
+    application = {
+        "id": application_id,
+        "name": "Privacy drill",
+        "platform": "Repository",
+        "repository": {"repository": {"name": f"privacy/{application_id}"}},
+        "created_at": "2026-12-01T00:00:00+00:00",
+        "updated_at": "2026-12-01T00:00:00+00:00",
+    }
+    scans.save_application(application)
+    findings.save_findings(application_id, [{"id": "privacy-finding", "severity": "high"}])
+    teams.save([{"id": "privacy-team", "name": "Privacy", "applications": [f"privacy/{application_id}"]}])
+    application_names.set_name(f"privacy/{application_id}", "Privacy drill")
+    triage.update_record(system_key(application), "privacy-finding", lambda previous: ({"status": "accepted_risk"}, ""))
+    hold_id = f"hold-{uuid.uuid4().hex[:12]}"
+    request_id = f"privacy-{uuid.uuid4().hex[:16]}"
+    privacy.create_hold(hold_id, application_id, "Postgres integration test", "restore-drill")
+    return application, hold_id, request_id
+
+
+def _assert_hold_blocks_deletion(application_id: str, hold_id: str, request_id: str) -> None:
+    blocked = delete_application_privacy(application_id, request_id, "restore-drill")
+    assert blocked["status"] == "held"
+    assert scans.application_exists(application_id)
+    assert privacy.release_hold(hold_id, "restore-drill")
+
+
+def _assert_application_data_removed(application: dict) -> None:
+    application_id = application["id"]
+    assert not scans.application_exists(application_id)
+    assert findings.load_findings(application_id) == []
+    assert triage.load_system(system_key(application)) == {}
+    assert not teams.load()[0]["applications"]
+    assert application_names.name_for(f"privacy/{application_id}") == ""
+
+
+def _assert_deletion_tombstone_is_immutable(request_id: str) -> None:
+    assert privacy.latest_event(request_id)["event"] == "completed"
+    with pytest.raises(Exception):
+        with db._connection(init=privacy._init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute("UPDATE privacy_deletion_events SET actor = 'tampered' WHERE request_id = %s", (request_id,))
+    with pytest.raises(Exception):
+        with db._connection(init=privacy._init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute("TRUNCATE TABLE privacy_deletion_events")
+
+
+def _assert_postgres_privacy_deletion(application, hold_id, request_id):
+    application_id = application["id"]
+    _assert_hold_blocks_deletion(application_id, hold_id, request_id)
+    completed = delete_application_privacy(application_id, request_id, "restore-drill")
+    assert completed["status"] == "completed"
+    _assert_application_data_removed(application)
+    _assert_deletion_tombstone_is_immutable(request_id)
+
+
+def test_privacy_deletion_and_legal_holds_persist_in_real_postgres(monkeypatch):
+    source_url = os.environ.get("SECGUARD_TEST_POSTGRES_URL")
+    if not source_url:
+        pytest.skip("SECGUARD_TEST_POSTGRES_URL is not configured")
+    _configure_database(monkeypatch, source_url)
+    try:
+        application, hold_id, request_id = _seed_postgres_privacy_case()
+        _assert_postgres_privacy_deletion(application, hold_id, request_id)
+    finally:
+        db.reset()
