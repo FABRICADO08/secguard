@@ -189,3 +189,23 @@ def test_audit_filter_by_actor_action_target_and_outcome(client):
                   "status": 403, "address": ""})
     assert len(audit.recent(20, {"actor": "octocat", "action": "scan.start", "target": "/api/scans",
                                  "outcome": "success"})) == 1
+
+
+def test_audit_time_range_and_offset_pagination(client):
+    audit.record({"at": 10.0, "actor": "user:a", "action": "scan.start", "target": "/api/scans",
+                  "outcome": "success", "correlation_id": "a", "method": "POST", "path": "/api/scans",
+                  "status": 202, "address": ""})
+    audit.record({"at": 20.0, "actor": "user:b", "action": "scan.start", "target": "/api/scans",
+                  "outcome": "success", "correlation_id": "b", "method": "POST", "path": "/api/scans",
+                  "status": 202, "address": ""})
+    response = client.get("/api/audit?since=1970-01-01T00:00:15%2B00:00&limit=1")
+    assert response.status_code == 200
+    assert [entry["actor"] for entry in response.get_json()["entries"]] == ["user:b"]
+
+
+def test_audit_events_do_not_capture_client_ip_or_query_secrets(client):
+    client.post("/api/teams?access_token=must-not-be-stored", environ_base={"REMOTE_ADDR": "203.0.113.44"})
+    entry = audit.recent(1)[0]
+    assert entry["address"] == ""
+    assert "must-not-be-stored" not in str(entry)
+    assert "203.0.113.44" not in str(entry)
