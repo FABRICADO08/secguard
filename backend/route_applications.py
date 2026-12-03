@@ -304,7 +304,7 @@ def _register_rules_route(app):
                 "platform": rule.platform,
                 "cwe": rule.cwe,
                 "owasp": rule.owasp,
-                "description": rule.description,
+                "description": rule.description or rule.title,
                 "recommendation": rule.recommendation or
                     "Review the finding evidence and apply the recommended remediation.",
                 "evidence": "Observed evidence is attached to each emitted finding.",
