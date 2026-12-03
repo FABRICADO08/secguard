@@ -122,18 +122,10 @@ def add_security_headers(response):
 
 
 @app.before_request
-def restrict_administrator_pages():
-    """Keep global scan, settings and access administration out of SEC_User reach."""
-    if not github_auth.enabled() or request.path not in {
-        "/index.html", "/settings.html", "/access-control.html"
-    }:
-        return None
-    user = github_auth.current_user()
-    if user is None:
-        return redirect("/login.html")
-    from backend.security import access_control
-    if not access_control.is_administrator(user.login):
-        return jsonify({"success": False, "error": "This page requires SEC_Administrator."}), 403
+def redirect_paused_access_management():
+    """Role management is paused and does not gate the rest of SecGuard."""
+    if request.path == "/access-control.html":
+        return redirect("/applications.html")
     return None
 
 
