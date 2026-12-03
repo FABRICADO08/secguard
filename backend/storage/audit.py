@@ -103,11 +103,15 @@ def _file_entries(limit: int) -> list[dict[str, Any]]:
 def recent(limit: int, filters: dict[str, str] | None = None) -> list[dict[str, Any]]:
     """Return newest-first events, applying exact server-side filters."""
     filters = filters or {}
-    allowed = {"actor", "action", "target", "outcome"}
+    allowed = {"actor", "action", "target", "outcome", "since", "until"}
     filters = {key: value for key, value in filters.items() if key in allowed and value}
     if db.use_database():
         clauses, params = [], []
         for key, value in filters.items():
+            if key in {"since", "until"}:
+                clauses.append("at >= %s" if key == "since" else "at <= %s")
+                params.append(float(value))
+                continue
             column = "path" if key == "target" else key
             clauses.append(f"{column} ILIKE %s")
             params.append(f"%{value}%")
@@ -121,5 +125,9 @@ def recent(limit: int, filters: dict[str, str] | None = None) -> list[dict[str, 
         return [dict(zip(FIELDS, row, strict=True)) for row in rows]
     rows = list(reversed(_file_entries(100000)))
     for key, value in filters.items():
-        rows = [row for row in rows if value.casefold() in str(row.get(key, "")).casefold()]
+        if key in {"since", "until"}:
+            bound = float(value)
+            rows = [row for row in rows if (row["at"] >= bound if key == "since" else row["at"] <= bound)]
+        else:
+            rows = [row for row in rows if value.casefold() in str(row.get(key, "")).casefold()]
     return rows[:limit]
