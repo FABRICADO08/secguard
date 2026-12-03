@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 import threading
 import time
 from typing import Any
@@ -11,6 +12,22 @@ from backend.storage import db, scans
 
 REGISTER = scans.ROOT / "data" / "privacy" / "deletion-register.jsonl"
 _LOCK = threading.RLock()
+
+
+@contextmanager
+def application_lock(application_id: str):
+    """Serialize deletion and legal-hold changes across threads and Postgres workers."""
+    lock_key = f"secguard-privacy:{application_id}"
+    if db.use_database():
+        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (lock_key,))
+            try:
+                yield
+            finally:
+                cursor.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (lock_key,))
+        return
+    with _LOCK:
+        yield
 
 
 def _holds_path():
@@ -151,7 +168,7 @@ def latest_event(request_id: str) -> dict[str, Any] | None:
     return rows[-1] if rows else None
 
 
-def create_hold(hold_id: str, application_id: str, reason: str, actor: str) -> None:
+def _create_hold_unlocked(hold_id: str, application_id: str, reason: str, actor: str) -> None:
     now = time.time()
     if db.use_database():
         with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
@@ -186,7 +203,7 @@ def active_hold(application_id: str) -> dict[str, Any] | None:
     return next((item for item in reversed(holds) if item["application_id"] == application_id and item.get("released_at") is None), None)
 
 
-def release_hold(hold_id: str, actor: str) -> bool:
+def _release_hold_unlocked(hold_id: str, actor: str) -> bool:
     now = time.time()
     if db.use_database():
         with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
@@ -201,3 +218,19 @@ def release_hold(hold_id: str, actor: str) -> bool:
                 _write_holds(holds)
                 return True
     return False
+
+
+
+def create_hold(hold_id: str, application_id: str, reason: str, actor: str) -> None:
+    with application_lock(application_id):
+        _create_hold_unlocked(hold_id, application_id, reason, actor)
+
+
+def release_hold(hold_id: str, actor: str) -> bool:
+    holds = events() if db.use_database() else _read_holds()
+    hold = next((item for item in holds if item.get("hold_id") == hold_id), None)
+    if not hold:
+        return False
+    application_id = hold.get("application_id", "")
+    with application_lock(application_id):
+        return _release_hold_unlocked(hold_id, actor)
