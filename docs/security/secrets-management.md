@@ -20,7 +20,8 @@ Non-secret configuration (for example, callback URLs, public URLs, log levels an
 
 ## Approved storage and access
 
-- Production server secrets belong in Azure App Service configuration, preferably backed by Azure Key Vault references where the hosting setup supports them.
+- Production server secrets belong in Azure Key Vault and should be exposed to App Service only through Key Vault references. Do not store secret values in plain App Service settings or deployment manifests. If Key Vault references are unavailable during local development, use an untracked local environment file or a local secret manager; never commit it.
+- Assign the App Service managed identity only the Key Vault secret-read permission required for the SecGuard vault; do not grant subscription-wide access.
 - GitHub Actions should use the repository's encrypted Actions secrets only for deployment configuration that cannot use OIDC. The Azure deployment workflow already uses federated login.
 - Use a separate token per integration and grant only the required repository, project or API scope.
 - Restrict who can read or change production App Service settings, GitHub Actions secrets and Azure federated credentials.
