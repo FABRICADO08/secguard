@@ -18,7 +18,7 @@ from backend.storage import triage as triage_store
 
 _LOCK = threading.Lock()
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
-ARTIFACT_DIRS = ("reports", "evidence", "uploads", "cache", "exports")
+ARTIFACT_DIRS = ("applications", "reports", "evidence", "uploads", "cache", "exports")
 
 
 class DeletionLedgerUnavailable(RuntimeError):
