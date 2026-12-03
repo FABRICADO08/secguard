@@ -12,7 +12,7 @@
 
 - Every third-party `uses: owner/action@...` reference must use a full 40-character commit SHA. Keep the upstream version as a comment for readability.
 - Dependabot checks GitHub Actions weekly. Review the release notes and permissions before accepting a SHA update.
-- Keep job permissions minimal and explicit. Grant `id-token: write` only to the Azure deployment or workflows that actually request an OIDC token.
+- Keep permissions job-scoped and explicit; do not grant elevated permissions at workflow scope. Grant `id-token: write` only to jobs that request an OIDC token, `security-events: write` only to code-scanning publishers, and `pull-requests: write` only to jobs that post review comments. CI test, secret-scan and SBOM jobs receive read-only contents access (the secret scanner also needs pull-request read access).
 - Use Azure OIDC federation instead of long-lived Azure client secrets.
 - Set checkout `persist-credentials: false` unless a workflow step explicitly needs authenticated git operations.
 - Local actions from this repository (for example `uses: ./`) are not third-party references and are versioned with the repository commit.
