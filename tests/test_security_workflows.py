@@ -49,3 +49,20 @@ def test_security_docs_cover_secret_rotation_and_response():
     assert "revoke" in response.lower()
     assert "SSRF" in threat
     assert "OIDC" in threat
+
+def test_each_workflow_declares_permissions():
+    workflows = list(WORKFLOWS.glob("*.yml"))
+    assert workflows
+    assert all("permissions:" in workflow.read_text(encoding="utf-8") for workflow in workflows)
+
+
+def test_runtime_and_development_dependencies_are_exact_pinned():
+    files = (ROOT / "requirements.txt", ROOT / "requirements-dev.txt")
+    for path in files:
+        entries = [
+            line.split("#", 1)[0].strip()
+            for line in path.read_text(encoding="utf-8").splitlines()
+        ]
+        dependencies = [line for line in entries if line and not line.startswith("-")]
+        assert dependencies
+        assert all("==" in dependency for dependency in dependencies), (path, dependencies)
