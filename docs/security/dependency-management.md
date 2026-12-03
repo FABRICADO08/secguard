@@ -2,7 +2,7 @@
 
 ## Python dependencies
 
-- Keep direct runtime dependencies in `requirements.txt` and development/build tools in `requirements-dev.txt`.
+- Keep direct runtime dependencies in `requirements.in` and development/build tools in `requirements-dev.in`. The `requirements.txt` and `requirements-dev.txt` files are installer entry points that include the corresponding hash-locked files.
 - Treat `requirements.lock` and `requirements-dev.lock` as the reproducible, hash-verified installation inputs. Regenerate them with the pinned pip-tools workflow when either input manifest changes; review and commit the resulting lock diff together with the manifest change.
 - CI and release builds install with `pip --require-hashes`; a version pin without an accepted artifact hash is not sufficient for those builds.
 - Pin every direct dependency to an exact version. Do not use floating ranges for production dependencies.
