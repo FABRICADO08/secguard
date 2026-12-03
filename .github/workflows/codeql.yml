@@ -97,11 +97,16 @@ jobs:
       with:
         category: "/language:${{matrix.language}}"
 
+    - name: Stage SARIF for pull-request security triage
+      if: always()
+      run: |
+        mkdir -p codeql-sarif
+        cp ../results/*.sarif codeql-sarif/
     - name: Retain SARIF for pull-request security triage
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: codeql-sarif-${{ matrix.language }}
-        path: ../results/*.sarif
+        path: codeql-sarif/*.sarif
         if-no-files-found: ignore
         retention-days: 7
