@@ -86,6 +86,7 @@ def test_restore_drill_restores_schema_data_audit_and_file_artifacts(monkeypatch
     try:
         db.reset()
         db._ready.clear()
+        monkeypatch.setattr(db, "use_database", lambda: True)
         monkeypatch.setattr(db, "_connector", lambda: __import__("pg8000").connect(**db._connection_kwargs(source_url)))
 
         scans.save_application(_application("old-scan", "2025-01-01T00:00:00+00:00"))
