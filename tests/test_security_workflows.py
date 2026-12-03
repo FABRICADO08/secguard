@@ -85,7 +85,7 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
             assert permission_line is not None, f"{filename}:{job} has no job-scoped permissions"
             actual = {}
             for line in lines[permission_line + 1:]:
-                if line.startswith("      #"):
+                if not line.strip() or line.startswith("      #"):
                     continue
                 if not line.startswith("      ") or ":" not in line:
                     break
