@@ -56,6 +56,7 @@ def prune(days: int | None = None, dry_run: bool = False, now: datetime | None =
                 f"Automated scan retention policy: {days} days",
                 "system:retention",
                 request_id=request_id,
+                retry=True,
             )
         except deletion.DeletionLedgerUnavailable:
             failures.append({"application_id": application_id, "reason": "deletion_ledger_unavailable"})
