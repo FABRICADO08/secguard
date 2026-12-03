@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+from hashlib import sha256
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from backend.config import settings
-from backend.storage import scans
+from backend.storage import deletion, scans
 
 
 def _system(application: dict[str, Any]) -> str:
@@ -35,16 +36,44 @@ def expired(applications: list[dict[str, Any]], cutoff: str) -> list[str]:
 
 
 def prune(days: int | None = None, dry_run: bool = False, now: datetime | None = None) -> dict[str, Any]:
-    """Delete expired scans; ``days`` of 0 or less keeps everything."""
+    """Prune expired scans through the same auditable deletion workflow as user requests."""
     days = settings.SCAN_RETENTION_DAYS if days is None else days
+    empty = {"days": days, "cutoff": None, "dry_run": dry_run, "deleted": [], "held": [], "partial": [], "failures": []}
     if days <= 0:
-        return {"days": days, "cutoff": None, "dry_run": dry_run, "deleted": []}
+        return empty
 
     cutoff = ((now or datetime.now(UTC)) - timedelta(days=days)).isoformat()
-    ids = expired(scans.list_applications(), cutoff)
-    if not dry_run:
-        ids = [application_id for application_id in ids if scans.delete_application(application_id)]
-    return {"days": days, "cutoff": cutoff, "dry_run": dry_run, "deleted": ids}
+    candidates = expired(scans.list_applications(), cutoff)
+    if dry_run:
+        return {**empty, "cutoff": cutoff, "deleted": candidates}
+
+    deleted, held, partial, failures = [], [], [], []
+    for application_id in candidates:
+        request_id = "retention:" + sha256(f"{application_id}:{cutoff}".encode()).hexdigest()[:32]
+        try:
+            result = deletion.request_delete(
+                application_id,
+                f"Automated scan retention policy: {days} days",
+                "system:retention",
+                request_id=request_id,
+            )
+        except deletion.DeletionLedgerUnavailable:
+            failures.append({"application_id": application_id, "reason": "deletion_ledger_unavailable"})
+            continue
+        status = result.get("status")
+        if status == "completed":
+            deleted.append(application_id)
+        elif status == "held":
+            held.append(application_id)
+        elif status == "partial":
+            partial.append({"application_id": application_id, "external_followup": result.get("external_followup", []), "failures": result.get("failures", [])})
+        else:
+            failures.append({"application_id": application_id, "reason": f"deletion_status_{status or 'unknown'}"})
+
+    return {
+        "days": days, "cutoff": cutoff, "dry_run": False,
+        "deleted": deleted, "held": held, "partial": partial, "failures": failures,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
