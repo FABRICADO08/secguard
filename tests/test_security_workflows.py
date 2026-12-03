@@ -164,7 +164,13 @@ def test_release_sbom_backfills_latest_release_and_supports_manual_run():
 
 def test_azure_deployment_verifies_key_vault_references_without_printing_values():
     deploy = (WORKFLOWS / "main_secguard.yml").read_text(encoding="utf-8")
+    assert "az webapp list --query" in deploy
     assert "az webapp identity show" in deploy
     assert "config/configreferences/appsettings?api-version=2025-03-01" in deploy
     assert 'startswith("@Microsoft.KeyVault(")' in deploy
     assert 'get("status") != "Resolved"' in deploy
+
+def test_legacy_release_sbom_artifact_upload_is_guarded():
+    release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
+    step = release.split("- name: Retain SBOM as a workflow artifact", 1)[1].split("\n      - ", 1)[0]
+    assert "if: steps.lockfiles.outputs.supported == 'true'" in step

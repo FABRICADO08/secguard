@@ -22,6 +22,16 @@ Production rate-limited routes require Postgres. The `rate_limits` table is shar
 | --- | --- | --- |
 | Recovery point objective (RPO) | No more than 24 hours of committed application data | Proposed; SecGuard service-owner sign-off is required |
 | Recovery time objective (RTO) | Restore core service and validated data within 4 hours | Proposed; SecGuard service-owner sign-off is required |
+
+**Recovery responsibilities**
+
+- SecGuard service owner: approve RPO/RTO targets, declare recovery priority and authorize production failover.
+- Backup operator: monitor nightly Postgres/file backups, encryption, integrity checks and backup expiry.
+- Restore operator: provision an isolated target, execute restore and tombstone replay, validate readiness and record measured RPO/RTO.
+- Key custodian: recover Key Vault secrets/keys and managed-identity permissions through the break-glass process.
+- Privacy/data owner: approve retention exceptions, legal holds and deletion-register handling during recovery.
+
+RPO/RTO remain proposed until the service owner records explicit approval in the service evidence register. These are product recovery targets, not a customer-facing SLA.
 | Provider point-in-time recovery | Use the provider's available PITR window (Neon history or Azure Database for PostgreSQL configured retention) | Confirm the actual plan and retention in the provider console |
 
 The SecGuard service owner is incident commander and approves recovery/traffic cutover. The platform operator performs database and file restoration. The security owner controls backup encryption keys and restore credentials. The privacy/data owner supplies the deletion register and confirms that deletion requests are reapplied before traffic resumes. Record the named people and on-call contacts in the organisation's service register; do not rely on this repository as an on-call directory.
@@ -74,10 +84,10 @@ Encrypt the dump and file archive using the approved backup-vault encryption pol
    ```
    The script refuses a non-empty target, creates a custom-format dump, verifies its restore catalogue, restores the database, archives/restores `data/`, verifies file hashes and records schema version, application/finding/audit counts and elapsed time in `result.json`. It does not print connection strings. Keep the output directory restricted; its dump and data archive are unencrypted working files and must be encrypted before external retention.
 7. Confirm schema migrations, expected application/finding rows, audit entries, append-only audit trigger, restored artefact contents and file hashes. Run the normal test suite and confirm `GET /api/health/ready` returns 200.
-8. Replay completed deletion tombstones from the external register before traffic resumes: save the exported JSON as /secure/recovery/privacy-register.json and run `python scripts/replay_privacy_deletions.py /secure/recovery/privacy-register.json`. The script reapplies every completed deletion request idempotently against the restored application and related stores. Confirm it reports zero failures. Re-run configured retention pruning in dry-run mode, inspect the result, then apply it. Backups can contain records deleted after the backup timestamp; do not reopen traffic until those tombstones are replayed.
+8. Replay started, partial and completed deletion tombstones from the external register before traffic resumes: save the exported JSON as /secure/recovery/privacy-register.json and run `python scripts/replay_privacy_deletions.py /secure/recovery/privacy-register.json`. The script reapplies every completed deletion request idempotently against the restored application and related stores. Confirm it reports zero failures. Re-run configured retention pruning in dry-run mode, inspect the result, then apply it. Backups can contain records deleted after the backup timestamp; do not reopen traffic until those tombstones are replayed.
 9. Restore Key Vault references and managed-identity access, deploy the same or a compatible release, verify OAuth and a controlled test scan/report, then switch traffic. Record actual RPO, RTO, backup identifier, source commit, checksum, schema version, validation evidence, operator and incident approval.
 
-The `Backup and restore drill` workflow runs a real Postgres dump/restore against an isolated Postgres 16 service with representative application, findings, portfolio, audit and file artefact data. It runs on pull requests, pushes to main, monthly and on manual dispatch. Its non-sensitive result/checksum evidence is retained as a 90-day workflow artifact. This is an automated synthetic drill; it does not replace the quarterly restore of a representative non-production backup or prove production provider PITR/Key Vault recovery.
+The `Backup and restore drill` workflow runs a real Postgres dump/restore against an isolated Postgres 18 service with representative application, findings, portfolio, audit and file artefact data. It runs on pull requests, pushes to main, monthly and on manual dispatch. Its non-sensitive result/checksum evidence is retained as a 90-day workflow artifact. This is an automated synthetic drill; it does not replace the quarterly restore of a representative non-production backup or prove production provider PITR/Key Vault recovery.
 
 ## Schema changes
 
