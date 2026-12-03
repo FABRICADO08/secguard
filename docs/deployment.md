@@ -42,7 +42,7 @@ See `backend/config/settings.py` for the complete current environment-variable l
 
 ## First deployment
 
-1. Create the App Service with Python 3.12 on Linux and configure the application startup command for the Flask WSGI application as required by the hosting plan.
+1. Create the App Service with Python 3.12 on Linux. Set the startup command to `gunicorn --bind=0.0.0.0:8000 backend.app:app --workers 2 --timeout 120` (adjust the port only if the App Service plan specifies a different one).
 2. Provision Postgres and store its TLS-enabled connection string as `POSTGRES_URL` (or `DATABASE_URL`).
 3. Configure all required production settings above. Verify the GitHub OAuth callback URL and allowed scopes.
 4. Configure GitHub Actions Azure federated credentials for the deployment workflow. The workflow needs the repository secrets referenced by `.github/workflows/main_secguard.yml`.
