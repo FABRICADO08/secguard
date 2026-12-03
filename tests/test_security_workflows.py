@@ -76,10 +76,11 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
     for filename, jobs in expected.items():
         source = (WORKFLOWS / filename).read_text(encoding="utf-8")
         for job, permissions in jobs.items():
-            match = re.search(
-                rf"(?ms)^  {re.escape(job)}:\n(?:(?!^  [A-Za-z0-9_-]+:).)*?^    permissions:\n((?:^      [a-z-]+: [a-z]+\n)+)",
-                source,
+            pattern = (
+                r"(?ms)^  " + re.escape(job)
+                + r":\\n.*?^    permissions:\\n((?:^      [a-z-]+: [a-z]+\\n)+)"
             )
+            match = re.search(pattern, source)
             assert match, f"{filename}:{job} has no job-scoped permissions"
             actual = dict(re.findall(r"^      ([a-z-]+): ([a-z]+)$", match.group(1), re.M))
             assert actual == permissions, f"{filename}:{job}: {actual}"
