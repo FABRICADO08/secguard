@@ -52,6 +52,25 @@ def test_security_docs_cover_secret_rotation_and_response():
     assert "OIDC" in threat
 
 
+def _job_permissions(source: str, job: str, filename: str) -> dict[str, str]:
+    lines = source.splitlines()
+    job_line = lines.index(f"  {job}:")
+    permission_line = next(
+        (index for index in range(job_line + 1, len(lines)) if lines[index] == "    permissions:"),
+        None,
+    )
+    assert permission_line is not None, f"{filename}:{job} has no job-scoped permissions"
+    actual = {}
+    for line in lines[permission_line + 1:]:
+        if not line.strip() or line.startswith("      #"):
+            continue
+        if not line.startswith("      ") or ":" not in line:
+            break
+        key, value = line.strip().split(":", 1)
+        actual[key] = value.split("#", 1)[0].strip()
+    return actual
+
+
 def test_each_workflow_job_has_explicit_minimal_permissions():
     expected = {
         "ci.yml": {
@@ -76,24 +95,11 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
     for filename, jobs in expected.items():
         source = (WORKFLOWS / filename).read_text(encoding="utf-8")
         for job, permissions in jobs.items():
-            lines = source.splitlines()
-            job_line = lines.index(f"  {job}:")
-            permission_line = next(
-                (index for index in range(job_line + 1, len(lines)) if lines[index] == "    permissions:"),
-                None,
-            )
-            assert permission_line is not None, f"{filename}:{job} has no job-scoped permissions"
-            actual = {}
-            for line in lines[permission_line + 1:]:
-                if not line.strip() or line.startswith("      #"):
-                    continue
-                if not line.startswith("      ") or ":" not in line:
-                    break
-                key, value = line.strip().split(":", 1)
-                actual[key] = value.split("#", 1)[0].strip()
-            assert actual == permissions, f"{filename}:{job}: {actual}"
+            assert _job_permissions(source, job, filename) == permissions
         if filename != "codeql.yml":
-            assert "permissions:" in lines and lines[lines.index("permissions:") + 1] == "  contents: read"
+            lines = source.splitlines()
+            assert "permissions:" in lines
+            assert lines[lines.index("permissions:") + 1] == "  contents: read"
 
 
 def test_runtime_and_development_dependencies_are_exact_pinned():
