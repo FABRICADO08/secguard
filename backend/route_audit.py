@@ -252,8 +252,8 @@ def _csv_response(payload: dict) -> Response:
 def _page_or_error():
     try:
         return _page(), None
-    except ValueError as error:
-        return None, str(error)
+    except ValueError:
+        return None, "Invalid time filter. Use ISO-8601 timestamps with from earlier than to."
 
 
 def register_routes(app):
