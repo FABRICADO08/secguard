@@ -8,7 +8,7 @@ from typing import Any
 from flask import g, jsonify, request
 
 from backend.config import settings
-from backend.security import api_keys, github_auth, github_oidc
+from backend.security import api_keys, github_oidc
 
 SCAN = "scan"
 
