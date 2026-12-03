@@ -50,18 +50,36 @@ jobs:
           git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
           git checkout --detach "refs/tags/$RELEASE_TAG"
           test "$(git describe --tags --exact-match HEAD)" = "$RELEASE_TAG"
+      - name: Require reproducible lockfiles in the selected release
+        id: lockfiles
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          if git cat-file -e "$RELEASE_TAG:requirements.lock" 2>/dev/null && git cat-file -e "$RELEASE_TAG:requirements-dev.lock" 2>/dev/null; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release $RELEASE_TAG predates hash-locked dependency manifests; no reproducible release SBOM can be claimed." >> "$GITHUB_STEP_SUMMARY"
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+              exit 1
+            fi
+          fi
+        if: steps.lockfiles.outputs.supported == 'true'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+        if: steps.lockfiles.outputs.supported == 'true'
       - name: Install exact locked runtime dependencies
         run: |
           python -m venv .sbom-runtime
           .sbom-runtime/bin/python -m pip install --require-hashes -r requirements.lock
           .sbom-runtime/bin/python -m pip freeze > "$RUNNER_TEMP/secguard-runtime.txt"
+        if: steps.lockfiles.outputs.supported == 'true'
       - name: Install hash-locked CycloneDX generator
         run: |
           python -m venv .sbom-tools
           .sbom-tools/bin/python -m pip install --require-hashes -r requirements-dev.lock
+        if: steps.lockfiles.outputs.supported == 'true'
       - name: Generate release SBOM and bind it to release provenance
         env:
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
@@ -96,11 +114,13 @@ jobs:
               stream.write("\n")
           print(f"Validated {len(components)} runtime components for {os.environ['RELEASE_TAG']}")
           PY
+        if: steps.lockfiles.outputs.supported == 'true'
       - name: Upload SBOM to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json" --clobber
+        if: steps.lockfiles.outputs.supported == 'true'
       - name: Retain SBOM as a workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
