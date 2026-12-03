@@ -131,7 +131,7 @@ def test_postgres_entries_are_inserted_and_read_back(monkeypatch):
     audit.record({"at": 5.0, "actor": "github:octocat", "method": "DELETE", "path": "/api/applications/a",
                   "status": 200, "address": "198.51.100.1"})
 
-    assert rows[0][:6] == (5.0, "github:octocat", "DELETE", "/api/applications/a", "failure", "")
+    assert rows[0][:6] == (5.0, "github:octocat", "DELETE", "/api/applications/a", "success", "")
     assert audit.recent(10)[0]["actor"] == "github:octocat"
 
 
