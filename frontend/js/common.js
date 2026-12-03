@@ -803,7 +803,7 @@ function userChipMarkup(me) {
                 : ""}
             <span class="user-chip__identity">
                 <span title="${escapeHtml(me.user.name || me.user.login)}">${escapeHtml(me.user.login)}</span>
-                <small class="user-chip__role">${escapeHtml(me.user.role || "SEC_User")}</small>
+                <small class="user-chip__role">GitHub account</small>
             </span>
             <button class="button button--ghost" id="signOut" type="button">
                 Sign out
