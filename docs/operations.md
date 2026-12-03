@@ -10,7 +10,11 @@
 | Rate limits (disposable) | `rate_limits` | memory |
 | Schema version | `schema_migrations` | — |
 
-Production should run on Postgres. App Service's local disk is not backed up, and it is reset when the app is redeployed or moved to another instance.\n\n## Rate limiting\n\nProduction rate-limited routes require Postgres. The `rate_limits` table is shared across application workers and instances, and each request consumes budget through one atomic upsert. A missing or unavailable Postgres backend causes a fail-closed HTTP 503 response with `Retry-After: 30`; there is no production in-memory fallback. Alert on the structured error message `Shared rate-limit backend unavailable`, and restore database connectivity before reopening traffic. Local development without Postgres uses a process-local limiter and is suitable only for a single worker; it is not representative of a multi-worker deployment. The CI suite includes a real Postgres concurrency test; set `SECGUARD_TEST_POSTGRES_URL` to run that integration test locally.
+Production should run on Postgres. App Service's local disk is not backed up, and it is reset when the app is redeployed or moved to another instance.
+
+## Rate limiting
+
+Production rate-limited routes require Postgres. The `rate_limits` table is shared across application workers and instances, and each request consumes budget through one atomic upsert. A missing or unavailable Postgres backend causes a fail-closed HTTP 503 response with `Retry-After: 30`; there is no production in-memory fallback. Alert on the structured error message `Shared rate-limit backend unavailable`, and restore database connectivity before reopening traffic. Local development without Postgres uses a process-local limiter and is suitable only for a single worker; it is not representative of a multi-worker deployment. The CI suite includes a real Postgres concurrency test; set `SECGUARD_TEST_POSTGRES_URL` to run that integration test locally.
 
 ## Backups
 
