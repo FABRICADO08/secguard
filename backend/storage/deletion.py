@@ -312,8 +312,12 @@ def request_delete(
         return blocked
 
     application = scans.load_application(application_id) if scans.application_exists(application_id) else None
-    system = _system(application)
-    repository = _repository(application)
+    original = next(
+        (event for event in events if event.get("event") == "deletion.requested" and event.get("request_id") == request_id),
+        {},
+    )
+    system = _system(application, str(original.get("system") or ""))
+    repository = _repository(application, str(original.get("repository") or ""))
     request_event = {
         "event": "deletion.requested", "request_id": request_id,
         "application_id": application_id, "system": system, "repository": repository,
@@ -328,12 +332,14 @@ def request_delete(
     })
 
     result = _cleanup(application_id, system, repository)
-    status = "partial" if result["failures"] or result["external_followup"] else "completed"
+    previous_followup = previous.get("external_followup", []) if previous else []
+    external_followup = result["external_followup"] or previous_followup
+    status = "partial" if result["failures"] or external_followup else "completed"
     final = {
         "event": f"deletion.{status}", "request_id": request_id,
         "application_id": application_id, "status": status,
         "removed": result["removed"], "failures": result["failures"],
-        "external_followup": result["external_followup"], "at": time.time(),
+        "external_followup": external_followup, "at": time.time(),
     }
     _append(final)
     audit.record({
