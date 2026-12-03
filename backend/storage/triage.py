@@ -60,3 +60,18 @@ def update_record(
         temporary.write_text(json.dumps(records, indent=2, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
         return record, problem
+
+def delete_system(system: str) -> None:
+    """Remove all finding decisions and ticket references for a system."""
+    if db.use_database():
+        db.delete_triage_system(system)
+        return
+    with _lock:
+        records = _load_file()
+        prefix = f"{system}\\n"
+        remaining = {key: value for key, value in records.items() if not key.startswith(prefix)}
+        path = _path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(remaining, indent=2, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
