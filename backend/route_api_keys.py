@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import jsonify, request
+from flask import g, jsonify, request
 
 from backend.route_audit import actor
 from backend.security import api_keys
@@ -26,6 +26,7 @@ def register_routes(app):
         if error:
             return jsonify({"success": False, "error": error}), 400
         record, token = api_keys.create(name, scopes, days, actor())
+        g.audit_target = f"api-key:{record['id']}"
         return jsonify({"success": True, "key": record, "token": token}), 201
 
     @app.delete("/api/keys/<key_id>")

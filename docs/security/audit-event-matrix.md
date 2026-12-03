@@ -1,27 +1,48 @@
-# Audit event coverage matrix
+# Audit event matrix
 
-Audit records are emitted by the Flask after-request hook for every state-changing HTTP request (POST, PUT, PATCH, DELETE) and the GitHub OAuth callback. The endpoint name is the action identifier; the canonical path is the target. Denied and failed writes are retained with an outcome classification. Request bodies, query strings, authorization headers, credentials, raw scanner evidence and client IP addresses are not copied into audit events.
+The audit trail records security- and business-significant HTTP outcomes after the route has completed. The route endpoint is mapped to a stable action name; unknown state-changing endpoints use the endpoint and HTTP method as a deterministic fallback.
 
-| Critical workflow | Event/action source | Target | Outcomes captured |
+| Workflow | Action identifiers | Target | Outcomes recorded |
 | --- | --- | --- | --- |
-| GitHub sign-in callback | auth.github_callback | /auth/github/callback | success / denied / failure |
-| Application registration, update and deletion | matched application route endpoint | application API path | success / denied / failure |
-| Manual and scheduled scan start | matched scan route endpoint | scan API path | success / denied / failure |
-| Finding disposition and ownership changes | finding workflow route endpoint | finding workflow API path | success / denied / failure |
-| Team and objective changes | team/objective route endpoint | team/objective API path | success / denied / failure |
-| Integration and ticket configuration | matched integration route endpoint | integration API path | success / denied / failure |
-| Report and evidence uploads | report upload route endpoint | report API path | success / denied / failure |
-| Retention/deletion operations | retention and application delete route endpoint | retention/application delete API path | success / denied / failure |
-| Audit CSV export | audit.export | /api/audit.csv | success |
+| GitHub authentication callback | `authentication.github.callback` | authentication session | success, denied or failure |
+| URL discovery / scan | `scan.url.execute` | route endpoint or application | success, denied or failure |
+| Repository scan ingest / manual scan | `scan.repository.ingest`, `scan.repository.execute` | repository owner/name | success, denied or failure |
+| Application registration, rename and removal | `application.repository.register`, `application.rename`, `application.delete` | application/repository ID | success, denied or failure |
+| Finding disposition / workflow change | `finding.workflow.update` | application and finding ID | success, denied or failure |
+| Portfolio policy and team changes | `policy.objectives.update`, `portfolio.teams.update` | portfolio | success, denied or failure |
+| API key lifecycle | `integration.api_key.create`, `integration.api_key.revoke` | API key ID | success, denied or failure |
+| Ticket/integration operations | `integration.ticket.create`, `integration.tickets.sync`, `integration.github_webhook.receive` | finding/application or integration | success, denied or failure |
+| Retention operation | `retention.prune` | scan retention | success, denied or failure |
+| Audit search/export | `audit.search`, `audit.export.json`, `audit.export.csv` | audit-log | success, denied or failure |
 
 ## Event schema
 
-Schema version 2 contains UTC epoch timestamp, actor identifier, action/route endpoint, target path, outcome, correlation/request ID, HTTP method, canonical path and status. The client address field is retained for backward compatibility but written empty; request bodies and query parameters are never recorded. Correlation IDs use the validated X-Request-ID generated/accepted by request observability.
+Each event uses schema `secguard.audit.v1` and contains:
 
-## Access, immutability and export
+- `at`: UTC epoch timestamp
+- `actor`: GitHub login, API-key ID, deployment API token, local operator or anonymous caller; never the credential itself
+- `action`: stable workflow action identifier
+- `target`: application, repository, finding, key, portfolio or audit-log identifier
+- `method`, `path`, `status`, `outcome` and `address`
+- `request_id`: the same validated `X-Request-ID` returned in the HTTP response
+- `metadata`: allow-listed route metadata (Flask endpoint plus safe before/after status, owner and due-date fields for finding workflow changes)
 
-Only authenticated SecGuard administrators may query or export the trail. The Postgres table has a trigger rejecting ordinary UPDATE and DELETE; file-backed storage is append-only by application code and should be mounted with write-only service permissions and protected by host-level backups. The API supports since/until (ISO-8601), actor, action, target, and outcome filters plus bounded limit and offset pagination. CSV exports include schema version and SHA-256 digest response headers, neutralise spreadsheet formulas, and append an audit.export event. The digest is calculated over the exact CSV response bytes.
+Outcome is `success` for responses below 400, `denied` for 401/403 and `failure` for other 4xx/5xx responses. Both successful and refused actions are retained.
 
-## Retention
+## Redaction rules
 
-Audit evidence is not removed by scan retention. Archive and expire it only under the organisation's approved audit/privacy schedule and controlled database-administration procedure. See the operations runbook for the append-only boundary and retention responsibility.
+Audit events never store request bodies, query strings, authorization headers, API key values, GitHub tokens, webhook secrets, raw scanner evidence or arbitrary exception messages. API keys are represented only by their non-secret key ID. Unmatched paths are stored as `(no matching route)` so caller-supplied path strings cannot smuggle credentials into the audit record. Only route endpoint metadata is included; extend this allow-list deliberately and add a redaction regression test for any new field.
+
+## Integrity, access and export
+
+- Postgres installs row-level UPDATE/DELETE and statement-level TRUNCATE triggers that reject ordinary mutation. The file backend only appends JSONL records through the application.
+- Audit search and export require administrator authorization (deployment token, admin-scoped API key or trusted loopback). Scan-only keys cannot read the audit trail.
+- `GET /api/audit` and `GET /api/audit.json` support ISO-8601 `from`/`to`, partial `actor`, `action`, `target` and `outcome` filters, plus bounded `limit` and `offset` pagination.
+- JSON exports contain the schema identifier, generation time, filters, pagination totals and a SHA-256 digest of the canonical returned event array.
+- CSV exports carry the same schema, generation-time, total and SHA-256 digest in `X-SecGuard-Audit-*` response headers. Spreadsheet formula prefixes are neutralized in exported cells.
+- Export/search requests are themselves audited after the response is built; they appear in subsequent reads/exports.
+- Audit retention follows the approved operational retention schedule. Do not purge audit history through application routes; use the separately controlled retention and legal-hold process.
+
+## Tests
+
+`tests/test_audit_log.py` covers route event coverage, denied outcomes, correlation IDs, request-body/query redaction, authorization, filter/pagination behaviour, CSV formula neutralization, JSON/CSV integrity metadata, export self-auditing, file corruption handling and Postgres append semantics. The Postgres restore drill also verifies that audit protections survive a dump/restore.

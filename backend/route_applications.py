@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from flask import current_app, jsonify, request
+from flask import current_app, g, jsonify, request
 
 from backend.model.normalized import platform_model_statistics
 from backend.platforms.mendix.findings import RULE_CATALOGUE as MENDIX_RULE_CATALOGUE
@@ -237,13 +237,31 @@ def _register_workflow_route(app):
         payload = request.get_json(silent=True)
         actor = _actor()
 
+        audit_delta = {}
+
         def change(previous: dict) -> tuple[dict | None, str]:
             update, problem = triage.clean_update(payload, previous)
-            return (None, problem) if problem else (triage.apply_update(previous, update, actor), "")
+            if problem:
+                return None, problem
+            updated = triage.apply_update(previous, update, actor)
+            audit_delta.update({
+                "before": {
+                    "status": previous.get("status", ""),
+                    "owner": previous.get("owner", ""),
+                    "due_date": previous.get("due_date", ""),
+                },
+                "after": {
+                    "status": updated.get("status", ""),
+                    "owner": updated.get("owner", ""),
+                    "due_date": updated.get("due_date", ""),
+                },
+            })
+            return updated, ""
 
         record, problem = triage_store.update_record(system, finding_key(finding), change)
         if record is None:
             return jsonify({"success": False, "error": problem}), 400
+        g.audit_metadata = audit_delta
         ticket_error = ticket_sync.push(system, finding_key(finding), record, actor)
         record = triage_store.load_system(system).get(finding_key(finding), record)
         today = datetime.now(timezone.utc).date()
