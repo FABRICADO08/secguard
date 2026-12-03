@@ -23,7 +23,7 @@ from backend.risk.scoring import summarize
 from backend.rules.engine import default_rules
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized, require_api_token
-from backend.storage import retention
+from backend.storage import deletion, retention
 from backend.storage import triage as triage_store
 from backend.storage.findings import load_findings
 from backend.storage.scans import (
@@ -32,7 +32,7 @@ from backend.storage.scans import (
     list_applications,
     load_application,
 )
-from backend.tickets import sync as ticket_sync
+from backend.tickets import sync as ticket_sync\nfrom backend.route_audit import actor as audit_actor
 
 
 def _platform_rules(platform: str, catalogue: dict) -> list[dict]:
@@ -163,12 +163,23 @@ def _register_finding_routes(app):
     @app.delete("/api/applications/<application_id>")
     @require_api_token
     def remove_application(application_id: str):
-        """Delete an application and its persisted findings."""
-        if not delete_application(application_id):
-            return jsonify(
-                {"success": False, "error": "Application not found."}
-            ), 404
-        return jsonify({"success": True, "application_id": application_id})
+        """Create an auditable deletion request and report partial external cleanup."""
+        payload = request.get_json(silent=True) or {}
+        try:
+            result = deletion.request_delete(
+                application_id,
+                str(payload.get("reason") or ""),
+                audit_actor(),
+                request_id=payload.get("request_id"),
+                retry=payload.get("retry") is True,
+                dry_run=payload.get("dry_run") is True,
+            )
+        except deletion.DeletionLedgerUnavailable:
+            return jsonify({"success": False, "error": "The external deletion ledger is unavailable; no deletion was attempted."}), 503
+        except ValueError as error:
+            return jsonify({"success": False, "error": str(error)}), 400
+        status = {"completed": 200, "partial": 207, "held": 423, "preview": 200}.get(result.get("status"), 202)
+        return jsonify({"success": result.get("status") == "completed", **result}), status
 
     @app.post("/api/retention/prune")
     @require_api_token
@@ -335,10 +346,62 @@ def _register_rules_route(app):
         return jsonify({"success": True, "rules": rules})
 
 
+
+
+def _register_privacy_routes(app):
+    @app.get("/api/applications/<application_id>/deletion-preview")
+    @require_api_token
+    def preview_application_deletion(application_id: str):
+        return jsonify({"success": True, **deletion.preview(application_id)})
+
+    @app.get("/api/deletion-requests/<request_id>")
+    @require_api_token
+    def deletion_request_status(request_id: str):
+        result = deletion.request_status(request_id)
+        if result is None:
+            return jsonify({"success": False, "error": "Deletion request not found."}), 404
+        return jsonify({"success": True, **result})
+
+    @app.post("/api/applications/<application_id>/legal-holds")
+    @require_api_token
+    def create_application_legal_hold(application_id: str):
+        payload = request.get_json(silent=True) or {}
+        try:
+            expires = payload.get("expires_at")
+            expires_at = datetime.fromisoformat(str(expires).replace("Z", "+00:00")).timestamp() if expires else None
+            result = deletion.create_legal_hold(
+                application_id, str(payload.get("reason") or ""), audit_actor(),
+                str(payload.get("scope") or "all"), expires_at,
+            )
+        except deletion.DeletionLedgerUnavailable:
+            return jsonify({"success": False, "error": "The external deletion ledger is unavailable."}), 503
+        except FileNotFoundError as error:
+            return jsonify({"success": False, "error": str(error)}), 404
+        except ValueError as error:
+            return jsonify({"success": False, "error": str(error)}), 400
+        return jsonify({"success": True, **result}), 201
+
+    @app.delete("/api/applications/<application_id>/legal-holds/<hold_id>")
+    @require_api_token
+    def release_application_legal_hold(application_id: str, hold_id: str):
+        payload = request.get_json(silent=True) or {}
+        try:
+            result = deletion.release_legal_hold(
+                application_id, hold_id, str(payload.get("reason") or ""), audit_actor()
+            )
+        except deletion.DeletionLedgerUnavailable:
+            return jsonify({"success": False, "error": "The external deletion ledger is unavailable."}), 503
+        except FileNotFoundError as error:
+            return jsonify({"success": False, "error": str(error)}), 404
+        except ValueError as error:
+            return jsonify({"success": False, "error": str(error)}), 400
+        return jsonify({"success": True, **result})
+
+
 def register_routes(app):
     _register_application_list_routes(app)
     _register_open_source_route(app)
     _register_application_detail_routes(app)
-    _register_finding_routes(app)
+    _register_finding_routes(app)\n    _register_privacy_routes(app)
     _register_workflow_route(app)
     _register_rules_route(app)
