@@ -31,7 +31,6 @@ from backend.storage import triage as triage_store
 from backend.storage.findings import load_findings
 from backend.storage.scans import (
     application_exists,
-    delete_application,
     list_applications,
     load_application,
 )
