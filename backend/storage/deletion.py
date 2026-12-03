@@ -294,8 +294,12 @@ def request_delete(
 
     events = _read_events()
     previous = _latest_request(events, request_id)
-    if previous and not retry:
-        return previous
+    if previous:
+        previous_status = previous.get("status")
+        if previous_status in {"completed", "held"}:
+            return previous
+        if not retry:
+            return previous
     holds = [hold for hold in _active_holds(events, application_id) if hold.get("scope") != "audit"]
     if holds:
         blocked = {
