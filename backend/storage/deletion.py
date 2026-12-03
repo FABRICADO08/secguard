@@ -357,6 +357,34 @@ def request_status(request_id: str) -> dict[str, Any] | None:
     return _latest_request(_read_events(), request_id)
 
 
+
+def resolve_external_followup(request_id: str, evidence: str, actor: str) -> dict[str, Any]:
+    """Record an operator attestation that external records were handled."""
+    if not evidence.strip():
+        raise ValueError("Evidence describing the external cleanup is required.")
+    previous = request_status(request_id)
+    if not previous or previous.get("status") != "partial" or not previous.get("external_followup"):
+        raise FileNotFoundError("No unresolved external deletion follow-up exists for this request.")
+    event = {
+        "event": "deletion.external_followup_resolved",
+        "request_id": request_id,
+        "application_id": previous.get("application_id", ""),
+        "status": "completed",
+        "external_followup": [],
+        "evidence": evidence.strip()[:500],
+        "actor": actor,
+        "at": time.time(),
+    }
+    _append(event)
+    audit.record({
+        "at": event["at"], "actor": actor, "action": "privacy.deletion.external_followup.resolve",
+        "target": f"application:{event['application_id']}", "method": "POST",
+        "path": "/api/deletion-requests", "status": 200, "outcome": "success",
+        "address": "", "request_id": request_id, "metadata": {"request_id": request_id},
+    })
+    return event
+
+
 def replay_ledger(ledger_file: str | Path, data_dir: str | Path) -> list[dict[str, Any]]:
     """Reapply every completed or interrupted deletion before a restored app is reopened."""
     ledger = Path(ledger_file).resolve()
