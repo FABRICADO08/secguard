@@ -102,6 +102,15 @@ def test_legal_hold_api_and_deletion_register_export(client, privacy_store):
         "reason": "Preserve evidence",
     })
     assert held.status_code == 201
+    duplicate = client.post("/api/privacy/legal-holds", json={
+        "hold_id": "hold-privacy-02",
+        "application_id": application["id"],
+        "reason": "Preserve evidence",
+    })
+    assert duplicate.status_code == 409
+    assert duplicate.get_json()["error"] == "Legal hold could not be created; verify the hold ID is unique."
+    malformed = client.post("/api/privacy/legal-holds", json=["invalid"])
+    assert malformed.status_code == 400
     blocked = client.delete(f"/api/applications/{application['id']}", json={"request_id": "privacy-req-0005"})
     assert blocked.status_code == 409
 
