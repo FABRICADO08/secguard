@@ -91,7 +91,7 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
                 actual[key] = value.strip()
             assert actual == permissions, f"{filename}:{job}: {actual}"
         if filename != "codeql.yml":
-            assert re.search(r"(?m)^permissions:\n  contents: read$", source)
+            assert "permissions:" in lines and lines[lines.index("permissions:") + 1] == "  contents: read"
 
 
 def test_runtime_and_development_dependencies_are_exact_pinned():
