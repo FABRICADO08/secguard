@@ -90,7 +90,7 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
                 if not line.startswith("      ") or ":" not in line:
                     break
                 key, value = line.strip().split(":", 1)
-                actual[key] = value.strip()
+                actual[key] = value.split("#", 1)[0].strip()
             assert actual == permissions, f"{filename}:{job}: {actual}"
         if filename != "codeql.yml":
             assert "permissions:" in lines and lines[lines.index("permissions:") + 1] == "  contents: read"
