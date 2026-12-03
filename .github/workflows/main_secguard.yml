@@ -111,18 +111,21 @@ jobs:
           if missing:
               raise SystemExit("Required App Service settings are missing or are not Key Vault references: " + ", ".join(missing))
           PY
-          az rest --method post \
-            --url "https://management.azure.com${resource_id}/config/configreferences/appsettings/list?api-version=2022-03-01" \
-            --body '{}' --output json > "$RUNNER_TEMP/secguard-keyvault-resolution.json"
+          az rest --method get \
+            --url "https://management.azure.com${resource_id}/config/configreferences/appsettings?api-version=2025-03-01" \
+            --output json > "$RUNNER_TEMP/secguard-keyvault-resolution.json"
           python - "$RUNNER_TEMP/secguard-keyvault-resolution.json" <<'PY'
           import json
           import sys
           payload = json.load(open(sys.argv[1], encoding="utf-8"))
-          properties = payload.get("properties") or {}
+          references = {
+              str(item.get("id", "")).rsplit("/", 1)[-1]: item.get("properties") or {}
+              for item in payload.get("value", [])
+          }
           required = ["SECGUARD_SECRET_KEY", "SECGUARD_API_TOKEN", "SECGUARD_GITHUB_CLIENT_SECRET"]
-          database = "POSTGRES_URL" if "POSTGRES_URL" in properties else "DATABASE_URL"
+          database = "POSTGRES_URL" if "POSTGRES_URL" in references else "DATABASE_URL"
           required.append(database)
-          unresolved = [name for name in required if (properties.get(name) or {}).get("status") != "Resolved"]
+          unresolved = [name for name in required if (references.get(name) or {}).get("status") != "Resolved"]
           if unresolved:
               raise SystemExit("Key Vault references are not resolved: " + ", ".join(unresolved))
           print("App Service managed identity is enabled and all required Key Vault references are resolved.")
