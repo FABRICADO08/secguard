@@ -151,6 +151,8 @@ def test_unknown_application_is_not_reported_as_deleted(client, privacy_store):
     assert result["status"] == "not_found"
     response = client.delete("/api/applications/missing-application", json={"request_id": "privacy-req-http-404"})
     assert response.status_code == 404
+    malformed = client.delete("/api/applications/app-privacy-01", json=["not", "an", "object"])
+    assert malformed.status_code == 400
 
 
 def test_postgres_mode_removes_application_filesystem_artifacts(tmp_path, monkeypatch):
