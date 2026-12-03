@@ -124,20 +124,26 @@ def test_dependency_lock_pipeline_compiles_hashes_and_installs_strictly():
     assert "pip install --require-hashes -r requirements.lock -r requirements-dev.lock" in lock_workflow
 
 
-def test_runtime_and_development_dependencies_are_exact_pinned():
-    manifests = (ROOT / "requirements.in", ROOT / "requirements-dev.in")
-    for path in manifests:
-        entries = [
-            line.split("#", 1)[0].strip()
-            for line in path.read_text(encoding="utf-8").splitlines()
-        ]
-        dependencies = [line for line in entries if line and not line.startswith("-")]
-        assert dependencies
-        assert all("==" in dependency for dependency in dependencies), (path, dependencies)
+def _assert_exact_pins(path: Path) -> None:
+    dependencies = [
+        line.split("#", 1)[0].strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("-")
+    ]
+    assert dependencies
+    assert all("==" in dependency for dependency in dependencies), (path, dependencies)
 
-    for path in (ROOT / "requirements.lock", ROOT / "requirements-dev.lock"):
-        content = path.read_text(encoding="utf-8")
-        assert "--hash=sha256:" in content, path
-        assert re.search(r"(?m)^[A-Za-z0-9_.-]+==[0-9]", content)
+
+def _assert_hash_lock(path: Path) -> None:
+    content = path.read_text(encoding="utf-8")
+    assert "--hash=sha256:" in content, path
+    assert re.search(r"(?m)^[A-Za-z0-9_.-]+==[0-9]", content)
+
+
+def test_runtime_and_development_dependencies_are_exact_pinned():
+    for manifest in (ROOT / "requirements.in", ROOT / "requirements-dev.in"):
+        _assert_exact_pins(manifest)
+    for lock in (ROOT / "requirements.lock", ROOT / "requirements-dev.lock"):
+        _assert_hash_lock(lock)
     assert (ROOT / "requirements.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements.lock"
     assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements-dev.lock"
