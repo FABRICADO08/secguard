@@ -13,7 +13,7 @@ From a Python 3.12 environment, install the pinned SBOM generator first, then re
 ~~~bash
 python -m pip install cyclonedx-bom==8.0.1
 python -m venv .sbom-runtime
-.sbom-runtime/bin/python -m pip install -r requirements.txt
+.sbom-runtime/bin/python -m pip install --require-hashes -r requirements.txt
 .sbom-runtime/bin/python -m pip freeze > resolved-runtime.txt
 cyclonedx-py requirements resolved-runtime.txt \
   --sv 1.6 --of JSON --output-reproducible \
