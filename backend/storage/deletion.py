@@ -158,6 +158,8 @@ def preview(application_id: str) -> dict[str, Any]:
 def create_legal_hold(application_id: str, reason: str, actor: str, scope: str = "all", expires_at: float | None = None) -> dict[str, Any]:
     if not reason.strip():
         raise ValueError("A legal-hold reason is required.")
+    if expires_at is not None and expires_at <= time.time():
+        raise ValueError("A legal hold expiry must be in the future.")
     if scope not in {"all", "application", "findings", "files", "integration", "audit"}:
         raise ValueError("Unsupported legal-hold scope.")
     if not scans.application_exists(application_id):
@@ -224,6 +226,8 @@ def _cleanup(
         try:
             if scans.delete_application(application_id):
                 removed.append("application_and_findings")
+            else:
+                failures.append({"component": "application_and_findings", "error": "delete_not_confirmed"})
         except Exception as error:
             failures.append({"component": "application_and_findings", "error": type(error).__name__})
 
@@ -389,8 +393,10 @@ def replay_ledger(ledger_file: str | Path, data_dir: str | Path) -> list[dict[st
                 raise DeletionLedgerUnavailable("A deletion tombstone could not be fully replayed; keep the restored service offline.")
             replayed = {
                 "event": "deletion.replayed", "request_id": request_id,
-                "application_id": application_id, "removed": result["removed"],
-                "external_followup": result["external_followup"], "at": time.time(),
+                "application_id": application_id,
+                "status": "partial" if result["external_followup"] else "completed",
+                "removed": result["removed"], "external_followup": result["external_followup"],
+                "at": time.time(),
             }
             _append(replayed, ledger)
             audit.record({
