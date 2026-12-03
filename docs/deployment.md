@@ -48,7 +48,7 @@ See `backend/config/settings.py` for the complete current environment-variable l
 4. Configure GitHub Actions Azure federated credentials for the deployment workflow. The workflow needs the repository secrets referenced by `.github/workflows/main_secguard.yml`.
 5. Enable the App Service build-during-deployment setting if using Oryx so `requirements.txt` is installed on the host.
 6. Run the CI workflow and deploy from `main`. Postgres schema migrations run transactionally on first use of each schema group.
-7. Verify `GET /api/health/live` and `GET /api/health/ready`; readiness must return HTTP 200 and report storage as `ok`.
+7. Verify `GET /api/health` and `GET /api/health/ready`; readiness must return HTTP 200 and report storage as `ok`.
 8. Sign in with the configured GitHub account, add a non-production test application and verify a scan, findings, audit entry and repository report upload before opening the service to users.
 
 ## Release and rollback
