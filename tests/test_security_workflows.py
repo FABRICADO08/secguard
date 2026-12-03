@@ -110,6 +110,7 @@ def test_release_pipeline_publishes_provenance_bound_cyclonedx_sbom():
     assert "CycloneDX" in release
     assert "secguard:release-tag" in release
     assert "secguard:source-commit" in release
+    assert 'export RELEASE_COMMIT="$(git rev-parse HEAD)"' in release
     assert 'gh release upload "$RELEASE_TAG"' in release
     assert "retention-days: 90" in release
 
