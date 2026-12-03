@@ -24,6 +24,7 @@ AUDITED_PATHS = frozenset({
     "/api/audit",
     "/api/audit.json",
     "/api/audit.csv",
+    "/api/privacy/deletions/export",
 })
 UNROUTED_PATH = "(no matching route)"
 DEFAULT_LIMIT = 200
@@ -55,6 +56,9 @@ _ACTIONS = {
     "audit_log_csv": "audit.export.csv",
     "audit_log_json": "audit.export.json",
     "audit_log": "audit.search",
+    "create_legal_hold": "privacy.legal_hold.create",
+    "release_legal_hold": "privacy.legal_hold.release",
+    "export_deletion_register": "privacy.deletion_register.export",
 }
 
 

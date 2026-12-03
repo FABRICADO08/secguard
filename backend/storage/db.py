@@ -444,3 +444,17 @@ def update_triage(
                 (system, finding, record),
             )
     return record, problem
+
+
+def delete_triage_system(system: str) -> int:
+    """Delete all workflow decisions for a system in one transaction."""
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM finding_triage WHERE system = %s", (system,))
+        return cursor.rowcount
+
+
+def remove_name(repository: str) -> bool:
+    """Delete a repository display-name override."""
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM application_names WHERE repository = %s", (repository.lower(),))
+        return cursor.rowcount > 0

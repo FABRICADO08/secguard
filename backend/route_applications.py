@@ -1,10 +1,13 @@
 """HTTP routes for application records, findings, and rule catalogues."""
 
+import uuid
 from datetime import datetime, timezone
 
 from flask import current_app, g, jsonify, request
 
 from backend.model.normalized import platform_model_statistics
+from backend.privacy.deletion import execute as execute_deletion
+from backend.route_audit import actor as audit_actor
 from backend.platforms.mendix.findings import RULE_CATALOGUE as MENDIX_RULE_CATALOGUE
 from backend.platforms.outsystems.findings import (
     RULE_CATALOGUE as OUTSYSTEMS_RULE_CATALOGUE,
@@ -159,17 +162,35 @@ def _register_application_detail_routes(app):
             ), 500
 
 
-def _register_finding_routes(app):
+def _deletion_request_id(payload: dict) -> tuple[str, str]:
+    header_id = str(request.headers.get("Idempotency-Key") or "")
+    body_id = str(payload.get("request_id") or "")
+    if header_id and body_id and header_id != body_id:
+        return "", "Idempotency-Key and request_id must match."
+    return body_id or header_id, ""
+
+
+def _deletion_http_status(result: dict) -> int:
+    return {"completed": 200, "held": 409, "partial": 207, "conflict": 409, "invalid": 400}.get(result["status"], 500)
+
+
+def _register_deletion_route(app):
     @app.delete("/api/applications/<application_id>")
     @require_api_token
     def remove_application(application_id: str):
         """Delete an application and its persisted findings."""
-        if not delete_application(application_id):
-            return jsonify(
-                {"success": False, "error": "Application not found."}
-            ), 404
-        return jsonify({"success": True, "application_id": application_id})
+        payload = request.get_json(silent=True) or {}
+        request_id, problem = _deletion_request_id(payload)
+        if problem:
+            return jsonify({"success": False, "error": problem}), 400
+        if not application_exists(application_id) and not request_id:
+            return jsonify({"success": False, "error": "Application not found."}), 404
+        request_id = request_id or f"auto-{uuid.uuid4().hex}"
+        result = execute_deletion(application_id, request_id, audit_actor())
+        return jsonify({"success": result["status"] == "completed", **result}), _deletion_http_status(result)
 
+
+def _register_finding_routes(app):
     @app.post("/api/retention/prune")
     @require_api_token
     def prune_scans():
@@ -336,6 +357,7 @@ def _register_rules_route(app):
 
 
 def register_routes(app):
+    _register_deletion_route(app)
     _register_application_list_routes(app)
     _register_open_source_route(app)
     _register_application_detail_routes(app)
