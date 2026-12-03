@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 
 import pytest
+from flask import Flask
 
 from backend.config import settings
 from backend.security import rate_limit
@@ -61,7 +62,6 @@ def clock(monkeypatch):
 
 def test_workers_share_one_count(database, clock):
     first, second = rate_limit.PostgresRateLimiter(), rate_limit.PostgresRateLimiter()
-
     assert first.check("scan:198.51.100.1", limit=2, window=60) is None
     assert second.check("scan:198.51.100.1", limit=2, window=60) is None
     assert first.check("scan:198.51.100.1", limit=2, window=60) == pytest.approx(20.0)
@@ -72,19 +72,16 @@ def test_a_new_window_starts_a_new_count_and_sweeps_old_rows(database, clock):
     limiter = rate_limit.PostgresRateLimiter()
     limiter.check("scan:198.51.100.1", limit=1, window=60)
     assert limiter.check("scan:198.51.100.1", limit=1, window=60) is not None
-
     clock[0] += 60
     assert limiter.check("scan:198.51.100.2", limit=1, window=60) is None
-
     assert "scan:198.51.100.1" not in database.rows
     assert limiter.check("scan:198.51.100.1", limit=1, window=60) is None
 
 
-def test_a_request_from_an_older_window_does_not_reset_the_newer_count(database, clock):
+def test_an_older_window_does_not_reset_a_newer_count(database, clock):
     limiter = rate_limit.PostgresRateLimiter()
     clock[0] += 60
     assert limiter.check("scan:198.51.100.1", limit=1, window=60) is None
-
     clock[0] -= 41
     assert rate_limit.PostgresRateLimiter().check("scan:198.51.100.1", limit=1, window=60) == pytest.approx(61.0)
     assert database.rows["scan:198.51.100.1"] == (1_000_020.0, 1)
@@ -95,33 +92,67 @@ def test_refused_callers_stop_reaching_the_database(database, clock):
     limiter.check("scan:198.51.100.1", limit=1, window=60)
     assert limiter.check("scan:198.51.100.1", limit=1, window=60) is not None
     statements = database.statements
-
     for _ in range(5):
         assert limiter.check("scan:198.51.100.1", limit=1, window=60) == pytest.approx(20.0)
-
     assert database.statements == statements
     assert database.rows["scan:198.51.100.1"] == (999_960.0, 1)
 
 
 def test_the_shared_limiter_is_used_with_postgres(database, clock, monkeypatch):
     monkeypatch.setattr(db, "use_database", lambda: True)
+    monkeypatch.setattr(settings, "PRODUCTION", False)
     monkeypatch.setattr(settings, "RATE_LIMIT_REQUESTS", 1)
     monkeypatch.setattr(settings, "RATE_LIMIT_WINDOW_SECONDS", 60)
-
+    rate_limit.shared_limiter = rate_limit.PostgresRateLimiter()
     assert rate_limit._check("scan:198.51.100.1") is None
     assert rate_limit._check("scan:198.51.100.1") is not None
     assert rate_limit.limiter.tracked_clients() == 0
 
 
-def test_a_database_outage_falls_back_to_in_process_counts(monkeypatch, caplog):
+def test_development_database_outage_uses_local_fallback(monkeypatch, caplog):
     def unreachable(init=None):
         raise OSError("could not connect password=hunter2")
-
     monkeypatch.setattr(db, "_connection", unreachable)
     monkeypatch.setattr(db, "use_database", lambda: True)
+    monkeypatch.setattr(settings, "PRODUCTION", False)
     monkeypatch.setattr(settings, "RATE_LIMIT_REQUESTS", 1)
     monkeypatch.setattr(settings, "RATE_LIMIT_WINDOW_SECONDS", 60)
-
     assert rate_limit._check("scan:198.51.100.1") is None
     assert rate_limit._check("scan:198.51.100.1") is not None
     assert "hunter2" not in caplog.text and "OSError" in caplog.text
+
+
+def test_production_database_outage_fails_closed(monkeypatch, caplog):
+    def unreachable(init=None):
+        raise OSError("could not connect password=hunter2")
+    monkeypatch.setattr(db, "_connection", unreachable)
+    monkeypatch.setattr(db, "use_database", lambda: True)
+    monkeypatch.setattr(settings, "PRODUCTION", True)
+    with pytest.raises(rate_limit.RateLimitBackendUnavailable):
+        rate_limit._check("scan:198.51.100.1")
+    assert "hunter2" not in caplog.text
+    assert "OSError" in caplog.text
+
+
+def test_production_without_postgres_fails_closed(monkeypatch):
+    monkeypatch.setattr(db, "use_database", lambda: False)
+    monkeypatch.setattr(settings, "PRODUCTION", True)
+    with pytest.raises(rate_limit.RateLimitBackendUnavailable):
+        rate_limit._check("scan:198.51.100.1")
+
+
+def test_rate_limited_endpoint_returns_503_when_shared_store_is_down(monkeypatch):
+    monkeypatch.setattr(rate_limit, "_check", lambda key: (_ for _ in ()).throw(
+        rate_limit.RateLimitBackendUnavailable()
+    ))
+    app = Flask(__name__)
+
+    @rate_limit.rate_limited
+    def protected():
+        return {"success": True}
+
+    with app.test_request_context("/", environ_base={"REMOTE_ADDR": "198.51.100.1"}):
+        response, status = protected()
+    assert status == 503
+    assert response.get_json()["reason"] == "rate_limit_unavailable"
+    assert response.headers["Retry-After"] == "30"
