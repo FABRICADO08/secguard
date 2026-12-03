@@ -14,12 +14,22 @@ _SAFE_ID = re.compile(r"[A-Za-z0-9._-]{8,80}")
 
 
 def _validated_hold(payload: dict) -> tuple[str, str, str, str]:
+    if not isinstance(payload, dict):
+        return "", "", "", "The legal-hold request body must be a JSON object."
     hold_id = str(payload.get("hold_id") or "")
     application_id = str(payload.get("application_id") or "")
     reason = str(payload.get("reason") or "").strip()
     if not _SAFE_ID.fullmatch(hold_id) or not application_id or not reason or len(reason) > 500:
         return "", "", "", "Provide a safe hold_id, application_id and reason (max 500 characters)."
     return hold_id, application_id, reason, ""
+
+
+def _persist_hold(hold_id: str, application_id: str, reason: str) -> bool:
+    try:
+        privacy.create_hold(hold_id, application_id, reason, actor())
+    except ValueError:
+        return False
+    return True
 
 
 def register_routes(app):
@@ -32,9 +42,7 @@ def register_routes(app):
         if not application_exists(application_id):
             return jsonify({"success": False, "error": "Application not found."}), 404
         g.audit_target = f"application:{application_id}"
-        try:
-            privacy.create_hold(hold_id, application_id, reason, actor())
-        except ValueError as error:
+        if not _persist_hold(hold_id, application_id, reason):
             return jsonify({"success": False, "error": "Legal hold could not be created; verify the hold ID is unique."}), 409
         return jsonify({"success": True, "hold_id": hold_id, "application_id": application_id}), 201
 
