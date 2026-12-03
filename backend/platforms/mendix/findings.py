@@ -22,6 +22,10 @@ PLATFORM = "Mendix"
 RULE_CATALOGUE: dict[str, dict[str, str]] = {
     "MXSEC-101": {
         "title": "Entity access rule grants broad write access",
+        "severity": "high",
+        "description": "Entity access rules grant roles broad create, update or delete permissions, potentially exposing business data to unauthorized changes.",
+        "recommendation": "Restrict create, update and delete permissions to the smallest set of roles required; validate XPath constraints and test each role.",
+        "evidence": "Module, entity, affected roles, XPath constraint and CRUD access flags.",
         "category": AUTHORIZATION,
         "confidence": CONFIRMED,
         "cwe": "CWE-284",
@@ -29,6 +33,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "MXSEC-102": {
         "title": "Sensitive entity has no explicit access rules",
+        "severity": "high",
+        "description": "A sensitive entity has no explicit entity access rules, so access may be broader than the application intends.",
+        "recommendation": "Define explicit entity access rules for each application role and deny access by default.",
+        "evidence": "Entity, module, sensitive-data classification and absence of explicit access rules.",
         "category": AUTHORIZATION,
         "confidence": CONFIRMED,
         "cwe": "CWE-1220",
@@ -36,6 +44,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "MXSEC-106": {
         "title": "Sensitive attribute is accessible to application roles",
+        "severity": "high",
+        "description": "One or more sensitive attributes are accessible to roles that may not need the data.",
+        "recommendation": "Restrict sensitive attributes to approved roles and avoid exposing credentials or personal data to general application roles.",
+        "evidence": "Entity, attribute names, sensitive categories and roles with access.",
         "category": INFORMATION_DISCLOSURE,
         "confidence": FIRM,
         "cwe": "CWE-200",
@@ -43,6 +55,10 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     },
     "MXSEC-401": {
         "title": "Association has cascading delete behaviour",
+        "severity": "medium",
+        "description": "Deleting one object may automatically delete associated objects and cause unintended data loss.",
+        "recommendation": "Review the association's delete behaviour; use restrict or an explicit soft-delete workflow where related records must be retained.",
+        "evidence": "Association, source and target entities, and configured delete behaviour.",
         "category": CONFIGURATION,
         "confidence": FIRM,
         "cwe": "CWE-284",
