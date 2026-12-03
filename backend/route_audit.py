@@ -99,7 +99,7 @@ def register_routes(app):
 
     @app.get("/api/audit.csv")
     def audit_log_csv():
-        if not can_edit():
+        if not request_is_authorized():
             return _forbidden()
         output = io.StringIO()
         writer = csv.writer(output)
