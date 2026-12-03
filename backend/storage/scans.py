@@ -146,37 +146,25 @@ def application_exists(
     return path.exists()
 
 
-def delete_application(
-    application_id: str,
-) -> bool:
-    """
-    Remove an application and everything stored under it.
-
-    Returns False when the application does not exist or the id does
-    not resolve to a direct child of the applications directory.
-    """
-
-    if db.use_database():
-        return db.delete_application(application_id)
+def delete_application(application_id: str) -> bool:
+    """Remove an application record and its filesystem artefacts in either storage mode."""
+    if not application_id or "/" in application_id or "\\" in application_id:
+        return False
 
     ensure_storage()
-
-    directory = (
-        APPLICATIONS_DIR
-        / application_id
-    ).resolve()
-
+    directory = (APPLICATIONS_DIR / application_id).resolve()
     if directory.parent != APPLICATIONS_DIR.resolve():
         return False
 
-    if not directory.is_dir():
-        return False
+    deleted_record = db.delete_application(application_id) if db.use_database() else False
+    removed_files = False
+    if directory.is_dir():
+        shutil.rmtree(directory)
+        removed_files = True
 
-    shutil.rmtree(
-        directory
-    )
-
-    return True
+    if db.use_database():
+        return deleted_record or removed_files
+    return removed_files
 
 
 def _application_summary(data: dict[str, Any]) -> dict[str, Any]:
