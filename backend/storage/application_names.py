@@ -82,3 +82,17 @@ def set_name(repository: str, name: str) -> None:
         temporary = path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(names, indent=2, ensure_ascii=False), encoding="utf-8")
         temporary.replace(path)
+
+def delete_name(repository: str) -> None:
+    """Remove the display-name mapping for a repository after its final scan is deleted."""
+    with _lock:
+        if db.use_database():
+            db.delete_name(repository)
+            return
+        names = _load()
+        names.pop(repository.lower(), None)
+        path = _path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix(".json.tmp")
+        temporary.write_text(json.dumps(names, indent=2, ensure_ascii=False), encoding="utf-8")
+        temporary.replace(path)
