@@ -18,7 +18,7 @@ def test_every_external_workflow_action_is_pinned_to_a_full_sha():
             if not reference.startswith("./"):
                 references.append(reference)
     assert references
-    pattern = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+@[0-9a-f]{40}")
+    pattern = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*@[0-9a-f]{40}")
     assert all(pattern.fullmatch(reference) for reference in references), references
 
 
