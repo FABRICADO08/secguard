@@ -5,8 +5,8 @@ from __future__ import annotations
 from flask import jsonify, request
 
 from backend.route_audit import actor
-from backend.route_objectives import can_edit
 from backend.security import api_keys
+from backend.security.auth import request_is_authorized
 
 FORBIDDEN = ({"success": False, "error": "Managing API keys needs an administrator."}, 403)
 
@@ -14,7 +14,7 @@ FORBIDDEN = ({"success": False, "error": "Managing API keys needs an administrat
 def register_routes(app):
     @app.get("/api/keys")
     def list_api_keys():
-        if not can_edit():
+        if not request_is_authorized():
             return jsonify(FORBIDDEN[0]), FORBIDDEN[1]
         return jsonify({"success": True, "keys": api_keys.listing(), "scopes": list(api_keys.SCOPES)})
 
