@@ -3,7 +3,7 @@ name: Dependency locks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feat/133-reproducible-release-sbom]
   workflow_dispatch:
 
 permissions:
@@ -38,3 +38,29 @@ jobs:
             requirements-dev.lock
           if-no-files-found: error
           retention-days: 30
+
+  commit-generated-locks:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/133-reproducible-release-sbom'
+    needs: compile
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: secguard-dependency-locks
+          path: generated-locks
+      - name: Commit generated lock files to the lock-update branch
+        run: |
+          cp generated-locks/requirements.lock requirements.lock
+          cp generated-locks/requirements-dev.lock requirements-dev.lock
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add requirements.lock requirements-dev.lock
+          if ! git diff --cached --quiet; then
+            git commit -m "build: add hash-verified dependency locks"
+            git push origin HEAD:feat/133-reproducible-release-sbom
+          fi
