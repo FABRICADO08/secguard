@@ -162,6 +162,8 @@ def _register_application_detail_routes(app):
 
 
 def _deletion_request_id(payload: dict) -> tuple[str, str]:
+    if not isinstance(payload, dict):
+        return "", "The deletion request body must be a JSON object."
     header_id = str(request.headers.get("Idempotency-Key") or "")
     body_id = str(payload.get("request_id") or "")
     if header_id and body_id and header_id != body_id:
