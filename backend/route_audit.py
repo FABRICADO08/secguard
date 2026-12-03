@@ -35,7 +35,11 @@ CSV_COLUMNS = (
     "outcome", "request_id", "address", "metadata",
 )
 _ACTIONS = {
-    "remove_application": "application.delete",
+    "remove_application": "privacy.deletion.request",
+    "preview_application_deletion": "privacy.deletion.preview",
+    "deletion_request_status": "privacy.deletion.status",
+    "create_application_legal_hold": "privacy.legal_hold.create",
+    "release_application_legal_hold": "privacy.legal_hold.release",
     "prune_scans": "retention.prune",
     "discover": "scan.url.execute",
     "ingest_repository_scan": "scan.repository.ingest",
