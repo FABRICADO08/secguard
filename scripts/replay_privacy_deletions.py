@@ -1,4 +1,4 @@
-"""Replay completed privacy deletion tombstones after restoring an older backup."""
+"""Replay unresolved and completed privacy deletion tombstones after restoring a backup."""
 from __future__ import annotations
 
 import argparse
@@ -15,9 +15,9 @@ def replay(path: Path) -> dict:
     latest = {}
     for event in events:
         latest[event["request_id"]] = event
-    completed = [event for event in latest.values() if event.get("event") == "completed"]
+    replayable = [event for event in latest.values() if event.get("event") in {"started", "partial", "completed"}]
     results = []
-    for event in completed:
+    for event in replayable:
         digest = hashlib.sha256(event["request_id"].encode("utf-8")).hexdigest()[:24]
         request_id = f"restore-{digest}"
         results.append(execute(event["application_id"], request_id, "restore-replay"))
