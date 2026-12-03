@@ -43,7 +43,7 @@ def _cleanup(application_id: str, details: dict[str, Any]) -> list[dict[str, str
         ("finding_triage", lambda: triage.delete_system(system) if system else None),
         ("team_assignments", lambda: teams.remove_application_keys({application_id.lower(), repository})),
         ("application_name", lambda: application_names.remove_name(repository) if repository else None),
-        ("application_and_findings", lambda: scans.delete_application(application_id) if scans.application_exists(application_id) else None),
+        ("application_and_findings", lambda: scans.delete_application(application_id)),
     ]
     for name, operation in steps:
         try:
@@ -63,6 +63,8 @@ def execute(application_id: str, request_id: str, actor: str) -> dict[str, Any]:
     previous, response = _previous_result(application_id, request_id)
     if response:
         return response
+    if previous is None and not scans.application_exists(application_id):
+        return {"status": "not_found", "error": "Application not found."}
 
     hold = privacy.active_hold(application_id)
     if hold:
