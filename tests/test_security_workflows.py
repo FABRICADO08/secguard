@@ -91,6 +91,8 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
                 "id-token": "write",
             }
         },
+        "dependency-locks.yml": {"compile": {"contents": "read"}},
+        "release-sbom.yml": {"release-sbom": {"contents": "write"}},
     }
     for filename, jobs in expected.items():
         source = (WORKFLOWS / filename).read_text(encoding="utf-8")
@@ -100,6 +102,23 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
             lines = source.splitlines()
             assert "permissions:" in lines
             assert lines[lines.index("permissions:") + 1] == "  contents: read"
+
+
+def test_release_pipeline_publishes_provenance_bound_cyclonedx_sbom():
+    release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
+    assert "types: [published]" in release
+    assert "CycloneDX" in release
+    assert "secguard:release-tag" in release
+    assert "secguard:source-commit" in release
+    assert 'gh release upload "$RELEASE_TAG"' in release
+    assert "retention-days: 90" in release
+
+
+def test_dependency_lock_pipeline_compiles_hashes_and_installs_strictly():
+    lock_workflow = (WORKFLOWS / "dependency-locks.yml").read_text(encoding="utf-8")
+    assert "pip-tools==7.5.2" in lock_workflow
+    assert lock_workflow.count("--generate-hashes") == 2
+    assert "pip install --require-hashes -r requirements.lock -r requirements-dev.lock" in lock_workflow
 
 
 def test_runtime_and_development_dependencies_are_exact_pinned():
