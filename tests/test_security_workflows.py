@@ -164,6 +164,7 @@ def test_release_sbom_backfills_latest_release_and_supports_manual_run():
 
 def test_azure_deployment_verifies_key_vault_references_without_printing_values():
     deploy = (WORKFLOWS / "main_secguard.yml").read_text(encoding="utf-8")
+    assert "az webapp list --query" in deploy
     assert "az webapp identity show" in deploy
     assert "config/configreferences/appsettings?api-version=2025-03-01" in deploy
     assert 'startswith("@Microsoft.KeyVault(")' in deploy
