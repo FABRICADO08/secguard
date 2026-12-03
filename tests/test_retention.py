@@ -73,3 +73,12 @@ def test_cli_prints_the_result(client, capsys):
 
     assert retention.main(["--days", "30", "--dry-run"]) == 0
     assert '"old"' in capsys.readouterr().out
+
+
+def test_retention_cutoff_is_strict_and_keeps_exact_boundary():
+    applications = [
+        {"id": "older", "repository": "acme/api", "updated_at": "2026-09-25T23:59:59+00:00"},
+        {"id": "boundary", "repository": "acme/api", "updated_at": "2026-09-26T00:00:00+00:00"},
+        {"id": "newest", "repository": "acme/api", "updated_at": "2026-10-01T00:00:00+00:00"},
+    ]
+    assert retention.expired(applications, "2026-09-26T00:00:00+00:00") == ["older"]
