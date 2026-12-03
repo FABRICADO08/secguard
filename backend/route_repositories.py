@@ -12,7 +12,7 @@ from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
 from backend.repository.sbom import cyclonedx, spdx
-from backend.security import access_control, github_auth, github_workflow
+from backend.security import github_auth, github_workflow
 from backend.security.auth import SCAN, request_is_authorized, require_scope
 from backend.security.rate_limit import rate_limited
 from backend.storage import application_names
@@ -303,7 +303,7 @@ def _registered_repository_items(user, latest):
         for key, repository in user.repositories.items()
         if key in registered
     ]
-    return items + _team_granted_items(user, latest)
+    return items
 
 
 def _append_missing_repository_items(items, user, latest, allowed):
@@ -315,15 +315,9 @@ def _append_missing_repository_items(items, user, latest, allowed):
 
 
 def _user_repository_items(user, latest):
+    """Show every stored application to every signed-in user, without role filtering."""
     items = _registered_repository_items(user, latest)
-    is_admin = access_control.is_administrator(user.login)
-    allowed = set(latest) if is_admin else access_control.assigned_applications(user.login)
-    _append_missing_repository_items(items, user, latest, allowed)
-    if not is_admin:
-        items = [
-            item for item in items
-            if access_control.can_access_key(user.login, item.get("name", ""))
-        ]
+    _append_missing_repository_items(items, user, latest, set(latest))
     return items
 
 
@@ -419,7 +413,6 @@ def _register_repository_application_route(app):
         registered = _managed_repositories(user)
         registered.add(full_name.lower())
         _save_managed_repositories(user, registered)
-        access_control.grant_application(user.login, full_name)
         from backend.security import github_oidc
         github_oidc.trust_repository(repository["name"], user.login)
 
@@ -449,7 +442,6 @@ def _register_repository_unregistration_route(app):
             return jsonify({"success": False, "error": "Application is not registered."}), 404
         registered.remove(full_name)
         _save_managed_repositories(user, registered)
-        access_control.revoke_application(user.login, full_name)
         from backend.security import github_oidc
         github_oidc.untrust_repository(full_name, user.login)
         return jsonify({"success": True})
@@ -489,8 +481,6 @@ def _register_scan_route(app):
         )
         if error:
             return error
-        if not access_control.can_access_key(user.login, f"{owner}/{name}"):
-            return jsonify({"success": False, "error": "Application not found."}), 404
         try:
             response = github_auth.dispatch_workflow(user, repository)
         except github_auth.requests.RequestException:
@@ -516,8 +506,6 @@ def _register_rename_route(app):
             if error:
                 return error
             full_name = repository["name"]
-            if not access_control.can_access_key(user.login, full_name):
-                return jsonify({"success": False, "error": "Application not found."}), 404
         elif not request_is_authorized():
             return jsonify(
                 {
