@@ -7,10 +7,11 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
-def test_every_external_workflow_action_is_pinned_to_a_full_sha():
+def test_every_external_action_is_pinned_to_a_full_sha():
     references = []
-    for workflow in WORKFLOWS.glob("*.yml"):
-        for line in workflow.read_text(encoding="utf-8").splitlines():
+    sources = list(WORKFLOWS.glob("*.yml")) + [ROOT / "action.yml"]
+    for source in sources:
+        for line in source.read_text(encoding="utf-8").splitlines():
             stripped = line.strip()
             if not stripped.startswith("uses:"):
                 continue
@@ -50,24 +51,40 @@ def test_security_docs_cover_secret_rotation_and_response():
     assert "SSRF" in threat
     assert "OIDC" in threat
 
+
 def test_each_workflow_job_has_explicit_minimal_permissions():
     expected = {
-        "ci.yml": {"test": {"contents": "read"}, "secret-scan": {"contents": "read", "pull-requests": "read"}, "sbom": {"contents": "read"}},
+        "ci.yml": {
+            "test": {"contents": "read"},
+            "secret-scan": {"contents": "read", "pull-requests": "read"},
+            "sbom": {"contents": "read"},
+        },
         "codeql.yml": {"analyze": {"contents": "read", "security-events": "write"}},
-        "main_secguard.yml": {"build": {"contents": "read"}, "deploy": {"contents": "read", "id-token": "write"}},
-        "secguard.yml": {"scan": {"contents": "read", "security-events": "write", "pull-requests": "write", "id-token": "write"}},
+        "main_secguard.yml": {
+            "build": {"contents": "read"},
+            "deploy": {"contents": "read", "id-token": "write"},
+        },
+        "secguard.yml": {
+            "scan": {
+                "contents": "read",
+                "security-events": "write",
+                "pull-requests": "write",
+                "id-token": "write",
+            }
+        },
     }
     for filename, jobs in expected.items():
         source = (WORKFLOWS / filename).read_text(encoding="utf-8")
         for job, permissions in jobs.items():
             match = re.search(
-                rf"(?ms)^  {re.escape(job)}:\\n(?:(?!^  [A-Za-z0-9_-]+:).)*?^    permissions:\\n((?:^      [a-z-]+: [a-z]+\\n)+)",
+                rf"(?ms)^  {re.escape(job)}:\n(?:(?!^  [A-Za-z0-9_-]+:).)*?^    permissions:\n((?:^      [a-z-]+: [a-z]+\n)+)",
                 source,
             )
             assert match, f"{filename}:{job} has no job-scoped permissions"
             actual = dict(re.findall(r"^      ([a-z-]+): ([a-z]+)$", match.group(1), re.M))
             assert actual == permissions, f"{filename}:{job}: {actual}"
-        assert "permissions:\\n  contents: read" in source or filename == "codeql.yml"
+        if filename != "codeql.yml":
+            assert re.search(r"(?m)^permissions:\n  contents: read$", source)
 
 
 def test_runtime_and_development_dependencies_are_exact_pinned():
