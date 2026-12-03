@@ -149,6 +149,8 @@ def test_corrupt_deletion_register_fails_closed(privacy_store):
 def test_unknown_application_is_not_reported_as_deleted(client, privacy_store):
     result = execute("missing-application", "privacy-req-missing", "administrator")
     assert result["status"] == "not_found"
+    response = client.delete("/api/applications/missing-application", json={"request_id": "privacy-req-http-404"})
+    assert response.status_code == 404
 
 
 def test_postgres_mode_removes_application_filesystem_artifacts(tmp_path, monkeypatch):
