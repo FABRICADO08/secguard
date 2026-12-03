@@ -103,7 +103,7 @@ def test_the_shared_limiter_is_used_with_postgres(database, clock, monkeypatch):
     monkeypatch.setattr(settings, "PRODUCTION", False)
     monkeypatch.setattr(settings, "RATE_LIMIT_REQUESTS", 1)
     monkeypatch.setattr(settings, "RATE_LIMIT_WINDOW_SECONDS", 60)
-    rate_limit.shared_limiter = rate_limit.PostgresRateLimiter()
+    monkeypatch.setattr(rate_limit, "shared_limiter", rate_limit.PostgresRateLimiter())
     assert rate_limit._check("scan:198.51.100.1") is None
     assert rate_limit._check("scan:198.51.100.1") is not None
     assert rate_limit.limiter.tracked_clients() == 0
@@ -142,9 +142,9 @@ def test_production_without_postgres_fails_closed(monkeypatch):
 
 
 def test_rate_limited_endpoint_returns_503_when_shared_store_is_down(monkeypatch):
-    monkeypatch.setattr(rate_limit, "_check", lambda key: (_ for _ in ()).throw(
-        rate_limit.RateLimitBackendUnavailable()
-    ))
+    def unavailable(key):
+        raise rate_limit.RateLimitBackendUnavailable()
+    monkeypatch.setattr(rate_limit, "_check", unavailable)
     app = Flask(__name__)
 
     @rate_limit.rate_limited
