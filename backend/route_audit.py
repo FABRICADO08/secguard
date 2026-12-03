@@ -5,7 +5,6 @@ import csv
 import io
 import logging
 import time
-from datetime import datetime
 from datetime import UTC, datetime
 
 from flask import Response, jsonify, request
