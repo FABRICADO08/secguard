@@ -56,8 +56,10 @@ Every `POST`, `PUT`, `PATCH` and `DELETE` request, plus each GitHub sign-in, is 
 
 ```bash
 .venv/bin/pip install -r requirements-dev.txt
-.venv/bin/python -m pytest tests
+.venv/bin/python -m pytest tests --cov=backend --cov-branch --cov-report=term-missing:skip-covered
 ```
+
+The test-to-subsystem and repository-ecosystem coverage map is maintained in [docs/testing-matrix.md](docs/testing-matrix.md). CI prints backend branch coverage on every pull request; the report is currently informational while a measured baseline is established.
 
 The **CI** workflow runs the tests and the self-scan (`python -m backend.repository scan . --offline`, which must report no findings) on every pull request and push to main, and the Azure deploy workflow runs the tests before it deploys. Make **CI / test** a required status check on `main` (**Settings → Rules → Rulesets**) so a failing PR cannot merge.
 
