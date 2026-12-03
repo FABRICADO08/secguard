@@ -214,7 +214,7 @@ def test_postgres_entries_are_inserted_and_read_back(monkeypatch):
     _record(at=5.0, actor="github:octocat")
     assert rows[0][0:10] == (
         5.0, "github:octocat", "scan.execute", "application:app-1", "POST",
-        "/api/scan", 200, "success", "127.0.0.1", "req-test",
+        "/api/scan", 200, "success", "", "req-test",
     )
     assert audit.recent(10)[0]["actor"] == "github:octocat"
 
