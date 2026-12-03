@@ -14,6 +14,7 @@ The audit trail records security- and business-significant HTTP outcomes after t
 | Ticket/integration operations | `integration.ticket.create`, `integration.tickets.sync`, `integration.github_webhook.receive` | finding/application or integration | success, denied or failure |
 | Retention operation | `retention.prune` | scan retention | success, denied or failure |
 | Audit search/export | `audit.search`, `audit.export.json`, `audit.export.csv` | audit-log | success, denied or failure |
+| Privacy legal holds and deletion register | `privacy.legal_hold.create`, `privacy.legal_hold.release`, `privacy.deletion_register.export` | application, legal-hold ID or deletion register | success, denied or failure |
 
 ## Event schema
 
