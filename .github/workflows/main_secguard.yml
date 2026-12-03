@@ -100,6 +100,13 @@ jobs:
           required = ["SECGUARD_SECRET_KEY", "SECGUARD_API_TOKEN", "SECGUARD_GITHUB_CLIENT_SECRET"]
           database = "POSTGRES_URL" if settings.get("POSTGRES_URL") else "DATABASE_URL"
           required.append(database)
+          optional_secrets = [
+              "SECGUARD_SLACK_WEBHOOK_URL", "SECGUARD_TEAMS_WEBHOOK_URL",
+              "SECGUARD_SMTP_PASSWORD", "SECGUARD_GITHUB_TICKET_TOKEN",
+              "SECGUARD_TICKET_WEBHOOK_SECRET", "SECGUARD_JIRA_API_TOKEN",
+              "SECGUARD_AZURE_DEVOPS_TOKEN",
+          ]
+          required.extend(name for name in optional_secrets if settings.get(name))
           missing = [name for name in required if not str(settings.get(name, "")).startswith("@Microsoft.KeyVault(")]
           if missing:
               raise SystemExit("Required App Service settings are missing or are not Key Vault references: " + ", ".join(missing))
@@ -118,6 +125,13 @@ jobs:
           required = ["SECGUARD_SECRET_KEY", "SECGUARD_API_TOKEN", "SECGUARD_GITHUB_CLIENT_SECRET"]
           database = "POSTGRES_URL" if "POSTGRES_URL" in references else "DATABASE_URL"
           required.append(database)
+          optional_secrets = [
+              "SECGUARD_SLACK_WEBHOOK_URL", "SECGUARD_TEAMS_WEBHOOK_URL",
+              "SECGUARD_SMTP_PASSWORD", "SECGUARD_GITHUB_TICKET_TOKEN",
+              "SECGUARD_TICKET_WEBHOOK_SECRET", "SECGUARD_JIRA_API_TOKEN",
+              "SECGUARD_AZURE_DEVOPS_TOKEN",
+          ]
+          required.extend(name for name in optional_secrets if name in references)
           unresolved = [name for name in required if (references.get(name) or {}).get("status") != "Resolved"]
           if unresolved:
               raise SystemExit("Key Vault references are not resolved: " + ", ".join(unresolved))
