@@ -31,7 +31,8 @@ from backend.storage.scans import (
     list_applications,
     load_application,
 )
-from backend.tickets import sync as ticket_sync\nfrom backend.route_audit import actor as audit_actor
+from backend.tickets import sync as ticket_sync
+from backend.route_audit import actor as audit_actor
 
 
 def _platform_rules(platform: str, catalogue: dict) -> list[dict]:
@@ -401,6 +402,7 @@ def register_routes(app):
     _register_application_list_routes(app)
     _register_open_source_route(app)
     _register_application_detail_routes(app)
-    _register_finding_routes(app)\n    _register_privacy_routes(app)
+    _register_finding_routes(app)
+    _register_privacy_routes(app)
     _register_workflow_route(app)
     _register_rules_route(app)
