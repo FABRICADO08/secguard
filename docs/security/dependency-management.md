@@ -1,0 +1,30 @@
+# Dependency and workflow supply-chain management
+
+## Python dependencies
+
+- Keep direct runtime dependencies in `requirements.txt` and development/build tools in `requirements-dev.txt`.
+- Pin every direct dependency to an exact version. Do not use floating ranges for production dependencies.
+- Dependabot checks pip dependencies weekly and proposes reviewed update pull requests.
+- Review transitive changes, release notes, license changes and known advisories before merging.
+- Keep the production SBOM generated from the resolved runtime environment; do not infer the deployed dependency set from direct pins alone.
+
+## GitHub Actions
+
+- Every third-party `uses: owner/action@...` reference must use a full 40-character commit SHA. Keep the upstream version as a comment for readability.
+- Dependabot checks GitHub Actions weekly. Review the release notes and permissions before accepting a SHA update.
+- Keep job permissions minimal and explicit. Grant `id-token: write` only to the Azure deployment or workflows that actually request an OIDC token.
+- Use Azure OIDC federation instead of long-lived Azure client secrets.
+- Set checkout `persist-credentials: false` unless a workflow step explicitly needs authenticated git operations.
+- Local actions from this repository (for example `uses: ./`) are not third-party references and are versioned with the repository commit.
+
+## Vulnerability triage
+
+1. Review Dependabot and GitHub Security alerts at least weekly.
+2. Prioritise exploitable runtime dependencies and critical/high advisories first; record affected package, version, reachability, exposure and owner.
+3. Update to the smallest safe compatible release, run tests and the offline self-scan, regenerate the SBOM and inspect the dependency diff.
+4. If no safe upgrade exists, record the reason, compensating controls, owner and next review date.
+5. Re-open the review when a new upstream release or advisory changes the risk.
+
+## Security checks
+
+Pull requests run CodeQL, Gitleaks, the full test suite, offline self-scan and the SBOM generation job. The repository scanner also analyses its own dependency and source inventory. A green test suite does not replace dependency-advisory review.
