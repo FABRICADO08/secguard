@@ -100,7 +100,7 @@ def _file_entries(limit: int) -> list[dict[str, Any]]:
     return list(entries)
 
 
-def recent(limit: int, filters: dict[str, str] | None = None) -> list[dict[str, Any]]:
+def recent(limit: int, filters: dict[str, str] | None = None, offset: int = 0) -> list[dict[str, Any]]:
     """Return newest-first events, applying exact server-side filters."""
     filters = filters or {}
     allowed = {"actor", "action", "target", "outcome", "since", "until"}
@@ -118,8 +118,8 @@ def recent(limit: int, filters: dict[str, str] | None = None) -> list[dict[str, 
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
             cursor.execute(
-                f"SELECT at, actor, action, target, outcome, correlation_id, method, path, status, address FROM audit_log{where} ORDER BY id DESC LIMIT %s",
-                (*params, limit),
+                f"SELECT at, actor, action, target, outcome, correlation_id, method, path, status, address FROM audit_log{where} ORDER BY id DESC LIMIT %s OFFSET %s",
+                (*params, limit, max(0, offset)),
             )
             rows = cursor.fetchall()
         return [dict(zip(FIELDS, row, strict=True)) for row in rows]
@@ -130,4 +130,4 @@ def recent(limit: int, filters: dict[str, str] | None = None) -> list[dict[str, 
             rows = [row for row in rows if (row["at"] >= bound if key == "since" else row["at"] <= bound)]
         else:
             rows = [row for row in rows if value.casefold() in str(row.get(key, "")).casefold()]
-    return rows[:limit]
+    return rows[max(0, offset):max(0, offset) + limit]
