@@ -1,0 +1,71 @@
+name: Backup and restore drill
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 3 1 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-restore-drill:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: secguard
+          POSTGRES_PASSWORD: secguard-test
+          POSTGRES_DB: secguard_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U secguard -d secguard_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SECGUARD_TEST_POSTGRES_URL: postgresql://secguard:secguard-test@localhost:5432/secguard_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Install hash-locked application and test dependencies
+        run: python -m pip install --require-hashes -r requirements.txt -r requirements-dev.txt
+      - name: Run real Postgres backup and restore drill
+        run: |
+          echo "SECGUARD_DRILL_OUTPUT_DIR=$RUNNER_TEMP/secguard-restore-drill" >> "$GITHUB_ENV"
+          python -m pytest tests/operations/test_restore_drill.py -q
+      - name: Record restore-drill outcome
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/secguard-restore-drill/result.json" ]; then
+            cat "$RUNNER_TEMP/secguard-restore-drill/result.json" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Restore drill did not produce a result manifest." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Retain non-sensitive drill evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-restore-drill-evidence
+          path: |
+            ${{ runner.temp }}/secguard-restore-drill/result.json
+            ${{ runner.temp }}/secguard-restore-drill/backup.sha256
+            ${{ runner.temp }}/secguard-restore-drill/data.sha256
+            ${{ runner.temp }}/secguard-restore-drill/restore-list.txt
+          if-no-files-found: warn
+          retention-days: 90
