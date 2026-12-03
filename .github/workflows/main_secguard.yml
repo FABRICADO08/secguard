@@ -84,7 +84,11 @@ jobs:
           APP_NAME: SecGuard
         run: |
           set -euo pipefail
-          resource_group="$(az webapp show --name "$APP_NAME" --query resourceGroup -o tsv)"
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          if [ -z "$resource_group" ] || [ "$resource_group" = "None" ]; then
+            echo "App Service resource group could not be resolved for $APP_NAME." >&2
+            exit 1
+          fi
           resource_id="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query id -o tsv)"
           principal_id="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --query principalId -o tsv)"
           if [ -z "$principal_id" ] || [ "$principal_id" = "None" ]; then
