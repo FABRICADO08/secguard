@@ -139,5 +139,5 @@ def test_runtime_and_development_dependencies_are_exact_pinned():
         content = path.read_text(encoding="utf-8")
         assert "--hash=sha256:" in content, path
         assert re.search(r"(?m)^[A-Za-z0-9_.-]+==[0-9]", content)
-    assert (ROOT / "requirements.txt").read_text(encoding="utf-8").strip() == "-r requirements.lock"
-    assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "-r requirements-dev.lock"
+    assert (ROOT / "requirements.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements.lock"
+    assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements-dev.lock"
