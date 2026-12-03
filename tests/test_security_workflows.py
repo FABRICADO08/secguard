@@ -50,10 +50,24 @@ def test_security_docs_cover_secret_rotation_and_response():
     assert "SSRF" in threat
     assert "OIDC" in threat
 
-def test_each_workflow_declares_permissions():
-    workflows = list(WORKFLOWS.glob("*.yml"))
-    assert workflows
-    assert all("permissions:" in workflow.read_text(encoding="utf-8") for workflow in workflows)
+def test_each_workflow_job_has_explicit_minimal_permissions():
+    expected = {
+        "ci.yml": {"test": {"contents": "read"}, "secret-scan": {"contents": "read", "pull-requests": "read"}, "sbom": {"contents": "read"}},
+        "codeql.yml": {"analyze": {"contents": "read", "security-events": "write"}},
+        "main_secguard.yml": {"build": {"contents": "read"}, "deploy": {"contents": "read", "id-token": "write"}},
+        "secguard.yml": {"scan": {"contents": "read", "security-events": "write", "pull-requests": "write", "id-token": "write"}},
+    }
+    for filename, jobs in expected.items():
+        source = (WORKFLOWS / filename).read_text(encoding="utf-8")
+        for job, permissions in jobs.items():
+            match = re.search(
+                rf"(?ms)^  {re.escape(job)}:\\n(?:(?!^  [A-Za-z0-9_-]+:).)*?^    permissions:\\n((?:^      [a-z-]+: [a-z]+\\n)+)",
+                source,
+            )
+            assert match, f"{filename}:{job} has no job-scoped permissions"
+            actual = dict(re.findall(r"^      ([a-z-]+): ([a-z]+)$", match.group(1), re.M))
+            assert actual == permissions, f"{filename}:{job}: {actual}"
+        assert "permissions:\\n  contents: read" in source or filename == "codeql.yml"
 
 
 def test_runtime_and_development_dependencies_are_exact_pinned():
