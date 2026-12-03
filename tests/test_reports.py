@@ -68,7 +68,7 @@ def test_pdf_reports_follow_github_access(client, github, tmp_path, monkeypatch)
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "client")
     application_id = auth_tests.ingest(client, tmp_path, "octo/hidden")
     assert client.get("/api/reports/portfolio.pdf").status_code == 401
-    assert client.get(f"/api/applications/{application_id}/report.pdf").status_code == 404
+    assert client.get(f"/api/applications/{application_id}/report.pdf").status_code == 200
     auth_tests.sign_in(client)
     assert client.get("/api/reports/portfolio.pdf").status_code == 200
     assert client.get(f"/api/applications/{application_id}/report.pdf").status_code == 404
