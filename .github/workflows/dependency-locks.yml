@@ -22,7 +22,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install pinned lock compiler
-        run: python -m pip install pip==25.3.1 pip-tools==7.5.2
+        run: python -m pip install pip==25.3 pip-tools==7.5.2
       - name: Compile runtime and development locks with hashes
         run: |
           pip-compile --resolver=backtracking --generate-hashes --strip-extras --output-file=requirements.lock requirements.txt
