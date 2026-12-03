@@ -19,7 +19,26 @@ const view = renderShell({
 
 
 view.innerHTML = `
+    <header class="page-heading">
+        <div>
+            <div class="eyebrow">SECURITY ANALYSIS WORKSPACE</div>
+            <h1>Start a security scan</h1>
+            <p>Choose a connected application and launch an on-demand assessment, or upload an OutSystems model for analysis.</p>
+        </div>
+        <a class="button button--ghost" href="/applications.html">Manage applications</a>
+    </header>
+
+    <nav class="workflow-steps" aria-label="Scan workflow">
+        <div class="workflow-step is-complete"><span class="workflow-step__number">1</span><div><strong>Register</strong><span>Connect a GitHub repository once.</span></div></div>
+        <div class="workflow-step is-current"><span class="workflow-step__number">2</span><div><strong>Scan</strong><span>Run the scan and monitor its progress.</span></div></div>
+        <div class="workflow-step"><span class="workflow-step__number">3</span><div><strong>Act</strong><span>Prioritise findings and track remediation.</span></div></div>
+    </nav>
+
     <section class="card">
+        <div class="card__head">
+            <h2>GitHub applications</h2>
+            <a class="button button--ghost" href="/applications.html">Add an application</a>
+        </div>
 
         <div class="card__head">
             <h2>Scan an application</h2>
