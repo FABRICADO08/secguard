@@ -91,7 +91,10 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
                 "id-token": "write",
             }
         },
-        "dependency-locks.yml": {"compile": {"contents": "read"}},
+        "dependency-locks.yml": {
+            "compile": {"contents": "read"},
+            "commit-generated-locks": {"contents": "write"},
+        },
         "release-sbom.yml": {"release-sbom": {"contents": "write"}},
     }
     for filename, jobs in expected.items():
