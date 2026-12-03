@@ -159,13 +159,23 @@ def _assert_signed_out_results_are_hidden(client, visible_id):
 
 def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
     client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+    _assert_shared_application_list(client, visible_id, hidden_id)
+    _assert_shared_application_details(client, visible_id, hidden_id)
+    _assert_shared_repository_cards(client, visible_id, hidden_id)
+
+
+def _assert_shared_application_list(client, visible_id, hidden_id):
     listed = {item["id"] for item in client.get("/api/applications").get_json()["applications"]}
     assert listed == {visible_id, hidden_id}
-    assert client.get(f"/api/applications/{visible_id}/quality").status_code == 200
 
+
+def _assert_shared_application_details(client, visible_id, hidden_id):
+    assert client.get(f"/api/applications/{visible_id}/quality").status_code == 200
     for path in ("", "/findings", "/sbom", "/quality"):
         assert client.get(f"/api/applications/{hidden_id}{path}").status_code == 200
 
+
+def _assert_shared_repository_cards(client, visible_id, hidden_id):
     repositories = client.get("/api/repositories").get_json()["repositories"]
     by_name = {item["name"]: item for item in repositories}
     assert set(by_name) == {"acme/api", "other/secret"}
