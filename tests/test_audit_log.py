@@ -29,7 +29,7 @@ def test_state_changing_requests_are_recorded(client):
     entry = _entries()[0]
     assert entry["actor"] == "local"
     assert (entry["method"], entry["path"], entry["status"]) == ("PUT", "/api/teams", response.status_code)
-    assert entry["address"] == "127.0.0.1"
+    assert entry["address"] == ""
     assert entry["action"] == "portfolio.teams.update"
     assert entry["outcome"] == "success"
     assert entry["request_id"] == "req-teams-1"
@@ -63,7 +63,8 @@ def test_refused_requests_are_recorded_as_anonymous(client):
     response = client.delete("/api/applications/missing", environ_base=REMOTE)
     entry = _entries()[0]
     assert entry["actor"] == "anonymous" and entry["status"] == response.status_code
-    assert entry["address"] == "203.0.113.7"
+    assert entry["address"] == ""
+    assert "203.0.113.7" not in json.dumps(entry)
     assert entry["outcome"] == "denied"
 
 
@@ -163,7 +164,7 @@ def test_csv_export_neutralises_formulas_and_exposes_integrity(client):
     assert len(response.headers["X-SecGuard-Audit-SHA256"]) == 64
     assert rows[0] == list(audit.FIELDS[1:])[:0] + [
         "time", "actor", "action", "target", "method", "path", "status",
-        "outcome", "request_id", "address", "metadata",
+        "outcome", "request_id", "metadata",
     ]
     assert rows[1][1] == "' =HYPERLINK(1)"
 
@@ -213,7 +214,7 @@ def test_postgres_entries_are_inserted_and_read_back(monkeypatch):
     _record(at=5.0, actor="github:octocat")
     assert rows[0][0:10] == (
         5.0, "github:octocat", "scan.execute", "application:app-1", "POST",
-        "/api/scan", 200, "success", "127.0.0.1", "req-test",
+        "/api/scan", 200, "success", "", "req-test",
     )
     assert audit.recent(10)[0]["actor"] == "github:octocat"
 

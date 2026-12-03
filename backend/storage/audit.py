@@ -17,7 +17,7 @@ _LOCK = threading.Lock()
 
 def _normalise(entry: dict[str, Any]) -> dict[str, Any]:
     """Add versioned event fields while keeping older JSONL rows readable."""
-    event = {name: entry.get(name) for name in LEGACY_FIELDS}
+    event = {name: ("" if name == "address" else entry.get(name)) for name in LEGACY_FIELDS}
     event.update({
         "action": entry.get("action") or f"{entry.get('method', 'UNKNOWN').lower()}.{entry.get('path', 'unknown').strip('/').replace('/', '.')}",
         "target": entry.get("target") or entry.get("path") or "",
@@ -208,6 +208,7 @@ def _events_from_rows(rows) -> list[dict[str, Any]]:
         event = dict(zip(FIELDS, row, strict=True))
         if not isinstance(event.get("metadata"), dict):
             event["metadata"] = db._as_dict(event["metadata"])
+        event["address"] = ""  # Legacy database rows may contain IPs; never expose them.
         events.append(event)
     return events
 

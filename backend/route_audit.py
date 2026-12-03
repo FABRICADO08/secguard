@@ -32,7 +32,7 @@ MAX_OFFSET = 1_000_000
 SCHEMA = "secguard.audit.v1"
 CSV_COLUMNS = (
     "time", "actor", "action", "target", "method", "path", "status",
-    "outcome", "request_id", "address", "metadata",
+    "outcome", "request_id", "metadata",
 )
 _ACTIONS = {
     "remove_application": "application.delete",
@@ -146,7 +146,6 @@ def record_request(response):
             "path": request.path if request.url_rule is not None else UNROUTED_PATH,
             "status": status,
             "outcome": outcome,
-            "address": request.remote_addr or "",
             "request_id": observability.current_request_id(),
             # Deliberately omit request bodies, query strings, credentials and finding evidence.
             "metadata": _safe_metadata(),
