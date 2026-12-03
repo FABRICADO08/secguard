@@ -8,9 +8,10 @@ The generated file is published as the `secguard-runtime-sbom` artifact on the G
 
 ## Reproduction
 
-From a Python 3.12 environment with the pinned development tools installed:
+From a Python 3.12 environment, install the pinned SBOM generator first, then resolve the runtime dependencies:
 
 ~~~bash
+python -m pip install cyclonedx-bom==8.0.1
 python -m venv .sbom-runtime
 .sbom-runtime/bin/python -m pip install -r requirements.txt
 .sbom-runtime/bin/python -m pip freeze > resolved-runtime.txt
