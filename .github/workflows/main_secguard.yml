@@ -172,3 +172,26 @@ jobs:
         with:
           app-name: 'SecGuard'
           slot-name: 'Production'
+
+      - name: Verify production health and Postgres readiness
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -Eeuo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          host="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query defaultHostName -o tsv)"
+          if [[ -z "$host" || "$host" == "None" ]]; then
+            echo "::error::Could not resolve the production App Service hostname."
+            exit 1
+          fi
+          response="$RUNNER_TEMP/secguard-readiness.json"
+          curl --fail-with-body --silent --show-error --retry 12 --retry-all-errors --retry-delay 10 \
+            --connect-timeout 10 --max-time 20 "https://$host/api/health/ready" --output "$response"
+          python - "$response" <<'PY'
+          import json, sys
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          if payload.get("status") != "ready" or (payload.get("checks") or {}).get("storage") != "ok":
+              raise SystemExit("Production readiness endpoint did not confirm healthy storage.")
+          print("Production /api/health/ready returned HTTP 200 with Postgres storage=ok.")
+          PY
