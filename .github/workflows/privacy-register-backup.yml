@@ -1,0 +1,158 @@
+name: External privacy deletion register backup
+
+on:
+  schedule:
+    # Run after the independent PostgreSQL backup.
+    - cron: "37 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secguard-privacy-register-backup
+  cancel-in-progress: false
+
+jobs:
+  export-and-backup:
+    name: Export, encrypt and retain the privacy deletion register
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      SECGUARD_PRODUCTION_URL: ${{ vars.SECGUARD_PRODUCTION_URL }}
+      SECGUARD_PRIVACY_EXPORT_API_TOKEN: ${{ secrets.SECGUARD_PRIVACY_EXPORT_API_TOKEN }}
+      SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
+      AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_BACKUP_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_BACKUP_CONTAINER }}
+      AZURE_STORAGE_SAS: ${{ secrets.AZURE_BACKUP_STORAGE_SAS }}
+    steps:
+      - name: Validate required configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          for name in SECGUARD_PRODUCTION_URL SECGUARD_PRIVACY_EXPORT_API_TOKEN SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE AZURE_STORAGE_ACCOUNT AZURE_STORAGE_CONTAINER AZURE_STORAGE_SAS; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required privacy backup configuration is missing: $name"
+              exit 1
+            fi
+          done
+          case "$SECGUARD_PRODUCTION_URL" in
+            https://*) ;;
+            *) echo "::error::SECGUARD_PRODUCTION_URL must use HTTPS."; exit 1 ;;
+          esac
+          if [[ "$SECGUARD_PRODUCTION_URL" == */ ]]; then
+            echo "::error::SECGUARD_PRODUCTION_URL must not end with a slash."
+            exit 1
+          fi
+
+      - name: Export and validate the live deletion register
+        id: export
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          BACKUP_DIR="$RUNNER_TEMP/secguard-privacy-backup"
+          mkdir -p "$BACKUP_DIR"
+          chmod 700 "$BACKUP_DIR"
+          STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+          REGISTER="$BACKUP_DIR/privacy-deletion-register.json"
+          ENCRYPTED="$BACKUP_DIR/secguard-privacy-$STAMP.json.gpg"
+
+          curl --fail-with-body --silent --show-error --retry 3 --retry-delay 2 \
+            --connect-timeout 15 --max-time 90 \
+            -H "Authorization: Bearer $SECGUARD_PRIVACY_EXPORT_API_TOKEN" \
+            -H "Accept: application/json" \
+            "$SECGUARD_PRODUCTION_URL/api/privacy/deletions/export" \
+            --output "$REGISTER"
+          test -s "$REGISTER"
+
+          python3 - "$REGISTER" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              payload = json.load(stream)
+          if payload.get("success") is not True or payload.get("schema_version") != 1:
+              raise SystemExit("Production deletion-register export returned an unexpected schema.")
+          events = payload.get("events")
+          if not isinstance(events, list):
+              raise SystemExit("Production deletion-register export has no events array.")
+          required = {"request_id", "application_id", "event", "actor", "at"}
+          for index, event in enumerate(events):
+              if not isinstance(event, dict) or not required.issubset(event):
+                  raise SystemExit(f"Deletion-register event {index} is malformed.")
+          print(f"Validated privacy deletion register: {len(events)} event(s).")
+          PY
+
+          printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --symmetric --cipher-algo AES256 --output "$ENCRYPTED" "$REGISTER"
+          test -s "$ENCRYPTED"
+
+          # Verify that the encrypted copy decrypts byte-for-byte before upload.
+          printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --decrypt "$ENCRYPTED" > "$BACKUP_DIR/verified.json"
+          cmp "$REGISTER" "$BACKUP_DIR/verified.json"
+          ENCRYPTED_SHA256="$(sha256sum "$ENCRYPTED" | awk '{print $1}')"
+          REGISTER_SHA256="$(sha256sum "$REGISTER" | awk '{print $1}')"
+
+          python3 - "$BACKUP_DIR/manifest.json" "$STAMP" "$GITHUB_SHA" "$ENCRYPTED_SHA256" "$REGISTER_SHA256" "$REGISTER" <<'PY'
+          import json, pathlib, sys
+          manifest, stamp, commit, encrypted_hash, register_hash, register_path = sys.argv[1:]
+          with open(register_path, encoding="utf-8") as stream:
+              payload = json.load(stream)
+          result = {
+              "format": "JSON deletion register; AES-256 encrypted with GPG",
+              "created_at_utc": stamp,
+              "source_commit": commit,
+              "schema_version": payload["schema_version"],
+              "event_count": len(payload["events"]),
+              "encrypted_file": f"secguard-privacy-{stamp}.json.gpg",
+              "encrypted_sha256": encrypted_hash,
+              "decrypted_register_sha256": register_hash,
+              "export_endpoint": "/api/privacy/deletions/export",
+          }
+          pathlib.Path(manifest).write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n")
+          PY
+
+          echo "backup_dir=$BACKUP_DIR" >> "$GITHUB_OUTPUT"
+          echo "encrypted_file=$(basename "$ENCRYPTED")" >> "$GITHUB_OUTPUT"
+          echo "stamp=$STAMP" >> "$GITHUB_OUTPUT"
+          echo "Privacy register exported, encrypted, and verified. Plaintext will not be uploaded."
+
+      - name: Upload encrypted privacy register and manifest to Azure Blob Storage
+        shell: bash
+        env:
+          BACKUP_DIR: ${{ steps.export.outputs.backup_dir }}
+          ENCRYPTED_FILE: ${{ steps.export.outputs.encrypted_file }}
+          STAMP: ${{ steps.export.outputs.stamp }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          az storage blob upload \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "postgres/privacy/$ENCRYPTED_FILE" \
+            --file "$BACKUP_DIR/$ENCRYPTED_FILE" \
+            --sas-token "$AZURE_STORAGE_SAS" \
+            --overwrite true \
+            --only-show-errors
+          az storage blob upload \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "postgres/privacy/secguard-privacy-$STAMP.manifest.json" \
+            --file "$BACKUP_DIR/manifest.json" \
+            --sas-token "$AZURE_STORAGE_SAS" \
+            --overwrite true \
+            --only-show-errors
+          echo "Encrypted privacy deletion register and non-secret manifest uploaded."
+
+      - name: Remove temporary privacy material
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rm -rf "$RUNNER_TEMP/secguard-privacy-backup"
