@@ -205,3 +205,12 @@ def test_legacy_release_sbom_artifact_upload_is_guarded():
     release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
     step = release.split("- name: Retain SBOM as a workflow artifact", 1)[1].split("\n      - ", 1)[0]
     assert "if: steps.lockfiles.outputs.supported == 'true'" in step
+
+def test_release_sbom_verifies_immutable_asset_before_upload():
+    release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
+    upload = release.split("- name: Upload SBOM to the GitHub release", 1)[1].split("\n      - name:", 1)[0]
+    assert "local_digest=" in upload
+    assert "existing_digest=" in upload
+    assert "immutable=" in upload
+    assert "already contains the exact generated SBOM" in upload
+    assert "cannot be modified" in upload
