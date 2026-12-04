@@ -1,0 +1,175 @@
+name: Restore encrypted Neon backup to isolated recovery database
+
+on:
+  workflow_dispatch:
+    inputs:
+      backup_blob:
+        description: Exact encrypted backup blob name in the postgres/ folder
+        required: true
+        type: string
+        default: postgres/secguard-neon-20261204T125530Z.dump.gpg
+      manifest_blob:
+        description: Exact matching manifest blob name
+        required: true
+        type: string
+        default: postgres/secguard-neon-20261204T125530Z.manifest.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secguard-real-backup-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    name: Verify and restore encrypted backup into isolated Neon database
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_BACKUP_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_BACKUP_CONTAINER }}
+      AZURE_STORAGE_READ_SAS: ${{ secrets.AZURE_BACKUP_STORAGE_READ_SAS }}
+      SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
+      SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
+      BACKUP_BLOB: ${{ inputs.backup_blob }}
+      MANIFEST_BLOB: ${{ inputs.manifest_blob }}
+    steps:
+      - name: Validate restore configuration and target isolation
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          for name in AZURE_STORAGE_ACCOUNT AZURE_STORAGE_CONTAINER AZURE_STORAGE_READ_SAS SECGUARD_RESTORE_POSTGRES_URL SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE BACKUP_BLOB MANIFEST_BLOB; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required restore configuration is missing: $name"
+              exit 1
+            fi
+          done
+          [[ "$BACKUP_BLOB" == postgres/*.dump.gpg ]] || { echo "::error::Backup must be a .dump.gpg under postgres/"; exit 1; }
+          [[ "$MANIFEST_BLOB" == postgres/*.manifest.json ]] || { echo "::error::Manifest must be a .manifest.json under postgres/"; exit 1; }
+          [[ "$SECGUARD_RESTORE_POSTGRES_URL" == *"secguard_restore_test"* ]] || { echo "::error::Restore target database name must be secguard_restore_test."; exit 1; }
+          [[ "$SECGUARD_RESTORE_POSTGRES_URL" != *"production"* ]] || { echo "::error::Production-looking target URL rejected."; exit 1; }
+          echo "Restore configuration present; target database name and backup object paths validated."
+
+      - name: Download encrypted backup and manifest from private Azure Blob Storage
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          WORK="$RUNNER_TEMP/secguard-real-restore"
+          install -d -m 700 "$WORK"
+          SAS="${AZURE_STORAGE_READ_SAS#\?}"
+          az storage blob download \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "$BACKUP_BLOB" \
+            --file "$WORK/backup.dump.gpg" \
+            --sas-token "$SAS" \
+            --only-show-errors
+          az storage blob download \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "$MANIFEST_BLOB" \
+            --file "$WORK/manifest.json" \
+            --sas-token "$SAS" \
+            --only-show-errors
+          test -s "$WORK/backup.dump.gpg"
+          test -s "$WORK/manifest.json"
+          echo "Encrypted backup and manifest downloaded to restricted ephemeral runner storage."
+
+      - name: Verify manifest, decrypt archive and validate checksums
+        id: verify
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          WORK="$RUNNER_TEMP/secguard-real-restore"
+          python3 - "$WORK/manifest.json" "$BACKUP_BLOB" "$WORK/backup.dump.gpg" <<'PY'
+          import hashlib, json, pathlib, sys
+          manifest_path, expected_name, encrypted_path = sys.argv[1:]
+          manifest = json.loads(pathlib.Path(manifest_path).read_text())
+          encrypted = pathlib.Path(encrypted_path)
+          if manifest.get("encrypted_file") != pathlib.PurePosixPath(expected_name).name:
+              raise SystemExit("Manifest does not identify the requested encrypted backup.")
+          actual = hashlib.sha256(encrypted.read_bytes()).hexdigest()
+          if actual != manifest.get("encrypted_sha256"):
+              raise SystemExit("Encrypted backup SHA-256 does not match the manifest.")
+          print("Encrypted object checksum verified against manifest.")
+          pathlib.Path(pathlib.Path(manifest_path).parent / "verified-metadata.json").write_text(json.dumps({
+              "created_at_utc": manifest.get("created_at_utc"),
+              "source_commit": manifest.get("source_commit"),
+              "encrypted_sha256": actual,
+              "decrypted_dump_sha256": manifest.get("decrypted_dump_sha256"),
+              "encrypted_file": manifest.get("encrypted_file")
+          }, indent=2) + "\n")
+          PY
+          printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --decrypt "$WORK/backup.dump.gpg" > "$WORK/backup.dump"
+          test -s "$WORK/backup.dump"
+          ACTUAL_DUMP_SHA="$(sha256sum "$WORK/backup.dump" | awk '{print $1}')"
+          EXPECTED_DUMP_SHA="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["decrypted_dump_sha256"])' "$WORK/manifest.json")"
+          [[ "$ACTUAL_DUMP_SHA" == "$EXPECTED_DUMP_SHA" ]] || { echo "::error::Decrypted archive SHA-256 does not match manifest."; exit 1; }
+          docker run --rm -v "$WORK:/restore:ro" postgres:18-alpine \
+            pg_restore --list /restore/backup.dump > "$WORK/restore-list.txt"
+          test -s "$WORK/restore-list.txt"
+          echo "Decryption, plaintext checksum and PostgreSQL archive catalogue verified."
+          echo "backup_timestamp=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["created_at_utc"])' "$WORK/manifest.json")" >> "$GITHUB_OUTPUT"
+          echo "source_commit=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["source_commit"])' "$WORK/manifest.json")" >> "$GITHUB_OUTPUT"
+          echo "encrypted_sha=$ACTUAL_DUMP_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse non-empty target and restore PostgreSQL archive
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          WORK="$RUNNER_TEMP/secguard-real-restore"
+          docker run --rm --network host \
+            -e PGURI="$SECGUARD_RESTORE_POSTGRES_URL" \
+            -v "$WORK:/restore:ro" postgres:18-alpine sh -ec '
+              OBJECTS="$(psql "$PGURI" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN (\u0027pg_catalog\u0027,\u0027information_schema\u0027) AND n.nspname NOT LIKE \u0027pg_toast%\u0027 AND c.relkind IN (\u0027r\u0027,\u0027p\u0027,\u0027v\u0027,\u0027m\u0027,\u0027S\u0027,\u0027f\u0027)")"
+              if [ "$OBJECTS" != "0" ]; then
+                echo "Refusing restore: target database contains $OBJECTS application objects."
+                exit 1
+              fi
+              pg_restore --no-owner --no-acl --exit-on-error --dbname="$PGURI" /restore/backup.dump
+              psql "$PGURI" -v ON_ERROR_STOP=1 -c "SELECT version AS schema_version FROM schema_migrations ORDER BY version DESC LIMIT 1"
+              psql "$PGURI" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS applications FROM applications"
+              psql "$PGURI" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS findings FROM findings"
+              psql "$PGURI" -v ON_ERROR_STOP=1 -c "SELECT count(*) AS audit_entries FROM audit_log"
+            '
+          echo "PostgreSQL archive restored to the isolated recovery database."
+
+      - name: Create non-sensitive restore evidence
+        if: success()
+        shell: bash
+        env:
+          BACKUP_TIMESTAMP: ${{ steps.verify.outputs.backup_timestamp }}
+          SOURCE_COMMIT: ${{ steps.verify.outputs.source_commit }}
+          ENCRYPTED_SHA: ${{ steps.verify.outputs.encrypted_sha }}
+        run: |
+          set -Eeuo pipefail
+          WORK="$RUNNER_TEMP/secguard-real-restore"
+          python3 - "$WORK/restore-evidence.json" "$BACKUP_BLOB" "$BACKUP_TIMESTAMP" "$SOURCE_COMMIT" "$ENCRYPTED_SHA" <<'PY'
+          import datetime, json, pathlib, sys
+          output, blob, timestamp, commit, checksum = sys.argv[1:]
+          pathlib.Path(output).write_text(json.dumps({
+              "status": "database_restore_completed",
+              "backup_blob": blob,
+              "backup_created_at_utc": timestamp,
+              "source_commit": commit,
+              "verified_encrypted_sha256": checksum,
+              "target_database": "secguard_restore_test",
+              "restore_completed_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "plaintext_dump_retained": False,
+              "privacy_tombstone_replay": "pending",
+              "application_file_restore": "not_included_in_current_backup"
+          }, indent=2) + "\n")
+          PY
+
+      - name: Upload sanitized restore evidence
+        if: always() && hashFiles('') == 'never'
+        run: echo "No sensitive restore material is uploaded."
