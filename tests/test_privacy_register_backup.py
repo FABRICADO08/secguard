@@ -21,3 +21,13 @@ def test_privacy_register_backup_encrypts_verifies_and_uploads_only_ciphertext()
     assert '"postgres/privacy/secguard-privacy-$STAMP.manifest.json"' in workflow
     assert "rm -rf \"$RUNNER_TEMP/secguard-privacy-backup\"" in workflow
     assert "upload-artifact" not in workflow
+
+def test_real_restore_workflow_can_verify_and_replay_external_privacy_tombstones():
+    workflow = (ROOT / ".github" / "workflows" / "restore-encrypted-neon-backup.yml").read_text(encoding="utf-8")
+    assert "privacy_register_blob" in workflow
+    assert "privacy_manifest_blob" in workflow
+    assert "gpg" in workflow
+    assert "decrypted_register_sha256" in workflow
+    assert "scripts/replay_privacy_deletions.py" in workflow
+    assert "failed\": 0" in workflow or 'result.get("failed") != 0' in workflow
+    assert "privacy-replay-evidence.json" in workflow
