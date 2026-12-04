@@ -168,6 +168,12 @@ def test_release_sbom_uses_exact_source_tag_and_immutable_release_fallback():
     assert "GH_TOKEN: ${{ github.token }}" in release
     assert "contents: write" in release
     assert "SECGUARD_RELEASE_TOKEN" not in release
+    publish = release.split("- name: Publish a new supported release when the latest release is immutable", 1)[1].split("\n      - name:", 1)[0]
+    assert "Reusing the already-published supported release" in publish
+    assert "A concurrent run created the supported release" in publish
+    upload = release.split("- name: Upload SBOM to the GitHub release", 1)[1].split("\n      - name:", 1)[0]
+    assert "if: steps.lockfiles.outputs.supported == 'true'" in upload
+    assert "--clobber" in upload
 
 
 def test_azure_deployment_discovers_managed_identity_and_key_vault():
