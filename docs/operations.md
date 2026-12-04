@@ -174,3 +174,4 @@ These procedures support controlled retention and deletion operations; they do n
 - [Architecture](architecture.md) explains the data flow and persistence boundaries.
 - [Deployment](deployment.md) documents production configuration, release and rollback.
 - [Testing matrix](testing-matrix.md) documents the deterministic test coverage.
+- [Independent Neon PostgreSQL backups](neon-independent-backups.md) documents the daily encrypted export to Azure Blob Storage and restore procedure.
