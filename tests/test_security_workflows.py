@@ -204,3 +204,10 @@ def test_release_sbom_verifies_immutable_asset_before_upload():
     assert "immutable=" in upload
     assert "already contains the exact generated SBOM" in upload
     assert "cannot be modified" in upload
+
+def test_azure_deployment_checks_live_production_readiness():
+    deploy = (WORKFLOWS / "main_secguard.yml").read_text(encoding="utf-8")
+    assert "Verify production health and Postgres readiness" in deploy
+    assert "/api/health/ready" in deploy
+    assert 'payload.get("status") != "ready"' in deploy
+    assert 'get("storage") != "ok"' in deploy
