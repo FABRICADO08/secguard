@@ -51,6 +51,21 @@ See `backend/config/settings.py` for the complete current environment-variable l
 7. Verify `GET /api/health` and `GET /api/health/ready`; readiness must return HTTP 200 and report storage as `ok`.
 8. Sign in with the configured GitHub account, add a non-production test application and verify a scan, findings, audit entry and repository report upload before opening the service to users.
 
+## Supported release and SBOM verification
+
+The release SBOM workflow runs when a GitHub release is published. It checks out the exact release tag, requires both hash-locked dependency files, builds a CycloneDX 1.6 SBOM from the locked runtime dependencies, embeds the release tag and source commit, and uploads secguard-release.cdx.json to that release. The existing legacy v1.0.0 predates the committed lockfiles and is intentionally not backfilled with a misleading SBOM.
+
+For the first supported release after the production-hardening changes are merged:
+
+1. Confirm main is green for CI, CodeQL, dependency-lock verification, Gitleaks and SecGuard self-scan. Confirm requirements.lock and requirements-dev.lock are present on the exact commit to be released.
+2. Select the next unused semantic version tag under the repository's release policy. Do not reuse v1.0.0 or move an existing tag.
+3. From a trusted workstation with GitHub release-write permission, fetch the latest main and create a published release from that exact commit. Record the selected version and commit in the release record. Do not publish if the tag does not point to the reviewed main commit.
+4. Wait for the Release SBOM workflow triggered by the published release. It must complete successfully; a skipped legacy-tag guard is not proof of a new release SBOM.
+5. Verify the GitHub release contains the downloadable secguard-release.cdx.json asset. Download it to a temporary directory and confirm CycloneDX format/version, required runtime components, secguard:release-tag equal to the published tag, and secguard:source-commit equal to the tag's commit SHA. Retain the release URL, commit SHA, workflow run and asset checksum in the release evidence register.
+6. If the workflow fails or the asset is absent, keep the release marked as blocked for production use until the exact-tag SBOM is generated and attached. Do not attach an SBOM generated from a different commit.
+
+The workflow also retains a 90-day workflow artifact. The GitHub release asset is the durable, user-downloadable SBOM record.
+
 ## Release and rollback
 
 - Treat every main-branch deployment as a release. Record the commit SHA and deployment time.
