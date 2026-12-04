@@ -158,8 +158,14 @@ def test_release_sbom_backfills_latest_release_and_supports_manual_run():
     assert "Require reproducible lockfiles in the selected release" in release
     assert "requirements-dev.lock" in release
     assert "gh release view --json tagName" in release
-    assert 'git checkout --detach "refs/tags/$RELEASE_TAG"' in release
-    assert 'test "$(git describe --tags --exact-match HEAD)" = "$RELEASE_TAG"' in release
+
+
+def test_release_sbom_uses_exact_source_tag_and_immutable_release_fallback():
+    release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
+    assert 'git checkout --detach "refs/tags/$SOURCE_TAG"' in release
+    assert 'test "$(git describe --tags --exact-match HEAD)" = "$SOURCE_TAG"' in release
+    assert "create_release=true" in release
+    assert 'gh release create "$RELEASE_TAG"' in release
 
 
 def test_azure_deployment_discovers_managed_identity_and_key_vault():
