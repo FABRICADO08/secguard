@@ -28,6 +28,32 @@ Non-secret configuration (for example, callback URLs, public URLs, log levels an
 - Keep secrets out of command-line arguments, logs and CI output. Do not print environment variables or full connection strings when diagnosing failures.
 - Local development should use an untracked environment file or a local secret manager; never commit the file.
 
+## Production Azure Key Vault migration
+
+The production migration is an operator-controlled change. Do not paste secret values into a workflow input, GitHub issue, pull request, terminal command argument or chat. Run the transfer from a trusted administrative workstation with Azure CLI authenticated as an authorised Azure administrator. Keep the temporary working directory on encrypted local storage and ensure it is not backed up or synchronised.
+
+### Required Azure permissions
+
+- The operator must be allowed to inspect/update the SecGuard App Service, create or select the dedicated Key Vault, and assign the App Service identity's role at the vault scope. If the current deployment identity lacks those permissions, use an authorised Azure administrator; do not broaden the App Service identity's role.
+- Enable the App Service system-assigned managed identity.
+- Grant that identity only Key Vault Secrets User on the SecGuard vault. Do not grant subscription-wide access or a write role to the App Service identity.
+- Use a Key Vault configured for Azure RBAC, soft delete and purge protection. Record the vault resource ID and managed-identity principal ID in the restricted service evidence register, not in a public issue.
+
+### Migration sequence
+
+1. Confirm the exact subscription, App Service resource group, app name (SecGuard), production slot and a globally unique dedicated vault name. Confirm the required settings are populated before changing anything: SECGUARD_SECRET_KEY, SECGUARD_API_TOKEN, SECGUARD_GITHUB_CLIENT_SECRET, and one of POSTGRES_URL or DATABASE_URL. If any value is missing, stop and have its owner provision it through the approved secret-generation/provider process; do not create a placeholder.
+2. Enable the system-assigned identity and capture its principal ID with az webapp identity assign. Record the principal ID in the restricted service register.
+3. Create or select the dedicated vault in the same approved region and subscription. A new vault must use Azure RBAC, soft delete, purge protection and the organisation-approved retention period. Confirm any existing vault is dedicated to the SecGuard production boundary.
+4. Assign the App Service identity the read-only Key Vault Secrets User role at the vault resource scope. Allow for RBAC propagation before checking references.
+5. Transfer existing App Service setting values without putting them in command arguments or logs. Use a private temporary directory (umask 077, mode 700), capture az webapp config appsettings list output directly to a file in that directory, and use a short local script to extract only the four required values (plus optional integration secrets that are actually configured) into individual mode-600 files. The script must fail if a required value is missing or is already a Key Vault reference, must never print values, and must delete the temporary files on exit. Do not commit or upload this directory.
+6. For each extracted value file, create the matching vault secret using az keyvault secret set with the --file argument and --output none. Verify only secret names/metadata, never secret values. Do not overwrite an existing vault secret without confirming its owner, version and rotation plan.
+7. Replace each production App Service setting with its Key Vault reference, for example: @Microsoft.KeyVault(SecretUri=https://VAULT_NAME.vault.azure.net/secrets/SECGUARD_SECRET_KEY/). Repeat for the API token, GitHub OAuth secret and database connection setting, plus any optional secrets migrated in step 5. The App Service setting must contain only the reference URI, not the secret value.
+8. Restart the production App Service, then inspect the App Service Key Vault reference status endpoint. Every required setting must report Resolved. The deployment workflow performs this same value-free verification and must pass before a deployment is allowed.
+9. Test readiness, GitHub OAuth sign-in, database connectivity and a controlled scan/report. Confirm no secret values appear in application logs, deployment logs or audit events. Record the operator, change reference, vault ID, role scope, secret names/version IDs, resolution status and validation outcomes in the restricted evidence register.
+10. Remove temporary migration permissions from the human operator when the change is complete, retain only the App Service identity's vault-scoped read role, and record the rotation/rollback procedure. Do not delete the old setting values until all references are resolved and the application smoke test passes.
+
+If the migration fails, stop before deployment. Keep the last known-good application version running, preserve the encrypted source settings through the approved recovery process, and remediate the specific permission/reference failure. Never fall back to committing or printing a secret.
+
 ## Rotation and revocation
 
 1. Create the replacement credential in the provider first, where overlapping credentials are supported.
