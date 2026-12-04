@@ -146,8 +146,8 @@ def test_runtime_and_development_dependencies_are_exact_pinned():
         _assert_exact_pins(manifest)
     for lock in (ROOT / "requirements.lock", ROOT / "requirements-dev.lock"):
         _assert_hash_lock(lock)
-    assert (ROOT / "requirements.txt").read_text(encoding="utf-8").strip() == "--require-hashes\\n-r requirements.lock"
-    assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "--require-hashes\\n-r requirements-dev.lock"
+    assert (ROOT / "requirements.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements.lock"
+    assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements-dev.lock"
 
 
 
@@ -161,7 +161,7 @@ def test_release_sbom_backfills_latest_release_and_supports_manual_run():
     assert 'git checkout --detach "refs/tags/$SOURCE_TAG"' in release
     assert 'test "$(git describe --tags --exact-match HEAD)" = "$SOURCE_TAG"' in release
     assert "create_release=true" in release
-    assert "gh release create \\"$RELEASE_TAG\\"" in release
+    assert 'gh release create "$RELEASE_TAG"' in release
 
 
 def test_azure_deployment_discovers_managed_identity_and_key_vault():
@@ -186,5 +186,5 @@ def test_azure_deployment_requires_resolved_key_vault_references():
 
 def test_legacy_release_sbom_artifact_upload_is_guarded():
     release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
-    step = release.split("- name: Retain SBOM as a workflow artifact", 1)[1].split("\\n      - ", 1)[0]
+    step = release.split("- name: Retain SBOM as a workflow artifact", 1)[1].split("\n      - ", 1)[0]
     assert "if: steps.lockfiles.outputs.supported == 'true'" in step
