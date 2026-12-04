@@ -31,6 +31,8 @@ After adding the two settings, run **External privacy deletion register backup**
 
 ## Recovery
 
+The GitHub Actions workflow **Restore encrypted Neon backup to isolated recovery database** accepts `privacy_register_blob` and `privacy_manifest_blob` inputs. Supply both exact blob names from `postgres/privacy/` to have the workflow verify the encrypted and decrypted checksums, decrypt the register, check out the source commit associated with the database backup, and run the replay script against the isolated recovery database. The sanitized restore evidence records the replay count and failure count. If those inputs are omitted, the evidence explicitly marks privacy replay as pending; that run is not a complete privacy-safe recovery exercise.
+
 For a database restore, retrieve the matching encrypted privacy register and manifest from `postgres/privacy/` using the time-limited read-only SAS. Verify the encrypted SHA-256 against the manifest, decrypt in the restricted recovery workspace using the separately held backup passphrase, and replay it against the isolated restored database:
 
 ```bash
