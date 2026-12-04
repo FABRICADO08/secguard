@@ -131,14 +131,31 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
+          expected_body="Supported production release with a provenance-bound CycloneDX 1.6 SBOM."
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
-            echo "Release $RELEASE_TAG already exists; refusing to mutate or replace it." >&2
-            exit 1
+            existing_body="$(gh release view "$RELEASE_TAG" --json body --jq .body)"
+            if [ "$existing_body" != "$expected_body" ]; then
+              echo "Release $RELEASE_TAG exists but is not the expected SecGuard SBOM release; refusing to overwrite it." >&2
+              exit 1
+            fi
+            echo "Reusing the already-published supported release $RELEASE_TAG."
+          else
+            SOURCE_COMMIT="$(git rev-parse HEAD)"
+            if ! gh release create "$RELEASE_TAG" --target "$SOURCE_COMMIT" --title "SecGuard v1.1.1" \
+              --notes "$expected_body"; then
+              # A concurrent run may have created the immutable release after our
+              # existence check. Reuse it only when its release note matches.
+              if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+                exit 1
+              fi
+              existing_body="$(gh release view "$RELEASE_TAG" --json body --jq .body)"
+              if [ "$existing_body" != "$expected_body" ]; then
+                echo "Concurrent release $RELEASE_TAG has unexpected metadata." >&2
+                exit 1
+              fi
+              echo "A concurrent run created the supported release $RELEASE_TAG."
+            fi
           fi
-          SOURCE_COMMIT="$(git rev-parse HEAD)"
-          gh release create "$RELEASE_TAG" --target "$SOURCE_COMMIT" --title "SecGuard v1.1.1" \
-            --notes "Supported production release with a provenance-bound CycloneDX 1.6 SBOM." \
-            "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json"
       - name: Upload SBOM to the GitHub release
         if: steps.lockfiles.outputs.supported == 'true'
         env:
