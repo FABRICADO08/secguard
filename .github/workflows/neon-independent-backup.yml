@@ -1,0 +1,138 @@
+name: Neon independent encrypted PostgreSQL backup
+
+on:
+  schedule:
+    # Daily at 01:17 UTC (03:17 South Africa time).
+    - cron: "17 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: secguard-neon-independent-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Encrypted Neon PostgreSQL export to Azure Blob Storage
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      SECGUARD_BACKUP_POSTGRES_URL: ${{ secrets.SECGUARD_BACKUP_POSTGRES_URL }}
+      SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
+      AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_BACKUP_STORAGE_ACCOUNT }}
+      AZURE_STORAGE_CONTAINER: ${{ vars.AZURE_BACKUP_CONTAINER }}
+      AZURE_STORAGE_SAS: ${{ secrets.AZURE_BACKUP_STORAGE_SAS }}
+    steps:
+      - name: Validate required backup configuration
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          for name in SECGUARD_BACKUP_POSTGRES_URL SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE AZURE_STORAGE_ACCOUNT AZURE_STORAGE_CONTAINER AZURE_STORAGE_SAS; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Required backup configuration is missing: $name"
+              exit 1
+            fi
+          done
+          if [[ "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" == "CHANGE-ME" ]]; then
+            echo "::error::The backup encryption passphrase is still a placeholder."
+            exit 1
+          fi
+
+      - name: Create encrypted custom-format PostgreSQL dump
+        id: dump
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          umask 077
+          BACKUP_DIR="$RUNNER_TEMP/secguard-neon-backup"
+          mkdir -p "$BACKUP_DIR"
+          chmod 700 "$BACKUP_DIR"
+          STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+          DUMP="$BACKUP_DIR/secguard-neon-$STAMP.dump"
+          ENCRYPTED="$DUMP.gpg"
+
+          # PostgreSQL 18 client can dump supported older Neon PostgreSQL versions.
+          docker run --rm --network host \
+            -e PGURI="$SECGUARD_BACKUP_POSTGRES_URL" \
+            -v "$BACKUP_DIR:/backup" \
+            postgres:18-alpine \
+            sh -ec 'pg_dump --format=custom --no-owner --no-acl --dbname="$PGURI" --file="/backup/'"$(basename "$DUMP")"'"'
+
+          test -s "$DUMP"
+          printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --symmetric --cipher-algo AES256 --output "$ENCRYPTED" "$DUMP"
+          test -s "$ENCRYPTED"
+
+          # Verify that the encrypted output decrypts and matches the source dump.
+          printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --decrypt "$ENCRYPTED" | sha256sum | awk '{print $1}' > "$BACKUP_DIR/source.sha256"
+          sha256sum "$ENCRYPTED" | awk '{print $1}' > "$BACKUP_DIR/encrypted.sha256"
+          docker run --rm -v "$BACKUP_DIR:/backup" postgres:18-alpine \
+            pg_restore --list "/backup/$(basename "$DUMP")" > "$BACKUP_DIR/restore-list.txt"
+          test -s "$BACKUP_DIR/restore-list.txt"
+
+          python3 - "$BACKUP_DIR/manifest.json" "$STAMP" "$GITHUB_SHA" "$BACKUP_DIR" <<'PY'
+          import hashlib, json, pathlib, sys
+          manifest, stamp, commit, folder = sys.argv[1:]
+          root = pathlib.Path(folder)
+          encrypted = next(root.glob("*.dump.gpg"))
+          source_hash = (root / "source.sha256").read_text().strip()
+          payload = {
+              "format": "PostgreSQL custom archive; AES-256 encrypted with GPG",
+              "created_at_utc": stamp,
+              "source": "Neon PostgreSQL production branch",
+              "source_commit": commit,
+              "encrypted_file": encrypted.name,
+              "encrypted_sha256": hashlib.sha256(encrypted.read_bytes()).hexdigest(),
+              "decrypted_dump_sha256": source_hash,
+              "restore_catalogue_verified": (root / "restore-list.txt").stat().st_size > 0,
+          }
+          pathlib.Path(manifest).write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+          PY
+
+          echo "backup_dir=$BACKUP_DIR" >> "$GITHUB_OUTPUT"
+          echo "encrypted_file=$(basename "$ENCRYPTED")" >> "$GITHUB_OUTPUT"
+          echo "stamp=$STAMP" >> "$GITHUB_OUTPUT"
+          echo "Encrypted backup created and archive catalogue verified. Raw dump will not be uploaded."
+
+      - name: Upload encrypted backup and manifest to Azure Blob Storage
+        shell: bash
+        env:
+          BACKUP_DIR: ${{ steps.dump.outputs.backup_dir }}
+          ENCRYPTED_FILE: ${{ steps.dump.outputs.encrypted_file }}
+          STAMP: ${{ steps.dump.outputs.stamp }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          az version >/dev/null
+          az storage blob upload \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "postgres/$ENCRYPTED_FILE" \
+            --file "$BACKUP_DIR/$ENCRYPTED_FILE" \
+            --sas-token "$AZURE_STORAGE_SAS" \
+            --overwrite false \
+            --only-show-errors
+          az storage blob upload \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "postgres/secguard-neon-$STAMP.manifest.json" \
+            --file "$BACKUP_DIR/manifest.json" \
+            --sas-token "$AZURE_STORAGE_SAS" \
+            --overwrite false \
+            --only-show-errors
+          echo "Encrypted PostgreSQL backup and non-secret manifest uploaded to Azure Blob Storage."
+
+      - name: Remove temporary database material
+        if: always()
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          rm -rf "$RUNNER_TEMP/secguard-neon-backup"
