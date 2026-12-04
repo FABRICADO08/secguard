@@ -8,6 +8,7 @@ def test_privacy_register_backup_is_scheduled_and_authenticated():
     assert 'cron: "37 1 * * *"' in workflow
     assert "SECGUARD_PRIVACY_EXPORT_API_TOKEN" in workflow
     assert "SECGUARD_PRODUCTION_URL" in workflow
+    assert "vars.SECGUARD_PRODUCTION_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in workflow
     assert "/api/privacy/deletions/export" in workflow
     assert 'Authorization: Bearer $SECGUARD_PRIVACY_EXPORT_API_TOKEN' in workflow
     assert "https://*)" in workflow
