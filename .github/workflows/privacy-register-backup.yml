@@ -115,7 +115,7 @@ jobs:
               "decrypted_register_sha256": register_hash,
               "export_endpoint": "/api/privacy/deletions/export",
           }
-          pathlib.Path(manifest).write_text(json.dumps(result, indent=2, sort_keys=True) + "\\n")
+          pathlib.Path(manifest).write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
           PY
 
           echo "backup_dir=$BACKUP_DIR" >> "$GITHUB_OUTPUT"
