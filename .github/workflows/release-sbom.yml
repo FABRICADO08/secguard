@@ -121,7 +121,7 @@ jobs:
           ])
           with open(path, "w", encoding="utf-8") as stream:
               json.dump(bom, stream, indent=2, sort_keys=True)
-              stream.write("\\n")
+              stream.write("\n")
           print(f"Validated {len(components)} runtime components for {os.environ['RELEASE_TAG']}")
           PY
         if: steps.lockfiles.outputs.supported == 'true'
