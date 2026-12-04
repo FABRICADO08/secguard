@@ -150,7 +150,6 @@ def test_runtime_and_development_dependencies_are_exact_pinned():
     assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements-dev.lock"
 
 
-
 def test_release_sbom_backfills_latest_release_and_supports_manual_run():
     release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
     assert "push:" in release and "branches: [main]" in release
@@ -166,6 +165,9 @@ def test_release_sbom_uses_exact_source_tag_and_immutable_release_fallback():
     assert 'test "$(git describe --tags --exact-match HEAD)" = "$SOURCE_TAG"' in release
     assert "create_release=true" in release
     assert 'gh release create "$RELEASE_TAG"' in release
+    assert "SECGUARD_RELEASE_TOKEN" in release
+    assert 'GH_TOKEN: ${{ secrets.SECGUARD_RELEASE_TOKEN }}' in release
+    assert "Repository Actions secret SECGUARD_RELEASE_TOKEN is required" in release
 
 
 def test_azure_deployment_discovers_managed_identity_and_key_vault():
@@ -187,6 +189,7 @@ def test_azure_deployment_requires_resolved_key_vault_references():
     deploy = (WORKFLOWS / "main_secguard.yml").read_text(encoding="utf-8")
     assert "config/configreferences/appsettings?api-version=2025-03-01" in deploy
     assert 'get("status") != "Resolved"' in deploy
+
 
 def test_legacy_release_sbom_artifact_upload_is_guarded():
     release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
