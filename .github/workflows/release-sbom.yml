@@ -69,7 +69,7 @@ jobs:
           if git cat-file -e "$SOURCE_TAG:requirements.lock" 2>/dev/null && git cat-file -e "$SOURCE_TAG:requirements-dev.lock" 2>/dev/null; then
             echo "supported=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Release $RELEASE_TAG predates hash-locked dependency manifests; no reproducible release SBOM can be claimed." >> "$GITHUB_STEP_SUMMARY"
+            echo "Release $SOURCE_TAG predates hash-locked dependency manifests; no reproducible release SBOM can be claimed." >> "$GITHUB_STEP_SUMMARY"
             echo "supported=false" >> "$GITHUB_OUTPUT"
             if [ "$GITHUB_EVENT_NAME" != "push" ]; then
               exit 1
@@ -121,17 +121,20 @@ jobs:
           ])
           with open(path, "w", encoding="utf-8") as stream:
               json.dump(bom, stream, indent=2, sort_keys=True)
-              stream.write("\n")
+              stream.write("\\n")
           print(f"Validated {len(components)} runtime components for {os.environ['RELEASE_TAG']}")
           PY
         if: steps.lockfiles.outputs.supported == 'true'
       - name: Publish a new supported release when the latest release is immutable
         if: steps.lockfiles.outputs.supported == 'true' && steps.release.outputs.create_release == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.SECGUARD_RELEASE_TOKEN }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          SOURCE_COMMIT: ${{ steps.release.outputs.source_tag }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Repository Actions secret SECGUARD_RELEASE_TOKEN is required to create an immutable-release replacement." >&2
+            exit 1
+          fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; refusing to mutate or replace it." >&2
             exit 1
