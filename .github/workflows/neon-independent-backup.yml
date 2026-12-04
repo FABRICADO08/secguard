@@ -124,7 +124,7 @@ jobs:
             --name "postgres/$ENCRYPTED_FILE" \
             --file "$BACKUP_DIR/$ENCRYPTED_FILE" \
             --sas-token "$AZURE_STORAGE_SAS" \
-            --overwrite false \
+            --overwrite true \
             --only-show-errors
           az storage blob upload \
             --account-name "$AZURE_STORAGE_ACCOUNT" \
@@ -132,7 +132,7 @@ jobs:
             --name "postgres/secguard-neon-$STAMP.manifest.json" \
             --file "$BACKUP_DIR/manifest.json" \
             --sas-token "$AZURE_STORAGE_SAS" \
-            --overwrite false \
+            --overwrite true \
             --only-show-errors
           echo "Encrypted PostgreSQL backup and non-secret manifest uploaded to Azure Blob Storage."
 
