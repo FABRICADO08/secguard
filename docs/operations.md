@@ -41,7 +41,8 @@ The SecGuard service owner is incident commander and approves recovery/traffic c
 **Scope and frequency**
 
 - **Postgres:** provider-managed PITR is the primary recovery path. Take a logical custom-format `pg_dump` at least nightly and after a material schema/data migration. Store it outside the database provider.
-- **File artefacts:** archive the complete `data/` tree at least nightly, including generated/uploaded reports, evidence files and any file-backed application state. App Service local disk is ephemeral; use durable object storage or a persistent volume for production data.
+- **File-backed fallback:** when `SECGUARD_ALLOW_FILE_STORAGE=1` is deliberately enabled (or Postgres is not configured for local development), archive the complete `data/` tree at least nightly and restore it to an empty persistent data directory. Never treat App Service local disk as durable.
+- **Current production persistence boundary:** with the required production Postgres connection configured, application records, findings, triage, names/settings, sessions, audit events, privacy deletion events and legal holds are stored in Postgres. Model uploads are parsed into application data and persisted in Postgres; the current PDF report routes generate responses in memory rather than persisting report files. Therefore the encrypted Postgres backup covers current production business state. Do not add local file persistence to production features without first providing durable object storage or a persistent volume and including it in the backup/restore process.
 - **Configuration:** retain a versioned inventory of setting names, non-secret values, Key Vault secret URIs, managed-identity IDs, database endpoint/region, application version and deployment commit. Never export secret values into the backup.
 - **Key material:** keep production secrets and encryption keys in Azure Key Vault. Enable soft delete and purge protection, document the vault's recovery procedure, and maintain a separately controlled Key Vault key/secret recovery process. Do not put key material in the database dump or file archive.
 
@@ -73,7 +74,7 @@ Encrypt the dump and file archive using the approved backup-vault encryption pol
 2. Provision a **new, empty** Postgres database in the recovery region/provider. Do not overwrite the live database.
 3. Retrieve the encrypted dump/archive and the matching Key Vault recovery material using the break-glass procedure. Verify object checksums and decrypt in a restricted recovery workspace.
 4. For a logical database restore, run `pg_restore --no-owner --no-acl --exit-on-error --dbname="$NEW_POSTGRES_URL" secguard-YYYY-MM-DD.dump`. For PITR, restore to a new database at the selected timestamp.
-5. Restore the complete `data/` archive to an empty durable data directory. Verify the file checksum manifest before mounting it for the application.
+5. If the recovered deployment uses the file-backed fallback, restore its complete `data/` archive to an empty durable data directory and verify the checksum manifest before mounting it. The current production Postgres configuration does not persist report PDFs or uploaded model files on the App Service disk.
 6. Run the repeatable drill script against the source and a separate empty target:
    ```bash
    export SECGUARD_DRILL_SOURCE_POSTGRES_URL="$SOURCE_POSTGRES_URL"
