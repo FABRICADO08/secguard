@@ -160,10 +160,10 @@ def test_release_sbom_backfills_latest_release_and_supports_manual_run():
 
 
 def _assert_idempotent_release_publish(release: str) -> None:
-    publish = release.split("- name: Publish a new supported release when the latest release is immutable", 1)[1].split("\\n      - name:", 1)[0]
+    publish = release.split("- name: Publish a new supported release when the latest release is immutable", 1)[1].split("\n      - name:", 1)[0]
     assert "Reusing the already-published supported release" in publish
     assert "A concurrent run created the supported release" in publish
-    upload = release.split("- name: Upload SBOM to the GitHub release", 1)[1].split("\\n      - name:", 1)[0]
+    upload = release.split("- name: Upload SBOM to the GitHub release", 1)[1].split("\n      - name:", 1)[0]
     assert "if: steps.lockfiles.outputs.supported == 'true'" in upload
     assert "--clobber" in upload
 
