@@ -32,3 +32,9 @@ def test_real_restore_workflow_can_verify_and_replay_external_privacy_tombstones
     assert "scripts/replay_privacy_deletions.py" in workflow
     assert "failed\": 0" in workflow or 'result.get("failed") != 0' in workflow
     assert "privacy-replay-evidence.json" in workflow
+
+ 
+def test_azure_easy_auth_excludes_privacy_export_but_keeps_flask_token_guard():
+    workflow = (ROOT / ".github" / "workflows" / "main_secguard.yml").read_text(encoding="utf-8")
+    assert '"/api/privacy/deletions/export"' in workflow
+    assert "privacy export remains protected by Flask require_api_token and SECGUARD_API_TOKEN" in workflow
