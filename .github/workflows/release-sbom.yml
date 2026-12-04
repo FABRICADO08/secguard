@@ -29,29 +29,39 @@ jobs:
           RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.tag_name }}
         run: |
+          set -Eeuo pipefail
           if [ -n "$RELEASE_EVENT_TAG" ]; then
             source_tag="$RELEASE_EVENT_TAG"
-            tag="$RELEASE_EVENT_TAG"
           elif [ -n "$INPUT_TAG" ]; then
             source_tag="$INPUT_TAG"
-            tag="$INPUT_TAG"
           else
             source_tag="$(gh release view --json tagName --jq .tagName)"
-            tag="$source_tag"
-            immutable="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$source_tag" --jq '.immutable // false')"
-            if [ "$immutable" = "true" ]; then
-              tag="SecGuardv1.1.1"
-              echo "create_release=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "create_release=false" >> "$GITHUB_OUTPUT"
-            fi
           fi
-          if [ -z "$source_tag" ] || [ -z "$tag" ]; then
+          if [ -z "$source_tag" ]; then
             echo "No published GitHub release tag was found." >&2
             exit 1
           fi
+          immutable="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$source_tag" --jq '.immutable // false')"
+          if [ "$immutable" = "true" ]; then
+            # Immutable releases cannot accept assets after publication. Create
+            # the next patch release with the SBOM attached before publishing it.
+            tag="$(python3 - "$source_tag" <<'PY'
+          import re, sys
+          match = re.fullmatch(r"(.+?)(\\d+)\\.(\\d+)\\.(\\d+)", sys.argv[1])
+          if not match:
+              raise SystemExit("Cannot derive a supported SBOM release from a non-semver source tag.")
+          prefix, major, minor, patch = match.groups()
+          print(f"{prefix}{major}.{minor}.{int(patch) + 1}")
+          PY
+          )"
+            echo "create_release=true" >> "$GITHUB_OUTPUT"
+          else
+            tag="$source_tag"
+            echo "create_release=false" >> "$GITHUB_OUTPUT"
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "source_tag=$source_tag" >> "$GITHUB_OUTPUT"
+
       - name: Check out the exact release source
         env:
           SOURCE_TAG: ${{ steps.release.outputs.source_tag }}
@@ -123,13 +133,15 @@ jobs:
           print(f"Validated {len(components)} runtime components for {os.environ['RELEASE_TAG']}")
           PY
         if: steps.lockfiles.outputs.supported == 'true'
-      - name: Publish a new supported release when the latest release is immutable
+      - name: Publish a new supported release when the source release is immutable
         if: steps.lockfiles.outputs.supported == 'true' && steps.release.outputs.create_release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
+          set -Eeuo pipefail
           expected_body="Supported production release with a provenance-bound CycloneDX 1.6 SBOM."
+          asset="$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             existing_body="$(gh release view "$RELEASE_TAG" --json body --jq .body)"
             if [ "$existing_body" != "$expected_body" ]; then
@@ -139,10 +151,9 @@ jobs:
             echo "Reusing the already-published supported release $RELEASE_TAG."
           else
             SOURCE_COMMIT="$(git rev-parse HEAD)"
-            if ! gh release create "$RELEASE_TAG" --target "$SOURCE_COMMIT" --title "SecGuard v1.1.1" \
-              --notes "$expected_body"; then
-              # A concurrent run may have created the immutable release after our
-              # existence check. Reuse it only when its release note matches.
+            if ! gh release create "$RELEASE_TAG" --target "$SOURCE_COMMIT" --title "$RELEASE_TAG" \
+              --notes "$expected_body" "$asset"; then
+              # A concurrent run may have created the release after our check.
               if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
                 exit 1
               fi
@@ -154,6 +165,7 @@ jobs:
               echo "A concurrent run created the supported release $RELEASE_TAG."
             fi
           fi
+
       - name: Upload SBOM to the GitHub release
         if: steps.lockfiles.outputs.supported == 'true'
         env:
