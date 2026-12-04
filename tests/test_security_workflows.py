@@ -165,9 +165,9 @@ def test_release_sbom_uses_exact_source_tag_and_immutable_release_fallback():
     assert 'test "$(git describe --tags --exact-match HEAD)" = "$SOURCE_TAG"' in release
     assert "create_release=true" in release
     assert 'gh release create "$RELEASE_TAG"' in release
-    assert "SECGUARD_RELEASE_TOKEN" in release
-    assert 'GH_TOKEN: ${{ secrets.SECGUARD_RELEASE_TOKEN }}' in release
-    assert "Repository Actions secret SECGUARD_RELEASE_TOKEN is required" in release
+    assert "GH_TOKEN: ${{ github.token }}" in release
+    assert "contents: write" in release
+    assert "SECGUARD_RELEASE_TOKEN" not in release
 
 
 def test_azure_deployment_discovers_managed_identity_and_key_vault():
