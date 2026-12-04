@@ -50,3 +50,15 @@ The workflow runs daily at 01:17 UTC (03:17 Africa/Johannesburg) and on manual d
 - This workflow backs up the PostgreSQL database only. It does **not** make App Service local `data/` files durable or back them up. Production report/evidence files must be moved to durable object storage or covered by a separately tested file-backup job before the full application recovery objective can be claimed.
 - The six-hour Neon history window remains unchanged. Daily independent backups improve protection against provider/account incidents, but the latest completed daily export can be up to 24 hours old. The 24-hour RPO is met only when the schedule succeeds and the latest verified backup is no more than 24 hours old.
 - A quarterly restore from a representative non-production backup, including privacy tombstone replay and service smoke tests, remains required by Phase 0 issue #134.
+
+## Isolated real-backup restore drill
+
+The manual workflow `.github/workflows/restore-encrypted-neon-backup.yml` downloads one explicitly named encrypted backup and its manifest from the private container, verifies both the manifest identity and encrypted SHA-256, decrypts with the separately held passphrase, checks the decrypted SHA-256 and PostgreSQL archive catalogue, and restores only into a dedicated empty recovery database. It refuses to run unless the target URL names `secguard_restore_test` and the database contains no application objects. It records schema/application/finding/audit counts in a sanitized 90-day Actions artifact and removes the temporary plaintext dump in an always-run cleanup step.
+
+Required additional repository secret:
+- `AZURE_BACKUP_STORAGE_READ_SAS`: a separate, short-lived, container-scoped **Read-only** SAS for the restore operator. Do not add Read or List permissions to the backup workflow's write-only SAS. Rotate this read SAS after the restore exercise and before its expiry.
+
+The restore target must be a new, isolated Neon database. Never point `SECGUARD_RESTORE_POSTGRES_URL` at production. The workflow is manual-only and must be run from `main` after merge. The default blob names select the first verified backup created on 2026-12-04; select the matching timestamped dump and manifest together if using a later backup.
+
+This workflow verifies database restoration only. It does not restore the App Service `data/` directory, replay the external privacy deletion register, or run production application OAuth/scan/report smoke tests. Those checks remain required before the full application RPO/RTO can be accepted. A successful workflow run is evidence of the PostgreSQL backup path, not a complete disaster-recovery sign-off.
+
