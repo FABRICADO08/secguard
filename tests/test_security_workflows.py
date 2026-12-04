@@ -150,10 +150,12 @@ def test_runtime_and_development_dependencies_are_exact_pinned():
     assert (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").strip() == "--require-hashes\n-r requirements-dev.lock"
 
 
-def test_release_sbom_backfills_latest_release_and_supports_manual_run():
+def test_release_sbom_runs_only_for_published_releases_or_manual_dispatch():
     release = (WORKFLOWS / "release-sbom.yml").read_text(encoding="utf-8")
-    assert "push:" in release and "branches: [main]" in release
-    assert "workflow_dispatch:" in release
+    triggers = release.split("permissions:", 1)[0]
+    assert "release:" in triggers and "types: [published]" in triggers
+    assert "workflow_dispatch:" in triggers
+    assert "push:" not in triggers
     assert "Require reproducible lockfiles in the selected release" in release
     assert "requirements-dev.lock" in release
     assert "gh release view --json tagName" in release
