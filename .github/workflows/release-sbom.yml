@@ -128,13 +128,9 @@ jobs:
       - name: Publish a new supported release when the latest release is immutable
         if: steps.lockfiles.outputs.supported == 'true' && steps.release.outputs.create_release == 'true'
         env:
-          GH_TOKEN: ${{ secrets.SECGUARD_RELEASE_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "Repository Actions secret SECGUARD_RELEASE_TOKEN is required to create an immutable-release replacement." >&2
-            exit 1
-          fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; refusing to mutate or replace it." >&2
             exit 1
