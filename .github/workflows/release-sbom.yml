@@ -140,11 +140,26 @@ jobs:
             --notes "Supported production release with a provenance-bound CycloneDX 1.6 SBOM." \
             "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json"
       - name: Upload SBOM to the GitHub release
-        if: steps.lockfiles.outputs.supported == 'true' && steps.release.outputs.create_release != 'true'
+        if: steps.lockfiles.outputs.supported == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-        run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json" --clobber
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          local_digest="sha256:$(sha256sum "$RUNNER_TEMP/secguard-release.cdx.json" | awk '{print $1}')"
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          immutable="$(jq -r '.immutable // false' <<< "$release_json")"
+          existing_digest="$(jq -r '.assets[]? | select(.name == "secguard-release.cdx.json") | .digest // empty' <<< "$release_json")"
+          if [[ "$existing_digest" == "$local_digest" ]]; then
+            echo "The immutable release already contains the exact generated SBOM; no upload is needed."
+            exit 0
+          fi
+          if [[ "$immutable" == "true" ]]; then
+            echo "::error::The immutable release does not contain the exact generated SBOM and cannot be modified. Publish a new supported release tag."
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json" --clobber
       - name: Retain SBOM as a workflow artifact
         if: steps.lockfiles.outputs.supported == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
