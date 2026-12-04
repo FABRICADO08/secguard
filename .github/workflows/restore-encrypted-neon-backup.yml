@@ -13,6 +13,16 @@ on:
         required: true
         type: string
         default: postgres/secguard-neon-20261204T125530Z.manifest.json
+      privacy_register_blob:
+        description: Optional encrypted privacy register blob (required for a complete privacy-safe recovery)
+        required: false
+        type: string
+        default: ""
+      privacy_manifest_blob:
+        description: Matching encrypted privacy register manifest blob
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -36,6 +46,8 @@ jobs:
       SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
       BACKUP_BLOB: ${{ inputs.backup_blob }}
       MANIFEST_BLOB: ${{ inputs.manifest_blob }}
+      PRIVACY_REGISTER_BLOB: ${{ inputs.privacy_register_blob }}
+      PRIVACY_MANIFEST_BLOB: ${{ inputs.privacy_manifest_blob }}
     steps:
       - name: Validate restore configuration and target isolation
         shell: bash
@@ -50,6 +62,10 @@ jobs:
           done
           [[ "$BACKUP_BLOB" == postgres/*.dump.gpg ]] || { echo "::error::Backup must be a .dump.gpg under postgres/"; exit 1; }
           [[ "$MANIFEST_BLOB" == postgres/*.manifest.json ]] || { echo "::error::Manifest must be a .manifest.json under postgres/"; exit 1; }
+          if [[ -n "$PRIVACY_REGISTER_BLOB" || -n "$PRIVACY_MANIFEST_BLOB" ]]; then
+            [[ "$PRIVACY_REGISTER_BLOB" == postgres/privacy/*.json.gpg ]] || { echo "::error::Privacy register must be a .json.gpg under postgres/privacy/"; exit 1; }
+            [[ "$PRIVACY_MANIFEST_BLOB" == postgres/privacy/*.manifest.json ]] || { echo "::error::Privacy manifest must be a .manifest.json under postgres/privacy/"; exit 1; }
+          fi
           [[ "$SECGUARD_RESTORE_POSTGRES_URL" == *"secguard_restore_test"* ]] || { echo "::error::Restore target database name must be secguard_restore_test."; exit 1; }
           [[ "$SECGUARD_RESTORE_POSTGRES_URL" != *"production"* ]] || { echo "::error::Production-looking target URL rejected."; exit 1; }
           echo "Restore configuration present; target database name and backup object paths validated."
@@ -149,6 +165,93 @@ jobs:
           test -s "$WORK/db-validation.json"
           echo "PostgreSQL archive restored to the isolated recovery database; schema and row counts queried."
 
+      - name: Check out matching application source for privacy replay
+        if: inputs.privacy_register_blob != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.verify.outputs.source_commit }}
+          persist-credentials: false
+
+      - name: Set up Python for privacy tombstone replay
+        if: inputs.privacy_register_blob != ''
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install locked application dependencies for privacy replay
+        if: inputs.privacy_register_blob != ''
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          python -m venv .venv
+          .venv/bin/python -m pip install --require-hashes -r requirements.lock
+
+      - name: Verify and replay external privacy deletion register
+        if: inputs.privacy_register_blob != ''
+        shell: bash
+        env:
+          SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
+          SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          WORK="$RUNNER_TEMP/secguard-real-restore"
+          SAS="${AZURE_STORAGE_READ_SAS#\?}"
+          az storage blob download \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "$PRIVACY_REGISTER_BLOB" \
+            --file "$WORK/privacy-register.json.gpg" \
+            --sas-token "$SAS" --only-show-errors
+          az storage blob download \
+            --account-name "$AZURE_STORAGE_ACCOUNT" \
+            --container-name "$AZURE_STORAGE_CONTAINER" \
+            --name "$PRIVACY_MANIFEST_BLOB" \
+            --file "$WORK/privacy-manifest.json" \
+            --sas-token "$SAS" --only-show-errors
+          python3 - "$WORK/privacy-manifest.json" "$PRIVACY_REGISTER_BLOB" "$WORK/privacy-register.json.gpg" <<'PY'
+          import hashlib, json, pathlib, sys
+          manifest_path, blob_name, encrypted_path = sys.argv[1:]
+          manifest = json.loads(pathlib.Path(manifest_path).read_text(encoding="utf-8"))
+          encrypted = pathlib.Path(encrypted_path)
+          if manifest.get("encrypted_file") != pathlib.PurePosixPath(blob_name).name:
+              raise SystemExit("Privacy manifest does not identify the requested register.")
+          if hashlib.sha256(encrypted.read_bytes()).hexdigest() != manifest.get("encrypted_sha256"):
+              raise SystemExit("Encrypted privacy register checksum mismatch.")
+          PY
+          printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
+            gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
+              --decrypt "$WORK/privacy-register.json.gpg" > "$WORK/privacy-register.json"
+          python3 - "$WORK/privacy-register.json" "$WORK/privacy-manifest.json" <<'PY'
+          import hashlib, json, pathlib, sys
+          register_path, manifest_path = map(pathlib.Path, sys.argv[1:])
+          raw = register_path.read_bytes()
+          payload = json.loads(raw)
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          if hashlib.sha256(raw).hexdigest() != manifest.get("decrypted_register_sha256"):
+              raise SystemExit("Decrypted privacy register checksum mismatch.")
+          if payload.get("success") is not True or payload.get("schema_version") != 1 or not isinstance(payload.get("events"), list):
+              raise SystemExit("Decrypted privacy register has an unsupported schema.")
+          print(f"Verified external privacy register containing {len(payload['events'])} event(s).")
+          PY
+          POSTGRES_URL="$SECGUARD_RESTORE_POSTGRES_URL" .venv/bin/python scripts/replay_privacy_deletions.py "$WORK/privacy-register.json" > "$WORK/privacy-replay.json"
+          python3 - "$WORK/privacy-replay.json" "$WORK/privacy-replay-evidence.json" <<'PY'
+          import json, pathlib, sys
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          if result.get("failed") != 0:
+              raise SystemExit("One or more privacy deletion tombstones failed to replay.")
+          evidence = {"status": "completed", "replayed": int(result.get("replayed", 0)), "failed": 0}
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(evidence, indent=2) + "\\n", encoding="utf-8")
+          print(f"Privacy tombstone replay completed: {evidence['replayed']} request(s), 0 failures.")
+          PY
+          docker run --rm --network host -e PGURI="$SECGUARD_RESTORE_POSTGRES_URL" postgres:18-alpine \
+            sh -ec 'psql "$PGURI" -v ON_ERROR_STOP=1 -Atqc "SELECT json_build_object(
+              '''schema_version''', (SELECT max(version) FROM schema_migrations),
+              '''applications''', (SELECT count(*) FROM applications),
+              '''findings''', (SELECT count(*) FROM findings),
+              '''audit_entries''', (SELECT count(*) FROM audit_log)
+            )::text"' > "$WORK/db-validation.json"
+
       - name: Create non-sensitive restore evidence
         if: success()
         shell: bash
@@ -174,7 +277,11 @@ jobs:
               "target_database": "secguard_restore_test",
               "restore_completed_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "plaintext_dump_retained": False,
-              "privacy_tombstone_replay": "pending",
+              "privacy_tombstone_replay": (
+                  json.loads((work / "privacy-replay-evidence.json").read_text())
+                  if (work / "privacy-replay-evidence.json").exists()
+                  else {"status": "pending", "reason": "No external privacy register was supplied"}
+              ),
               "application_file_restore": "not_included_in_current_backup"
           }, indent=2) + "\n")
           PY
