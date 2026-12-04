@@ -20,8 +20,8 @@ Production rate-limited routes require Postgres. The `rate_limits` table is shar
 
 | Objective | Target | Current approval status |
 | --- | --- | --- |
-| Recovery point objective (RPO) | No more than 24 hours of committed application data | Proposed; SecGuard service-owner sign-off is required |
-| Recovery time objective (RTO) | Restore core service and validated data within 4 hours | Proposed; SecGuard service-owner sign-off is required |
+| Recovery point objective (RPO) | No more than 24 hours of committed application data | **Approved 2026-12-04** by the SecGuard service owner |
+| Recovery time objective (RTO) | Restore core service and validated data within 4 hours | **Approved 2026-12-04** by the SecGuard service owner |
 
 **Recovery responsibilities**
 
@@ -31,7 +31,7 @@ Production rate-limited routes require Postgres. The `rate_limits` table is shar
 - Key custodian: recover Key Vault secrets/keys and managed-identity permissions through the break-glass process.
 - Privacy/data owner: approve retention exceptions, legal holds and deletion-register handling during recovery.
 
-RPO/RTO remain proposed until the service owner records explicit approval in the service evidence register. These are product recovery targets, not a customer-facing SLA.
+**Approval record (2026-12-04):** The SecGuard service owner approved the 24-hour RPO and 4-hour RTO targets. The approval is recorded in [Phase 0 issue #134](https://github.com/FABRICADO08/secguard/issues/134). These are internal product recovery targets, not a customer-facing SLA. Record the measured RPO/RTO, operator and incident evidence in the service evidence register during each recovery exercise.
 | Provider point-in-time recovery | Use the provider's available PITR window (Neon history or Azure Database for PostgreSQL configured retention) | Confirm the actual plan and retention in the provider console |
 
 The SecGuard service owner is incident commander and approves recovery/traffic cutover. The platform operator performs database and file restoration. The security owner controls backup encryption keys and restore credentials. The privacy/data owner supplies the deletion register and confirms that deletion requests are reapplied before traffic resumes. Record the named people and on-call contacts in the organisation's service register; do not rely on this repository as an on-call directory.
