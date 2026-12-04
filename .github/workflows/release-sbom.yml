@@ -64,9 +64,9 @@ jobs:
       - name: Require reproducible lockfiles in the selected release
         id: lockfiles
         env:
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          SOURCE_TAG: ${{ steps.release.outputs.source_tag }}
         run: |
-          if git cat-file -e "$RELEASE_TAG:requirements.lock" 2>/dev/null && git cat-file -e "$RELEASE_TAG:requirements-dev.lock" 2>/dev/null; then
+          if git cat-file -e "$SOURCE_TAG:requirements.lock" 2>/dev/null && git cat-file -e "$SOURCE_TAG:requirements-dev.lock" 2>/dev/null; then
             echo "supported=true" >> "$GITHUB_OUTPUT"
           else
             echo "Release $RELEASE_TAG predates hash-locked dependency manifests; no reproducible release SBOM can be claimed." >> "$GITHUB_STEP_SUMMARY"
@@ -130,12 +130,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
-          SOURCE_COMMIT: ${{ github.sha }}
+          SOURCE_COMMIT: ${{ steps.release.outputs.source_tag }}
         run: |
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             echo "Release $RELEASE_TAG already exists; refusing to mutate or replace it." >&2
             exit 1
           fi
+          SOURCE_COMMIT="$(git rev-parse HEAD)"
           gh release create "$RELEASE_TAG" --target "$SOURCE_COMMIT" --title "SecGuard v1.1.1" \
             --notes "Supported production release with a provenance-bound CycloneDX 1.6 SBOM." \
             "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json"
