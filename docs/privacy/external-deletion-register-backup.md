@@ -23,7 +23,7 @@ In **FABRICADO08/secguard → Settings → Secrets and variables → Actions**, 
 | Type | Name | Value |
 | --- | --- | --- |
 | Secret | `SECGUARD_PRIVACY_EXPORT_API_TOKEN` | The current `secguard-api-token` value from Azure Key Vault |
-| Variable | `SECGUARD_PRODUCTION_URL` | The App Service default hostname with `https://`, no trailing slash |
+| Variable | `SECGUARD_PRODUCTION_URL` | `https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net` |
 
 The workflow reuses the existing `SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE`, `AZURE_BACKUP_STORAGE_SAS`, `AZURE_BACKUP_STORAGE_ACCOUNT` and `AZURE_BACKUP_CONTAINER` configuration. Do not paste secret values into issues, pull requests, workflow inputs or chat. Do not put the API token in a repository variable.
 
