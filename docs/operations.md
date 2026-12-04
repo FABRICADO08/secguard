@@ -48,8 +48,6 @@ The SecGuard service owner is incident commander and approves recovery/traffic c
 **Frequency and retention**
 
 - Provider PITR: retain at least the provider's configured recovery window; verify the actual plan supports the service RPO.
-
-- Provider PITR: retain at least the provider's configured recovery window; verify the actual plan supports the service RPO.
 - Logical database dump and `data/` archive: nightly, with at least 35 days of retention unless the approved audit/privacy policy requires longer.
 - Monthly synthetic restore drill in GitHub Actions; quarterly restore of a recent representative non-production backup into an isolated recovery environment.
 - Keep the restore-drill result manifest, checksums, source commit, backup timestamp, measured duration, operator and any corrective actions in the operations evidence register.
