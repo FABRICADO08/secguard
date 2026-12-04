@@ -241,16 +241,20 @@ jobs:
           if result.get("failed") != 0:
               raise SystemExit("One or more privacy deletion tombstones failed to replay.")
           evidence = {"status": "completed", "replayed": int(result.get("replayed", 0)), "failed": 0}
-          pathlib.Path(sys.argv[2]).write_text(json.dumps(evidence, indent=2) + "\\n", encoding="utf-8")
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
           print(f"Privacy tombstone replay completed: {evidence['replayed']} request(s), 0 failures.")
           PY
-          docker run --rm --network host -e PGURI="$SECGUARD_RESTORE_POSTGRES_URL" postgres:18-alpine \
-            sh -ec 'psql "$PGURI" -v ON_ERROR_STOP=1 -Atqc "SELECT json_build_object(
-              '''schema_version''', (SELECT max(version) FROM schema_migrations),
-              '''applications''', (SELECT count(*) FROM applications),
-              '''findings''', (SELECT count(*) FROM findings),
-              '''audit_entries''', (SELECT count(*) FROM audit_log)
-            )::text"' > "$WORK/db-validation.json"
+          POSTGRES_URL="$SECGUARD_RESTORE_POSTGRES_URL" .venv/bin/python - <<'PY' > "$WORK/db-validation.json"
+          import json
+          from backend.storage import db
+          connection = db._connect()
+          try:
+              cursor = connection.cursor()
+              cursor.execute("SELECT json_build_object('schema_version', (SELECT max(version) FROM schema_migrations), 'applications', (SELECT count(*) FROM applications), 'findings', (SELECT count(*) FROM findings), 'audit_entries', (SELECT count(*) FROM audit_log))::text")
+              print(cursor.fetchone()[0])
+          finally:
+              connection.close()
+          PY
 
       - name: Create non-sensitive restore evidence
         if: success()
@@ -268,7 +272,11 @@ jobs:
           work = pathlib.Path(output).parent
           db_counts = json.loads((work / "db-validation.json").read_text())
           pathlib.Path(output).write_text(json.dumps({
-              "status": "database_restore_completed",
+              "status": (
+                  "database_and_privacy_restore_completed"
+                  if (work / "privacy-replay-evidence.json").exists()
+                  else "database_restore_completed_privacy_replay_pending"
+              ),
               "database_validation": db_counts,
               "backup_blob": blob,
               "backup_created_at_utc": timestamp,
