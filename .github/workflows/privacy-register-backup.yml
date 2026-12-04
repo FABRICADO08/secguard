@@ -21,7 +21,7 @@ jobs:
     permissions:
       contents: read
     env:
-      SECGUARD_PRODUCTION_URL: ${{ vars.SECGUARD_PRODUCTION_URL }}
+      SECGUARD_PRODUCTION_URL: ${{ vars.SECGUARD_PRODUCTION_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
       SECGUARD_PRIVACY_EXPORT_API_TOKEN: ${{ secrets.SECGUARD_PRIVACY_EXPORT_API_TOKEN }}
       SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
       AZURE_STORAGE_ACCOUNT: ${{ vars.AZURE_BACKUP_STORAGE_ACCOUNT }}
