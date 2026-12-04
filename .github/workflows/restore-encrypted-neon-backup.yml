@@ -127,22 +127,24 @@ jobs:
           set -Eeuo pipefail
           set +x
           WORK="$RUNNER_TEMP/secguard-real-restore"
+          cat > "$WORK/restore.sh" <<'SH'
+          set -Eeuo pipefail
+          OBJECTS="$(psql "$PGURI" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND c.relkind IN ('r','p','v','m','S','f')")"
+          if [ "$OBJECTS" != "0" ]; then
+            echo "Refusing restore: target database contains $OBJECTS application objects."
+            exit 1
+          fi
+          pg_restore --no-owner --no-acl --exit-on-error --dbname="$PGURI" /restore/backup.dump
+          psql "$PGURI" -v ON_ERROR_STOP=1 -Atqc "SELECT json_build_object(
+            'schema_version', (SELECT max(version) FROM schema_migrations),
+            'applications', (SELECT count(*) FROM applications),
+            'findings', (SELECT count(*) FROM findings),
+            'audit_entries', (SELECT count(*) FROM audit_log)
+          )::text"
+          SH
           docker run --rm --network host \
             -e PGURI="$SECGUARD_RESTORE_POSTGRES_URL" \
-            -v "$WORK:/restore:ro" postgres:18-alpine sh -ec '
-              OBJECTS="$(psql "$PGURI" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ($pg_catalog$,$information_schema$) AND n.nspname NOT LIKE $pg_toast%$ AND c.relkind IN ($r$,$p$,$v$,$m$,$S$,$f$)")"
-              if [ "$OBJECTS" != "0" ]; then
-                echo "Refusing restore: target database contains $OBJECTS application objects."
-                exit 1
-              fi
-              pg_restore --no-owner --no-acl --exit-on-error --dbname="$PGURI" /restore/backup.dump
-              psql "$PGURI" -v ON_ERROR_STOP=1 -Atqc "SELECT json_build_object(
-                $schema_version$, (SELECT max(version) FROM schema_migrations),
-                $applications$, (SELECT count(*) FROM applications),
-                $findings$, (SELECT count(*) FROM findings),
-                $audit_entries$, (SELECT count(*) FROM audit_log)
-              )::text"
-            ' > "$WORK/db-validation.json"
+            -v "$WORK:/restore" postgres:18-alpine sh /restore/restore.sh > "$WORK/db-validation.json"
           test -s "$WORK/db-validation.json"
           echo "PostgreSQL archive restored to the isolated recovery database; schema and row counts queried."
 
