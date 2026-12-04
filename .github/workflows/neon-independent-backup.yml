@@ -57,11 +57,13 @@ jobs:
           ENCRYPTED="$DUMP.gpg"
 
           # PostgreSQL 18 client can dump supported older Neon PostgreSQL versions.
+          DUMP_NAME="$(basename "$DUMP")"
           docker run --rm --network host \
             -e PGURI="$SECGUARD_BACKUP_POSTGRES_URL" \
+            -e DUMP_NAME="$DUMP_NAME" \
             -v "$BACKUP_DIR:/backup" \
             postgres:18-alpine \
-            sh -ec 'pg_dump --format=custom --no-owner --no-acl --dbname="$PGURI" --file="/backup/'"$(basename "$DUMP")"'"'
+            sh -ec 'pg_dump --format=custom --no-owner --no-acl --dbname="$PGURI" --file="/backup/$DUMP_NAME"'
 
           test -s "$DUMP"
           printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
@@ -69,13 +71,17 @@ jobs:
               --symmetric --cipher-algo AES256 --output "$ENCRYPTED" "$DUMP"
           test -s "$ENCRYPTED"
 
-          # Verify that the encrypted output decrypts and matches the source dump.
+          # Verify decryption byte-for-byte before uploading anything.
+          sha256sum "$DUMP" | awk '{print $1}' > "$BACKUP_DIR/source.sha256"
           printf '%s' "$SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE" | \
             gpg --batch --yes --pinentry-mode loopback --passphrase-fd 0 \
-              --decrypt "$ENCRYPTED" | sha256sum | awk '{print $1}' > "$BACKUP_DIR/source.sha256"
+              --decrypt "$ENCRYPTED" > "$BACKUP_DIR/verify.dump"
+          sha256sum "$BACKUP_DIR/verify.dump" | awk '{print $1}' > "$BACKUP_DIR/decrypted.sha256"
+          cmp "$BACKUP_DIR/source.sha256" "$BACKUP_DIR/decrypted.sha256"
           sha256sum "$ENCRYPTED" | awk '{print $1}' > "$BACKUP_DIR/encrypted.sha256"
           docker run --rm -v "$BACKUP_DIR:/backup" postgres:18-alpine \
-            pg_restore --list "/backup/$(basename "$DUMP")" > "$BACKUP_DIR/restore-list.txt"
+            pg_restore --list "/backup/verify.dump" > "$BACKUP_DIR/restore-list.txt"
+          rm -f "$BACKUP_DIR/verify.dump"
           test -s "$BACKUP_DIR/restore-list.txt"
 
           python3 - "$BACKUP_DIR/manifest.json" "$STAMP" "$GITHUB_SHA" "$BACKUP_DIR" <<'PY'
