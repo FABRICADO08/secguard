@@ -47,7 +47,7 @@ jobs:
             # the next patch release with the SBOM attached before publishing it.
             tag="$(python3 - "$source_tag" <<'PY'
           import re, sys
-          match = re.fullmatch(r"(.+?)(\\d+)\\.(\\d+)\\.(\\d+)", sys.argv[1])
+          match = re.fullmatch(r"(.+?)(\d+)\.(\d+)\.(\d+)", sys.argv[1])
           if not match:
               raise SystemExit("Cannot derive a supported SBOM release from a non-semver source tag.")
           prefix, major, minor, patch = match.groups()
