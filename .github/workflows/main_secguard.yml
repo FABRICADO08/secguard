@@ -166,6 +166,40 @@ jobs:
           print("App Service managed identity is enabled and all required Key Vault references are resolved.")
           PY
 
+      - name: Allow unauthenticated platform health probes
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -Eeuo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          resource_id="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query id -o tsv)"
+          auth_url="https://management.azure.com${resource_id}/config/authsettingsV2?api-version=2022-03-01"
+          auth_file="$RUNNER_TEMP/secguard-authsettingsV2.json"
+          body_file="$RUNNER_TEMP/secguard-authsettingsV2-update.json"
+          az rest --method get --url "$auth_url" --output json > "$auth_file"
+          python - "$auth_file" "$body_file" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              resource = json.load(stream)
+          properties = resource.get("properties")
+          if not isinstance(properties, dict):
+              raise SystemExit("App Service authentication settings did not return a properties object.")
+          validation = properties.setdefault("globalValidation", {})
+          if not isinstance(validation, dict):
+              raise SystemExit("App Service globalValidation settings are malformed.")
+          exclusions = validation.setdefault("excludedPaths", [])
+          if not isinstance(exclusions, list):
+              raise SystemExit("App Service excludedPaths setting is malformed.")
+          for path in ("/api/health", "/api/health/ready"):
+              if path not in exclusions:
+                  exclusions.append(path)
+          with open(sys.argv[2], "w", encoding="utf-8") as stream:
+              json.dump({"properties": properties}, stream)
+          print("Configured only /api/health and /api/health/ready as unauthenticated health probes.")
+          PY
+          az rest --method put --url "$auth_url" --headers "Content-Type=application/json" --body "@$body_file" --output none
+
       - name: 'Deploy to Azure Web App'
         uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         id: deploy-to-webapp
