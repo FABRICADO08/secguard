@@ -176,3 +176,4 @@ These procedures support controlled retention and deletion operations; they do n
 - [Deployment](deployment.md) documents production configuration, release and rollback.
 - [Testing matrix](testing-matrix.md) documents the deterministic test coverage.
 - [Independent Neon PostgreSQL backups](neon-independent-backups.md) documents the daily encrypted export to Azure Blob Storage and restore procedure.
+- [External privacy deletion-register backup](privacy/external-deletion-register-backup.md) documents the daily encrypted tombstone export and restore replay.
