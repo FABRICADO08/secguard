@@ -32,7 +32,7 @@ Production rate-limited routes require Postgres. The `rate_limits` table is shar
 - Privacy/data owner: approve retention exceptions, legal holds and deletion-register handling during recovery.
 
 **Approval record (2026-12-04):** The SecGuard service owner approved the 24-hour RPO and 4-hour RTO targets. The approval is recorded in [Phase 0 issue #134](https://github.com/FABRICADO08/secguard/issues/134). These are internal product recovery targets, not a customer-facing SLA. Record the measured RPO/RTO, operator and incident evidence in the service evidence register during each recovery exercise.
-| Provider point-in-time recovery | Use the provider's available PITR window (Neon history or Azure Database for PostgreSQL configured retention) | Confirm the actual plan and retention in the provider console |
+
 
 The SecGuard service owner is incident commander and approves recovery/traffic cutover. The platform operator performs database and file restoration. The security owner controls backup encryption keys and restore credentials. The privacy/data owner supplies the deletion register and confirms that deletion requests are reapplied before traffic resumes. Record the named people and on-call contacts in the organisation's service register; do not rely on this repository as an on-call directory.
 
@@ -88,6 +88,29 @@ Encrypt the dump and file archive using the approved backup-vault encryption pol
 9. Restore Key Vault references and managed-identity access, deploy the same or a compatible release, verify OAuth and a controlled test scan/report, then switch traffic. Record actual RPO, RTO, backup identifier, source commit, checksum, schema version, validation evidence, operator and incident approval.
 
 The `Backup and restore drill` workflow runs a real Postgres dump/restore against an isolated Postgres 18 service with representative application, findings, portfolio, audit and file artefact data. It runs on pull requests, pushes to main, monthly and on manual dispatch. Its non-sensitive result/checksum evidence is retained as a 90-day workflow artifact. This is an automated synthetic drill; it does not replace the quarterly restore of a representative non-production backup or prove production provider PITR/Key Vault recovery.
+
+## Quarterly non-production restore evidence
+
+The monthly GitHub Actions drill is synthetic and does not satisfy this quarterly operator exercise. Each quarter, the restore operator must select a recent representative **non-production** backup and restore it into a separate, isolated, empty recovery database and data directory. Never upload a real database dump, file archive, connection string or secret to GitHub Actions artifacts or a public repository.
+
+Before starting, record the source environment, backup identifier and timestamp, source commit/schema version, configured PITR window, approved recovery region and the operator. Use the procedure above, including checksum verification, restore validation, privacy-deletion tombstone replay, retention dry-run/review, readiness checks and a controlled application smoke test. Measure actual recovery-point age and elapsed restore time against the approved 24-hour RPO and 4-hour RTO.
+
+Record one evidence entry per exercise in the organisation's restricted service evidence register. The entry must include:
+
+| Field | Required evidence |
+| --- | --- |
+| Exercise date and quarter | UTC start/end timestamps and reporting quarter |
+| Operator and approver | Named restore operator and service-owner approval |
+| Backup provenance | Non-production source, backup ID, backup timestamp and source commit |
+| Recovery target | Isolated target identifier and region; do not record credentials |
+| Integrity | Backup and data-archive SHA-256 checksums and restore catalogue verification |
+| Data validation | Schema version and expected/actual application, finding and audit counts |
+| Privacy validation | Deletion-register replay result, legal-hold check and retention result |
+| Service validation | Readiness response and controlled sign-in/scan/report smoke-test outcome |
+| Measured objectives | Actual RPO and RTO, with pass/fail against approved targets |
+| Outcome and follow-up | Pass/fail, incident/reference ID, corrective actions, owner and due date |
+
+Retain the evidence register entry and non-sensitive manifests according to the approved operational evidence policy. Keep encrypted backups and database/file archives in their approved restricted storage; retain the CI synthetic evidence artifact for 90 days only. A missed or failed quarterly exercise is an operational exception and must remain visible until remediated and re-tested.
 
 ## Schema changes
 
