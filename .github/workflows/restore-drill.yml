@@ -47,16 +47,16 @@ jobs:
         run: python -m pip install --require-hashes -r requirements.txt -r requirements-dev.txt
       - name: Run real Postgres backup and restore drill
         run: |
-          echo "SECGUARD_DRILL_OUTPUT_DIR=$RUNNER_TEMP/secguard-restore-drill" >> "$GITHUB_ENV"
+          export SECGUARD_DRILL_OUTPUT_DIR="$RUNNER_TEMP/secguard-restore-drill"
           python -m pytest tests/operations/test_restore_drill.py -q
       - name: Record restore-drill outcome
         if: always()
         run: |
-          if [ -f "$RUNNER_TEMP/secguard-restore-drill/result.json" ]; then
-            cat "$RUNNER_TEMP/secguard-restore-drill/result.json" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Restore drill did not produce a result manifest." >> "$GITHUB_STEP_SUMMARY"
+          if [ ! -s "$RUNNER_TEMP/secguard-restore-drill/result.json" ]; then
+            echo "Restore drill did not produce its required result manifest." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
+          cat "$RUNNER_TEMP/secguard-restore-drill/result.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Retain non-sensitive drill evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -67,5 +67,5 @@ jobs:
             ${{ runner.temp }}/secguard-restore-drill/backup.sha256
             ${{ runner.temp }}/secguard-restore-drill/data.sha256
             ${{ runner.temp }}/secguard-restore-drill/restore-list.txt
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 90
