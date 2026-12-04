@@ -109,7 +109,12 @@ jobs:
           plain = []
           for name in required:
               value = str(settings.get(name, ""))
-              status = "Key Vault reference" if value.startswith("@Microsoft.KeyVault(") else "plain or missing"
+              if not value:
+                  status = "missing"
+              elif value.startswith("@Microsoft.KeyVault("):
+                  status = "Key Vault reference"
+              else:
+                  status = "plain value"
               print(f"{name}: {status}")
               if status != "Key Vault reference":
                   plain.append(name)
