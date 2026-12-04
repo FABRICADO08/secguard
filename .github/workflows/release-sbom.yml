@@ -32,24 +32,35 @@ jobs:
           INPUT_TAG: ${{ inputs.tag_name }}
         run: |
           if [ -n "$RELEASE_EVENT_TAG" ]; then
+            source_tag="$RELEASE_EVENT_TAG"
             tag="$RELEASE_EVENT_TAG"
           elif [ -n "$INPUT_TAG" ]; then
+            source_tag="$INPUT_TAG"
             tag="$INPUT_TAG"
           else
-            tag="$(gh release view --json tagName --jq .tagName)"
+            source_tag="$(gh release view --json tagName --jq .tagName)"
+            tag="$source_tag"
+            immutable="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$source_tag" --jq '.immutable // false')"
+            if [ "$immutable" = "true" ]; then
+              tag="SecGuardv1.1.1"
+              echo "create_release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "create_release=false" >> "$GITHUB_OUTPUT"
+            fi
           fi
-          if [ -z "$tag" ]; then
+          if [ -z "$source_tag" ] || [ -z "$tag" ]; then
             echo "No published GitHub release tag was found." >&2
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "source_tag=$source_tag" >> "$GITHUB_OUTPUT"
       - name: Check out the exact release source
         env:
-          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          SOURCE_TAG: ${{ steps.release.outputs.source_tag }}
         run: |
-          git fetch --no-tags origin "refs/tags/$RELEASE_TAG:refs/tags/$RELEASE_TAG"
-          git checkout --detach "refs/tags/$RELEASE_TAG"
-          test "$(git describe --tags --exact-match HEAD)" = "$RELEASE_TAG"
+          git fetch --no-tags origin "refs/tags/$SOURCE_TAG:refs/tags/$SOURCE_TAG"
+          git checkout --detach "refs/tags/$SOURCE_TAG"
+          test "$(git describe --tags --exact-match HEAD)" = "$SOURCE_TAG"
       - name: Require reproducible lockfiles in the selected release
         id: lockfiles
         env:
@@ -114,12 +125,26 @@ jobs:
           print(f"Validated {len(components)} runtime components for {os.environ['RELEASE_TAG']}")
           PY
         if: steps.lockfiles.outputs.supported == 'true'
+      - name: Publish a new supported release when the latest release is immutable
+        if: steps.lockfiles.outputs.supported == 'true' && steps.release.outputs.create_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Release $RELEASE_TAG already exists; refusing to mutate or replace it." >&2
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --target "$SOURCE_COMMIT" --title "SecGuard v1.1.1" \
+            --notes "Supported production release with a provenance-bound CycloneDX 1.6 SBOM." \
+            "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json"
       - name: Upload SBOM to the GitHub release
+        if: steps.lockfiles.outputs.supported == 'true' && steps.release.outputs.create_release != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.release.outputs.tag }}
         run: gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json" --clobber
-        if: steps.lockfiles.outputs.supported == 'true'
       - name: Retain SBOM as a workflow artifact
         if: steps.lockfiles.outputs.supported == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
