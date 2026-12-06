@@ -2,6 +2,9 @@
 
 from contextlib import contextmanager
 
+from flask import Flask
+from types import SimpleNamespace
+
 import pytest
 from flask import Flask
 
@@ -175,3 +178,77 @@ def test_production_backend_recovers_after_transient_database_outage(database, m
     monkeypatch.setattr(db, "_connection", database.connection)
     assert rate_limit._check("scan:198.51.100.9") is None
     assert isinstance(rate_limit._check("scan:198.51.100.9"), float)
+
+
+
+def test_rate_limit_keys_are_scoped_to_authenticated_user_and_repository(monkeypatch):
+    from backend.security import github_auth, rate_limit
+
+    monkeypatch.setattr(
+        github_auth,
+        "current_user",
+        lambda: SimpleNamespace(login="Anele"),
+    )
+    keys = []
+    monkeypatch.setattr(rate_limit, "_check", lambda key: keys.append(key) or None)
+
+    app = Flask(__name__)
+
+    @rate_limit.rate_limited
+    def scan_repository(owner, name):
+        return {"success": True}
+
+    with app.test_request_context("/", environ_base={"REMOTE_ADDR": "192.0.2.10"}):
+        assert scan_repository(owner="Octo", name="Demo") == {"success": True}
+
+    assert keys == [
+        "scan_repository:user:anele",
+        "scan_repository:user:anele:repo:octo/demo",
+    ]
+
+
+def test_rate_limit_falls_back_to_client_ip_without_authenticated_user(monkeypatch):
+    from backend.security import github_auth, rate_limit
+
+    monkeypatch.setattr(github_auth, "current_user", lambda: None)
+    keys = []
+    monkeypatch.setattr(rate_limit, "_check", lambda key: keys.append(key) or None)
+
+    app = Flask(__name__)
+
+    @rate_limit.rate_limited
+    def webhook():
+        return {"success": True}
+
+    with app.test_request_context("/", environ_base={"REMOTE_ADDR": "192.0.2.25"}):
+        assert webhook() == {"success": True}
+
+    assert keys == ["webhook:ip:192.0.2.25"]
+
+
+def test_rate_limit_returns_429_when_repository_budget_is_exhausted(monkeypatch):
+    from backend.security import github_auth, rate_limit
+
+    monkeypatch.setattr(
+        github_auth,
+        "current_user",
+        lambda: SimpleNamespace(login="Anele"),
+    )
+    monkeypatch.setattr(
+        rate_limit,
+        "_check",
+        lambda key: 12 if ":repo:" in key else None,
+    )
+
+    app = Flask(__name__)
+
+    @rate_limit.rate_limited
+    def scan_repository(owner, name):
+        return {"success": True}
+
+    with app.test_request_context("/", environ_base={"REMOTE_ADDR": "192.0.2.10"}):
+        response, status = scan_repository(owner="Octo", name="Demo")
+
+    assert status == 429
+    assert response.get_json()["error"] == "Too many requests. Please retry shortly."
+    assert response.headers["Retry-After"] == "12"
