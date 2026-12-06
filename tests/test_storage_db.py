@@ -145,7 +145,6 @@ HANDLERS = {
     "INSERT INTO finding_triage": _upsert_triage,
     "SELECT finding, data FROM finding_triage": _select_triage,
     "SELECT data FROM finding_triage": _select_triage_row,
-    "SELECT pg_advisory_xact_lock": lambda tables, params: [],
     "INSERT INTO sessions": _upsert_session,
     "SELECT data, expires FROM sessions WHERE kind": _select_session,
     "DELETE FROM sessions WHERE expires": _delete_expired_sessions,
