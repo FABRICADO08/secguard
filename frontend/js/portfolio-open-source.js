@@ -10,6 +10,7 @@
 const view = renderShell({
     scope: "portfolio",
     active: "opensource",
+    period: false,
     breadcrumbs: [
         { text: "Portfolio", href: "/dashboard.html" },
         { text: "Open Source Health" },

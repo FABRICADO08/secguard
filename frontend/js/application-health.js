@@ -11,6 +11,20 @@ const applicationId = currentApplicationId();
 let view = null;
 
 
+/*
+ * The health score and the maintainability rating are two measures. The card
+ * shows the rating's stars (the same figure as the section below and the
+ * applications table) so one application never shows two star values.
+ */
+function maintainabilityAspect(aspect, maintainability) {
+    const rating = maintainability && maintainability.rating;
+
+    return rating === null || rating === undefined
+        ? aspect
+        : { ...(aspect || {}), stars: rating };
+}
+
+
 function aspectCard(title, aspect, caption) {
     const value = aspect || {};
 
@@ -345,7 +359,7 @@ function render(application, access) {
             ${aspectCard("Security", health.security, `${security.total_findings || 0} findings`)}
             ${aspectCard("Open source", health.open_source,
                 `${statistics.dependencies || 0} dependencies`)}
-            ${aspectCard("Maintainability", health.maintainability,
+            ${aspectCard("Maintainability", maintainabilityAspect(health.maintainability, report.maintainability),
                 `${(quality.findings || []).length} issues`)}
         </div>
 

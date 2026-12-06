@@ -76,13 +76,15 @@ const tokenStatus = document.getElementById("tokenStatus");
 tokenInput.value = apiToken();
 
 document.getElementById("saveToken").addEventListener("click", () => {
-    localStorage.setItem(API_TOKEN_KEY, tokenInput.value.trim());
+    const kept = storeValue(API_TOKEN_KEY, tokenInput.value.trim());
 
-    tokenStatus.textContent = "Token saved in this browser.";
+    tokenStatus.textContent = kept
+        ? "Token saved in this browser."
+        : "This browser blocks storage, so the token could not be saved.";
 });
 
 document.getElementById("clearToken").addEventListener("click", () => {
-    localStorage.removeItem(API_TOKEN_KEY);
+    removeStoredValue(API_TOKEN_KEY);
 
     tokenInput.value = "";
 

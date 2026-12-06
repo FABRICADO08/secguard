@@ -14,6 +14,7 @@ const view = renderShell({
     scope: "system",
     active: "security",
     applicationId,
+    period: false,
     breadcrumbs: [
         { text: "Portfolio", href: "/dashboard.html" },
         { text: "System", href: `/application.html?application=${
@@ -29,9 +30,10 @@ const GROUPING_KEY = "secguardGrouping";
 function currentGrouping() {
     const stored =
         queryParameter("grouping") ||
-        localStorage.getItem(GROUPING_KEY);
+        storedValue(GROUPING_KEY);
 
-    return GROUPINGS[stored] ? stored : "owasp";
+    // hasOwn: `?grouping=constructor` must not match an inherited property.
+    return Object.hasOwn(GROUPINGS, stored) ? stored : "owasp";
 }
 
 
@@ -267,7 +269,7 @@ function render(application, findings, system) {
     document
         .getElementById("grouping")
         .addEventListener("change", event => {
-            localStorage.setItem(GROUPING_KEY, event.target.value);
+            storeValue(GROUPING_KEY, event.target.value);
 
             const parameters = new URLSearchParams(
                 window.location.search
