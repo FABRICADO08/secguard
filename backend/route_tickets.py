@@ -12,6 +12,7 @@ from backend.config import settings
 from backend.portfolio import triage
 from backend.portfolio.summary import finding_key
 from backend.route_applications import _can_triage, _find
+from backend.request_validation import json_object_body
 from backend.route_objectives import _signed_out, can_edit
 from backend.security.rate_limit import rate_limited
 from backend.storage import triage as triage_store
@@ -121,7 +122,9 @@ def _register_webhook_route(app):
             return jsonify({"success": False, "error": "Invalid signature."}), 401
         if request.headers.get("X-GitHub-Event") != "issues":
             return jsonify({"success": True, "applied": False})
-        payload = request.get_json(silent=True) or {}
+        payload, error = json_object_body("GitHub webhook payload must be a JSON object.")
+        if error:
+            return error
         return jsonify({"success": True, "applied": sync.apply_github_event(payload)})
 
 
