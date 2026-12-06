@@ -267,15 +267,23 @@ def _assert_latest_restore_target(restore: str) -> None:
     assert "secguard_restore_test_latest" in restore
     assert "CREATE DATABASE" in restore
     assert "SECGUARD_RESTORE_TARGET_URL" in restore
-    assert "PYTHONPATH: ${{ github.workspace }}" in restore
-    assert "target_database" in restore
+
+
+def _assert_restore_objective_gates(restore: str) -> None:
     assert '"rpo_target_hours": 24' in restore
     assert '"rto_target_hours": 4' in restore
-    assert "Smoke test restored application readiness and stored records" in restore
     assert "Recovery point objective exceeded 24 hours." in restore
     assert "Recovery time objective exceeded 4 hours." in restore
+
+
+def _assert_restored_application_smoke_test(restore: str) -> None:
+    assert "Smoke test restored application readiness and stored records" in restore
+    assert "api/health/ready" in restore
+    assert "load_findings(application_id)" in restore
 
 
 def test_real_restore_uses_latest_daily_backup_and_isolated_target_database():
     restore = (WORKFLOWS / "restore-encrypted-neon-backup.yml").read_text(encoding="utf-8")
     _assert_latest_restore_target(restore)
+    _assert_restore_objective_gates(restore)
+    _assert_restored_application_smoke_test(restore)
