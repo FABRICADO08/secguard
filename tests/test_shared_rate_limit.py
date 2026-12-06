@@ -250,7 +250,7 @@ def test_rate_limit_returns_429_when_repository_budget_is_exhausted(monkeypatch)
         response, status = scan_repository(owner="Octo", name="Demo")
 
     assert status == 429
-    assert response.get_json()["error"] == "Too many requests. Please retry shortly."
+    assert response.get_json()["error"].startswith("Too many requests. Retry in ")
     assert response.headers["Retry-After"] == "12"
 
 
