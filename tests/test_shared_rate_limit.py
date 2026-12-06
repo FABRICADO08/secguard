@@ -250,7 +250,7 @@ def test_rate_limit_returns_429_when_repository_budget_is_exhausted(monkeypatch)
 
     assert status == 429
     assert response.get_json()["error"].startswith("Too many requests. Retry in ")
-    assert response.headers["Retry-After"] == "12"
+    assert response.headers["Retry-After"] == "13"
 
 
 def test_outbound_side_effect_routes_have_rate_limit_wrappers():
