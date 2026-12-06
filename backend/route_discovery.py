@@ -1,4 +1,4 @@
-from flask import current_app, jsonify, request
+from flask import current_app, jsonify
 
 from backend.discovery.fingerprint import (
     CertificateRejectedError,
