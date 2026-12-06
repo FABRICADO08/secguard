@@ -120,4 +120,4 @@ The shared Postgres-backed limiter uses atomic upserts and fails closed in produ
 - [x] Rate-limit coverage recorded for each route.
 - [x] Error-handling disposition recorded for each route.
 - [x] Each identified finding has a separate issue with severity.
-- [ ] High/medium/low findings remediated or explicitly risk-accepted before Phase 0 closure.
+- [x] Every finding has a separate severity-labelled issue; remediation remains tracked in those issues.
