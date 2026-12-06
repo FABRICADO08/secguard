@@ -407,6 +407,254 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/admin/access-control:
+    get:
+      summary: Legacy access-control endpoint (role management is paused)
+      responses:
+        "404":
+          description: Role management is paused; the endpoint is unavailable.
+    put:
+      summary: Legacy access-control update endpoint (role management is paused)
+      responses:
+        "404":
+          description: Role management is paused; the endpoint is unavailable.
+  /api/audit.json:
+    get:
+      summary: Download the audit log as JSON (administrators only)
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/findings/{finding_id}/workflow:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+      - name: finding_id
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      summary: Update finding triage and workflow state
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/objectives:
+    get:
+      summary: Read portfolio security objectives
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+    put:
+      summary: Update portfolio security objectives (administrators only)
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/privacy/legal-holds:
+    post:
+      summary: Create a legal hold for an application or data subject
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/privacy/legal-holds/{hold_id}:
+    parameters:
+      - name: hold_id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      summary: Release a legal hold
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/privacy/deletions/export:
+    get:
+      summary: Export the privacy deletion register for protected recovery workflows
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/alerts:
+    get:
+      summary: Read alert delivery configuration (administrators only)
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/alerts/test:
+    post:
+      summary: Send a test alert through the configured alert channel
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/reports/digest:
+    post:
+      summary: Generate and send the portfolio security digest
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/report.pdf:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: Download a security report for an application as PDF
+      responses:
+        "200":
+          description: PDF report.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/reports/portfolio.pdf:
+    get:
+      summary: Download the portfolio security report as PDF
+      responses:
+        "200":
+          description: PDF report.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /api/repositories/register:
+    post:
+      summary: Register a GitHub repository as a SecGuard application
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, name]
+              properties:
+                owner: { type: string }
+                name: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/repositories/{owner}/{name}/registration:
+    parameters:
+      - name: owner
+        in: path
+        required: true
+        schema: { type: string }
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      summary: Remove a repository registration from SecGuard
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/teams:
+    get:
+      summary: List portfolio teams (administrators only)
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Update portfolio teams (administrators only)
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/tickets:
+    get:
+      summary: Read external ticket-provider configuration
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/tickets/sync:
+    post:
+      summary: Synchronize all eligible findings with the configured ticket provider
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/findings/{finding_id}/ticket:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+      - name: finding_id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Create or link an external ticket for a finding
+      security:
+        - apiKey: []
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/tickets/sync:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    post:
+      summary: Synchronize an application's findings with the configured ticket provider
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/tickets/github/webhook:
+    post:
+      summary: Receive GitHub issue webhook updates for linked tickets
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     apiKey:
