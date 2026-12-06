@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.security.url_redaction import redact_sensitive_urls
 from backend.storage import db
 from backend.storage.scans import (
     application_directory,
@@ -13,7 +14,9 @@ from backend.storage.scans import (
 def save_findings(
     application_id: str,
     findings: list[dict[str, Any]],
-) -> None:
+ ) -> None:
+
+    findings = redact_sensitive_urls(findings)
 
     if db.use_database():
         db.save_findings(application_id, findings)
@@ -44,7 +47,7 @@ def load_findings(
 ) -> list[dict[str, Any]]:
 
     if db.use_database():
-        return db.load_findings(application_id)
+        return redact_sensitive_urls(db.load_findings(application_id))
 
     path = (
         application_directory(
@@ -60,7 +63,11 @@ def load_findings(
         path
     )
 
-    return data.get(
-        "findings",
-        [],
-    )
+    findings = data.get("findings", [])
+    safe = redact_sensitive_urls(findings)
+    if safe != findings:
+        save_json(
+            path,
+            {"application_id": application_id, "findings": safe},
+        )
+    return safe
