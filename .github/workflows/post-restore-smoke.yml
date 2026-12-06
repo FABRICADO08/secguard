@@ -23,8 +23,6 @@ jobs:
     permissions:
       contents: read
     env:
-      SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
-      SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_PRIVACY_EXPORT_API_TOKEN }}
       SECGUARD_PRODUCTION_URL: ${{ vars.SECGUARD_PRODUCTION_URL }}
 
     steps:
@@ -34,15 +32,18 @@ jobs:
           persist-credentials: false
 
       - name: Validate and mask isolated restored database URL
+        id: validate
         shell: bash
+        env:
+          SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
         run: |
           set -Eeuo pipefail
           set +x
-          python3 - "$SECGUARD_RESTORE_POSTGRES_URL" "$GITHUB_ENV" <<'PY'
+          python3 - "$SECGUARD_RESTORE_POSTGRES_URL" "$GITHUB_OUTPUT" <<'PY'
           import sys
           from urllib.parse import urlsplit, urlunsplit
 
-          source, env_path = sys.argv[1:]
+          source, output_path = sys.argv[1:]
           parsed = urlsplit(source)
           database = parsed.path.lstrip("/")
           if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
@@ -51,12 +52,11 @@ jobs:
               raise SystemExit("Recovery URL does not identify an isolated test database.")
           target = urlunsplit((parsed.scheme, parsed.netloc, "/secguard_restore_test_latest", parsed.query, ""))
           print(f"::add-mask::{target}")
-          with open(env_path, "a", encoding="utf-8") as stream:
-              stream.write("SECGUARD_RESTORE_TARGET_URL=" + target + "\n")
+          with open(output_path, "a", encoding="utf-8") as stream:
+              stream.write("restore_url=" + target + "\n")
           print("Validated isolated post-restore database target.")
           PY
           test -n "$SECGUARD_PRODUCTION_URL"
-          test -n "$SECGUARD_API_TOKEN"
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -70,14 +70,16 @@ jobs:
 
       - name: Run controlled scan and report retrieval against restored database
         shell: bash
+        env:
+          POSTGRES_URL: ${{ steps.validate.outputs.restore_url }}
+          SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_PRIVACY_EXPORT_API_TOKEN }}
+          SECGUARD_PRODUCTION: "0"
+          PYTHONPATH: ${{ github.workspace }}
         run: |
           set -Eeuo pipefail
           set +x
+          test -n "$SECGUARD_API_TOKEN"
           mkdir -p "$RUNNER_TEMP/secguard-post-restore-smoke"
-          POSTGRES_URL="$SECGUARD_RESTORE_TARGET_URL" \
-          SECGUARD_API_TOKEN="$SECGUARD_API_TOKEN" \
-          SECGUARD_PRODUCTION=0 \
-          PYTHONPATH="$GITHUB_WORKSPACE" \
           .venv/bin/python - "$SECGUARD_PRODUCTION_URL" "$RUNNER_TEMP/secguard-post-restore-smoke/smoke.json" <<'PY'
           import json
           import os
