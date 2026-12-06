@@ -232,3 +232,31 @@ def test_azure_health_probes_are_excluded_from_app_service_auth():
     assert "excludedPaths" in deploy
     assert "Configured health probes and the Flask-token-protected privacy export endpoint" in deploy
 
+
+
+def _assert_restore_workflow_triggers(restore: str) -> None:
+    triggers = restore.split("permissions:", 1)[0]
+    push = triggers.split("  push:", 1)[1]
+    assert "workflow_dispatch:" in triggers
+    assert "branches:" in push
+    assert "'restore-drill/**'" in push
+    assert ".github/restore-drill/trigger.txt" in push
+    assert "main" not in push
+
+
+def _assert_push_restore_defaults(restore: str) -> None:
+    assert "BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261204T125530Z.dump.gpg' }}" in restore
+    assert "PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.json.gpg' || inputs.privacy_register_blob }}" in restore
+    assert restore.count("if: env.PRIVACY_REGISTER_BLOB != ''") == 4
+
+
+def _assert_restore_target_isolated(restore: str) -> None:
+    assert "secguard_restore_test" in restore
+    assert "Refusing restore: target database contains" in restore
+
+
+def test_real_encrypted_restore_supports_manual_and_restricted_push_triggers():
+    restore = (WORKFLOWS / "restore-encrypted-neon-backup.yml").read_text(encoding="utf-8")
+    _assert_restore_workflow_triggers(restore)
+    _assert_push_restore_defaults(restore)
+    _assert_restore_target_isolated(restore)

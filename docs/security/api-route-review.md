@@ -24,7 +24,7 @@ The route map was cross-checked against `openapi.yaml`. CI now enforces exact co
 - Model uploads and repository report ingestion have explicit request-size limits and schema/root validation.
 - Route modules do not build SQL statements from request strings. The Postgres storage layer uses bound parameters for user-derived IDs and values; no shell command is constructed from route input.
 - GitHub and ticket-provider calls use configured endpoints and structured request parameters. GitHub workflow and fix-PR helpers translate provider errors into controlled API responses.
-- Most route exceptions are logged server-side and return generic client errors. Discovery connection errors still interpolate the submitted URL; this is covered by finding #222.
+- Most route exceptions are logged server-side and return generic client errors. Discovery rejects user-info credentials and redacts sensitive query values from persisted/API-visible scan data and connection-error messages (fixed in PR #228).
 
 ### Rate limiting
 
@@ -56,7 +56,7 @@ The shared Postgres-backed limiter uses atomic upserts and fails closed in produ
 | `GET /api/keys` | Admin API authorization | Returns public key metadata only; secret verifiers are not returned | Not separately rate-limited | Reviewed |
 | `POST /api/keys` | Admin API authorization | Name length, scope allowlist and expiry range are validated; secret shown once and PBKDF2 verifier stored | Not separately rate-limited | Reviewed |
 | `DELETE /api/keys/{key_id}` | Admin API authorization | Key ID is used as a storage lookup, not SQL text; revoke is idempotent | Not separately rate-limited | Reviewed |
-| `POST /api/discover` | `SCAN` scope or trusted OIDC scan | HTTP(S) validation and guarded SSRF controls cover DNS, redirects and connection peer; credential-bearing URLs are not yet redacted/rejected | Shared Postgres limiter | Finding #222: reject/redact URL secrets |
+| `POST /api/discover` | `SCAN` scope or trusted OIDC scan | HTTP(S) validation and guarded SSRF controls cover DNS, redirects and connection peer; credential-bearing URLs are not yet redacted/rejected | Shared Postgres limiter | Fixed in PR #228: reject user-info credentials and redact secret query values |
 | `POST /api/mendix/analyze` | `SCAN` scope or trusted OIDC scan | Multipart/JSON parsing, 25 MiB cap, UTF-8/JSON/root-object checks and controlled analysis errors | Shared Postgres limiter | Reviewed |
 | `POST /api/outsystems/analyze` | `SCAN` scope or trusted OIDC scan | Same bounded upload and JSON validation path as Mendix | Shared Postgres limiter | Reviewed |
 | `POST /api/repository/scans` | `SCAN` scope or trusted OIDC scan | 25 MiB cap; report parser validates the SecGuard report structure; persistence uses storage interfaces | Shared Postgres limiter | Reviewed |
@@ -98,10 +98,10 @@ The shared Postgres-backed limiter uses atomic upserts and fails closed in produ
 
 | Issue | Severity | Finding |
 |---|---|---|
-| [#222](https://github.com/FABRICADO08/secguard/issues/222) | High | Credentials and sensitive query values in scanned URLs can be persisted and exposed through shared portfolio records |
-| [#223](https://github.com/FABRICADO08/secguard/issues/223) | Medium | GitHub workflow, ticket-provider and notification side-effect routes lack explicit shared rate limits (fixed in PR #230) |
-| [#224](https://github.com/FABRICADO08/secguard/issues/224) | Low | Some routes access `.get` on unvalidated JSON root values and return 500 for malformed shapes |
-| [#225](https://github.com/FABRICADO08/secguard/issues/225) | High | Generated repository workflow references mutable action tags/branches while receiving API-token and OIDC permissions |
+| [#222](https://github.com/FABRICADO08/secguard/issues/222) | High | Fixed in PR #228: credentials and sensitive query values in scanned URLs are rejected/redacted |
+| [#223](https://github.com/FABRICADO08/secguard/issues/223) | Medium | Fixed in PR #230: side-effect routes use shared per-user/resource rate limits |
+| [#224](https://github.com/FABRICADO08/secguard/issues/224) | Low | Fixed in PR #227: non-object and malformed JSON roots return HTTP 400 |
+| [#225](https://github.com/FABRICADO08/secguard/issues/225) | High | Fixed in PR #229: generated action references are pinned to immutable SHAs and existing defaults are migrated safely |
 
 ## Residual design decisions and verification
 
@@ -120,4 +120,4 @@ The shared Postgres-backed limiter uses atomic upserts and fails closed in produ
 - [x] Rate-limit coverage recorded for each route.
 - [x] Error-handling disposition recorded for each route.
 - [x] Each identified finding has a separate issue with severity.
-- [x] Every finding has a separate severity-labelled issue; remediation remains tracked in those issues.
+- [x] Every finding has a separate severity-labelled issue and its remediation is merged; all four issues are closed.
