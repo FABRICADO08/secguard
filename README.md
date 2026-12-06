@@ -405,7 +405,7 @@ GitHub permissions still apply independently: users can only register, manually 
 Existing role and application-assignment records are retained but ignored. They can be reactivated in a future release after the role model and administration workflow are revisited.
 
 
-Security operations: [API route security review](docs/security/api-route-review.md), [generated workflow action pinning](docs/security/workflow-action-pinning.md), [audit event coverage matrix](docs/security/audit-event-matrix.md), [secrets management](docs/security/secrets-management.md), [threat model](docs/security/threat-model.md).
+Security operations: [API route security review](docs/security/api-route-review.md), [generated workflow action pinning](docs/security/workflow-action-pinning.md), [rate-limit policy](docs/security/rate-limit-policy.md), [audit event coverage matrix](docs/security/audit-event-matrix.md), [secrets management](docs/security/secrets-management.md), [threat model](docs/security/threat-model.md).
 
 
 Privacy and recovery: [data inventory and baseline retention](docs/privacy/data-inventory-and-retention.md), [operations runbook](docs/operations.md).
