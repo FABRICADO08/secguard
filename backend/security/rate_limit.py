@@ -168,30 +168,34 @@ def _check(key: str) -> float | None:
         return limiter.check(key, limit, window)
 
 
-def _rate_limit_keys(view: Callable[..., Any], kwargs: dict[str, Any]) -> list[str]:
-    """Use a signed-in identity where available and add a repository/application scope."""
-    identity = ""
+def _authenticated_rate_limit_identity() -> str:
     try:
         from backend.security.github_auth import current_user
 
         user = current_user()
-        identity = str(getattr(user, "login", "") or "").strip().lower()
+        return str(getattr(user, "login", "") or "").strip().lower()
     except Exception:  # noqa: BLE001 - fall back to the caller address if session lookup fails
-        identity = ""
+        return ""
 
-    caller = f"user:{identity}" if identity else f"ip:{request.remote_addr or 'unknown'}"
-    base = f"{view.__name__}:{caller}"
-    keys = [base]
 
+def _rate_limit_resource(kwargs: dict[str, Any]) -> str:
     owner = str(kwargs.get("owner") or "").strip().lower()
     name = str(kwargs.get("name") or "").strip().lower()
     application_id = str(kwargs.get("application_id") or "").strip()
-    resource = f"repo:{owner}/{name}" if owner and name else (
-        f"application:{application_id}" if application_id else ""
-    )
-    if resource:
-        keys.append(f"{base}:{resource}")
-    return keys
+    if owner and name:
+        return f"repo:{owner}/{name}"
+    if application_id:
+        return f"application:{application_id}"
+    return ""
+
+
+def _rate_limit_keys(view: Callable[..., Any], kwargs: dict[str, Any]) -> list[str]:
+    """Use a signed-in identity where available and add a repository/application scope."""
+    identity = _authenticated_rate_limit_identity()
+    caller = f"user:{identity}" if identity else f"ip:{request.remote_addr or 'unknown'}"
+    base = f"{view.__name__}:{caller}"
+    resource = _rate_limit_resource(kwargs)
+    return [base, f"{base}:{resource}"] if resource else [base]
 
 
 def rate_limited(view: Callable[..., Any]) -> Callable[..., Any]:
