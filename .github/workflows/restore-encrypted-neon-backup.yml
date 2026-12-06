@@ -62,10 +62,12 @@ jobs:
       RESTORE_DATABASE_NAME: ${{ inputs.restore_database_name || 'secguard_restore_test_latest' }}
     steps:
       - name: Validate restore configuration and target isolation
+        id: start
         shell: bash
         run: |
           set -Eeuo pipefail
           set +x
+          echo "restore_started_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
           for name in AZURE_STORAGE_ACCOUNT AZURE_STORAGE_CONTAINER AZURE_STORAGE_READ_SAS SECGUARD_RESTORE_POSTGRES_URL SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE BACKUP_BLOB MANIFEST_BLOB RESTORE_DATABASE_NAME; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Required restore configuration is missing: $name"
@@ -300,6 +302,39 @@ jobs:
               connection.close()
           PY
 
+      - name: Smoke test restored application readiness and stored records
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          POSTGRES_URL="$SECGUARD_RESTORE_TARGET_URL" PYTHONPATH="$GITHUB_WORKSPACE" .venv/bin/python - <<'PY'
+          import json
+          from backend.app import app
+          from backend.storage.findings import load_findings
+          from backend.storage.scans import list_applications, load_application
+
+          response = app.test_client().get("/api/health/ready")
+          payload = response.get_json() or {}
+          if response.status_code != 200 or payload.get("status") != "ready":
+              raise SystemExit("Restored application readiness endpoint did not return ready.")
+          if (payload.get("checks") or {}).get("storage") != "ok":
+              raise SystemExit("Restored application readiness did not confirm healthy Postgres storage.")
+
+          summaries = list_applications()
+          finding_count = 0
+          for summary in summaries:
+              application_id = summary.get("id")
+              if not application_id or load_application(application_id) is None:
+                  raise SystemExit("A restored application record could not be loaded.")
+              finding_count += len(load_findings(application_id))
+
+          print(json.dumps({
+              "status": "ok",
+              "applications_read": len(summaries),
+              "findings_read": finding_count,
+          }, sort_keys=True))
+          PY
+
       - name: Create non-sensitive restore evidence
         if: success()
         shell: bash
@@ -307,14 +342,22 @@ jobs:
           BACKUP_TIMESTAMP: ${{ steps.verify.outputs.backup_timestamp }}
           SOURCE_COMMIT: ${{ steps.verify.outputs.source_commit }}
           ENCRYPTED_SHA: ${{ steps.verify.outputs.encrypted_sha }}
+          RESTORE_STARTED_AT: ${{ steps.start.outputs.restore_started_at_utc }}
         run: |
           set -Eeuo pipefail
           WORK="$RUNNER_TEMP/secguard-real-restore"
           python3 - "$WORK/restore-evidence.json" "$BACKUP_BLOB" "$BACKUP_TIMESTAMP" "$SOURCE_COMMIT" "$ENCRYPTED_SHA" <<'PY'
-          import datetime, json, pathlib, sys
+          import datetime, json, os, pathlib, sys
           output, blob, timestamp, commit, checksum = sys.argv[1:]
           work = pathlib.Path(output).parent
           db_counts = json.loads((work / "db-validation.json").read_text())
+          started = datetime.datetime.fromisoformat(os.environ["RESTORE_STARTED_AT"].replace("Z", "+00:00"))
+          backup_created = datetime.datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+          completed = datetime.datetime.now(datetime.timezone.utc)
+          rpo_seconds = (started - backup_created).total_seconds()
+          rto_seconds = (completed - started).total_seconds()
+          if rpo_seconds < 0:
+              raise SystemExit("Backup timestamp is later than the restore start time.")
           pathlib.Path(output).write_text(json.dumps({
               "status": (
                   "database_and_privacy_restore_completed"
@@ -327,7 +370,14 @@ jobs:
               "source_commit": commit,
               "verified_encrypted_sha256": checksum,
               "target_database": __import__("os").environ.get("RESTORE_DATABASE_NAME", "secguard_restore_test"),
-              "restore_completed_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "restore_started_at_utc": started.isoformat(),
+              "restore_completed_at_utc": completed.isoformat(),
+              "rpo_seconds": round(rpo_seconds, 2),
+              "rpo_target_hours": 24,
+              "rpo_target_met": rpo_seconds <= 86400,
+              "rto_seconds": round(rto_seconds, 2),
+              "rto_target_hours": 4,
+              "rto_target_met": rto_seconds <= 14400,
               "plaintext_dump_retained": False,
               "privacy_tombstone_replay": (
                   json.loads((work / "privacy-replay-evidence.json").read_text())
