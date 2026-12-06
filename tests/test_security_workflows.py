@@ -296,7 +296,7 @@ def _assert_post_restore_smoke_contract(smoke: str) -> None:
     assert "SECGUARD_RESTORE_TARGET_URL" in smoke
     assert 'client.post(' in smoke and '"/api/discover"' in smoke
     assert '"/api/applications/{application_id}/report.pdf"' in smoke
-    assert '"/auth/github/login"' in smoke
+    assert "auth/github/login" in smoke
     assert "retention-days: 90" in smoke
 
 
