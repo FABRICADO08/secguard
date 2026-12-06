@@ -1,4 +1,4 @@
-export default [
+module.exports = [
   {
     files: ["frontend/js/**/*.js"],
     languageOptions: {
