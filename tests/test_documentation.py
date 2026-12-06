@@ -54,12 +54,12 @@ def test_openapi_documents_every_registered_api_route_and_method():
     documented = {}
     current_path = None
     for line in document.splitlines():
-        path_match = re.match(r"^  (/[^:\\n]+):\\s*$", line)
+        path_match = re.match(r"^  (/[^:\n]+):\s*$", line)
         if path_match:
             current_path = path_match.group(1)
             documented.setdefault(current_path, set())
             continue
-        method_match = re.match(r"^    (get|post|put|patch|delete|options|head|trace):\\s*$", line)
+        method_match = re.match(r"^    (get|post|put|patch|delete|options|head|trace):\s*$", line)
         if method_match and current_path:
             documented[current_path].add(method_match.group(1).upper())
         elif line and not line.startswith((" ", "#")):
@@ -70,12 +70,12 @@ def test_openapi_documents_every_registered_api_route_and_method():
         path = rule.rule
         if not (path.startswith("/api/") or path.startswith("/auth/")):
             continue
-        openapi_path = re.sub(r"<(?:[^:<>]+:)?([^<>]+)>", r"{\\1}", path)
+        openapi_path = re.sub(r"<(?:[^:<>]+:)?([^<>]+)>", r"{\1}", path)
         methods = set(rule.methods) - {"HEAD", "OPTIONS"}
         for method in methods - documented.get(openapi_path, set()):
             missing.append(f"{method} {path}")
 
     assert not missing, (
-        "Flask API routes or methods missing from openapi.yaml:\\n"
-        + "\\n".join(sorted(missing))
+        "Flask API routes or methods missing from openapi.yaml:\n"
+        + "\n".join(sorted(missing))
     )
