@@ -25,9 +25,10 @@ module.exports = [
       },
     },
     rules: {
-      "no-undef": "error", "no-unreachable": "error", "no-dupe-keys": "error",
+      // Classic browser scripts share declarations across separate files; no-undef cannot resolve those cross-file globals.
+      "no-undef": "off", "no-unreachable": "error", "no-dupe-keys": "error",
       "no-constant-condition": ["error", { checkLoops: false }], "no-eval": "error", "no-implied-eval": "error",
-      "no-new-func": "error", "no-debugger": "error",
+      "no-new-func": "error", "no-debugger": "error", "no-redeclare": "error",
     },
   },
 ];
