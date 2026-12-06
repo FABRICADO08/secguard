@@ -154,7 +154,7 @@ jobs:
             --dump-header "$WORK/oauth.headers" --output /dev/null \
             "$BASE_URL/auth/github/login"
           STATUS="$(awk 'NR == 1 { print $2 }' "$WORK/oauth.headers")"
-          LOCATION="$(grep -i '^Location:' "$WORK/oauth.headers" | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d '\\r')"
+          LOCATION="$(grep -i '^Location:' "$WORK/oauth.headers" | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d '\r')"
           [[ "$STATUS" == "302" || "$STATUS" == "303" ]] || { echo "::error::GitHub OAuth login did not return a redirect."; exit 1; }
           [[ "$LOCATION" == *"github.com/login/oauth/authorize"* ]] || { echo "::error::GitHub OAuth login did not redirect to GitHub authorization."; exit 1; }
           python3 - "$WORK/production-health.json" "$WORK/smoke.json" <<'PY'
