@@ -293,7 +293,7 @@ def _assert_post_restore_smoke_contract(smoke: str) -> None:
     assert "workflow_dispatch:" in smoke
     assert "'restore-smoke/**'" in smoke
     assert ".github/restore-smoke/trigger.txt" in smoke
-    assert "SECGUARD_RESTORE_TARGET_URL" in smoke
+    assert "restore_url=" in smoke and "steps.validate.outputs.restore_url" in smoke
     assert 'client.post(' in smoke and '"/api/discover"' in smoke
     assert '"/api/applications/{application_id}/report.pdf"' in smoke
     assert "auth/github/login" in smoke
