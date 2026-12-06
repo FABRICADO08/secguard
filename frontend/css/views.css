@@ -1463,3 +1463,17 @@ table.data tbody tr:last-child td { border-bottom: 0; }
  .card { padding:16px; }
 }
 @media (max-width: 420px) { .applications-metrics { grid-template-columns:1fr 1fr; } }
+
+/* ---------------------------------------------------- portfolio overview */
+.trend { width: 100%; height: auto; display: block; }
+.trend__grid { stroke: var(--surface-sunken); stroke-width: 1; }
+.trend__label { fill: var(--ink-muted); font-size: 11px; }
+.trend__line { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.trend__end { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.trend__axis { display: flex; justify-content: space-between; color: var(--ink-muted); font-size: 12px; padding-left: 36px; }
+.attention__item { display: grid; gap: 2px; padding: 10px 0; border-top: 1px solid var(--surface-sunken); color: var(--ink); }
+.attention__item:hover { text-decoration: none; background: var(--surface-muted); }
+.filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.filter-chips .chip.is-selected { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-dark); font-weight: 600; }
+.grid-two--wide { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+@media (max-width: 900px) { .grid-two--wide { grid-template-columns: minmax(0, 1fr); } }
