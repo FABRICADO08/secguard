@@ -68,6 +68,21 @@ sha256sum "secguard-$(date +%F).dump" > "secguard-$(date +%F).sha256"
 
 Encrypt the dump and file archive using the approved backup-vault encryption policy before transferring them out of the restricted scratch directory. Treat both as highly sensitive: they contain sessions, GitHub repository details, audit data and uploaded artefacts.
 
+## Triggering the real encrypted Neon restore drill
+
+The workflow `.github/workflows/restore-encrypted-neon-backup.yml` supports both **Run workflow** (`workflow_dispatch`) and a restricted push trigger. The push trigger is deliberately limited to branches matching `restore-drill/**` and commits that change `.github/restore-drill/trigger.txt`. It does **not** run on pushes to `main`, application feature branches or normal deployments.
+
+Use the push trigger when the GitHub Run workflow control is unavailable:
+
+1. Create a new branch from the latest `main` named `restore-drill/<unique-run-id>`.
+2. Add or update `.github/restore-drill/trigger.txt` with a short non-secret reason and date.
+3. Commit and push that branch. The restricted push trigger starts the restore workflow.
+4. The push path uses the repository's default encrypted backup and the latest configured privacy deletion-register backup. The manual path continues to accept explicit backup/manifest inputs.
+5. The restore still refuses any target other than the isolated `secguard_restore_test` database and refuses to restore over a non-empty target. It never restores to production.
+6. Review the workflow result and its sanitized evidence artifact. A PostgreSQL test-container drill is not a substitute for this real Azure Blob-to-Neon restore.
+
+The recovery target must be a fresh, empty isolated Neon database. The restore workflow will fail safely if the target database has expired, is unreachable, or already contains application objects. After a successful drill, do not rerun against the populated target; provision a fresh isolated target and update `SECGUARD_RESTORE_POSTGRES_URL` before the next drill. Never put a connection string, token, SAS URL or other secret in the trigger file.
+
 ## Restore and restore-drill procedure
 
 1. Declare the incident, record the recovery point, stop traffic or scale the application to zero, and open an incident record.
