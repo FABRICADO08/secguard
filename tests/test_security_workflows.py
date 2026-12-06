@@ -269,8 +269,8 @@ def _assert_latest_restore_target(restore: str) -> None:
     assert "SECGUARD_RESTORE_TARGET_URL" in restore
     assert "PYTHONPATH: ${{ github.workspace }}" in restore
     assert "target_database" in restore
-    assert "rpo_target_hours": 24 in restore
-    assert "rto_target_hours": 4 in restore
+    assert '"rpo_target_hours": 24' in restore
+    assert '"rto_target_hours": 4' in restore
     assert "Smoke test restored application readiness and stored records" in restore
     assert "Recovery point objective exceeded 24 hours." in restore
     assert "Recovery time objective exceeded 4 hours." in restore
