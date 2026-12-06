@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: ""
+  push:
+    branches:
+      - 'restore-drill/**'
+    paths:
+      - '.github/restore-drill/trigger.txt'
 
 permissions:
   contents: read
@@ -33,6 +38,7 @@ concurrency:
 
 jobs:
   restore:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/restore-drill/'))
     name: Verify and restore encrypted backup into isolated Neon database
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -44,10 +50,10 @@ jobs:
       AZURE_STORAGE_READ_SAS: ${{ secrets.AZURE_BACKUP_STORAGE_READ_SAS }}
       SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
       SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
-      BACKUP_BLOB: ${{ inputs.backup_blob }}
-      MANIFEST_BLOB: ${{ inputs.manifest_blob }}
-      PRIVACY_REGISTER_BLOB: ${{ inputs.privacy_register_blob }}
-      PRIVACY_MANIFEST_BLOB: ${{ inputs.privacy_manifest_blob }}
+      BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261204T125530Z.dump.gpg' }}
+      MANIFEST_BLOB: ${{ inputs.manifest_blob || 'postgres/secguard-neon-20261204T125530Z.manifest.json' }}
+      PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.json.gpg' || inputs.privacy_register_blob }}
+      PRIVACY_MANIFEST_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.manifest.json' || inputs.privacy_manifest_blob }}
     steps:
       - name: Validate restore configuration and target isolation
         shell: bash
@@ -166,7 +172,7 @@ jobs:
           echo "PostgreSQL archive restored to the isolated recovery database; schema and row counts queried."
 
       - name: Check out matching application source for privacy replay
-        if: inputs.privacy_register_blob != ''
+        if: env.PRIVACY_REGISTER_BLOB != ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.verify.outputs.source_commit }}
