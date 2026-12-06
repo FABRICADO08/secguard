@@ -16,8 +16,9 @@ Run the same deterministic checks used by CI:
 
 ~~~bash
 python -m pytest -q --cov=backend --cov-branch --cov-report=term-missing:skip-covered
+python -m ruff check backend tests
+npx --yes eslint@9.39.1 frontend/js/*.js
 python -m backend.repository scan . --offline --output /tmp/secguard-self-scan.json
-ruff check backend tests
 ~~~
 
 The offline self-scan must report no security or quality findings. It deliberately avoids live registry, advisory and GitHub calls. Coverage is reported in CI; do not add a global percentage gate until the baseline and high-risk branch gaps have been reviewed.
