@@ -99,60 +99,45 @@ def _status(content: str) -> dict:
     }
 
 
-def ensure_workflow(github_auth, user, repository) -> dict:
-    """Create the workflow when absent; never overwrite a repository's existing file."""
-    path = f"/repos/{repository['name']}/contents/{WORKFLOW_PATH}"
-    response = github_auth._api("GET", path, user.token)
+def _decode_workflow_content(payload: dict) -> str:
+    try:
+        return base64.b64decode(payload.get("content") or "").decode("utf-8", "replace")
+    except (ValueError, TypeError):
+        return ""
 
-    if response.status_code == 200:
-        payload = response.json() or {}
-        try:
-            content = base64.b64decode(payload.get("content") or "").decode("utf-8", "replace")
-        except (ValueError, TypeError):
-            content = ""
-        pinned = _pin_default_action_references(content)
-        workflow_updated = False
-        if pinned != content:
-            file_sha = payload.get("sha")
-            if not file_sha:
-                raise WorkflowInstallError(
-                    500,
-                    "GitHub did not return the workflow file revision; action references were not changed.",
-                )
-            updated = github_auth._api(
-                "PUT",
-                path,
-                user.token,
-                json={
-                    "message": "chore(secguard): pin generated workflow actions",
-                    "content": base64.b64encode(pinned.encode("utf-8")).decode("ascii"),
-                    "sha": file_sha,
-                    "branch": repository.get("default_branch") or "main",
-                },
-            )
-            if updated.status_code not in (200, 201):
-                raise WorkflowInstallError(
-                    updated.status_code,
-                    f"Could not safely pin the SecGuard workflow actions (HTTP {updated.status_code}).",
-                )
-            content = pinned
-            workflow_updated = True
-        return {
-            **_status(content),
-            "workflow_created": False,
-            "workflow_updated": workflow_updated,
-            "workflow_path": WORKFLOW_PATH,
-        }
 
-    if response.status_code != 404:
-        message = (
-            "GitHub denied access to workflow files. Reconnect SecGuard and approve "
-            "the GitHub 'workflow' permission, then try again."
-            if response.status_code == 403
-            else f"GitHub could not check the workflow file (HTTP {response.status_code})."
+def _pin_existing_workflow(github_auth, user, repository, path, payload, content):
+    pinned = _pin_default_action_references(content)
+    if pinned == content:
+        return content, False
+
+    file_sha = payload.get("sha")
+    if not file_sha:
+        raise WorkflowInstallError(
+            500,
+            "GitHub did not return the workflow file revision; action references were not changed.",
         )
-        raise WorkflowInstallError(response.status_code, message)
 
+    updated = github_auth._api(
+        "PUT",
+        path,
+        user.token,
+        json={
+            "message": "chore(secguard): pin generated workflow actions",
+            "content": base64.b64encode(pinned.encode("utf-8")).decode("ascii"),
+            "sha": file_sha,
+            "branch": repository.get("default_branch") or "main",
+        },
+    )
+    if updated.status_code not in (200, 201):
+        raise WorkflowInstallError(
+            updated.status_code,
+            f"Could not safely pin the SecGuard workflow actions (HTTP {updated.status_code}).",
+        )
+    return pinned, True
+
+
+def _create_workflow(github_auth, user, repository, path):
     encoded = base64.b64encode(WORKFLOW_TEMPLATE.encode("utf-8")).decode("ascii")
     created = github_auth._api(
         "PUT",
@@ -178,3 +163,37 @@ def ensure_workflow(github_auth, user, repository) -> dict:
         "workflow_created": True,
         "workflow_path": WORKFLOW_PATH,
     }
+
+
+def ensure_workflow(github_auth, user, repository) -> dict:
+    """Create the default workflow or pin its generated refs without replacing customizations."""
+    path = f"/repos/{repository['name']}/contents/{WORKFLOW_PATH}"
+    response = github_auth._api("GET", path, user.token)
+
+    if response.status_code == 200:
+        payload = response.json() or {}
+        content, updated = _pin_existing_workflow(
+            github_auth,
+            user,
+            repository,
+            path,
+            payload,
+            _decode_workflow_content(payload),
+        )
+        return {
+            **_status(content),
+            "workflow_created": False,
+            "workflow_updated": updated,
+            "workflow_path": WORKFLOW_PATH,
+        }
+
+    if response.status_code != 404:
+        message = (
+            "GitHub denied access to workflow files. Reconnect SecGuard and approve "
+            "the GitHub 'workflow' permission, then try again."
+            if response.status_code == 403
+            else f"GitHub could not check the workflow file (HTTP {response.status_code})."
+        )
+        raise WorkflowInstallError(response.status_code, message)
+
+    return _create_workflow(github_auth, user, repository, path)
