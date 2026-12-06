@@ -28,7 +28,7 @@ The route map was cross-checked against `openapi.yaml`. CI now enforces exact co
 
 ### Rate limiting
 
-The shared Postgres-backed limiter uses atomic upserts and fails closed in production if the shared store is unavailable. It is applied to discovery, model analysis, repository report ingestion, fix-PR creation and the signed GitHub ticket webhook. The authenticated GitHub/workflow, ticket-sync and notification side-effect routes listed in finding #223 do not yet have explicit limits.
+The shared Postgres-backed limiter uses atomic upserts and fails closed in production if the shared store is unavailable. It applies per-user limits, plus repository/application resource limits where applicable, to discovery, model analysis, repository report ingestion, fix-PR creation, repository registration/refresh/dispatch, ticket sync/open, outbound notifications and the signed GitHub ticket webhook. Defaults are 10 requests per 60 seconds per route/user and an additional 10 per 60 seconds per repository/application. See [rate-limit policy](rate-limit-policy.md).
 
 ## Route-by-route checklist
 
@@ -68,24 +68,24 @@ The shared Postgres-backed limiter uses atomic upserts and fails closed in produ
 | `DELETE /api/privacy/legal-holds/{hold_id}` | Admin API token / admin-scoped key | Hold ID is a single route segment and storage operation is scoped to an active hold | Not separately rate-limited | Reviewed |
 | `GET /api/privacy/deletions/export` | Flask admin API token guard; only Azure Easy Auth is excluded | Exports the structured deletion register; no arbitrary path or query input | Not separately rate-limited | Reviewed; regression-tested after Easy Auth exclusion |
 | `GET /api/alerts` | Signed-in user or admin API authorization | Returns channel configured flags and threshold, not webhook credentials | Not required | Reviewed |
-| `POST /api/alerts/test` | `can_edit`: signed-in GitHub user or admin API authorization | No caller-supplied message; sends a fixed test notification | Missing explicit side-effect limit | Finding #223 |
-| `POST /api/reports/digest` | `can_edit`: signed-in GitHub user or admin API authorization | Digest generated from stored portfolio records; no caller-supplied message | Missing explicit side-effect limit | Finding #223 |
+| `POST /api/alerts/test` | `can_edit`: signed-in GitHub user or admin API authorization | No caller-supplied message; sends a fixed test notification | Shared per-user Postgres limit | Fixed in PR #230 |
+| `POST /api/reports/digest` | `can_edit`: signed-in GitHub user or admin API authorization | Digest generated from stored portfolio records; no caller-supplied message | Shared per-user Postgres limit | Fixed in PR #230 |
 | `GET /api/applications/{application_id}/report.pdf` | Shared application visibility guard | Application ID is scoped; PDF filename is sanitised before response header construction | Not required | Reviewed |
 | `GET /api/reports/portfolio.pdf` | Requires GitHub session when OAuth is enabled | Team/business-unit filters are matched against stored team records; no arbitrary filesystem path | Not required | Reviewed |
 | `GET /api/applications/{application_id}/sbom` | Shared application visibility guard | Format restricted to CycloneDX/SPDX; filename component is derived from repository name and slash-normalised | Not required | Reviewed |
 | `GET /api/applications/{application_id}/quality` | Shared application visibility guard | Returns stored quality/health summary only | Not required | Reviewed |
 | `GET /api/repositories` | GitHub session when OAuth is enabled | Repository list comes from GitHub user permissions and registered scan records | Not required | Reviewed |
-| `POST /api/repositories/register` | GitHub session; repository must be visible and have push/admin permission; default branch must be main | URL must match canonical HTTPS GitHub owner/repository form; existing workflow is not overwritten | Missing explicit limit on GitHub API/workflow side effects | Finding #223; workflow SHA pinning tracked in #225 |
+| `POST /api/repositories/register` | GitHub session; repository must be visible and have push/admin permission; default branch must be main | URL must match canonical HTTPS GitHub owner/repository form; existing workflow is not overwritten | Shared per-user Postgres limit | Fixed in PR #230; workflow SHA pinning in #229 |
 | `DELETE /api/repositories/{owner}/{name}/registration` | GitHub session; can remove only the current user's own registration | Owner/name are route segments; registration key is exact owner/name | Not separately rate-limited | Reviewed |
-| `POST /api/repositories/refresh` | GitHub session | Refreshes repository permissions from GitHub; provider errors are normalised | Missing explicit GitHub API limit | Finding #223 |
-| `POST /api/repositories/{owner}/{name}/scan` | GitHub session and cached repository push/admin permission; GitHub rechecks on dispatch | Owner/name are looked up in the signed-in user's repository map; provider errors are normalised | Missing explicit workflow-dispatch limit | Finding #223 |
+| `POST /api/repositories/refresh` | GitHub session | Refreshes repository permissions from GitHub; provider errors are normalised | Shared per-user Postgres limit | Fixed in PR #230 |
+| `POST /api/repositories/{owner}/{name}/scan` | GitHub session and cached repository push/admin permission; GitHub rechecks on dispatch | Owner/name are looked up in the signed-in user's repository map; provider errors are normalised | Shared per-user and per-repository Postgres limits | Fixed in PR #230 |
 | `PUT /api/repositories/{owner}/{name}/name` | GitHub session and repository write permission, or admin API authorization when OAuth is disabled | Display name validated by `application_names.name_problem`; stored name only, no shell/SQL interpolation | Not separately rate-limited | Reviewed; malformed JSON root is tracked in #224 |
 | `GET /api/teams` | Signed-in GitHub user when OAuth is enabled | Returns validated stored team records | Not required | Reviewed; team membership is not an active role boundary while roles are paused |
 | `PUT /api/teams` | Signed-in GitHub user or admin API authorization | Team count, label lengths, application owner/name and GitHub login formats are validated | Not separately rate-limited | Reviewed; broad shared-edit policy is intentional for now |
 | `GET /api/tickets` | Signed-in user or admin API authorization | Returns provider name, configuration state and missing-setting names only | Not required | Reviewed |
-| `POST /api/tickets/sync` | `can_edit`: signed-in GitHub user or admin API authorization | Uses configured provider and stored findings; no provider credentials accepted from request | Missing explicit side-effect limit | Finding #223 |
-| `POST /api/applications/{application_id}/findings/{finding_id}/ticket` | Shared visibility guard plus repository push permission or admin API authorization | Application and finding are resolved within the same application; provider errors are generic to caller | Not separately rate-limited | Finding #223 covers outbound ticket operations |
-| `POST /api/applications/{application_id}/tickets/sync` | Shared visibility guard plus repository push permission or admin API authorization | Sync is scoped to the application; uses configured provider | Missing explicit side-effect limit | Finding #223 |
+| `POST /api/tickets/sync` | `can_edit`: signed-in GitHub user or admin API authorization | Uses configured provider and stored findings; no provider credentials accepted from request | Shared per-user Postgres limit | Fixed in PR #230 |
+| `POST /api/applications/{application_id}/findings/{finding_id}/ticket` | Shared visibility guard plus repository push permission or admin API authorization | Application and finding are resolved within the same application; provider errors are generic to caller | Shared per-user and per-application Postgres limits | Fixed in PR #230 |
+| `POST /api/applications/{application_id}/tickets/sync` | Shared visibility guard plus repository push permission or admin API authorization | Sync is scoped to the application; uses configured provider | Shared per-user and per-application Postgres limits | Fixed in PR #230 |
 | `POST /api/tickets/github/webhook` | Constant-time HMAC-SHA256 signature verification with configured secret | Raw body is verified before JSON parsing; only `issues` events are applied | Shared Postgres limiter | Reviewed |
 
 ## Frontend routes
@@ -99,7 +99,7 @@ The shared Postgres-backed limiter uses atomic upserts and fails closed in produ
 | Issue | Severity | Finding |
 |---|---|---|
 | [#222](https://github.com/FABRICADO08/secguard/issues/222) | High | Credentials and sensitive query values in scanned URLs can be persisted and exposed through shared portfolio records |
-| [#223](https://github.com/FABRICADO08/secguard/issues/223) | Medium | GitHub workflow, ticket-provider and notification side-effect routes lack explicit shared rate limits |
+| [#223](https://github.com/FABRICADO08/secguard/issues/223) | Medium | GitHub workflow, ticket-provider and notification side-effect routes lack explicit shared rate limits (fixed in PR #230) |
 | [#224](https://github.com/FABRICADO08/secguard/issues/224) | Low | Some routes access `.get` on unvalidated JSON root values and return 500 for malformed shapes |
 | [#225](https://github.com/FABRICADO08/secguard/issues/225) | High | Generated repository workflow references mutable action tags/branches while receiving API-token and OIDC permissions |
 
