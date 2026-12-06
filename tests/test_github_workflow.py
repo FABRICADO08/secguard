@@ -1,7 +1,6 @@
 """Contract tests for the workflow installed into registered applications."""
 
 import base64
-import re
 from types import SimpleNamespace
 
 from backend.security.github_workflow import (
