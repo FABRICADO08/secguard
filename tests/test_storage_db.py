@@ -503,3 +503,28 @@ def test_a_database_from_a_newer_release_is_refused(fake_db):
 
     with pytest.raises(db.SchemaTooNew):
         db.init_schema()
+
+
+def test_postgres_storage_redacts_application_summaries_and_findings(fake_db):
+    application = {
+        "id": "secret-app",
+        "name": "Customer",
+        "requested_url": "https://example.test/?access_token=database-secret",
+        "final_url": "https://example.test/?signature=database-signature",
+        "updated_at": "2026-12-06T00:00:00Z",
+    }
+    scans.save_application(application)
+
+    stored = fake_db.tables["applications"]["secret-app"]
+    assert "database-secret" not in json.dumps(stored)
+    assert "database-signature" not in json.dumps(stored)
+
+    summary = next(item for item in scans.list_applications() if item["id"] == "secret-app")
+    assert "database-secret" not in json.dumps(summary)
+
+    findings_storage.save_findings(
+        "secret-app",
+        [{"id": "f1", "evidence": {"url": "https://example.test/?token=pg-secret"}}],
+    )
+    assert "pg-secret" not in json.dumps(fake_db.tables["findings"]["secret-app"])
+    assert "pg-secret" not in json.dumps(findings_storage.load_findings("secret-app"))
