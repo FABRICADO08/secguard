@@ -86,6 +86,22 @@ When you add a repository, SecGuard requires its default branch to be `main`, th
 - [SecGuard CycloneDX SBOM](docs/security/sbom.md)
 - [Vulnerability disclosure policy](SECURITY.md)
 
+## Roadmap
+
+Work is tracked as GitHub issues, grouped by phase and modelled on a Sigrid-style portfolio platform (one comparable rating per system, change over time, targets teams own).
+
+| Phase | Theme | Issues |
+| --- | --- | --- |
+| 0 | Stabilise and harden (CI-gated deploy, route security review, OpenAPI sync, lint, browser smoke tests) | [#134](https://github.com/FABRICADO08/secguard/issues/134), [#202](https://github.com/FABRICADO08/secguard/issues/202)–[#206](https://github.com/FABRICADO08/secguard/issues/206) |
+| 1 | Scanning depth and one trustworthy score | [#96](https://github.com/FABRICADO08/secguard/issues/96)–[#101](https://github.com/FABRICADO08/secguard/issues/101), [#135](https://github.com/FABRICADO08/secguard/issues/135)–[#142](https://github.com/FABRICADO08/secguard/issues/142) |
+| 2 | Portfolio, objectives and maintainability | [#102](https://github.com/FABRICADO08/secguard/issues/102)–[#108](https://github.com/FABRICADO08/secguard/issues/108), [#143](https://github.com/FABRICADO08/secguard/issues/143), [#207](https://github.com/FABRICADO08/secguard/issues/207), [#208](https://github.com/FABRICADO08/secguard/issues/208) |
+| 3 | Delta gates, CLI, tickets and config file | [#109](https://github.com/FABRICADO08/secguard/issues/109)–[#114](https://github.com/FABRICADO08/secguard/issues/114), [#144](https://github.com/FABRICADO08/secguard/issues/144), [#209](https://github.com/FABRICADO08/secguard/issues/209) |
+| 4 | Mendix and OutSystems as first-class platforms | [#115](https://github.com/FABRICADO08/secguard/issues/115)–[#118](https://github.com/FABRICADO08/secguard/issues/118), [#145](https://github.com/FABRICADO08/secguard/issues/145) |
+| 5 | Scale, enterprise and interface redesign | [#119](https://github.com/FABRICADO08/secguard/issues/119)–[#124](https://github.com/FABRICADO08/secguard/issues/124), [#210](https://github.com/FABRICADO08/secguard/issues/210)–[#213](https://github.com/FABRICADO08/secguard/issues/213) |
+| 6 | Architecture, benchmarking, AI assist and public API | [#125](https://github.com/FABRICADO08/secguard/issues/125), [#126](https://github.com/FABRICADO08/secguard/issues/126), [#129](https://github.com/FABRICADO08/secguard/issues/129)–[#132](https://github.com/FABRICADO08/secguard/issues/132), [#214](https://github.com/FABRICADO08/secguard/issues/214) |
+
+The interface redesign starts with an approved mock-up ([#210](https://github.com/FABRICADO08/secguard/issues/210)); the other Phase 5 UI issues depend on it.
+
 ## API
 
 | Endpoint | Description |
