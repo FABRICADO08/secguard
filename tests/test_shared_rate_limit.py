@@ -252,3 +252,20 @@ def test_rate_limit_returns_429_when_repository_budget_is_exhausted(monkeypatch)
     assert status == 429
     assert response.get_json()["error"] == "Too many requests. Please retry shortly."
     assert response.headers["Retry-After"] == "12"
+
+
+def test_outbound_side_effect_routes_have_rate_limit_wrappers():
+    from backend.app import app
+
+    endpoints = (
+        "register_repository_application",
+        "refresh_repositories",
+        "trigger_repository_scan",
+        "sync_all_tickets",
+        "open_finding_ticket",
+        "sync_application_tickets",
+        "test_alert",
+        "send_digest",
+    )
+    for endpoint in endpoints:
+        assert hasattr(app.view_functions[endpoint], "__wrapped__"), endpoint
