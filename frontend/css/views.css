@@ -1268,7 +1268,7 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 table.data td { line-height: 1.5; }
 table.data td .row-title { overflow-wrap: anywhere; }
 .button:focus-visible, .chip:focus-visible, .nav__link:focus-visible,
-.rail__item:focus-visible, .system-tabs a:focus-visible,
+.nav__brand:focus-visible, .system-tabs a:focus-visible,
 a:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible {
     outline: 0;
