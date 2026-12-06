@@ -28,6 +28,12 @@ jobs:
       - name: Install dependencies
         run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 
+      - name: Ruff lint
+        run: python -m ruff check backend tests
+
+      - name: ESLint frontend JavaScript
+        run: npx --yes eslint@9.39.1 frontend/js/*.js
+
       - name: Tests and backend coverage
         run: python -m pytest -q --cov=backend --cov-branch --cov-report=term-missing:skip-covered
 
