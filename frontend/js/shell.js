@@ -2,8 +2,8 @@
 |--------------------------------------------------------------------------
 | Application shell
 |--------------------------------------------------------------------------
-| Every page calls renderShell() with its scope and breadcrumbs; the rail,
-| navigation drawer and top bar are produced here so navigation stays
+| Every page calls renderShell() with its scope and breadcrumbs; the single
+| left navigation and the top bar are produced here so navigation stays
 | identical across the product and on every screen size.
 */
 
@@ -16,10 +16,6 @@ const PERIODS = [
 ];
 
 const ICONS = {
-    portfolio:
-        '<path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/>',
-    system:
-        '<path d="M12 2 3 6.5v5c0 5 3.8 9.2 9 10.5 5.2-1.3 9-5.5 9-10.5v-5z"/>',
     overview:
         '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-5H4zM14 8h6V4h-6z"/>',
     security:
@@ -79,104 +75,45 @@ function periodLabel() {
 }
 
 
-function navigationFor(scope, active, applicationId) {
+function navigationFor(applicationId) {
     const suffix = applicationId
         ? `?application=${encodeURIComponent(applicationId)}`
         : "";
 
-    if (scope === "system") {
-        return {
-            title: "System",
-            groups: [
-                {
-                    label: "",
-                    links: [
-                        {
-                            id: "overview",
-                            icon: "overview",
-                            text: "System Overview",
-                            href: `/application.html${suffix}`,
-                        },
-                    ],
-                },
-                {
-                    label: "Application Quality",
-                    links: [
-                        { id: "health", icon: "overview", text: "Application Health", href: `/application-health.html${suffix}` },
-                        { id: "security", icon: "security", text: "Security", href: `/system-security.html${suffix}` },
-                        { id: "opensource", icon: "repository", text: "Open Source", href: `/application-health.html${suffix}#open-source` },
-                        { id: "maintainability", icon: "overview", text: "Maintainability", href: `/application-health.html${suffix}#maintainability` },
-                        { id: "dependencies", icon: "repository", text: "Dependencies & Licences", href: `/application-health.html${suffix}#dependencies` },
-                        { id: "codequality", icon: "overview", text: "Code Quality", href: `/application-health.html${suffix}#code-quality` },
-                        { id: "surface", icon: "surface", text: "Attack Surface", href: `/attack-surface.html${suffix}` },
-                    ],
-                },
-                {
-                    label: "Analysis",
-                    links: [
-                        { id: "findings", icon: "security", text: "All Findings", href: `/findings.html${suffix}` },
-                    ],
-                },
+    const groups = [
+        {
+            label: "Portfolio",
+            links: [
+                { scope: "portfolio", id: "overview", icon: "overview", text: "Overview", href: "/dashboard.html" },
+                { scope: "portfolio", id: "applications", icon: "repository", text: "Systems", href: "/applications.html" },
+                { scope: "portfolio", id: "security", icon: "security", text: "Security", href: "/portfolio-security.html" },
+                { scope: "portfolio", id: "opensource", icon: "repository", text: "Open source", href: "/portfolio-open-source.html" },
             ],
-        };
+        },
+    ];
+
+    if (applicationId) {
+        groups.push({
+            label: "This system",
+            links: [
+                { scope: "system", id: "overview", icon: "overview", text: "Summary", href: `/application.html${suffix}` },
+                { scope: "system", id: "health", icon: "overview", text: "Health", href: `/application-health.html${suffix}` },
+                { scope: "system", id: "security", icon: "security", text: "Security", href: `/system-security.html${suffix}` },
+                { scope: "system", id: "surface", icon: "surface", text: "Attack surface", href: `/attack-surface.html${suffix}` },
+                { scope: "system", id: "findings", icon: "security", text: "Findings", href: `/findings.html${suffix}` },
+            ],
+        });
     }
 
-    return {
-        title: "Portfolio",
-        groups: [
-            {
-                label: "",
-                links: [
-                    {
-                        id: "overview",
-                        icon: "overview",
-                        text: "Portfolio Overview",
-                        href: "/dashboard.html",
-                    },
-                    {
-                        id: "applications",
-                        icon: "repository",
-                        text: "My Applications",
-                        href: "/applications.html",
-                    },
-                ],
-            },
-            {
-                label: "Quality Aspects",
-                links: [
-                    {
-                        id: "security",
-                        icon: "security",
-                        text: "Security",
-                        href: "/portfolio-security.html",
-                    },
-                    {
-                        id: "opensource",
-                        icon: "repository",
-                        text: "Open Source Health",
-                        href: "/portfolio-open-source.html",
-                    },
-                ],
-            },
-            {
-                label: "Analysis",
-                links: [
-                    {
-                        id: "scan",
-                        icon: "scan",
-                        text: "New Scan",
-                        href: "/index.html",
-                    },
-                    {
-                        id: "settings",
-                        icon: "settings",
-                        text: "Settings",
-                        href: "/settings.html",
-                    },
-                ],
-            },
+    groups.push({
+        label: "Workspace",
+        links: [
+            { scope: "workspace", id: "scan", icon: "scan", text: "New scan", href: "/index.html" },
+            { scope: "workspace", id: "settings", icon: "settings", text: "Settings", href: "/settings.html" },
         ],
-    };
+    });
+
+    return groups;
 }
 
 
@@ -224,32 +161,16 @@ function renderShell(options) {
     const applicationId =
         settings.applicationId || currentApplicationId();
 
-    const navigation = navigationFor(
-        scope,
-        settings.active,
-        applicationId
-    );
+    const groupsData = navigationFor(applicationId);
 
-    const railItems = [
-        {
-            id: "portfolio",
-            text: "Portfolio",
-            href: "/dashboard.html",
-            scope: "portfolio",
-        },
-        {
-            id: "system",
-            text: "System",
-            href: applicationId
-                ? `/system-security.html?application=${encodeURIComponent(
-                    applicationId
-                )}`
-                : "/dashboard.html",
-            scope: "system",
-        },
-    ];
+    const activeKey = `${scope}:${settings.active}`;
 
-    const groups = navigation.groups
+    // Scan and Settings are workspace pages whatever scope they pass.
+    const isActive = link =>
+        `${link.scope}:${link.id}` === activeKey ||
+        (link.scope === "workspace" && link.id === settings.active);
+
+    const groups = groupsData
         .map(group => `
             ${group.label
                 ? `<div class="nav__group">${escapeHtml(group.label)}</div>`
@@ -259,9 +180,10 @@ function renderShell(options) {
                 .map(link => `
                     <a
                         class="nav__link ${
-                            link.id === settings.active ? "is-active" : ""
+                            isActive(link) ? "is-active" : ""
                         }"
                         href="${escapeHtml(link.href)}"
+                        ${isActive(link) ? 'aria-current="page"' : ""}
                     >
                         ${icon(link.icon)}
                         <span>${escapeHtml(link.text)}</span>
@@ -298,37 +220,14 @@ function renderShell(options) {
     document.body.innerHTML = `
         <div class="app">
 
-            <nav class="rail" aria-label="Sections">
-
-                <a class="rail__brand" href="/dashboard.html" title="SecGuard">
-                    <img src="/img/secguard-shield.png" alt="SecGuard">
-                </a>
-
-                ${railItems
-                    .map(item => `
-                        <a
-                            class="rail__item ${
-                                item.scope === scope ? "is-active" : ""
-                            }"
-                            href="${escapeHtml(item.href)}"
-                        >
-                            ${icon(item.id)}
-                            <span>${escapeHtml(item.text)}</span>
-                        </a>
-                    `)
-                    .join("")}
-
-                <div class="rail__spacer"></div>
-
-            </nav>
-
-            <aside class="nav" id="navDrawer" aria-label="Navigation">
+            <aside class="nav" id="navDrawer" aria-label="Main navigation">
 
                 <div class="nav__head">
 
-                    <div class="nav__title">
-                        ${escapeHtml(navigation.title)}
-                    </div>
+                    <a class="nav__brand" href="/dashboard.html">
+                        <img src="/img/secguard-shield.png" alt="">
+                        <span>SecGuard</span>
+                    </a>
 
                     <button
                         class="nav__close"
