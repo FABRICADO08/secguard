@@ -139,6 +139,7 @@ HANDLERS = {
     "DELETE FROM applications": _delete("applications"),
     "INSERT INTO findings": _upsert("findings"),
     "SELECT data FROM findings WHERE application_id": _select_row("findings"),
+    "UPDATE findings SET data": lambda tables, params: tables["findings"].__setitem__(params[1], params[0]) or [],
     "DELETE FROM findings": _delete("findings"),
     "INSERT INTO application_names": _upsert("names"),
     "SELECT repository, name FROM application_names": _select_pairs("names"),
@@ -528,3 +529,31 @@ def test_postgres_storage_redacts_application_summaries_and_findings(fake_db):
     )
     assert "pg-secret" not in json.dumps(fake_db.tables["findings"]["secret-app"])
     assert "pg-secret" not in json.dumps(findings_storage.load_findings("secret-app"))
+
+
+def test_legacy_postgres_application_and_findings_are_scrubbed_on_read(fake_db):
+    legacy_application = {
+        "id": "legacy-db",
+        "name": "Legacy",
+        "requested_url": "https://example.test/?access_token=legacy-app-secret",
+        "final_url": "https://example.test/?signature=legacy-signature",
+    }
+    fake_db.tables["applications"]["legacy-db"] = legacy_application
+
+    loaded = scans.load_application("legacy-db")
+
+    assert "legacy-app-secret" not in json.dumps(loaded)
+    assert "legacy-signature" not in json.dumps(fake_db.tables["applications"]["legacy-db"])
+
+    legacy_findings = {
+        "application_id": "legacy-db",
+        "findings": [
+            {"id": "f1", "evidence": {"url": "https://example.test/?token=legacy-finding-secret"}}
+        ],
+    }
+    fake_db.tables["findings"]["legacy-db"] = legacy_findings
+
+    loaded_findings = findings_storage.load_findings("legacy-db")
+
+    assert "legacy-finding-secret" not in json.dumps(loaded_findings)
+    assert "legacy-finding-secret" not in json.dumps(fake_db.tables["findings"]["legacy-db"])
