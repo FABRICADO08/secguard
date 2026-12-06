@@ -179,13 +179,13 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python for privacy tombstone replay
-        if: inputs.privacy_register_blob != ''
+        if: env.PRIVACY_REGISTER_BLOB != ''
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - name: Install locked application dependencies for privacy replay
-        if: inputs.privacy_register_blob != ''
+        if: env.PRIVACY_REGISTER_BLOB != ''
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -193,7 +193,7 @@ jobs:
           .venv/bin/python -m pip install --require-hashes -r requirements.lock
 
       - name: Verify and replay external privacy deletion register
-        if: inputs.privacy_register_blob != ''
+        if: env.PRIVACY_REGISTER_BLOB != ''
         shell: bash
         env:
           SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
