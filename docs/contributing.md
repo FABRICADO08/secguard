@@ -21,7 +21,7 @@ npx --yes eslint@9.39.1 frontend/js/*.js
 python -m backend.repository scan . --offline --output /tmp/secguard-self-scan.json
 ~~~
 
-The offline self-scan must report no security or quality findings. It deliberately avoids live registry, advisory and GitHub calls. Coverage is reported in CI; do not add a global percentage gate until the baseline and high-risk branch gaps have been reviewed.
+ESLint targets the classic browser scripts with syntax and correctness rules. `no-undef` is intentionally disabled because the pages share globals across separately loaded script files; ESLint analyses each file independently and would otherwise report valid cross-file references as undefined. The offline self-scan must report no security or quality findings. It deliberately avoids live registry, advisory and GitHub calls. Coverage is reported in CI; do not add a global percentage gate until the baseline and high-risk branch gaps have been reviewed.
 
 See the [testing matrix](testing-matrix.md) for existing subsystem, platform and ecosystem fixtures.
 
