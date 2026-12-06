@@ -264,8 +264,20 @@
     background: var(--critical);
 }
 
-.chip-count.high {
-    background: var(--high);
+/* Text-bearing severity colours meet WCAG AA (4.5:1); --high itself stays
+   lighter for bars and charts, where it carries no text. */
+.chip-count.high,
+.cvss.sev-high {
+    background: var(--high-solid);
+}
+
+.cvss.sev-medium,
+.cvss.sev-low {
+    color: #3d2c00;
+}
+
+.cvss.sev-informational {
+    background: var(--informational-solid);
 }
 
 .chip-count.medium {
@@ -279,7 +291,7 @@
 }
 
 .chip-count.informational {
-    background: var(--informational);
+    background: var(--informational-solid);
 }
 
 .tag-new {
@@ -609,14 +621,19 @@ a:focus-visible {
     background: var(--surface-muted);
 }
 
-.button--danger {
+/* Doubled class: a later `.button` block re-declares the primary colours and
+   would otherwise win, turning Delete into red text on a blue button. */
+.button.button--danger {
     background: var(--surface);
     border-color: var(--critical);
     color: var(--critical);
+    box-shadow: none;
 }
 
-.button--danger:hover {
+.button.button--danger:hover {
     background: #fdecec;
+    border-color: var(--critical);
+    color: var(--critical);
 }
 
 .toolbar {
@@ -752,12 +769,12 @@ pre.evidence {
     border-radius: 6px;
 }
 
-.grade-A { background: var(--resolved); }
-.grade-B { background: #6aa84f; }
-.grade-C { background: var(--medium); }
-.grade-D { background: var(--high); }
+.grade-A { background: #1f7a45; }
+.grade-B { background: #3d7d2a; }
+.grade-C { background: var(--medium); color: #3d2c00; }
+.grade-D { background: var(--high-solid); }
 .grade-F { background: var(--critical); }
-.grade-none { background: var(--informational); }
+.grade-none { background: var(--informational-solid); }
 
 .user-chip {
     display: inline-flex;
@@ -1026,7 +1043,9 @@ input:focus, select:focus, textarea:focus {
 
 
 /* ----------------------------------------------------- portfolio page */
-.applications-page { display: grid; gap: 20px; min-width: 0; }
+/* An explicit minmax(0, 1fr) column: the implicit auto column grew to the widest
+   child's min-content and pushed the page 29px past a 360px phone. */
+.applications-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; min-width: 0; }
 .applications-heading {
     display: flex;
     align-items: flex-end;
@@ -1354,7 +1373,6 @@ button:disabled, .button:disabled { cursor: not-allowed; }
 .access-user-card__actions { display: flex; justify-content: flex-end; }
 .access-footer { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
 .button--small { min-height: 30px; padding: 5px 9px; font-size: 11px; }
-.button--danger { color: var(--critical); }
 .user-chip__identity { display: grid; gap: 1px; line-height: 1.2; }
 .user-chip__role { color: var(--ink-muted); font-size: 10px; }
 @media (max-width: 1100px) {
@@ -1408,6 +1426,9 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .workflow-step__number { width:28px; height:28px; flex:0 0 28px; display:grid; place-items:center; border-radius:50%; background:#edf3fc; color:#10479f; font-size:12px; font-weight:750; }
 .workflow-step strong { display:block; font-size:13px; margin:1px 0 3px; }
 .workflow-step span { display:block; color:var(--ink-muted); font-size:12px; line-height:1.5; }
+/* The rule above also matches the number badge; restore its centred circle. */
+.workflow-step .workflow-step__number { display:grid; color:#10479f; font-size:12px; line-height:1; }
+.workflow-step.is-complete .workflow-step__number { color:#17643b; }
 .workflow-step.is-current { border-color:#a9c4ed; background:#f7faff; box-shadow:inset 0 0 0 1px rgba(20,89,199,.04); }
 .workflow-step.is-complete .workflow-step__number { background:#e9f7ef; color:#17643b; }
 .applications-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px; }

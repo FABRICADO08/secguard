@@ -31,6 +31,8 @@
     --medium: #f0a202;
     --low: #f4c95d;
     --informational: #7b8794;
+    --high-solid: #c2381f;          /* high/informational with white text: 5.4:1 */
+    --informational-solid: #5f6b7a;
     --resolved: #2e9e5b;
 
     --radius: 10px;
