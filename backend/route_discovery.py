@@ -12,6 +12,7 @@ from backend.discovery.scripts import analyze_scripts
 from backend.discovery.tls import analyze_tls
 from backend.model.application import Application
 from backend.recommendations import build_recommendations
+from backend.request_validation import json_object_body
 from backend.risk.scoring import summarize
 from backend.rules.base import ScanContext
 from backend.rules.engine import analyze
@@ -250,7 +251,9 @@ def register_routes(app, compatibility):
     @require_scope(SCAN)
     @rate_limited
     def discover():
-        data = request.get_json(silent=True) or {}
+        data, error = json_object_body()
+        if error:
+            return error
         url = str(data.get("url", "") or "").strip()
         if not url:
             return jsonify(
