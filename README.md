@@ -356,6 +356,10 @@ The login uses the authorization-code flow with `state` and PKCE; the pending ha
 
 GitHub answers "The redirect_uri is not associated with this application" when the callback SecGuard sends differs from the one registered on the OAuth app. SecGuard always sends `<public-address>/auth/github/callback`; behind a proxy, set `SECGUARD_PROXY_DEPTH` so the public address comes from the proxy's `X-Forwarded-*` headers, or set `SECGUARD_GITHUB_CALLBACK_URL` to the registered URL.
 
+## API reference
+
+The [OpenAPI 3.1 specification](openapi.yaml) documents the supported HTTP API, including authentication, request methods, parameters and response contracts. CI compares the specification with Flask's registered `/api/*` and `/auth/*` routes and fails when a route or method is undocumented.
+
 ## API keys
 
 Besides the single `SECGUARD_API_TOKEN`, administrators can issue keys for each person or service. Each key has scopes and an expiry date.
