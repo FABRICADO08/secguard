@@ -63,12 +63,41 @@ function queryParameter(name) {
 }
 
 
+/*
+ * Browser storage can be blocked (private windows, strict settings) and then
+ * throws on access; a page must keep working without it.
+ */
+function storedValue(key) {
+    try {
+        return localStorage.getItem(key) || "";
+    } catch {
+        return "";
+    }
+}
+
+
+/* Returns whether the value was kept, so a caller can say so when it was not. */
+function storeValue(key, value) {
+    try {
+        localStorage.setItem(key, value);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+
+function removeStoredValue(key) {
+    try {
+        localStorage.removeItem(key);
+    } catch {
+        // Nothing stored, nothing to remove.
+    }
+}
+
+
 function currentApplicationId() {
-    return (
-        queryParameter("application") ||
-        localStorage.getItem("currentApplicationId") ||
-        ""
-    );
+    return queryParameter("application") || storedValue("currentApplicationId");
 }
 
 function renderNoApplicationSelected(view) {
@@ -83,7 +112,7 @@ function renderNoApplicationSelected(view) {
 
 function rememberApplication(applicationId) {
     if (applicationId) {
-        localStorage.setItem("currentApplicationId", applicationId);
+        storeValue("currentApplicationId", applicationId);
     }
 }
 
@@ -195,7 +224,7 @@ const API_TOKEN_KEY = "secguardApiToken";
 
 
 function apiToken() {
-    return localStorage.getItem(API_TOKEN_KEY) || "";
+    return storedValue(API_TOKEN_KEY);
 }
 
 
@@ -219,13 +248,66 @@ async function apiFetch(url, options) {
 }
 
 
+/* An error page from a proxy is HTML, not JSON; never let that surface as a parse error. */
+async function readJson(response) {
+    try {
+        return await response.json();
+    } catch {
+        return {};
+    }
+}
+
+
+function failureMessage(response, data, fallback) {
+    if (data.error) {
+        return data.error;
+    }
+
+    if (response.status === 401) {
+        return "Your session has expired. Sign in again.";
+    }
+
+    if (response.status === 403) {
+        return "You do not have access to this.";
+    }
+
+    return response.status >= 500
+        ? "The server had a problem. Try again in a moment."
+        : fallback;
+}
+
+
+/*
+ * Run a request on behalf of a button: the button stays disabled while it is in
+ * flight (no double submits) and a network failure becomes a message, not an
+ * unhandled rejection. Returns null when the request failed.
+ */
+async function runGuarded(button, message, task) {
+    if (button) {
+        button.disabled = true;
+    }
+
+    try {
+        return await task();
+    } catch {
+        message.className = "notice notice--error";
+        message.textContent = "The request failed. Check your connection and try again.";
+        return null;
+    } finally {
+        if (button) {
+            button.disabled = false;
+        }
+    }
+}
+
+
 async function getJson(url) {
     const response = await apiFetch(url);
 
-    const data = await response.json();
+    const data = await readJson(response);
 
     if (!response.ok) {
-        throw new Error(data.error || "Request failed.");
+        throw new Error(failureMessage(response, data, "Request failed."));
     }
 
     return data;
@@ -374,13 +456,13 @@ function deltaMarkup(value) {
     const delta = Number(value || 0);
 
     if (!delta) {
-        return '<span class="kpi__delta delta-flat">= 0</span>';
+        return '<span class="kpi__delta delta-flat" title="No change since the previous scan">= 0</span>';
     }
 
     const direction = delta > 0 ? "delta-up" : "delta-down";
 
     return `
-        <span class="kpi__delta ${direction}">
+        <span class="kpi__delta ${direction}" title="Change since the previous scan">
             ${delta > 0 ? "+" : ""}${delta}
         </span>
     `;
@@ -510,7 +592,7 @@ const GROUPINGS = {
 
 
 function groupFindings(findings, grouping) {
-    const definition = GROUPINGS[grouping] || GROUPINGS.owasp;
+    const definition = Object.hasOwn(GROUPINGS, grouping) ? GROUPINGS[grouping] : GROUPINGS.owasp;
 
     const groups = new Map();
 
@@ -536,14 +618,21 @@ function groupFindings(findings, grouping) {
 
 /* ------------------------------------------------------------ CSV export */
 
+/*
+ * Text starting with = + - @ (or a tab/CR) runs as a formula when the file is
+ * opened in Excel, and finding titles and locations come from scanned data.
+ * A leading apostrophe makes the spreadsheet treat it as plain text.
+ */
+function csvCell(cell) {
+    const text = String(cell ?? "");
+    const guarded = typeof cell !== "number" && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+
+    return `"${guarded.replaceAll('"', '""')}"`;
+}
+
+
 function toCsv(rows) {
-    return rows
-        .map(row =>
-            row
-                .map(cell => `"${String(cell ?? "").replaceAll('"', '""')}"`)
-                .join(",")
-        )
-        .join("\r\n");
+    return rows.map(row => row.map(csvCell).join(",")).join("\r\n");
 }
 
 
@@ -838,10 +927,10 @@ async function renameApplication(fullName, label) {
         }
     );
 
-    const data = await response.json();
+    const data = await readJson(response);
 
     if (!response.ok) {
-        throw new Error(data.error || "Could not rename the application.");
+        throw new Error(failureMessage(response, data, "Could not rename the application."));
     }
 
     return data.name;
@@ -856,10 +945,10 @@ async function triggerRepositoryScan(fullName) {
         { method: "POST" }
     );
 
-    const data = await response.json();
+    const data = await readJson(response);
 
     if (!response.ok) {
-        throw new Error(data.error || "Could not start the scan.");
+        throw new Error(failureMessage(response, data, "Could not start the scan."));
     }
 
     return data;

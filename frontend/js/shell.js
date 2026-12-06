@@ -45,7 +45,7 @@ function icon(name) {
 
 
 function currentPeriod() {
-    const stored = localStorage.getItem(PERIOD_KEY);
+    const stored = storedValue(PERIOD_KEY);
 
     return PERIODS.some(period => period.value === stored)
         ? stored
@@ -380,33 +380,13 @@ function renderShell(options) {
         </div>
     `;
 
-    const toggle = document.getElementById("navToggle");
-    const close = document.getElementById("navClose");
-    const scrim = document.getElementById("navScrim");
-
-    const setOpen = open => {
-        document.body.classList.toggle("nav-open", open);
-        toggle.setAttribute("aria-expanded", String(open));
-    };
-
-    toggle.addEventListener("click", () =>
-        setOpen(!document.body.classList.contains("nav-open"))
-    );
-
-    close.addEventListener("click", () => setOpen(false));
-    scrim.addEventListener("click", () => setOpen(false));
-
-    document.addEventListener("keydown", event => {
-        if (event.key === "Escape") {
-            setOpen(false);
-        }
-    });
+    wireNavDrawer();
 
     const period = document.getElementById("periodSelect");
 
     if (period) {
         period.addEventListener("change", () => {
-            localStorage.setItem(PERIOD_KEY, period.value);
+            storeValue(PERIOD_KEY, period.value);
 
             document.getElementById("periodLabel").textContent =
                 periodLabel();
@@ -418,6 +398,86 @@ function renderShell(options) {
     fillUserSlot();
 
     return document.getElementById("view");
+}
+
+
+/* ------------------------------------------------------- navigation drawer */
+
+/* Same breakpoint as shell.css: below it the drawer overlays the page. */
+const NARROW_SCREEN = "(max-width: 1024px)";
+
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled])";
+
+
+function drawerIsOpen() {
+    return document.body.classList.contains("nav-open");
+}
+
+
+/* A closed overlay is only slid off-screen; `inert` keeps its links out of the tab order. */
+function syncDrawerAvailability() {
+    const drawer = document.getElementById("navDrawer");
+
+    if (drawer) {
+        drawer.inert = window.matchMedia(NARROW_SCREEN).matches && !drawerIsOpen();
+    }
+}
+
+
+function setDrawerOpen(open) {
+    const toggle = document.getElementById("navToggle");
+    const drawer = document.getElementById("navDrawer");
+    const focusWasInside = drawer.contains(document.activeElement);
+
+    document.body.classList.toggle("nav-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    syncDrawerAvailability();
+
+    if (open) {
+        drawer.querySelector(FOCUSABLE)?.focus();
+    } else if (focusWasInside) {
+        toggle.focus();
+    }
+}
+
+
+/* Escape closes the drawer; Tab stays inside it while it overlays the page. */
+function handleDrawerKeys(event) {
+    if (!drawerIsOpen() || !window.matchMedia(NARROW_SCREEN).matches) {
+        return;
+    }
+
+    if (event.key === "Escape") {
+        setDrawerOpen(false);
+        return;
+    }
+
+    if (event.key !== "Tab") {
+        return;
+    }
+
+    const items = [...document.getElementById("navDrawer").querySelectorAll(FOCUSABLE)];
+    const edge = event.shiftKey ? items[0] : items[items.length - 1];
+
+    if (items.length && document.activeElement === edge) {
+        event.preventDefault();
+        (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+    }
+}
+
+
+function wireNavDrawer() {
+    const toggle = document.getElementById("navToggle");
+
+    toggle.setAttribute("aria-controls", "navDrawer");
+    toggle.addEventListener("click", () => setDrawerOpen(!drawerIsOpen()));
+    document.getElementById("navClose").addEventListener("click", () => setDrawerOpen(false));
+    document.getElementById("navScrim").addEventListener("click", () => setDrawerOpen(false));
+
+    // The same function reference, so repeated renders never stack listeners.
+    document.addEventListener("keydown", handleDrawerKeys);
+    window.matchMedia(NARROW_SCREEN).addEventListener("change", syncDrawerAvailability);
+    syncDrawerAvailability();
 }
 
 

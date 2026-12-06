@@ -238,7 +238,7 @@ function render(application, statistics, system) {
             try {
                 await deleteSystem(system || { id: application.id });
 
-                localStorage.removeItem("currentApplicationId");
+                removeStoredValue("currentApplicationId");
 
                 window.location.href = "/dashboard.html";
             } catch (error) {

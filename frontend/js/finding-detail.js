@@ -24,18 +24,16 @@ function references(finding) {
         return '<span class="muted">None recorded.</span>';
     }
 
+    // References come from scanned data: only https links become clickable, so a
+    // `javascript:` URL in a report or advisory is shown as text and never run.
     return links
-        .map(
-            reference => `
-                <div>
-                    <a
-                        href="${escapeHtml(reference)}"
-                        rel="noreferrer noopener"
-                        target="_blank"
-                    >${escapeHtml(reference)}</a>
-                </div>
-            `
-        )
+        .map(reference => {
+            const href = safeLink(reference);
+
+            return href
+                ? `<div><a href="${escapeHtml(href)}" rel="noreferrer noopener" target="_blank">${escapeHtml(reference)}</a></div>`
+                : `<div>${escapeHtml(reference)}</div>`;
+        })
         .join("");
 }
 
@@ -179,20 +177,29 @@ function wireWorkflow(finding) {
     form.addEventListener("submit", async event => {
         event.preventDefault();
         const message = document.getElementById("workflowMessage");
-        const response = await apiFetch(
-            `/api/applications/${encodeURIComponent(applicationId)}/findings/${
-                encodeURIComponent(findingId)}/workflow`,
-            {
-                method: "PUT",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(workflowChange(form)),
-            }
-        );
-        const data = await response.json();
+        const outcome = await runGuarded(form.querySelector("[type=submit]"), message, async () => {
+            const response = await apiFetch(
+                `/api/applications/${encodeURIComponent(applicationId)}/findings/${
+                    encodeURIComponent(findingId)}/workflow`,
+                {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(workflowChange(form)),
+                }
+            );
+
+            return { response, data: await readJson(response) };
+        });
+
+        if (!outcome) {
+            return;
+        }
+
+        const { response, data } = outcome;
 
         if (!response.ok) {
             message.className = "notice notice--error";
-            message.textContent = data.error || "Could not save the change.";
+            message.textContent = failureMessage(response, data, "Could not save the change.");
             return;
         }
 
@@ -208,35 +215,50 @@ function wireWorkflow(finding) {
 }
 
 
-async function ticketAction(url, message) {
+async function ticketAction(url, message, button) {
     message.className = "muted";
     message.textContent = "Working…";
-    const response = await apiFetch(url, { method: "POST" });
-    const data = await response.json();
-    if (!response.ok) {
-        message.className = "notice notice--error";
-        message.textContent = data.error || "The ticket could not be updated.";
+
+    const outcome = await runGuarded(button, message, async () => {
+        const response = await apiFetch(url, { method: "POST" });
+
+        return { response, data: await readJson(response) };
+    });
+
+    if (!outcome) {
         return null;
     }
-    return data;
+
+    if (!outcome.response.ok) {
+        message.className = "notice notice--error";
+        message.textContent = failureMessage(outcome.response, outcome.data, "The ticket could not be updated.");
+        return null;
+    }
+
+    return outcome.data;
 }
 
 
 function wireTicket(finding) {
     const base = `/api/applications/${encodeURIComponent(applicationId)}`;
 
-    document.getElementById("openTicket")?.addEventListener("click", async () => {
+    const openButton = document.getElementById("openTicket");
+    const syncButton = document.getElementById("syncTicket");
+    const message = document.getElementById("ticketMessage");
+
+    openButton?.addEventListener("click", async () => {
         const data = await ticketAction(
             `${base}/findings/${encodeURIComponent(findingId)}/ticket`,
-            document.getElementById("ticketMessage")
+            message,
+            openButton
         );
         if (data) {
             render({ ...finding, workflow: data.workflow }, true);
         }
     });
 
-    document.getElementById("syncTicket")?.addEventListener("click", async () => {
-        const data = await ticketAction(`${base}/tickets/sync`, document.getElementById("ticketMessage"));
+    syncButton?.addEventListener("click", async () => {
+        const data = await ticketAction(`${base}/tickets/sync`, message, syncButton);
         if (data) {
             await load();
         }

@@ -12,7 +12,7 @@ rememberApplication(applicationId);
 
 const groupName = queryParameter("group") || "";
 
-const grouping = GROUPINGS[queryParameter("grouping")]
+const grouping = Object.hasOwn(GROUPINGS, queryParameter("grouping"))
     ? queryParameter("grouping")
     : "owasp";
 

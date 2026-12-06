@@ -51,7 +51,7 @@ function systemRow(system) {
                 ${escapeHtml(formatDate(system.scan_date))}
             </td>
 
-            <td data-label="Rating">
+            <td data-label="Security rating">
                 ${ratingMarkup(system.rating)}
             </td>
 
@@ -124,7 +124,7 @@ function render(summary) {
             </section>
 
             <section class="card span-3">
-                <p class="card__title">Portfolio rating</p>
+                <p class="card__title">Portfolio security rating</p>
                 <div class="kpi">
                     <div>
                         ${ratingMarkup(totals.rating)}
@@ -148,7 +148,7 @@ function render(summary) {
                             <th>System</th>
                             <th>Platform</th>
                             <th>Last scan</th>
-                            <th>Rating</th>
+                            <th>Security rating</th>
                             <th>Findings</th>
                             <th>Severity</th>
                             <th></th>
