@@ -76,8 +76,8 @@ Use the push trigger when the GitHub Run workflow control is unavailable:
 
 1. Create a new branch from the latest `main` named `restore-drill/<unique-run-id>`.
 2. Add or update `.github/restore-drill/trigger.txt` with a short non-secret reason and date.
-3. Commit and push that branch. The restricted push trigger starts the restore workflow.
-4. The push path uses the repository's default encrypted backup and the latest configured privacy deletion-register backup. The manual path continues to accept explicit backup/manifest inputs.
+3. To restore the latest daily backup into a fresh database on the isolated Neon branch, name the branch `restore-drill/<unique-run-id>-latest`; the workflow creates the isolated `secguard_restore_test_latest` database if it does not exist. For a standard drill, use `restore-drill/<unique-run-id>` and the `secguard_restore_test` target.
+4. Add or update the trigger file, commit and push that branch. The restricted push trigger starts the restore workflow. The latest-mode branch selects the latest verified daily encrypted backup and the latest configured privacy deletion-register backup. The manual path continues to accept explicit backup/manifest inputs.
 5. The restore still refuses any target other than the isolated `secguard_restore_test` database and refuses to restore over a non-empty target. It never restores to production.
 6. Review the workflow result and its sanitized evidence artifact. A PostgreSQL test-container drill is not a substitute for this real Azure Blob-to-Neon restore.
 
