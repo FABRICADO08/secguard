@@ -83,6 +83,12 @@ Use the push trigger when the GitHub Run workflow control is unavailable:
 
 The recovery target must be an isolated Neon branch. For a `*-latest` push branch, the workflow derives a masked connection URL and creates the `secguard_restore_test_latest` database on that isolated branch if it does not exist; the ordinary push/manual target defaults to `secguard_restore_test`. Both names are restricted to the `secguard_restore_test` prefix. The workflow refuses to restore over a non-empty target. It also performs a restored-app readiness/data-read smoke test and records RPO from backup creation to restore start plus RTO from restore start through smoke-test completion; the workflow fails if RPO exceeds 24 hours or RTO exceeds 4 hours. After a successful drill, do not rerun against the populated target; provision a fresh isolated target and update `SECGUARD_RESTORE_POSTGRES_URL` before the next drill. Never put a connection string, token, SAS URL or other secret in the trigger file.
 
+## Post-restore application and authentication smoke tests
+
+After the encrypted restore workflow succeeds, the follow-up workflow `.github/workflows/post-restore-smoke.yml` can be run manually or through a restricted push to `restore-smoke/**` that changes `.github/restore-smoke/trigger.txt`. It connects only to the isolated `secguard_restore_test_latest` database, uses the admin API token only inside the ephemeral runner, and performs a controlled discovery scan against the service's own public `/api/health` endpoint. It reads the persisted application and findings back, retrieves the generated application PDF, checks the production readiness endpoint, and verifies that the production GitHub OAuth login route redirects to GitHub authorization. It stores only sanitized test metadata in a 90-day artifact; the API token and database URL are never included.
+
+The OAuth check verifies the authorization redirect, not a completed interactive user callback. The service owner must still confirm that a browser sign-in completes successfully when performing the quarterly recovery exercise.
+
 ## Restore and restore-drill procedure
 
 1. Declare the incident, record the recovery point, stop traffic or scale the application to zero, and open an incident record.
