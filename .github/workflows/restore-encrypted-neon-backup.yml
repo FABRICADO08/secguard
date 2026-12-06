@@ -358,6 +358,10 @@ jobs:
           rto_seconds = (completed - started).total_seconds()
           if rpo_seconds < 0:
               raise SystemExit("Backup timestamp is later than the restore start time.")
+          if rpo_seconds > 86400:
+              raise SystemExit("Recovery point objective exceeded 24 hours.")
+          if rto_seconds > 14400:
+              raise SystemExit("Recovery time objective exceeded 4 hours.")
           pathlib.Path(output).write_text(json.dumps({
               "status": (
                   "database_and_privacy_restore_completed"
