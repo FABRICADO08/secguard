@@ -95,7 +95,7 @@ jobs:
           target_url = urlunsplit((parsed.scheme, parsed.netloc, "/" + database_name, parsed.query, ""))
           print(f"::add-mask::{target_url}")
           with open(env_path, "a", encoding="utf-8") as stream:
-              stream.write("SECGUARD_RESTORE_TARGET_URL=" + target_url + "\\n")
+              stream.write("SECGUARD_RESTORE_TARGET_URL=" + target_url + "\n")
           print(f"Validated isolated restore database name: {database_name}")
           PY
           echo "Restore configuration present; target database name and backup object paths validated."
@@ -110,7 +110,7 @@ jobs:
           psql "$SECGUARD_RESTORE_POSTGRES_URL" -v ON_ERROR_STOP=1 -v dbname="$RESTORE_DATABASE_NAME" <<'SQL'
           SELECT format('CREATE DATABASE %I', :'dbname')
           WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'dbname')
-          \\gexec
+          \gexec
           SQL
           echo "Isolated restore database is available."
 \n      - name: Download encrypted backup and manifest from private Azure Blob Storage
@@ -233,7 +233,6 @@ jobs:
         if: env.PRIVACY_REGISTER_BLOB != ''
         shell: bash
         env:
-          SECGUARD_RESTORE_TARGET_URL: ${{ env.SECGUARD_RESTORE_TARGET_URL }}
           PYTHONPATH: ${{ github.workspace }}
           SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
         run: |
@@ -288,7 +287,7 @@ jobs:
           pathlib.Path(sys.argv[2]).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
           print(f"Privacy tombstone replay completed: {evidence['replayed']} request(s), 0 failures.")
           PY
-          POSTGRES_URL="$SECGUARD_RESTORE_POSTGRES_URL" .venv/bin/python - <<'PY' > "$WORK/db-validation.json"
+          POSTGRES_URL="$SECGUARD_RESTORE_TARGET_URL" .venv/bin/python - <<'PY' > "$WORK/db-validation.json"
           import json
           from backend.storage import db
           connection = db._connect()
