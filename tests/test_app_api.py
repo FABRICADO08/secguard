@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from backend import app as app_module
@@ -303,3 +305,41 @@ def test_portfolio_summary_is_empty_without_scans(client):
 
     assert payload["systems"] == []
     assert payload["totals"]["findings"] == 0
+
+
+
+def test_discovery_redacts_secret_query_values_before_return_and_persist(
+    client,
+    monkeypatch,
+    stubbed_discovery,
+    allow_local_targets,
+):
+    stubbed_discovery([])
+    target = "http://127.0.0.1:8099/?access_token=scan-secret&mode=full"
+
+    monkeypatch.setattr(
+        app_module,
+        "fetch_application",
+        lambda url: {
+            "requested_url": url,
+            "final_url": url,
+            "status_code": 200,
+            "response_time_ms": 10,
+            "headers": {},
+            "cookies": [],
+            "body": "<html></html>",
+        },
+    )
+
+    response = client.post("/api/discover", json={"url": target})
+    payload = response.get_json()
+
+    assert response.status_code == 200
+    assert "scan-secret" not in json.dumps(payload)
+
+    application_id = payload["application_id"]
+    stored = scans.load_application(application_id)
+    assert stored["requested_url"] == (
+        "http://127.0.0.1:8099/?access_token=%5BREDACTED%5D&mode=full"
+    )
+    assert "scan-secret" not in json.dumps(scans.list_applications())

@@ -17,6 +17,7 @@ from backend.risk.scoring import summarize
 from backend.rules.base import ScanContext
 from backend.rules.engine import analyze
 from backend.security.auth import SCAN, require_scope
+from backend.security.url_redaction import redact_sensitive_urls, redact_url
 from backend.security.rate_limit import rate_limited
 from backend.security.targets import BlockedTargetError, assert_target_allowed
 from backend.storage.findings import save_findings
@@ -54,14 +55,18 @@ def _analyze_and_save(application, response, technologies, status, observed=True
             response_observed=observed,
         )
     )
-    findings = analysis["findings"]
-    application.security = {
+    findings = redact_sensitive_urls(analysis["findings"])
+    application.requested_url = redact_url(application.requested_url)
+    application.final_url = redact_url(application.final_url)
+    application.name = redact_sensitive_urls(application.name)
+    application.attack_surface = redact_sensitive_urls(application.attack_surface)
+    application.security = redact_sensitive_urls({
         **summarize(findings),
         "findings": findings,
         "recommendations": build_recommendations(findings),
         "rules_evaluated": analysis["rules_evaluated"],
         "rule_errors": analysis["rule_errors"],
-    }
+    })
     application.status = status
     application.update_timestamp()
     save_application(application.to_dict())
@@ -235,7 +240,7 @@ def _discover_application(url, compatibility):
         return jsonify(
             {
                 "success": False,
-                "error": f"Could not connect to {url}.",
+                "error": f"Could not connect to {redact_url(url)}.",
                 "reason": "unreachable",
             }
         ), 502

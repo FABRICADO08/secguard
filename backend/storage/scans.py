@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from backend.security.url_redaction import redact_sensitive_urls
 from backend.storage import db
 
 ROOT = (
@@ -94,6 +95,8 @@ def save_application(
     application: dict[str, Any],
 ) -> None:
 
+    application = redact_sensitive_urls(application)
+
     if db.use_database():
         db.save_application(application)
 
@@ -116,7 +119,11 @@ def load_application(
 ) -> dict[str, Any]:
 
     if db.use_database():
-        return db.load_application(application_id)
+        data = db.load_application(application_id)
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            db.save_application(safe)
+        return safe
 
     path = (
         application_directory(
@@ -125,9 +132,11 @@ def load_application(
         / "application.json"
     )
 
-    return load_json(
-        path
-    )
+    data = load_json(path)
+    safe = redact_sensitive_urls(data)
+    if safe != data:
+        save_json(path, safe)
+    return safe
 
 
 def application_exists(
@@ -179,7 +188,11 @@ def _read_application_summary(directory: Path) -> dict[str, Any] | None:
         return None
 
     try:
-        return _application_summary(load_json(application_file))
+        data = load_json(application_file)
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            save_json(application_file, safe)
+        return _application_summary(safe)
     except (json.JSONDecodeError, OSError, KeyError):
         return None
 
