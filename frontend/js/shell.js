@@ -84,8 +84,8 @@ function navigationFor(applicationId) {
         {
             label: "Portfolio",
             links: [
-                { scope: "portfolio", id: "overview", icon: "overview", text: "Overview", href: "/dashboard.html" },
-                { scope: "portfolio", id: "applications", icon: "repository", text: "Systems", href: "/applications.html" },
+                { scope: "portfolio", id: "overview", icon: "overview", text: "Portfolio", href: "/dashboard.html" },
+                { scope: "portfolio", id: "applications", icon: "repository", text: "Manage systems", href: "/applications.html" },
                 { scope: "portfolio", id: "security", icon: "security", text: "Security", href: "/portfolio-security.html" },
                 { scope: "portfolio", id: "opensource", icon: "repository", text: "Open source", href: "/portfolio-open-source.html" },
             ],
