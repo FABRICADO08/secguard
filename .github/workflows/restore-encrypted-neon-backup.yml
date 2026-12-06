@@ -7,12 +7,12 @@ on:
         description: Exact encrypted backup blob name in the postgres/ folder
         required: true
         type: string
-        default: postgres/secguard-neon-20261204T125530Z.dump.gpg
+        default: postgres/secguard-neon-20261206T011954Z.dump.gpg
       manifest_blob:
         description: Exact matching manifest blob name
         required: true
         type: string
-        default: postgres/secguard-neon-20261204T125530Z.manifest.json
+        default: postgres/secguard-neon-20261206T011954Z.manifest.json
       privacy_register_blob:
         description: Optional encrypted privacy register blob (required for a complete privacy-safe recovery)
         required: false
@@ -23,6 +23,11 @@ on:
         required: false
         type: string
         default: ""
+      restore_database_name:
+        description: Isolated recovery database name (must start with secguard_restore_test)
+        required: false
+        type: string
+        default: secguard_restore_test
   push:
     branches:
       - 'restore-drill/**'
@@ -50,17 +55,20 @@ jobs:
       AZURE_STORAGE_READ_SAS: ${{ secrets.AZURE_BACKUP_STORAGE_READ_SAS }}
       SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
       SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
-      BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261204T125530Z.dump.gpg' }}
-      MANIFEST_BLOB: ${{ inputs.manifest_blob || 'postgres/secguard-neon-20261204T125530Z.manifest.json' }}
+      BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261206T011954Z.dump.gpg' }}
+      MANIFEST_BLOB: ${{ inputs.manifest_blob || 'postgres/secguard-neon-20261206T011954Z.manifest.json' }}
       PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.json.gpg' || inputs.privacy_register_blob }}
       PRIVACY_MANIFEST_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.manifest.json' || inputs.privacy_manifest_blob }}
+      RESTORE_DATABASE_NAME: ${{ inputs.restore_database_name || 'secguard_restore_test_latest' }}
     steps:
       - name: Validate restore configuration and target isolation
+        id: start
         shell: bash
         run: |
           set -Eeuo pipefail
           set +x
-          for name in AZURE_STORAGE_ACCOUNT AZURE_STORAGE_CONTAINER AZURE_STORAGE_READ_SAS SECGUARD_RESTORE_POSTGRES_URL SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE BACKUP_BLOB MANIFEST_BLOB; do
+          echo "restore_started_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+          for name in AZURE_STORAGE_ACCOUNT AZURE_STORAGE_CONTAINER AZURE_STORAGE_READ_SAS SECGUARD_RESTORE_POSTGRES_URL SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE BACKUP_BLOB MANIFEST_BLOB RESTORE_DATABASE_NAME; do
             if [[ -z "${!name:-}" ]]; then
               echo "::error::Required restore configuration is missing: $name"
               exit 1
@@ -72,9 +80,41 @@ jobs:
             [[ "$PRIVACY_REGISTER_BLOB" == postgres/privacy/*.json.gpg ]] || { echo "::error::Privacy register must be a .json.gpg under postgres/privacy/"; exit 1; }
             [[ "$PRIVACY_MANIFEST_BLOB" == postgres/privacy/*.manifest.json ]] || { echo "::error::Privacy manifest must be a .manifest.json under postgres/privacy/"; exit 1; }
           fi
-          [[ "$SECGUARD_RESTORE_POSTGRES_URL" == *"secguard_restore_test"* ]] || { echo "::error::Restore target database name must be secguard_restore_test."; exit 1; }
-          [[ "$SECGUARD_RESTORE_POSTGRES_URL" != *"production"* ]] || { echo "::error::Production-looking target URL rejected."; exit 1; }
+          python3 - "$SECGUARD_RESTORE_POSTGRES_URL" "$RESTORE_DATABASE_NAME" "$GITHUB_ENV" <<'PY'
+          import re
+          import sys
+          from urllib.parse import urlsplit, urlunsplit
+
+          source, database_name, env_path = sys.argv[1:]
+          if not re.fullmatch(r"secguard_restore_test(?:_[a-z0-9]+)?", database_name):
+              raise SystemExit("Restore database name must use the secguard_restore_test prefix.")
+          parsed = urlsplit(source)
+          current_database = parsed.path.lstrip("/")
+          if parsed.scheme not in {"postgres", "postgresql"} or not parsed.hostname:
+              raise SystemExit("Restore connection URL is invalid.")
+          if not current_database.startswith("secguard_restore_test") or "production" in current_database.lower():
+              raise SystemExit("Source connection URL is not an isolated restore target.")
+          target_url = urlunsplit((parsed.scheme, parsed.netloc, "/" + database_name, parsed.query, ""))
+          print(f"::add-mask::{target_url}")
+          with open(env_path, "a", encoding="utf-8") as stream:
+              stream.write("SECGUARD_RESTORE_TARGET_URL=" + target_url + "\n")
+          print(f"Validated isolated restore database name: {database_name}")
+          PY
           echo "Restore configuration present; target database name and backup object paths validated."
+
+      - name: Ensure isolated restore database exists
+        shell: bash
+        env:
+          SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          psql "$SECGUARD_RESTORE_POSTGRES_URL" -v ON_ERROR_STOP=1 -v dbname="$RESTORE_DATABASE_NAME" <<'SQL'
+          SELECT format('CREATE DATABASE %I', :'dbname')
+          WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'dbname')
+          \gexec
+          SQL
+          echo "Isolated restore database is available."
 
       - name: Download encrypted backup and manifest from private Azure Blob Storage
         shell: bash
@@ -166,7 +206,7 @@ jobs:
           )::text"
           SH
           docker run --rm --network host \
-            -e PGURI="$SECGUARD_RESTORE_POSTGRES_URL" \
+            -e PGURI="$SECGUARD_RESTORE_TARGET_URL" \
             -v "$WORK:/restore" postgres:18-alpine sh /restore/restore.sh > "$WORK/db-validation.json"
           test -s "$WORK/db-validation.json"
           echo "PostgreSQL archive restored to the isolated recovery database; schema and row counts queried."
@@ -196,7 +236,7 @@ jobs:
         if: env.PRIVACY_REGISTER_BLOB != ''
         shell: bash
         env:
-          SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
+          PYTHONPATH: ${{ github.workspace }}
           SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
         run: |
           set -Eeuo pipefail
@@ -240,7 +280,7 @@ jobs:
               raise SystemExit("Decrypted privacy register has an unsupported schema.")
           print(f"Verified external privacy register containing {len(payload['events'])} event(s).")
           PY
-          POSTGRES_URL="$SECGUARD_RESTORE_POSTGRES_URL" .venv/bin/python scripts/replay_privacy_deletions.py "$WORK/privacy-register.json" > "$WORK/privacy-replay.json"
+          POSTGRES_URL="$SECGUARD_RESTORE_TARGET_URL" .venv/bin/python scripts/replay_privacy_deletions.py "$WORK/privacy-register.json" > "$WORK/privacy-replay.json"
           python3 - "$WORK/privacy-replay.json" "$WORK/privacy-replay-evidence.json" <<'PY'
           import json, pathlib, sys
           result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
@@ -250,7 +290,7 @@ jobs:
           pathlib.Path(sys.argv[2]).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
           print(f"Privacy tombstone replay completed: {evidence['replayed']} request(s), 0 failures.")
           PY
-          POSTGRES_URL="$SECGUARD_RESTORE_POSTGRES_URL" .venv/bin/python - <<'PY' > "$WORK/db-validation.json"
+          POSTGRES_URL="$SECGUARD_RESTORE_TARGET_URL" .venv/bin/python - <<'PY' > "$WORK/db-validation.json"
           import json
           from backend.storage import db
           connection = db._connect()
@@ -262,6 +302,39 @@ jobs:
               connection.close()
           PY
 
+      - name: Smoke test restored application readiness and stored records
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          set +x
+          POSTGRES_URL="$SECGUARD_RESTORE_TARGET_URL" PYTHONPATH="$GITHUB_WORKSPACE" .venv/bin/python - <<'PY'
+          import json
+          from backend.app import app
+          from backend.storage.findings import load_findings
+          from backend.storage.scans import list_applications, load_application
+
+          response = app.test_client().get("/api/health/ready")
+          payload = response.get_json() or {}
+          if response.status_code != 200 or payload.get("status") != "ready":
+              raise SystemExit("Restored application readiness endpoint did not return ready.")
+          if (payload.get("checks") or {}).get("storage") != "ok":
+              raise SystemExit("Restored application readiness did not confirm healthy Postgres storage.")
+
+          summaries = list_applications()
+          finding_count = 0
+          for summary in summaries:
+              application_id = summary.get("id")
+              if not application_id or load_application(application_id) is None:
+                  raise SystemExit("A restored application record could not be loaded.")
+              finding_count += len(load_findings(application_id))
+
+          print(json.dumps({
+              "status": "ok",
+              "applications_read": len(summaries),
+              "findings_read": finding_count,
+          }, sort_keys=True))
+          PY
+
       - name: Create non-sensitive restore evidence
         if: success()
         shell: bash
@@ -269,14 +342,26 @@ jobs:
           BACKUP_TIMESTAMP: ${{ steps.verify.outputs.backup_timestamp }}
           SOURCE_COMMIT: ${{ steps.verify.outputs.source_commit }}
           ENCRYPTED_SHA: ${{ steps.verify.outputs.encrypted_sha }}
+          RESTORE_STARTED_AT: ${{ steps.start.outputs.restore_started_at_utc }}
         run: |
           set -Eeuo pipefail
           WORK="$RUNNER_TEMP/secguard-real-restore"
           python3 - "$WORK/restore-evidence.json" "$BACKUP_BLOB" "$BACKUP_TIMESTAMP" "$SOURCE_COMMIT" "$ENCRYPTED_SHA" <<'PY'
-          import datetime, json, pathlib, sys
+          import datetime, json, os, pathlib, sys
           output, blob, timestamp, commit, checksum = sys.argv[1:]
           work = pathlib.Path(output).parent
           db_counts = json.loads((work / "db-validation.json").read_text())
+          started = datetime.datetime.fromisoformat(os.environ["RESTORE_STARTED_AT"].replace("Z", "+00:00"))
+          backup_created = datetime.datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+          completed = datetime.datetime.now(datetime.timezone.utc)
+          rpo_seconds = (started - backup_created).total_seconds()
+          rto_seconds = (completed - started).total_seconds()
+          if rpo_seconds < 0:
+              raise SystemExit("Backup timestamp is later than the restore start time.")
+          if rpo_seconds > 86400:
+              raise SystemExit("Recovery point objective exceeded 24 hours.")
+          if rto_seconds > 14400:
+              raise SystemExit("Recovery time objective exceeded 4 hours.")
           pathlib.Path(output).write_text(json.dumps({
               "status": (
                   "database_and_privacy_restore_completed"
@@ -288,8 +373,15 @@ jobs:
               "backup_created_at_utc": timestamp,
               "source_commit": commit,
               "verified_encrypted_sha256": checksum,
-              "target_database": "secguard_restore_test",
-              "restore_completed_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "target_database": __import__("os").environ.get("RESTORE_DATABASE_NAME", "secguard_restore_test"),
+              "restore_started_at_utc": started.isoformat(),
+              "restore_completed_at_utc": completed.isoformat(),
+              "rpo_seconds": round(rpo_seconds, 2),
+              "rpo_target_hours": 24,
+              "rpo_target_met": rpo_seconds <= 86400,
+              "rto_seconds": round(rto_seconds, 2),
+              "rto_target_hours": 4,
+              "rto_target_met": rto_seconds <= 14400,
               "plaintext_dump_retained": False,
               "privacy_tombstone_replay": (
                   json.loads((work / "privacy-replay-evidence.json").read_text())
