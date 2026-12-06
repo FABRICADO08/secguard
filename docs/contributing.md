@@ -16,7 +16,7 @@ Run the same deterministic checks used by CI:
 
 ~~~bash
 python -m pytest -q --cov=backend --cov-branch --cov-report=term-missing:skip-covered
-python -m ruff check backend tests
+python -m ruff check --select E4,E7,E9,F backend tests
 npx --yes eslint@9.39.1 frontend/js/*.js
 python -m backend.repository scan . --offline --output /tmp/secguard-self-scan.json
 ~~~
