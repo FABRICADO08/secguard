@@ -14,7 +14,7 @@ from backend.storage.scans import (
 def save_findings(
     application_id: str,
     findings: list[dict[str, Any]],
- ) -> None:
+) -> None:
 
     findings = redact_sensitive_urls(findings)
 
