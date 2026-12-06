@@ -287,3 +287,19 @@ def test_real_restore_uses_latest_daily_backup_and_isolated_target_database():
     _assert_latest_restore_target(restore)
     _assert_restore_objective_gates(restore)
     _assert_restored_application_smoke_test(restore)
+
+
+def _assert_post_restore_smoke_contract(smoke: str) -> None:
+    assert "workflow_dispatch:" in smoke
+    assert "'restore-smoke/**'" in smoke
+    assert ".github/restore-smoke/trigger.txt" in smoke
+    assert "SECGUARD_RESTORE_TARGET_URL" in smoke
+    assert 'client.post(' in smoke and '"/api/discover"' in smoke
+    assert '"/api/applications/{application_id}/report.pdf"' in smoke
+    assert '"/auth/github/login"' in smoke
+    assert "retention-days: 90" in smoke
+
+
+def test_post_restore_smoke_checks_oauth_controlled_scan_and_report():
+    smoke = (WORKFLOWS / "post-restore-smoke.yml").read_text(encoding="utf-8")
+    _assert_post_restore_smoke_contract(smoke)
