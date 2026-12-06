@@ -115,7 +115,7 @@ jobs:
           if stored is None:
               raise SystemExit("Controlled scan application could not be read back from restored Postgres.")
           findings = load_findings(application_id)
-          report = client.get(f"/api/applications/{application_id}/report.pdf")
+          report = client.get(f"/api/applications/{application_id}/report.pdf", headers={"Authorization": "Bearer " + os.environ["SECGUARD_API_TOKEN"]})
           if report.status_code != 200 or not report.content_type.startswith("application/pdf"):
               raise SystemExit("Application PDF report could not be retrieved after the controlled scan.")
           if len(report.data) < 100:
