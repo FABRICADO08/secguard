@@ -44,3 +44,38 @@ def test_rule_catalogue_documentation_uses_the_live_registry(client):
     }
     active_ids = {rule["id"] for rule in payload["rules"]}
     assert {"MXSEC-101", "OSSEC-101", "REPO-IAC-001", "REPO-MNT-013"} <= active_ids
+
+
+
+def test_openapi_documents_every_registered_api_route_and_method():
+    from backend.app import app
+
+    document = (ROOT / "openapi.yaml").read_text(encoding="utf-8")
+    documented = {}
+    current_path = None
+    for line in document.splitlines():
+        path_match = re.match(r"^  (/[^:\\n]+):\\s*$", line)
+        if path_match:
+            current_path = path_match.group(1)
+            documented.setdefault(current_path, set())
+            continue
+        method_match = re.match(r"^    (get|post|put|patch|delete|options|head|trace):\\s*$", line)
+        if method_match and current_path:
+            documented[current_path].add(method_match.group(1).upper())
+        elif line and not line.startswith((" ", "#")):
+            current_path = None
+
+    missing = []
+    for rule in app.url_map.iter_rules():
+        path = rule.rule
+        if not (path.startswith("/api/") or path.startswith("/auth/")):
+            continue
+        openapi_path = re.sub(r"<(?:[^:<>]+:)?([^<>]+)>", r"{\\1}", path)
+        methods = set(rule.methods) - {"HEAD", "OPTIONS"}
+        for method in methods - documented.get(openapi_path, set()):
+            missing.append(f"{method} {path}")
+
+    assert not missing, (
+        "Flask API routes or methods missing from openapi.yaml:\\n"
+        + "\\n".join(sorted(missing))
+    )
