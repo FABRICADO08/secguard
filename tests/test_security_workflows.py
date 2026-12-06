@@ -245,7 +245,7 @@ def _assert_restore_workflow_triggers(restore: str) -> None:
 
 
 def _assert_push_restore_defaults(restore: str) -> None:
-    assert "BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261204T125530Z.dump.gpg' }}" in restore
+    assert "BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261206T011954Z.dump.gpg' }}" in restore
     assert "PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.json.gpg' || inputs.privacy_register_blob }}" in restore
     assert restore.count("if: env.PRIVACY_REGISTER_BLOB != ''") == 4
 
@@ -260,3 +260,17 @@ def test_real_encrypted_restore_supports_manual_and_restricted_push_triggers():
     _assert_restore_workflow_triggers(restore)
     _assert_push_restore_defaults(restore)
     _assert_restore_target_isolated(restore)
+
+
+def _assert_latest_restore_target(restore: str) -> None:
+    assert "restore_database_name:" in restore
+    assert "secguard_restore_test_latest" in restore
+    assert "CREATE DATABASE" in restore
+    assert "SECGUARD_RESTORE_TARGET_URL" in restore
+    assert "PYTHONPATH: ${{ github.workspace }}" in restore
+    assert "target_database" in restore
+
+
+def test_real_restore_uses_latest_daily_backup_and_isolated_target_database():
+    restore = (WORKFLOWS / "restore-encrypted-neon-backup.yml").read_text(encoding="utf-8")
+    _assert_latest_restore_target(restore)
