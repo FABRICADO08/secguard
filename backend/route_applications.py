@@ -23,6 +23,7 @@ from backend.repository.findings import (
     RULE_CATALOGUE as REPOSITORY_RULE_CATALOGUE,
 )
 from backend.risk.scoring import summarize
+from backend.request_validation import json_object_body
 from backend.rules.engine import default_rules
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized, require_api_token
@@ -180,7 +181,9 @@ def _register_deletion_route(app):
     @require_api_token
     def remove_application(application_id: str):
         """Delete an application and its persisted findings."""
-        payload = request.get_json(silent=True) or {}
+        payload, error = json_object_body("Deletion request body must be a JSON object.", allow_empty=True)
+        if error:
+            return error
         request_id, problem = _deletion_request_id(payload)
         if problem:
             return jsonify({"success": False, "error": problem}), 400
