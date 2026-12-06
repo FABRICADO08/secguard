@@ -6,7 +6,6 @@ from flask import Flask
 from types import SimpleNamespace
 
 import pytest
-from flask import Flask
 
 from backend.config import settings
 from backend.security import rate_limit
