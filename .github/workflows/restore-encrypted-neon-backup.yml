@@ -113,7 +113,8 @@ jobs:
           \gexec
           SQL
           echo "Isolated restore database is available."
-\n      - name: Download encrypted backup and manifest from private Azure Blob Storage
+
+      - name: Download encrypted backup and manifest from private Azure Blob Storage
         shell: bash
         run: |
           set -Eeuo pipefail
