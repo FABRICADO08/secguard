@@ -52,7 +52,7 @@ jobs:
           target = urlunsplit((parsed.scheme, parsed.netloc, "/secguard_restore_test_latest", parsed.query, ""))
           print(f"::add-mask::{target}")
           with open(env_path, "a", encoding="utf-8") as stream:
-              stream.write("SECGUARD_RESTORE_TARGET_URL=" + target + "\\n")
+              stream.write("SECGUARD_RESTORE_TARGET_URL=" + target + "\n")
           print("Validated isolated post-restore database target.")
           PY
           test -n "$SECGUARD_PRODUCTION_URL"
@@ -80,6 +80,7 @@ jobs:
           PYTHONPATH="$GITHUB_WORKSPACE" \
           .venv/bin/python - "$SECGUARD_PRODUCTION_URL" "$RUNNER_TEMP/secguard-post-restore-smoke/smoke.json" <<'PY'
           import json
+          import os
           import pathlib
           import sys
 
@@ -100,7 +101,7 @@ jobs:
           response = client.post(
               "/api/discover",
               json={"url": target_url},
-              headers={"Authorization": "Bearer " + __import__("os").environ["SECGUARD_API_TOKEN"]},
+              headers={"Authorization": "Bearer " + os.environ["SECGUARD_API_TOKEN"]},
           )
           if response.status_code not in (200, 201):
               raise SystemExit("Controlled discovery scan did not complete successfully.")
@@ -130,7 +131,7 @@ jobs:
               "report_bytes": len(report.data),
               "restored_database": "secguard_restore_test_latest",
           }
-          pathlib.Path(evidence_path).write_text(json.dumps(evidence, indent=2) + "\\n", encoding="utf-8")
+          pathlib.Path(evidence_path).write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
           print(json.dumps({k: v for k, v in evidence.items() if k not in {"target", "application_id"}}, sort_keys=True))
           PY
 
@@ -140,8 +141,9 @@ jobs:
           set -Eeuo pipefail
           set +x
           WORK="$RUNNER_TEMP/secguard-post-restore-smoke"
+          BASE_URL="${SECGUARD_PRODUCTION_URL%/}"
           curl --fail --silent --show-error --connect-timeout 10 --max-time 20 \
-            "$SECGUARD_PRODUCTION_URL/api/health/ready" -o "$WORK/production-health.json"
+            "$BASE_URL/api/health/ready" -o "$WORK/production-health.json"
           python3 - "$WORK/production-health.json" <<'PY'
           import json, sys
           payload = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -150,9 +152,9 @@ jobs:
           PY
           curl --silent --show-error --connect-timeout 10 --max-time 20 \
             --dump-header "$WORK/oauth.headers" --output /dev/null \
-            "$SECGUARD_PRODUCTION_URL/auth/github/login"
+            "$BASE_URL/auth/github/login"
           STATUS="$(awk 'NR == 1 { print $2 }' "$WORK/oauth.headers")"
-          LOCATION="$(awk 'BEGIN { IGNORECASE=1 } /^Location:/ { sub(/^[^:]*:[ \\t]*/, ""); print; exit }' "$WORK/oauth.headers")"
+          LOCATION="$(grep -i '^Location:' "$WORK/oauth.headers" | sed -E 's/^[^:]+:[[:space:]]*//' | tr -d '\\r')"
           [[ "$STATUS" == "302" || "$STATUS" == "303" ]] || { echo "::error::GitHub OAuth login did not return a redirect."; exit 1; }
           [[ "$LOCATION" == *"github.com/login/oauth/authorize"* ]] || { echo "::error::GitHub OAuth login did not redirect to GitHub authorization."; exit 1; }
           python3 - "$WORK/production-health.json" "$WORK/smoke.json" <<'PY'
@@ -163,7 +165,7 @@ jobs:
           evidence["production_readiness"] = "ready"
           evidence["github_oauth_initiation"] = "redirected_to_github_authorization"
           evidence["production_storage"] = (health.get("checks") or {}).get("storage")
-          path.write_text(json.dumps(evidence, indent=2) + "\\n", encoding="utf-8")
+          path.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
           PY
           echo "Production readiness and GitHub OAuth authorization redirect verified."
 
