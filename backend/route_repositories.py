@@ -401,6 +401,7 @@ def _start_initial_repository_scan(user, repository, workflow):
 
 def _register_repository_application_route(app):
     @app.post("/api/repositories/register")
+    @rate_limited
     def register_repository_application():
         payload, error = json_object_body("Repository registration body must be a JSON object.")
         if error:
@@ -457,6 +458,7 @@ def _register_application_management_routes(app):
 
 def _register_refresh_route(app):
     @app.post("/api/repositories/refresh")
+    @rate_limited
     def refresh_repositories():
         user = github_auth.current_user()
         if user is None:
@@ -474,6 +476,7 @@ def _register_refresh_route(app):
 
 def _register_scan_route(app):
     @app.post("/api/repositories/<owner>/<name>/scan")
+    @rate_limited
     def trigger_repository_scan(owner: str, name: str):
         user = github_auth.current_user()
         repository, error = _writable_repository(

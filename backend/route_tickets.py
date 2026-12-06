@@ -52,6 +52,7 @@ def _register_settings_routes(app):
         return jsonify(_settings_payload())
 
     @app.post("/api/tickets/sync")
+    @rate_limited
     def sync_all_tickets():
         if not can_edit():
             return jsonify({"success": False, "error": "Only SecGuard administrators can sync every application."}), 403
@@ -73,6 +74,7 @@ def _register_settings_routes(app):
 
 def _register_application_routes(app):
     @app.post("/api/applications/<application_id>/findings/<finding_id>/ticket")
+    @rate_limited
     def open_finding_ticket(application_id: str, finding_id: str):
         if not application_exists(application_id):
             return jsonify({"success": False, "error": "Application not found."}), 404
@@ -96,6 +98,7 @@ def _register_application_routes(app):
         return jsonify({"success": True, "workflow": triage.workflow(finding, record, today)}), 201
 
     @app.post("/api/applications/<application_id>/tickets/sync")
+    @rate_limited
     def sync_application_tickets(application_id: str):
         if not application_exists(application_id):
             return jsonify({"success": False, "error": "Application not found."}), 404

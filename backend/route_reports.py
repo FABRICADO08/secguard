@@ -14,6 +14,7 @@ from backend.reports.digest import digest_message, digest_rows
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
 from backend.security import github_auth
+from backend.security.rate_limit import rate_limited
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
 from backend.storage.scans import application_exists, load_application
@@ -61,6 +62,7 @@ def _register_alert_routes(app):
         )
 
     @app.post("/api/alerts/test")
+    @rate_limited
     def test_alert():
         return _deliver(
             Message(
@@ -70,6 +72,7 @@ def _register_alert_routes(app):
         )
 
     @app.post("/api/reports/digest")
+    @rate_limited
     def send_digest():
         if not can_edit():
             return jsonify({"success": False, "error": _ADMIN_ONLY}), 403

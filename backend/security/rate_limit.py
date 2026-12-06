@@ -168,11 +168,45 @@ def _check(key: str) -> float | None:
         return limiter.check(key, limit, window)
 
 
+def _authenticated_rate_limit_identity() -> str:
+    try:
+        from backend.security.github_auth import current_user
+
+        user = current_user()
+        return str(getattr(user, "login", "") or "").strip().lower()
+    except Exception:  # noqa: BLE001 - fall back to the caller address if session lookup fails
+        return ""
+
+
+def _rate_limit_resource(kwargs: dict[str, Any]) -> str:
+    owner = str(kwargs.get("owner") or "").strip().lower()
+    name = str(kwargs.get("name") or "").strip().lower()
+    application_id = str(kwargs.get("application_id") or "").strip()
+    if owner and name:
+        return f"repo:{owner}/{name}"
+    if application_id:
+        return f"application:{application_id}"
+    return ""
+
+
+def _rate_limit_keys(view: Callable[..., Any], kwargs: dict[str, Any]) -> list[str]:
+    """Use a signed-in identity where available and add a repository/application scope."""
+    identity = _authenticated_rate_limit_identity()
+    caller = f"user:{identity}" if identity else f"ip:{request.remote_addr or 'unknown'}"
+    base = f"{view.__name__}:{caller}"
+    resource = _rate_limit_resource(kwargs)
+    return [base, f"{base}:{resource}"] if resource else [base]
+
+
 def rate_limited(view: Callable[..., Any]) -> Callable[..., Any]:
     @wraps(view)
     def wrapper(*args: Any, **kwargs: Any):
         try:
-            retry_after = _check(f"{view.__name__}:{request.remote_addr or 'unknown'}")
+            retry_after = None
+            for key in _rate_limit_keys(view, kwargs):
+                retry_after = _check(key)
+                if retry_after is not None:
+                    break
         except RateLimitBackendUnavailable:
             response = jsonify({
                 "success": False,
