@@ -20,13 +20,13 @@ The scanner uses deterministic traversal and does not follow symlinks. The curre
 | Repository files visited | 50,000 | Scan fails with a resource-limit error |
 | Directory depth | 40 levels | Scan fails with a resource-limit error |
 | Individual dependency manifest | 10 MiB | Scan fails with a resource-limit error |
-| GitHub Actions scan job | 60 minutes | GitHub Actions marks the run timed out |
+| GitHub Actions scan job | 60 minutes | GitHub Actions marks the run timed out |\n| Git-history secret scan | 1,000 commits / 120 seconds | Report is marked partial when history is shallow, capped or times out |
 
 A limit failure returns a non-zero scanner exit code. The composite action skips SARIF publication, PR review and baseline gating for a failed scan, and the workflow run is reported as failed. A failed scan is never ingested as a clean result.
 
 ## Network retries and cancellation
 
-Package-registry GET requests use three retries with exponential backoff and honour `Retry-After` for HTTP 429, 500, 502, 503 and 504 responses. Only GET requests are retried. A final unavailable advisory lookup is reflected as partial coverage when versioned dependencies exist.
+Package-registry GET and OSV batch POST requests use three retries with exponential backoff and honour `Retry-After` for HTTP 429, 500, 502, 503 and 504 responses. A final unavailable advisory lookup is reflected as partial coverage when versioned dependencies exist. Git-history secret scanning checks up to 1,000 commits and 120 seconds; shallow checkouts, a commit cap, a timeout or a disabled history scan are recorded as partial coverage.
 
 A newer run for the same repository/ref supersedes and cancels the previous in-progress run (`concurrency.cancel-in-progress: true`). The scan-status API reports cancelled runs separately from failed runs and exposes failed step names without returning log contents or secrets.
 
@@ -34,8 +34,8 @@ A newer run for the same repository/ref supersedes and cancels the previous in-p
 
 - `completed`: analysis completed with the reported coverage.
 - `partial`: one or more analysis areas could not be completed; limitations and coverage are included in the report.
-- `unsupported`: repository/ref/workflow configuration is outside the supported onboarding policy.
+- `unsupported`: repository/ref/workflow configuration or dependency ecosystem is outside the supported analysis policy. Unsupported manifests and repositories with no supported source/manifest are not ingested.
 - `failed`: scan execution or a configured hard resource limit failed.
 - `cancelled`: GitHub Actions cancelled a superseded or manually cancelled run.
 
-The Applications page and scan-status API expose the workflow progress, commit/ref/event provenance, coverage, failed steps and direct GitHub Actions run link. A successful workflow may still produce a `partial` repository report; workflow success and analysis completeness are separate states.
+The Applications page and scan-status API expose workflow progress, commit/ref/event provenance, coverage by ecosystem (including resolved/unresolved dependencies and advisory state), Git-history coverage, failed steps and a direct GitHub Actions run link. A successful workflow may still produce a `partial` repository report; workflow success and analysis completeness are separate states.
