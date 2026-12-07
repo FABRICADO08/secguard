@@ -429,7 +429,7 @@ def test_repository_with_only_unsupported_manifest_is_not_reported_clean(tmp_pat
     assert report["scan"]["coverage"]["unsupported_manifests"] == 1
     assert any("Elixir / Mix" == item["platform"] for item in report["scan"]["limitations"])
     application, _ = application_from_report(report)
-    assert application.status == "partial"
+    assert application.status == "unsupported"
 
 
 def test_large_repository_inventory_is_bounded_and_reported_as_partial(tmp_path, monkeypatch):
