@@ -204,7 +204,7 @@ function dependencyRow(dependency) {
                     : ""}
                 <div class="row-meta">Policy: ${escapeHtml(titleCase(String((dependency.license_policy || {}).status || "unknown").replaceAll("_", " ")))}</div>
                 ${(dependency.license_policy || {}).exception
-                    ? `<div class="row-meta">Exception until ${escapeHtml(dependency.license_policy.exception.expires || "unknown")}</div>`
+                    ? `<div class="row-meta">Exception owner: ${escapeHtml(dependency.license_policy.exception.owner || "unknown")} · until ${escapeHtml(dependency.license_policy.exception.expires || "unknown")}</div><div class="row-meta">${escapeHtml(dependency.license_policy.exception.reason || "")}</div>`
                     : ""}
             </td>
             <td data-label="Reachability">
