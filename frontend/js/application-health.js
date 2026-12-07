@@ -320,6 +320,73 @@ function scanCoverageCard(scan) {
 }
 
 
+function isSupplyChainFinding(finding) {
+    const rule = String(finding.rule_id || "");
+    return rule.startsWith("REPO-SUP-") ||
+        ["REPO-DEP-002", "REPO-DEP-003", "REPO-DEP-004", "REPO-DEP-005", "REPO-DEP-006", "REPO-DEP-007"].includes(rule);
+}
+
+
+function supplyChainRow(finding) {
+    const evidence = finding.evidence || {};
+    const detail = "/finding-detail.html?application=" + encodeURIComponent(applicationId) +
+        "&finding=" + encodeURIComponent(finding.id || "");
+    return '<tr class="row-' + escapeHtml(finding.severity || "low") + '">' +
+        '<td data-label="Package"><a class="row-title" href="' + detail + '">' +
+        escapeHtml(evidence.package || finding.title) + '</a><div class="row-meta">' +
+        escapeHtml(evidence.ecosystem || "Ecosystem unknown") + ' · ' +
+        escapeHtml(finding.rule_id || "") + '</div></td>' +
+        '<td data-label="Signal">' + escapeHtml(finding.title || "Supply-chain signal") + '</td>' +
+        '<td data-label="Confidence"><span class="pill">' +
+        escapeHtml(finding.confidence || "unknown") + '</span></td>' +
+        '<td data-label="Observed">' +
+        escapeHtml(evidence.observed_at ? formatDateTime(evidence.observed_at) : "Not recorded") +
+        '</td></tr>';
+}
+
+
+function supplyChainCard(findings, policy) {
+    const ecosystems = [...new Set(findings.map(item =>
+        String((item.evidence || {}).ecosystem || "").trim()
+    ).filter(Boolean))].sort();
+    const ecosystemOptions = ['<option value="">All ecosystems</option>'].concat(
+        ecosystems.map(value => '<option value="' + escapeHtml(value.toLowerCase()) +
+            '">' + escapeHtml(value) + '</option>')
+    ).join("");
+    const ruleOptions = ['<option value="">All risk signals</option>'].concat(
+        [...new Set(findings.map(item => item.rule_id))].sort().map(value =>
+            '<option value="' + escapeHtml(value) + '">' + escapeHtml(value) + '</option>'
+        )
+    ).join("");
+    const thresholds = policy || {};
+    return '<section class="card" id="supply-chain-risk">' +
+        '<div class="card__head"><h2>Supply-chain risk (' + findings.length + ')</h2>' +
+        '<div class="toolbar"><label class="sr-only" for="supplyChainEcosystem">Filter by ecosystem</label>' +
+        '<select id="supplyChainEcosystem" aria-label="Filter by ecosystem">' + ecosystemOptions + '</select>' +
+        '<label class="sr-only" for="supplyChainRule">Filter by signal</label>' +
+        '<select id="supplyChainRule" aria-label="Filter by risk signal">' + ruleOptions + '</select></div></div>' +
+        '<p class="card__subtitle">Heuristic package-risk indicators, not confirmed vulnerabilities. ' +
+        'Popularity or a small maintainer base alone does not prove malicious intent. Policy: new package ' +
+        Number(thresholds.new_package_days ?? 90) + ' days · low adoption below ' +
+        Number(thresholds.low_adoption_weekly_downloads ?? 1000) + ' weekly downloads.</p>' +
+        '<div class="table-wrap"><table class="data"><thead><tr><th>Package</th><th>Signal</th>' +
+        '<th>Confidence</th><th>Observed</th></tr></thead><tbody id="supplyChainRows"></tbody></table></div>' +
+        '<p class="muted" id="supplyChainEmpty" hidden>No supply-chain risk signals match these filters.</p></section>';
+}
+
+
+function paintSupplyChain(findings) {
+    const ecosystem = document.getElementById("supplyChainEcosystem").value;
+    const rule = document.getElementById("supplyChainRule").value;
+    const matching = findings.filter(item =>
+        (!ecosystem || String((item.evidence || {}).ecosystem || "").toLowerCase() === ecosystem) &&
+        (!rule || item.rule_id === rule)
+    );
+    document.getElementById("supplyChainRows").innerHTML = matching.map(supplyChainRow).join("");
+    document.getElementById("supplyChainEmpty").hidden = matching.length > 0;
+}
+
+
 function render(application, access) {
     const report = application.repository || {};
     const meta = report.repository || {};
@@ -344,6 +411,8 @@ function render(application, access) {
         );
 
     const security = application.security || {};
+    const supplyChainFindings = (security.findings || []).filter(isSupplyChainFinding);
+    const supplyChainPolicy = report.supply_chain || {};
 
     const sbom = format =>
         `/api/applications/${encodeURIComponent(applicationId)}/sbom?format=${format}`;
@@ -446,6 +515,7 @@ function render(application, access) {
         </section>
 
         ${scanCoverageCard(report.scan)}
+        ${supplyChainCard(supplyChainFindings, supplyChainPolicy.policy)}
 
         <div class="grid-two" id="open-source">
             <section class="card">
@@ -536,6 +606,10 @@ function render(application, access) {
 
     bindRename(meta.name);
     bindFixPullRequest(access);
+
+    document.getElementById("supplyChainEcosystem").addEventListener("change", () => paintSupplyChain(supplyChainFindings));
+    document.getElementById("supplyChainRule").addEventListener("change", () => paintSupplyChain(supplyChainFindings));
+    paintSupplyChain(supplyChainFindings);
 
     const run = document.getElementById("runScan");
 
