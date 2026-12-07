@@ -155,7 +155,9 @@ def _active_exception(exception: dict[str, str], dependency: dict[str, Any], ver
         return False
     if exception["package"].casefold() != str(dependency.get("name") or "").casefold():
         return False
-    if exception["license_id"] and exception["license_id"] not in verdict.options:
+    if exception["license_id"] and (
+        len(verdict.options) != 1 or exception["license_id"] != verdict.options[0]
+    ):
         return False
     return _scope_target_matches(exception["scope"], exception["target"], context, dependency)
 
