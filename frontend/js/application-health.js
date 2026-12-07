@@ -273,6 +273,45 @@ function mendixCard(mendix) {
 }
 
 
+function scanCoverageCard(scan) {
+    if (!scan || typeof scan !== "object") return "";
+    const coverage = scan.coverage || {};
+    const limitations = scan.limitations || [];
+    const provenance = scan.provenance || {};
+    const ecosystems = (coverage.ecosystems || []).map(escapeHtml).join(", ") || "None detected";
+    const history = coverage.secret_history || {};
+    const rows = [
+        ["Status", scan.status || "unknown"],
+        ["Dependencies", `${Number(coverage.versioned_dependencies || 0)} versioned / ${Number(coverage.dependencies || 0)} discovered`],
+        ["Ecosystems", ecosystems],
+        ["Mendix projects", `${Number(coverage.mendix_projects_analyzed || 0)} / ${Number(coverage.mendix_projects || 0)} analysed`],
+        ["Advisory source", `${escapeHtml(coverage.advisory_source || "OSV")} · ${escapeHtml(coverage.advisory_status || "unknown")}`],
+        ["Git-history secrets", `${escapeHtml(history.status || "unknown")} · ${Number(history.commits_scanned || 0)} commits`],
+    ];
+    const limitationsMarkup = limitations.length
+        ? `<ul class="recommendation-list">${limitations.map(item => `
+            <li>
+                <strong>${escapeHtml(item.platform || "Analysis")}</strong>
+                ${item.path ? `<span class="mono">${escapeHtml(item.path)}</span> · ` : ""}
+                ${escapeHtml(item.reason || "Coverage limitation")}
+            </li>
+        `).join("")}</ul>`
+        : '<p class="muted">All configured analysis sources completed without reported coverage limitations.</p>';
+    return `
+        <section class="card" id="scan-coverage">
+            <div class="card__head"><h2>Scan coverage</h2><span class="pill ${scan.status === "partial" ? "pill--missed" : "pill--met"}">${escapeHtml(scan.status || "unknown")}</span></div>
+            <dl class="pairs">
+                ${rows.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${value}</dd>`).join("")}
+                <dt>Provider</dt><dd>${escapeHtml(provenance.provider || "-")}</dd>
+                <dt>Commit / ref</dt><dd class="mono">${escapeHtml(provenance.commit || "-")} · ${escapeHtml(provenance.ref || "-")}</dd>
+                <dt>Trigger</dt><dd>${escapeHtml(provenance.trigger || "-")}</dd>
+            </dl>
+            ${limitationsMarkup}
+        </section>
+    `;
+}
+
+
 function render(application, access) {
     const report = application.repository || {};
     const meta = report.repository || {};
@@ -307,6 +346,7 @@ function render(application, access) {
         <nav class="system-tabs" aria-label="Application analysis sections">
             <a href="/application.html?application=${encodeURIComponent(applicationId)}">Overview</a>
             <a href="/system-security.html?application=${encodeURIComponent(applicationId)}">Security</a>
+            <a href="#scan-coverage">Scan coverage</a>
             <a href="#open-source">Open Source</a>
             <a href="#maintainability">Maintainability</a>
             <a href="#dependencies">Dependencies &amp; Licences</a>
@@ -362,6 +402,8 @@ function render(application, access) {
                 <dd>${escapeHtml(licenses.project || meta.license || "Not declared")}</dd>
             </dl>
         </section>
+
+        ${scanCoverageCard(report.scan)}
 
         <div class="kpi-grid">
             ${aspectCard("Overall health", health.overall, "weighted score")}
