@@ -68,6 +68,7 @@ def _assert_totals(totals):
     assert totals == {
         "systems": 2, "libraries": 3, "usages": 4, "vulnerable": 1, "major_behind": 1, "license_risk": 1,
         "advisories": {"critical": 1, "high": 0, "medium": 0, "low": 0, "informational": 0},
+        "advisory_incomplete": 0,
         "license_categories": {"permissive": 2, "strong-copyleft": 1},
     }
 
@@ -134,3 +135,21 @@ def test_each_installed_version_keeps_its_own_fix(client, tmp_path):
     library = client.get("/api/portfolio/open-source").get_json()["libraries"][0]
 
     assert [advisory["minimum_fix"] for advisory in library["advisories"]] == ["1.2.0, 2.2.0"]
+
+
+def test_open_source_portfolio_surfaces_incomplete_advisory_coverage(client, tmp_path):
+    app_id = _ingest(
+        client,
+        tmp_path,
+        "acme/partial",
+        [_dependency("lodash", "4.17.21")],
+        advisory_status="partial",
+    )
+
+    payload = client.get("/api/portfolio/open-source").get_json()
+    system = next(item for item in payload["systems"] if item["id"] == app_id)
+
+    assert system["advisory_status"] == "partial"
+    assert system["advisory_coverage_complete"] is False
+    assert system["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
+    assert payload["totals"]["advisory_incomplete"] == 1
