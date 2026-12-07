@@ -99,7 +99,7 @@ try {
         libraries: [{
           name: "smoke-library", ecosystem: "npm", advisories: [], usages: [{
             system_id: "smoke-system", system: "Smoke system", version: "1.0.0",
-            direct: true, behind: { major: 0 },
+            direct: true, behind: { major: 0 }, advisories: [],
           }],
           latest: "1.0.0", license: "MIT", license_category: "permissive",
           license_risk: false, major_behind: 0, severity: "low",
