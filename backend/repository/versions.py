@@ -54,10 +54,23 @@ def _semver_key(value: str) -> tuple[Any, ...]:
     return (numbers, 0, identifiers)
 
 
+def _maven_version(value: str) -> Version:
+    """Normalize common Maven qualifiers into PEP 440's ordered release model."""
+    normalized = value.strip().lower()
+    normalized = re.sub(r"[.-](?:final|release|ga)$", "", normalized)
+    normalized = re.sub(r"[.-]snapshot$", ".dev0", normalized)
+    normalized = re.sub(r"[.-]rc[.-]?(\\d+)", r"rc\\1", normalized)
+    normalized = re.sub(r"[.-]m[.-]?(\\d+)", r"a\\1", normalized)
+    normalized = re.sub(r"[.-]alpha[.-]?(\\d+)", r"a\\1", normalized)
+    normalized = re.sub(r"[.-]beta[.-]?(\\d+)", r"b\\1", normalized)
+    return Version(normalized)
+
+
 def version_key(ecosystem: str, value: str) -> tuple[Any, ...]:
-    if ecosystem == PYPI:
+    if ecosystem in (PYPI, MAVEN):
         try:
-            return (Version(value),)
+            version = Version(value) if ecosystem == PYPI else _maven_version(value)
+            return (version,)
         except InvalidVersion:
             return (Version("0"),)
 
@@ -72,10 +85,10 @@ def compare(ecosystem: str, left: str, right: str) -> int:
 
 
 def is_prerelease(ecosystem: str, value: str) -> bool:
-    if ecosystem == PYPI:
+    if ecosystem in (PYPI, MAVEN):
         try:
-            return Version(value).is_prerelease
-        except InvalidVersion:
+            return version_key(ecosystem, value)[0].is_prerelease
+        except (InvalidVersion, IndexError):
             return False
 
     return _semver_key(value)[1] == 0
@@ -84,11 +97,11 @@ def is_prerelease(ecosystem: str, value: str) -> bool:
 def release_parts(ecosystem: str, value: str) -> tuple[int, int, int]:
     """Major, minor and patch numbers, zero where absent."""
 
-    if ecosystem == PYPI:
+    if ecosystem in (PYPI, MAVEN):
         try:
-            release = Version(value).release + (0, 0, 0)
+            release = version_key(ecosystem, value)[0].release + (0, 0, 0)
             return (release[0], release[1], release[2])
-        except InvalidVersion:
+        except (InvalidVersion, IndexError):
             return (0, 0, 0)
 
     numbers = _semver_key(value)[0]
@@ -180,6 +193,34 @@ def _npm_comparator(part: str, version: str) -> bool:
     }[operator]
 
 
+def _maven_range_match(spec: str, version: str) -> bool:
+    """Maven exact versions, intervals and unions of intervals."""
+    value = spec.strip()
+    if not value.startswith(("[", "(")):
+        return compare(MAVEN, version, value) == 0
+    intervals = re.split(r"(?<=\\])\\s*,\\s*(?=[\\[(])", value)
+    for interval in intervals:
+        match = re.fullmatch(r"([\\[(])\\s*([^,\\])]*?)\\s*(?:,\\s*([^\\])]*?)\\s*)?([\\])])", interval)
+        if match is None:
+            return False
+        opening, lower, upper, closing = match.groups()
+        if upper is None:
+            if opening == "[" and closing == "]" and compare(MAVEN, version, lower.strip()) == 0:
+                return True
+            continue
+        lower = lower.strip()
+        upper = upper.strip()
+        lower_ok = not lower or compare(MAVEN, version, lower) > 0 or (
+            opening == "[" and compare(MAVEN, version, lower) == 0
+        )
+        upper_ok = not upper or compare(MAVEN, version, upper) < 0 or (
+            closing == "]" and compare(MAVEN, version, upper) == 0
+        )
+        if lower_ok and upper_ok:
+            return True
+    return False
+
+
 def _cargo_range_match(spec: str, version: str) -> bool:
     """Cargo requirements: comma-separated comparators, a bare version meaning ``^``."""
     parts = [part.strip() for part in spec.split(",") if part.strip()]
@@ -222,6 +263,7 @@ def _nuget_range_match(spec: str, version: str) -> bool:
 
 _RANGE_MATCHERS = {
     NPM: _npm_range_match,
+    MAVEN: _maven_range_match,
     CARGO: _cargo_range_match,
     PUB: _pub_range_match,
     NUGET: _nuget_range_match,
