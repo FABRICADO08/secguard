@@ -203,6 +203,7 @@ function dependencyRow(dependency) {
                     ? `<div class="row-meta">${escapeHtml(dependency.license_category)}</div>`
                     : ""}
                 <div class="row-meta">Policy: ${escapeHtml(titleCase(String((dependency.license_policy || {}).status || "unknown").replaceAll("_", " ")))}</div>
+                <div class="row-meta">Source: ${escapeHtml((dependency.license_provenance || {}).source || "unavailable")} · observed ${escapeHtml((dependency.license_provenance || {}).observed_at || "unknown")}</div>
                 ${(dependency.license_policy || {}).exception
                     ? `<div class="row-meta">Exception owner: ${escapeHtml(dependency.license_policy.exception.owner || "unknown")} · until ${escapeHtml(dependency.license_policy.exception.expires || "unknown")}</div><div class="row-meta">${escapeHtml(dependency.license_policy.exception.reason || "")}</div>`
                     : ""}
