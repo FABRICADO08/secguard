@@ -26,6 +26,7 @@ from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from backend.config import settings
+from backend.security.url_redaction import redact_sensitive_urls
 
 _lock = threading.Lock()
 
@@ -241,6 +242,7 @@ def _as_dict(value: Any) -> dict[str, Any]:
 
 
 def save_application(application: dict[str, Any]) -> None:
+    application = redact_sensitive_urls(application)
     with _connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -301,6 +303,7 @@ def delete_application(application_id: str) -> bool:
 
 def application_summary(data: dict[str, Any]) -> dict[str, Any]:
     """Build the public portfolio summary for one stored application."""
+    data = redact_sensitive_urls(data)
     security = data.get("security") or {}
     repository = data.get("repository") or {}
 
@@ -341,7 +344,10 @@ def list_applications() -> list[dict[str, Any]]:
         except (ValueError, TypeError):
             continue
 
-        applications.append(application_summary(data))
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            save_application(safe)
+        applications.append(application_summary(safe))
 
     applications.sort(
         key=lambda item: item.get("updated_at") or "",
@@ -355,6 +361,7 @@ def list_applications() -> list[dict[str, Any]]:
 
 
 def save_findings(application_id: str, findings: list[dict[str, Any]]) -> None:
+    findings = redact_sensitive_urls(findings)
     payload = {"application_id": application_id, "findings": findings}
 
     with _connection() as connection:
@@ -381,7 +388,16 @@ def load_findings(application_id: str) -> list[dict[str, Any]]:
     if row is None:
         return []
 
-    return _as_dict(row[0]).get("findings", [])
+    data = _as_dict(row[0])
+    safe = redact_sensitive_urls(data)
+    if safe != data:
+        with _connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE findings SET data = %s WHERE application_id = %s",
+                    (safe, application_id),
+                )
+    return safe.get("findings", [])
 
 
 # ---------------------------------------------------------- application names

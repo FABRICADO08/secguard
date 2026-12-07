@@ -11,6 +11,7 @@ from backend.portfolio.applications import (
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
+from backend.request_validation import json_object_body
 from backend.repository.sbom import cyclonedx, spdx
 from backend.security import github_auth, github_workflow
 from backend.security.auth import SCAN, request_is_authorized, require_scope
@@ -400,9 +401,13 @@ def _start_initial_repository_scan(user, repository, workflow):
 
 def _register_repository_application_route(app):
     @app.post("/api/repositories/register")
+    @rate_limited
     def register_repository_application():
+        payload, error = json_object_body("Repository registration body must be a JSON object.")
+        if error:
+            return error
         user = github_auth.current_user()
-        full_name = _repository_from_url((request.get_json(silent=True) or {}).get("url"))
+        full_name = _repository_from_url(payload.get("url"))
         repository, error = _registration_error(user, full_name)
         if error:
             return error
@@ -453,6 +458,7 @@ def _register_application_management_routes(app):
 
 def _register_refresh_route(app):
     @app.post("/api/repositories/refresh")
+    @rate_limited
     def refresh_repositories():
         user = github_auth.current_user()
         if user is None:
@@ -470,6 +476,7 @@ def _register_refresh_route(app):
 
 def _register_scan_route(app):
     @app.post("/api/repositories/<owner>/<name>/scan")
+    @rate_limited
     def trigger_repository_scan(owner: str, name: str):
         user = github_auth.current_user()
         repository, error = _writable_repository(
@@ -493,6 +500,9 @@ def _register_scan_route(app):
 def _register_rename_route(app):
     @app.put("/api/repositories/<owner>/<name>/name")
     def rename_repository_application(owner: str, name: str):
+        payload, error = json_object_body("Application rename body must be a JSON object.")
+        if error:
+            return error
         full_name = f"{owner}/{name}"
         if github_auth.enabled():
             user = github_auth.current_user()
@@ -513,7 +523,7 @@ def _register_rename_route(app):
                     "error": "Unauthorized. Set SECGUARD_API_TOKEN and send it as 'X-API-Key'.",
                 }
             ), 401
-        value = (request.get_json(silent=True) or {}).get("name")
+        value = payload.get("name")
         problem = application_names.name_problem(value)
         if problem:
             return jsonify({"success": False, "error": problem}), 400

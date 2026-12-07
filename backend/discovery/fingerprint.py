@@ -46,8 +46,16 @@ def validate_url(url: str) -> str:
             "URL must start with http:// or https://."
         )
 
-    if not parsed.netloc:
+    if not parsed.netloc or not parsed.hostname:
         raise ValueError("The application URL is invalid.")
+
+    if parsed.username is not None or parsed.password is not None:
+        raise ValueError("URLs containing username or password credentials are not supported.")
+
+    try:
+        parsed.port
+    except ValueError as exc:
+        raise ValueError("The application URL contains an invalid port.") from exc
 
     return url.rstrip("/")
 

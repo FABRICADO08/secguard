@@ -6,6 +6,12 @@ Use a Linux Azure App Service (Python 3.12) with a managed Postgres database. Th
 
 Postgres is the production persistence layer. JSON file storage is intended for local development or an explicitly configured persistent volume; App Service local disk must not be treated as durable or shared between instances.
 
+## Deployment gate
+
+Every deployment is gated by the reusable CI workflow at `.github/workflows/ci.yml`. The Azure deployment workflow invokes that workflow against the same commit and the deploy job has an explicit dependency on both the package build and the complete CI result. The CI gate includes the test/coverage suite, offline self-scan, full-history Gitleaks scan and runtime SBOM validation. If any required CI job fails, is cancelled or is skipped, the reusable workflow does not complete successfully and the Azure deploy job cannot start. The deployment workflow retains its own build/test and production preflight checks as defence in depth.
+
+For a safe gate dry run, use a short-lived branch and pull request: introduce a deliberately failing assertion in a test, confirm the CI workflow reports failure, and confirm no Azure deployment run is created (the deployment workflow is not triggered by pull requests). Revert the temporary assertion before merging. Do not test this by deliberately breaking `main` or by deploying a failing build to production.
+
 ## Required production settings
 
 Set non-secret values as ordinary App Service settings. Store every secret in Azure Key Vault and configure the App Service setting as a Key Vault reference before enabling production mode. Enable the App Service managed identity and grant it only the Key Vault secret-read role for the SecGuard vault.

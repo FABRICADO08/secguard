@@ -356,6 +356,10 @@ The login uses the authorization-code flow with `state` and PKCE; the pending ha
 
 GitHub answers "The redirect_uri is not associated with this application" when the callback SecGuard sends differs from the one registered on the OAuth app. SecGuard always sends `<public-address>/auth/github/callback`; behind a proxy, set `SECGUARD_PROXY_DEPTH` so the public address comes from the proxy's `X-Forwarded-*` headers, or set `SECGUARD_GITHUB_CALLBACK_URL` to the registered URL.
 
+## API reference
+
+The [OpenAPI 3.1 specification](openapi.yaml) documents the supported HTTP API, including authentication, request methods, parameters and response contracts. CI compares the specification with Flask's registered `/api/*` and `/auth/*` routes and fails when a route or method is undocumented.
+
 ## API keys
 
 Besides the single `SECGUARD_API_TOKEN`, administrators can issue keys for each person or service. Each key has scopes and an expiry date.
@@ -401,7 +405,7 @@ GitHub permissions still apply independently: users can only register, manually 
 Existing role and application-assignment records are retained but ignored. They can be reactivated in a future release after the role model and administration workflow are revisited.
 
 
-Security operations: [audit event coverage matrix](docs/security/audit-event-matrix.md), [secrets management](docs/security/secrets-management.md), [threat model](docs/security/threat-model.md).
+Security operations: [API route security review](docs/security/api-route-review.md), [generated workflow action pinning](docs/security/workflow-action-pinning.md), [rate-limit policy](docs/security/rate-limit-policy.md), [audit event coverage matrix](docs/security/audit-event-matrix.md), [secrets management](docs/security/secrets-management.md), [threat model](docs/security/threat-model.md).
 
 
 Privacy and recovery: [data inventory and baseline retention](docs/privacy/data-inventory-and-retention.md), [operations runbook](docs/operations.md).

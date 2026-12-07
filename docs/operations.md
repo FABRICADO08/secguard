@@ -68,6 +68,21 @@ sha256sum "secguard-$(date +%F).dump" > "secguard-$(date +%F).sha256"
 
 Encrypt the dump and file archive using the approved backup-vault encryption policy before transferring them out of the restricted scratch directory. Treat both as highly sensitive: they contain sessions, GitHub repository details, audit data and uploaded artefacts.
 
+## Triggering the real encrypted Neon restore drill
+
+The workflow `.github/workflows/restore-encrypted-neon-backup.yml` supports both **Run workflow** (`workflow_dispatch`) and a restricted push trigger. The push trigger is deliberately limited to branches matching `restore-drill/**` and commits that change `.github/restore-drill/trigger.txt`. It does **not** run on pushes to `main`, application feature branches or normal deployments.
+
+Use the push trigger when the GitHub Run workflow control is unavailable:
+
+1. Create a new branch from the latest `main` named `restore-drill/<unique-run-id>`.
+2. Add or update `.github/restore-drill/trigger.txt` with a short non-secret reason and date.
+3. To restore the latest daily backup into a fresh database on the isolated Neon branch, name the branch `restore-drill/<unique-run-id>-latest`; the workflow creates the isolated `secguard_restore_test_latest` database if it does not exist. For a standard drill, use `restore-drill/<unique-run-id>` and the `secguard_restore_test` target.
+4. Add or update the trigger file, commit and push that branch. The restricted push trigger starts the restore workflow. The latest-mode branch selects the latest verified daily encrypted backup and the latest configured privacy deletion-register backup. The manual path continues to accept explicit backup/manifest inputs.
+5. The restore still refuses any target other than the isolated `secguard_restore_test` database and refuses to restore over a non-empty target. It never restores to production.
+6. Review the workflow result and its sanitized evidence artifact. A PostgreSQL test-container drill is not a substitute for this real Azure Blob-to-Neon restore.
+
+The recovery target must be an isolated Neon branch. For a `*-latest` push branch, the workflow derives a masked connection URL and creates the `secguard_restore_test_latest` database on that isolated branch if it does not exist; the ordinary push/manual target defaults to `secguard_restore_test`. Both names are restricted to the `secguard_restore_test` prefix. The workflow refuses to restore over a non-empty target. It also performs a restored-app readiness/data-read smoke test and records RPO from backup creation to restore start plus RTO from restore start through smoke-test completion; the workflow fails if RPO exceeds 24 hours or RTO exceeds 4 hours. After a successful drill, do not rerun against the populated target; provision a fresh isolated target and update `SECGUARD_RESTORE_POSTGRES_URL` before the next drill. Never put a connection string, token, SAS URL or other secret in the trigger file.
+
 ## Restore and restore-drill procedure
 
 1. Declare the incident, record the recovery point, stop traffic or scale the application to zero, and open an incident record.
