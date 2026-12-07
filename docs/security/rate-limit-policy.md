@@ -18,7 +18,7 @@ The counters use the existing atomic Postgres upsert, so limits are shared acros
 |---|---|
 | `POST /api/repositories/register` | Per authenticated user |
 | `POST /api/repositories/refresh` | Per authenticated user |
-| `POST /api/repositories/{owner}/{name}/scan` | Per authenticated user and repository |
+| `GET /api/repositories/{owner}/{name}/scan/status` | Per authenticated user and repository |\n| `POST /api/repositories/{owner}/{name}/scan` | Per authenticated user and repository |
 | `POST /api/tickets/sync` | Per authenticated user |
 | `POST /api/applications/{application_id}/findings/{finding_id}/ticket` | Per authenticated user and application |
 | `POST /api/applications/{application_id}/tickets/sync` | Per authenticated user and application |
