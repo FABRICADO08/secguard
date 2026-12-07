@@ -17,12 +17,12 @@ def _assert_scheduled_and_manual_triggers():
     assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
 
 
-def _assert_oidc_upload_and_main_checkout():
+def _assert_oidc_upload_and_default_branch_checkout():
     assert "id-token: write" in WORKFLOW_TEMPLATE
     assert "server-url:" in WORKFLOW_TEMPLATE
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in WORKFLOW_TEMPLATE
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in WORKFLOW_TEMPLATE
-    assert "ref: main" in WORKFLOW_TEMPLATE
+    assert "ref: ${{ github.event.repository.default_branch }}" in WORKFLOW_TEMPLATE
 
 
 def _assert_pull_request_and_push_scans_are_disabled():
@@ -39,18 +39,20 @@ def _assert_workflow_status_reports_all_required_capabilities():
     assert status["daily_schedule"] is True
     assert status["manual_dispatch"] is True
     assert status["oidc_upload"] is True
-    assert status["main_checkout"] is True
+    assert status["default_branch_checkout"] is True
+    assert status["main_checkout"] is False
+    assert status["default_branch_checkout"] is False
     assert status["immutable_actions"] is True
 
 
 def test_installed_workflow_scans_main_on_schedule_and_manual_dispatch_only():
     _assert_scheduled_and_manual_triggers()
-    _assert_oidc_upload_and_main_checkout()
+    _assert_oidc_upload_and_default_branch_checkout()
     _assert_pull_request_and_push_scans_are_disabled()
     _assert_workflow_status_reports_all_required_capabilities()
 
 
-def test_workflow_status_requires_dashboard_upload_and_main_checkout():
+def test_workflow_status_requires_dashboard_upload_and_default_branch_checkout():
     from backend.security.github_workflow import _status
 
     incomplete = "on:\\n  workflow_dispatch:\\npermissions:\\n  contents: read\\n"
@@ -124,3 +126,15 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated_content
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in updated_content
     assert "keep this repository-specific comment" in updated_content
+    assert "ref: ${{ github.event.repository.default_branch }}" in updated_content
+
+
+def test_existing_generated_main_checkout_is_migrated_to_repository_default_branch():
+    old = WORKFLOW_TEMPLATE.replace(
+        "ref: ${{ github.event.repository.default_branch }}",
+        "ref: main",
+    )
+    migrated = _pin_default_action_references(old)
+    assert "ref: ${{ github.event.repository.default_branch }}" in migrated
+    from backend.security.github_workflow import _status
+    assert _status(migrated)["default_branch_checkout"] is True
