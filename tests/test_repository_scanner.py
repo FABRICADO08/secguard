@@ -359,6 +359,11 @@ def test_ingest_and_serve_repository_scan(client, report):
     _assert_repository_findings(client, application_id)
     _assert_repository_sbom(client, application_id)
     _assert_repository_quality(client, application_id)
+    details = client.get(f"/api/applications/{application_id}").get_json()["application"]
+    scan = details["repository"]["scan"]
+    assert scan["status"] == "completed"
+    assert scan["coverage"]["ecosystem_coverage"]
+    assert scan["provenance"]["provider"] == "github"
 
 
 def _ingest_repository_scan(client, report):
