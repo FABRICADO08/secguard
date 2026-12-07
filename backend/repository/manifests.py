@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import posixpath
 import re
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from xml.etree import ElementTree
 
 from backend.repository.dependency import (
@@ -90,16 +93,104 @@ _REQUIREMENT = re.compile(
 )
 
 
-def iter_files(root: Path):
-    """Yield repository files while skipping configured generated directories."""
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root)
+MAX_REPOSITORY_FILES = 50_000
+MAX_REPOSITORY_BYTES = 2 * 1024 * 1024 * 1024
 
-        if any(part in SKIPPED_DIRECTORIES for part in relative.parts[:-1]):
+
+@dataclasses.dataclass
+class RepositoryInventory:
+    root: Path
+    files: tuple[Path, ...]
+    file_count: int
+    total_bytes: int
+    truncated: bool = False
+    errors: list[str] = dataclasses.field(default_factory=list)
+
+
+_ACTIVE_INVENTORY: ContextVar[RepositoryInventory | None] = ContextVar(
+    "secguard_repository_inventory", default=None
+)
+
+
+def _positive_limit(name: str, default: int, maximum: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return min(max(value, 1), maximum)
+
+
+def _walk_repository_files(root: Path) -> Iterator[Path]:
+    """Walk deterministically without following symlinks or generated directories."""
+    def record_error(error: OSError) -> None:
+        # The bounded inventory records unreadable paths as an incomplete scan.
+        return None
+
+    for directory, directories, filenames in os.walk(root, topdown=True, onerror=record_error, followlinks=False):
+        current = Path(directory)
+        directories[:] = sorted(
+            name for name in directories
+            if name not in SKIPPED_DIRECTORIES and not (current / name).is_symlink()
+        )
+        for name in sorted(filenames):
+            path = current / name
+            if path.is_symlink():
+                continue
+            try:
+                if path.is_file():
+                    yield path
+            except OSError:
+                continue
+
+
+def _build_inventory(root: Path) -> RepositoryInventory:
+    resolved = root.resolve()
+    max_files = _positive_limit("SECGUARD_MAX_REPOSITORY_FILES", MAX_REPOSITORY_FILES, 100_000)
+    max_bytes = _positive_limit("SECGUARD_MAX_REPOSITORY_BYTES", MAX_REPOSITORY_BYTES, 8 * 1024 * 1024 * 1024)
+    files: list[Path] = []
+    total_bytes = 0
+    truncated = False
+    errors: list[str] = []
+    for path in _walk_repository_files(resolved):
+        try:
+            size = path.stat().st_size
+        except OSError:
+            errors.append(path.relative_to(resolved).as_posix())
             continue
+        if len(files) >= max_files or total_bytes + size > max_bytes:
+            truncated = True
+            break
+        files.append(path)
+        total_bytes += size
+    return RepositoryInventory(
+        root=resolved,
+        files=tuple(files),
+        file_count=len(files),
+        total_bytes=total_bytes,
+        truncated=truncated,
+        errors=errors,
+    )
 
-        if path.is_file():
-            yield path
+
+@contextmanager
+def repository_scan_inventory(root: Path):
+    """Share one bounded, deterministic file inventory across all scan passes."""
+    inventory = _build_inventory(root)
+    token = _ACTIVE_INVENTORY.set(inventory)
+    try:
+        yield inventory
+    finally:
+        _ACTIVE_INVENTORY.reset(token)
+
+
+def iter_files(root: Path):
+    """Yield the scan's shared bounded inventory, or walk normally outside a scan."""
+    resolved = root.resolve()
+    active = _ACTIVE_INVENTORY.get()
+    if active is not None and active.root == resolved:
+        yield from active.files
+        return
+    yield from _walk_repository_files(resolved)
 
 
 def _read(path: Path) -> str:
