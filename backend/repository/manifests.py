@@ -103,6 +103,8 @@ class RepositoryInventory:
     files: tuple[Path, ...]
     file_count: int
     total_bytes: int
+    max_files: int
+    max_bytes: int
     truncated: bool = False
     errors: list[str] = dataclasses.field(default_factory=list)
 
@@ -120,11 +122,11 @@ def _positive_limit(name: str, default: int, maximum: int) -> int:
     return min(max(value, 1), maximum)
 
 
-def _walk_repository_files(root: Path) -> Iterator[Path]:
+def _walk_repository_files(root: Path, errors: list[str] | None = None) -> Iterator[Path]:
     """Walk deterministically without following symlinks or generated directories."""
     def record_error(error: OSError) -> None:
-        # The bounded inventory records unreadable paths as an incomplete scan.
-        return None
+        if errors is not None:
+            errors.append(str(getattr(error, "filename", "") or root))
 
     for directory, directories, filenames in os.walk(root, topdown=True, onerror=record_error, followlinks=False):
         current = Path(directory)
@@ -151,7 +153,7 @@ def _build_inventory(root: Path) -> RepositoryInventory:
     total_bytes = 0
     truncated = False
     errors: list[str] = []
-    for path in _walk_repository_files(resolved):
+    for path in _walk_repository_files(resolved, errors):
         try:
             size = path.stat().st_size
         except OSError:
@@ -167,6 +169,8 @@ def _build_inventory(root: Path) -> RepositoryInventory:
         files=tuple(files),
         file_count=len(files),
         total_bytes=total_bytes,
+        max_files=max_files,
+        max_bytes=max_bytes,
         truncated=truncated,
         errors=errors,
     )
