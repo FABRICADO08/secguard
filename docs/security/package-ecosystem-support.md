@@ -1,0 +1,40 @@
+# Repository package ecosystem support matrix
+
+This page describes parser behaviour that is implemented in SecGuard's repository scanner. A manifest being recognised does not imply that every dependency declaration in that ecosystem is resolved. Reports retain source paths and line evidence, and unresolved or unsupported declarations must remain visible as coverage limitations.
+
+## Current parser support
+
+| Ecosystem | Declaration files | Resolution files | Current behaviour and boundaries |
+| --- | --- | --- | --- |
+| Python / PyPI | `requirements*.txt`, `pyproject.toml` | `poetry.lock`, `Pipfile.lock` | PEP 621, Poetry and requirements declarations; lockfile versions are preferred when uniquely resolved. A standalone `Pipfile` is not yet parsed. |
+| JavaScript / npm | `package.json` | `package-lock.json`, `npm-shrinkwrap.json` | Runtime, optional, peer and development declarations; npm lockfile package trees supply transitive versions. pnpm, Yarn, Bun and Deno formats are not yet parsed. |
+| .NET / NuGet | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Packages.props`, `packages.config` | `packages.lock.json` | PackageReference, central PackageVersion definitions, legacy packages.config and resolved lock entries. |
+| Java / Maven | `pom.xml` | Maven dependency metadata | Dependency coordinates, basic project properties and test scope. Parent/BOM inheritance and full Maven effective-model evaluation are not performed. |
+| Java / Gradle | `build.gradle`, `build.gradle.kts`, `gradle/libs.versions.toml` | `gradle.lockfile` | String/map declarations, version-catalog aliases/bundles and lockfile coordinates. Arbitrary Gradle script evaluation is intentionally not performed. |
+| Go | `go.mod` | — | Module requirements and indirect markers. `go.sum` checksum entries are not independently treated as resolved packages. |
+| Rust / Cargo | `Cargo.toml` | `Cargo.lock` | Registry dependencies, workspace definitions and crates.io lock entries. Git, path and private-registry dependencies are excluded from public-registry advisory lookups. |
+| PHP / Composer | `composer.json` | `composer.lock` | Direct `require` and `require-dev` declarations are linked to lockfile versions; lock-only packages are transitive. PHP platform packages are excluded. |
+| Ruby / Bundler | Static `Gemfile` gem declarations | `Gemfile.lock` | Static registry gem declarations and resolved lock entries. Git/path/source/platform declarations and `gemspec`-derived dependencies are not resolved and are reported as coverage gaps. Gemfile Ruby code is never evaluated. |
+| Flutter / Dart pub | `pubspec.yaml` | `pubspec.lock` | Hosted pub.dev dependencies and lockfile versions; SDK, path and non-pub.dev hosted dependencies are excluded. |
+| Swift Package Manager | `Package.swift` | `Package.resolved` | Git package declarations and resolved pins. Branch-only declarations without a resolved version are not advisory-resolved. |
+| CocoaPods | `Podfile` | `Podfile.lock` | Pod declarations and resolved pod versions; subspecs are folded into their parent pod. |
+
+## Coverage and failure semantics
+
+- Malformed supported JSON, TOML and XML manifests are recorded as limitations rather than silently accepted as an empty dependency set.
+- Unknown package-manager manifests are reported as unsupported coverage; they must not make an otherwise unsupported repository look clean.
+- Unresolved version ranges remain unresolved unless a lockfile or supported registry resolution supplies a version.
+- Static Bundler declarations are parsed without executing Ruby. Git/path/source/platform declarations and gemspec-derived dependencies are explicit coverage gaps.
+- Repository discovery is bounded by a 50,000-file limit, 40-directory depth limit and 10 MiB per-manifest limit. Exceeding a hard traversal/input limit fails the scan.
+- Advisory lookups are retried for transient HTTP failures. If advisory coverage cannot be completed for versioned dependencies, the scan outcome is partial.
+
+## Validation strategy
+
+The parser suite uses deterministic offline fixtures and mocks; it does not require registry credentials or live advisory services. Each ecosystem expansion should add:
+1. Valid declaration and lockfile fixtures, including resolved and unresolved versions.
+2. Malformed and unsupported declaration cases that assert explicit limitations.
+3. Multi-project or workspace fixtures that assert the correct manifest path and project boundary.
+4. Direct/transitive and runtime/development expectations.
+5. An end-to-end report assertion proving package, ecosystem, version, source evidence and advisory provenance survive ingestion.
+
+The support matrix must be updated in the same change as parser behaviour. Do not label a format fully supported when only its lockfile or a narrow static subset is parsed.
