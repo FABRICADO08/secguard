@@ -174,8 +174,6 @@ def _homoglyph_match(plain: str, original: str) -> bool:
 
 def _same_owner(ecosystem: str, candidate: str, original: str) -> bool:
     """Names the target's owner controls: its Maven group, Swift account or reserved NuGet prefix."""
-    if ecosystem == MAVEN:
-        return candidate.partition(":")[0] == original.partition(":")[0]
     if ecosystem == SWIFT:
         return candidate.lower().rsplit("/", 1)[0] == original.rsplit("/", 1)[0]
     if ecosystem == NUGET:
@@ -195,7 +193,8 @@ def _matching_popular_target(ecosystem: str, plain: str, original: str) -> Typos
     if _homoglyph_match(plain, comparable):
         return TyposquatSignal(original, "look-alike characters")
 
-    if len(original) >= 5 and damerau_levenshtein(plain, comparable, 1) == 1:
+    minimum_length = 4 if ecosystem == PUB else 5
+    if len(original) >= minimum_length and damerau_levenshtein(plain, comparable, 1) == 1:
         return TyposquatSignal(original, "one-character edit")
 
     return None
