@@ -502,7 +502,9 @@ require github.com/google/uuid v1.6.0
 
 
 def test_malformed_cargo_manifest_is_reported_as_a_coverage_gap(tmp_path):
-    (tmp_path / "Cargo.toml").write_text("[dependencies\\nserde = \"1.0\"")
+    (tmp_path / "Cargo.toml").write_text("""[dependencies
+serde = "1.0"
+""")
     dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
     assert dependencies == []
     assert limitations
