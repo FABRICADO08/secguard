@@ -780,6 +780,8 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
             "bytes_scanned": inventory.total_bytes,
             "max_files": inventory.max_files,
             "max_bytes": inventory.max_bytes,
+            "oversized_manifests": len(inventory.oversized_manifests),
+            "oversized_source_files": len(inventory.oversized_sources),
         })
         if inventory.truncated:
             limit = (
@@ -792,6 +794,20 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
                 "platform": "Repository",
                 "path": "",
                 "reason": f"Repository traversal stopped at {limit}; files after the limit were not analysed.",
+            })
+        for relative in inventory.oversized_manifests:
+            report["scan"]["status"] = "partial"
+            report["scan"]["limitations"].append({
+                "platform": "Dependencies",
+                "path": relative,
+                "reason": "The dependency manifest exceeded the 10 MiB parser limit and was not analysed.",
+            })
+        for relative in inventory.oversized_sources:
+            report["scan"]["status"] = "partial"
+            report["scan"]["limitations"].append({
+                "platform": "Code security and maintainability",
+                "path": relative,
+                "reason": "The source file exceeded the 1 MiB analysis limit and was skipped.",
             })
         for unreadable in inventory.errors:
             try:
