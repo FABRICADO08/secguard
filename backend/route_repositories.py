@@ -469,6 +469,15 @@ def _register_refresh_route(app):
             ), 401
         try:
             github_auth.refresh_repositories(user)
+            from backend.security import github_oidc
+            for full_name in _managed_repositories(user):
+                repository = user.repositories.get(full_name)
+                if repository:
+                    github_oidc.trust_repository(
+                        repository["name"],
+                        user.login,
+                        repository.get("default_branch") or "main",
+                    )
         except (github_auth.requests.RequestException, ValueError):
             return jsonify(
                 {"success": False, "error": "Could not reach GitHub."}
