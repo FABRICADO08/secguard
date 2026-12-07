@@ -540,7 +540,7 @@ _SWIFT_PACKAGE = re.compile(
     r'(?:([.\w]+)\s*[:(]\s*)?(?:from:\s*)?"([^"]+)"'
 )
 
-_SWIFT_VERSIONED = (None, "from", "exact", ".exact", ".upToNextMajor", ".upToNextMinor")
+_SWIFT_VERSIONED = (None, "from", "exact", ".exact", ".upToNextMajor", ".upToNextMinor", "branch", "revision")
 
 
 def swift_identity(location: str) -> str:
