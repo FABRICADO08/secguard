@@ -18,7 +18,7 @@ from backend.secrets.detection import (
     detect_line_secrets,
     secret_fingerprint,
     secret_issue,
-    secret_suppressed,
+    secret_suppressed as secret_suppressed,
 )
 
 CONFIG_SUFFIXES = frozenset(
