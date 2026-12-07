@@ -32,6 +32,8 @@ REPOS = [
      "permissions": {"pull": True, "push": False}},
     {"full_name": "acme/legacy", "private": False, "html_url": "https://github.com/acme/legacy", "default_branch": "trunk",
      "permissions": {"pull": True, "push": True}},
+    {"full_name": "acme/public", "private": False, "html_url": "https://github.com/acme/public", "default_branch": "main",
+     "permissions": {"pull": True, "push": True}},
 ]
 
 
@@ -210,7 +212,7 @@ def test_pkce_verifier_is_sent_with_the_code(client, github):
     exchange = next(kwargs for _, url, kwargs in github if url.endswith("/access_token"))
     assert exchange["data"]["code_verifier"] and exchange["data"]["code"] == "abc"
     me = client.get("/api/auth/me").get_json()
-    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 3
+    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 4
 
 
 def test_results_only_visible_for_accessible_repositories(client, github, tmp_path):
@@ -617,6 +619,17 @@ def test_user_can_register_repository_by_url_and_only_registered_apps_are_listed
     listed = client.get("/api/repositories").get_json()["repositories"]
     assert [item["name"] for item in listed] == ["acme/api"]
     assert client.post("/api/repositories/acme/api/scan").status_code == 202
+
+
+
+def test_public_repository_with_write_access_can_be_registered(client, github):
+    sign_in(client)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/public"},
+    )
+    assert response.status_code == 201
+    assert response.get_json()["first_scan_started"] is True
 
 
 def test_registration_installs_daily_and_manual_workflow(client, github):
