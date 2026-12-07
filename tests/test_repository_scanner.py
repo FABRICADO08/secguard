@@ -22,6 +22,7 @@ from backend.repository.reachability import (
 )
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, purl, spdx
+from backend.repository.registry import offline_fetcher
 from backend.repository.scanner import scan_repository
 from backend.repository.suggestions import (
     build_review,
@@ -389,3 +390,38 @@ def test_cli_records_application_name(repo, tmp_path, monkeypatch):
     assert json.loads(output.read_text())["repository"]["application_name"] == "Billing"
     with pytest.raises(SystemExit):
         main(["scan", str(repo), "--offline", "--output", str(output), "--application-name", "x" * 81])
+
+
+def test_scan_report_exposes_complete_advisory_coverage(report):
+    assert report["scan"]["status"] == "completed"
+    assert report["scan"]["coverage"]["advisory_source"] == "OSV"
+    assert report["scan"]["coverage"]["advisory_status"] == "available"
+    assert report["scan"]["limitations"] == []
+
+
+def test_offline_scan_is_partial_not_clean_when_advisory_checks_are_disabled(tmp_path):
+    (tmp_path / "requirements.txt").write_text("flask==3.1.0\n")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/offline", "provider": "github"},
+        fetch=offline_fetcher,
+        post=None,
+    )
+
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["advisory_status"] == "disabled"
+    assert any(item["platform"] == "OSV" for item in report["scan"]["limitations"])
+
+
+def test_repository_with_only_unsupported_manifest_is_not_reported_clean(tmp_path):
+    (tmp_path / "mix.exs").write_text("defmodule Example.MixProject do\nend\n")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/elixir", "provider": "github"},
+        fetch=offline_fetcher,
+        post=None,
+    )
+
+    assert report["scan"]["status"] == "unsupported"
+    assert report["scan"]["coverage"]["unsupported_manifests"] == 1
+    assert any("Elixir / Mix" == item["platform"] for item in report["scan"]["limitations"])
