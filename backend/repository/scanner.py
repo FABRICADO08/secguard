@@ -368,6 +368,19 @@ class RepositoryScanner:
         )
         return record, (vulnerability_findings, package_findings)
 
+    def _lookup_vulnerabilities(
+        self,
+        dependencies: list[Dependency],
+    ) -> tuple[dict[int, list[Vulnerability]], dict[int, Any], dict[str, Any]]:
+        status: dict[str, Any] = {}
+        found, fixes = find_vulnerabilities(
+            dependencies,
+            post=self.post,
+            fetch=self.fetch if self.post is not None else None,
+            source_status=status,
+        )
+        return found, fixes, status
+
     def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
         repository = dict(repository or {})
         repository.setdefault("name", self.root.resolve().name)
@@ -380,13 +393,7 @@ class RepositoryScanner:
         for dependency in dependencies:
             self._resolve_range(dependency)
 
-        advisory_status: dict[str, Any] = {}
-        vulnerabilities, remediations = find_vulnerabilities(
-            dependencies,
-            post=self.post,
-            fetch=self.fetch if self.post is not None else None,
-            source_status=advisory_status,
-        )
+        vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
 
         records, findings, advisories = self._collect_dependency_data(
             dependencies, vulnerabilities, remediations, project_category
