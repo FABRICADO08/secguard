@@ -186,6 +186,25 @@ def _git(root, *arguments):
     subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True)
 
 
+def test_git_history_scanning_is_opt_in_and_configurable(tmp_path):
+    target = _repository_with_removed_secret(tmp_path, "settings.env")
+    target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
+    _git(tmp_path, "commit", "-qam", "replace secret with environment variable")
+
+    assert analyse_code_security(tmp_path) == []
+
+    config = tmp_path / ".secguard"
+    config.mkdir()
+    (config / "secrets.json").write_text(json.dumps({
+        "schema_version": 1,
+        "history": {"enabled": True},
+    }))
+    assert any(
+        issue.rule_id == "REPO-SEC-006"
+        for issue in analyse_code_security(tmp_path)
+    )
+
+
 def test_removed_secret_is_found_in_history(tmp_path):
     _git(tmp_path, "init", "-q")
     _git(tmp_path, "config", "user.email", "dev@example.invalid")
@@ -265,7 +284,7 @@ def test_history_is_read_when_scanning_a_subdirectory(tmp_path):
     target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(tmp_path, "commit", "-qam", "use env")
 
-    (issue,) = analyse_code_security(tmp_path / "packages" / "api")
+    (issue,) = analyse_code_security(tmp_path / "packages" / "api", history=True)
 
     assert (issue.rule_id, issue.path) == ("REPO-SEC-006", "settings.env")
 
@@ -283,7 +302,7 @@ def test_git_history_secret_values_never_enter_scan_report(tmp_path):
     target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(tmp_path, "commit", "-qam", "replace secret with environment variable")
 
-    report = scan_repository(tmp_path, {"name": "acme/portal"})
+    report = scan_repository(tmp_path, {"name": "acme/portal"}, secret_history=True)
     serialized = json.dumps(report)
 
     assert any(item["rule_id"] == "REPO-SEC-006" for item in report["findings"])
