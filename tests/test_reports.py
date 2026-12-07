@@ -62,14 +62,20 @@ def test_application_and_portfolio_pdf_downloads(client, tmp_path):
     save_application(application)
     client.put("/api/repositories/acme/api/name", json={"name": "Customer Portal"})
     response = client.get(f"/api/applications/{application_id}/report.pdf")
-    assert response.status_code == 200 and response.mimetype == "application/pdf"
-    assert 'filename="Customer_Portal-secguard-report.pdf"' in response.headers["Content-Disposition"]
-    assert b"(Customer Portal)" in response.data and b"SQL injection" in response.data
-    assert b"Policy violations" in response.data and b"Review required" in response.data
-    assert client.get("/api/applications/missing/report.pdf").status_code == 404
     portfolio = client.get("/api/reports/portfolio.pdf")
-    assert portfolio.status_code == 200 and b"(Customer Portal)" in portfolio.data
-    assert b"Licence policy violations" in portfolio.data
+    assert all((
+        response.status_code == 200,
+        response.mimetype == "application/pdf",
+        'filename="Customer_Portal-secguard-report.pdf"' in response.headers["Content-Disposition"],
+        b"(Customer Portal)" in response.data,
+        b"SQL injection" in response.data,
+        b"Policy violations" in response.data,
+        b"Review required" in response.data,
+        client.get("/api/applications/missing/report.pdf").status_code == 404,
+        portfolio.status_code == 200,
+        b"(Customer Portal)" in portfolio.data,
+        b"Licence policy violations" in portfolio.data,
+    ))
 
 
 def test_pdf_reports_follow_github_access(client, github, tmp_path, monkeypatch):
