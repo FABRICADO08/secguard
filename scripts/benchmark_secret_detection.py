@@ -62,7 +62,7 @@ def _benchmark_repository(name: str, workspace: Path) -> dict[str, Any]:
         raise RuntimeError(f"{name}: clean baseline produced {len(baseline_findings)} secret findings")
 
     fixture = root / "secguard-benchmark.env"
-    synthetic_candidate = secrets.token_hex(32)
+    synthetic_candidate = secrets.token_urlsafe(32)
     fixture.write_text(
         f"service_token={synthetic_candidate}\napi_token={PLACEHOLDER}\n",
         encoding="utf-8",
