@@ -15,6 +15,8 @@ from backend.security.github_workflow import (
 def _assert_scheduled_and_manual_triggers():
     assert 'cron: "0 6 * * *"' in WORKFLOW_TEMPLATE
     assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
+    assert "timeout-minutes: 60" in WORKFLOW_TEMPLATE
+    assert "cancel-in-progress: true" in WORKFLOW_TEMPLATE
 
 
 def _assert_oidc_upload_and_default_branch_checkout():
