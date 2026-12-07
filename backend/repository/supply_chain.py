@@ -58,26 +58,34 @@ def _valid_rules(value: Any) -> bool:
     )
 
 
-def _valid_suppression(item: Any) -> dict[str, str] | None:
+def _suppression_fields(item: Any) -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
-    ecosystem = str(item.get("ecosystem") or "").strip().lower()
-    package = str(item.get("package") or "").strip()
-    reason = str(item.get("reason") or "").strip()
-    expires = str(item.get("expires") or "").strip()
-    rules = item.get("rules")
-    if not ecosystem or not package or len(reason) < 10:
-        return None
-    if not _valid_expiry(expires) or not _valid_rules(rules):
-        return None
     return {
-        "ecosystem": ecosystem,
-        "package": package,
-        "reason": reason,
-        "expires": expires,
-        "rules": ",".join(rules),
+        "ecosystem": str(item.get("ecosystem") or "").strip().lower(),
+        "package": str(item.get("package") or "").strip(),
+        "reason": str(item.get("reason") or "").strip(),
+        "expires": str(item.get("expires") or "").strip(),
+        "rules": item.get("rules"),
     }
 
+
+def _valid_suppression_fields(fields: dict[str, Any]) -> bool:
+    has_identity = bool(fields["ecosystem"] and fields["package"] and len(fields["reason"]) >= 10)
+    return has_identity and _valid_expiry(fields["expires"]) and _valid_rules(fields["rules"])
+
+
+def _valid_suppression(item: Any) -> dict[str, str] | None:
+    fields = _suppression_fields(item)
+    if fields is None or not _valid_suppression_fields(fields):
+        return None
+    return {
+        "ecosystem": fields["ecosystem"],
+        "package": fields["package"],
+        "reason": fields["reason"],
+        "expires": fields["expires"],
+        "rules": ",".join(fields["rules"]),
+    }
 
 def _load_suppressions(entries: Any) -> tuple[dict[str, str], ...]:
     if not isinstance(entries, list):
