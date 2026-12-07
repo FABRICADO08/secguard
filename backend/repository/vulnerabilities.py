@@ -432,6 +432,8 @@ def _resolve_dependency_vulnerabilities(
                 if modified > str(source_status.get("latest_record_modified_at") or ""):
                     source_status["latest_record_modified_at"] = modified
         record = records[identifier]
+        if not record:
+            continue
         vulnerability = _parse(record, dependency)
         if vulnerability is None:
             continue
