@@ -27,55 +27,82 @@ def _bounded_number(value: Any, default: int | float, minimum: int | float, maxi
     return value if minimum <= value <= maximum else default
 
 
-def load_policy(root: Path) -> SupplyChainPolicy:
-    """Load validated thresholds and rationale/expiry-backed suppressions."""
+def _read_document(root: Path) -> dict[str, Any]:
     path = Path(root) / ".secguard" / "supply-chain.json"
     try:
         document = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return SupplyChainPolicy()
+        return {}
     if not isinstance(document, dict) or document.get("version") != 1:
-        return SupplyChainPolicy()
+        return {}
+    return document
+
+
+def _valid_suppression(item: Any) -> dict[str, str] | None:
+    if not isinstance(item, dict):
+        return None
+    ecosystem = str(item.get("ecosystem") or "").strip().lower()
+    package = str(item.get("package") or "").strip()
+    reason = str(item.get("reason") or "").strip()
+    expires = str(item.get("expires") or "").strip()
+    rules = item.get("rules")
+    try:
+        date.fromisoformat(expires)
+    except ValueError:
+        return None
+    if not ecosystem or not package or len(reason) < 10:
+        return None
+    if not isinstance(rules, list) or not rules:
+        return None
+    allowed = all(
+        isinstance(rule, str) and rule.startswith(("REPO-SUP-", "REPO-DEP-"))
+        for rule in rules
+    )
+    if not allowed:
+        return None
+    return {
+        "ecosystem": ecosystem,
+        "package": package,
+        "reason": reason,
+        "expires": expires,
+        "rules": ",".join(rules),
+    }
+
+
+def _load_suppressions(entries: Any) -> tuple[dict[str, str], ...]:
+    if not isinstance(entries, list):
+        return ()
+    valid = (_valid_suppression(item) for item in entries)
+    return tuple(item for item in valid if item is not None)
+
+
+def load_policy(root: Path) -> SupplyChainPolicy:
+    """Load bounded thresholds and rationale/expiry-backed suppressions."""
+    document = _read_document(root)
     thresholds = document.get("thresholds")
-    thresholds = thresholds if isinstance(thresholds, dict) else {}
-    entries = document.get("suppressions", [])
-    suppressions = []
-    for item in entries if isinstance(entries, list) else []:
-        if not isinstance(item, dict):
-            continue
-        ecosystem = str(item.get("ecosystem") or "").strip().lower()
-        package = str(item.get("package") or "").strip()
-        reason = str(item.get("reason") or "").strip()
-        expires = str(item.get("expires") or "").strip()
-        rules = item.get("rules")
-        try:
-            date.fromisoformat(expires)
-        except ValueError:
-            continue
-        if not ecosystem or not package or len(reason) < 10:
-            continue
-        if not isinstance(rules, list) or not rules or any(
-            not isinstance(rule, str) or not rule.startswith(("REPO-SUP-", "REPO-DEP-"))
-            for rule in rules
-        ):
-            continue
-        suppressions.append({
-            "ecosystem": ecosystem, "package": package, "reason": reason,
-            "expires": expires, "rules": ",".join(rules),
-        })
+    if not isinstance(thresholds, dict):
+        thresholds = {}
     return SupplyChainPolicy(
         new_package_days=int(_bounded_number(thresholds.get("new_package_days"), 90, 1, 3650)),
-        low_adoption_weekly_downloads=int(_bounded_number(thresholds.get("low_adoption_weekly_downloads"), 1000, 0, 1000000000)),
-        unmaintained_years=float(_bounded_number(thresholds.get("unmaintained_years"), 2.0, 0.25, 20)),
-        minimum_commits_per_year=int(_bounded_number(thresholds.get("minimum_commits_per_year"), 5, 0, 10000)),
-        suppressions=tuple(suppressions),
+        low_adoption_weekly_downloads=int(_bounded_number(
+            thresholds.get("low_adoption_weekly_downloads"), 1000, 0, 1000000000
+        )),
+        unmaintained_years=float(_bounded_number(
+            thresholds.get("unmaintained_years"), 2.0, 0.25, 20
+        )),
+        minimum_commits_per_year=int(_bounded_number(
+            thresholds.get("minimum_commits_per_year"), 5, 0, 10000
+        )),
+        suppressions=_load_suppressions(document.get("suppressions", [])),
     )
 
 
 def suppression_for(policy: SupplyChainPolicy, ecosystem: str, package: str, rule_id: str, today: date):
     """Return an active suppression; expired entries never suppress findings."""
     for item in policy.suppressions:
-        if item["ecosystem"] != ecosystem.lower() or item["package"].casefold() != package.casefold():
+        if item["ecosystem"] != ecosystem.lower():
+            continue
+        if item["package"].casefold() != package.casefold():
             continue
         if rule_id not in item["rules"].split(","):
             continue
