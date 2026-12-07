@@ -35,48 +35,66 @@ REPOS = [
 ]
 
 
+def _fake_identity_response(url):
+    if url.endswith("/login/oauth/access_token"):
+        return FakeResponse(payload={"access_token": "gho_test"})
+    if url.endswith("/user"):
+        return FakeResponse(payload={"login": "octo", "name": "Octo Cat", "avatar_url": ""})
+    if url.endswith("/user/repos"):
+        return FakeResponse(payload=REPOS)
+    return None
+
+
+def _fake_actions_response(url):
+    if url.endswith("/dispatches"):
+        return FakeResponse(204)
+    if url.endswith("/actions/workflows/secguard.yml/runs"):
+        return FakeResponse(payload={"workflow_runs": [{
+            "id": 42, "name": "SecGuard", "status": "in_progress",
+            "conclusion": None, "event": "workflow_dispatch",
+            "head_branch": "main", "head_sha": "abc123",
+            "created_at": "2026-12-07T08:00:00Z",
+            "updated_at": "2026-12-07T08:01:00Z",
+            "html_url": "https://github.com/acme/api/actions/runs/42",
+        }]})
+    if url.endswith("/actions/runs/42/jobs"):
+        return FakeResponse(payload={"jobs": [{
+            "name": "scan", "status": "in_progress", "conclusion": None,
+            "steps": [
+                {"name": "Checkout", "status": "completed", "conclusion": "success"},
+                {"name": "Scan", "status": "in_progress", "conclusion": None},
+            ],
+        }]})
+    return None
+
+
+def _fake_workflow_file_response(method, url):
+    if "/contents/.github/workflows/secguard.yml" in url and method == "GET":
+        return FakeResponse(404)
+    if "/contents/.github/workflows/secguard.yml" in url and method == "PUT":
+        return FakeResponse(201, {"content": {"path": ".github/workflows/secguard.yml"}})
+    return None
+
+
 @pytest.fixture
 def github(monkeypatch):
     calls = []
 
     def fake_request(method, url, **kwargs):
         calls.append((method, url, kwargs))
-        if url.endswith("/login/oauth/access_token"):
-            return FakeResponse(payload={"access_token": "gho_test"})
-        if url.endswith("/user"):
-            return FakeResponse(payload={"login": "octo", "name": "Octo Cat", "avatar_url": ""})
-        if url.endswith("/user/repos"):
-            return FakeResponse(payload=REPOS)
-        if url.endswith("/dispatches"):
-            return FakeResponse(204)
-        if url.endswith("/actions/workflows/secguard.yml/runs"):
-            return FakeResponse(payload={"workflow_runs": [{
-                "id": 42, "name": "SecGuard", "status": "in_progress",
-                "conclusion": None, "event": "workflow_dispatch",
-                "head_branch": "main", "head_sha": "abc123",
-                "created_at": "2026-12-07T08:00:00Z",
-                "updated_at": "2026-12-07T08:01:00Z",
-                "html_url": "https://github.com/acme/api/actions/runs/42",
-            }]})
-        if url.endswith("/actions/runs/42/jobs"):
-            return FakeResponse(payload={"jobs": [{
-                "name": "scan", "status": "in_progress", "conclusion": None,
-                "steps": [
-                    {"name": "Checkout", "status": "completed", "conclusion": "success"},
-                    {"name": "Scan", "status": "in_progress", "conclusion": None},
-                ],
-            }]})
-        if "/contents/.github/workflows/secguard.yml" in url and method == "GET":
-            return FakeResponse(404)
-        if "/contents/.github/workflows/secguard.yml" in url and method == "PUT":
-            return FakeResponse(201, {"content": {"path": ".github/workflows/secguard.yml"}})
+        for response in (
+            _fake_identity_response(url),
+            _fake_actions_response(url),
+            _fake_workflow_file_response(method, url),
+        ):
+            if response is not None:
+                return response
         return FakeResponse(404)
 
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "client")
     monkeypatch.setattr(settings, "GITHUB_CLIENT_SECRET", "secret")
     monkeypatch.setattr(github_auth, "github_request", fake_request)
     return calls
-
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
