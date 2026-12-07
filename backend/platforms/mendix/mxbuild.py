@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Sequence
 
 
-_VERSION = re.compile(r"(?<!\\d)(\\d+\\.\\d+(?:\\.\\d+){0,2})(?!\\d)")
+_VERSION = re.compile(r"(?<!\d)(\d+\\.\d+(?:\\.\d+){0,2})(?!\d)")
 _ALLOWED_STATUSES = {
     "tool_unavailable",
     "unsupported_version",
@@ -21,7 +21,7 @@ _ALLOWED_STATUSES = {
     "build_failed",
     "invalid_export",
     "analysis_partial",
-    "analysis_completed",
+    "build_succeeded",
 }
 
 
@@ -152,7 +152,7 @@ def run_mxbuild(
             log_excerpt=_excerpt(str(exc)),
         )
 
-    status = "analysis_completed" if build_run.returncode == 0 else "build_failed"
+    status = "build_succeeded" if build_run.returncode == 0 else "build_failed"
     return MxBuildResult(
         status=status,
         executable=resolved,
