@@ -140,26 +140,27 @@ def _positive_limit(name: str, default: int, maximum: int) -> int:
 
 
 def _walk_repository_files(root: Path, errors: list[str] | None = None) -> Iterator[Path]:
-    """Walk deterministically without following symlinks or generated directories."""
-    def record_error(error: OSError) -> None:
-        if errors is not None:
-            errors.append(str(getattr(error, "filename", "") or root))
-
-    for directory, directories, filenames in os.walk(root, topdown=True, onerror=record_error, followlinks=False):
-        current = Path(directory)
-        directories[:] = sorted(
-            name for name in directories
-            if name not in SKIPPED_DIRECTORIES and not (current / name).is_symlink()
-        )
-        for name in sorted(filenames):
-            path = current / name
-            if path.is_symlink():
-                continue
-            try:
-                if path.is_file():
-                    yield path
-            except OSError:
-                continue
+    """Walk lazily without following symlinks or entering generated directories."""
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        try:
+            with os.scandir(current) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_symlink():
+                            continue
+                        if entry.is_dir(follow_symlinks=False):
+                            if entry.name not in SKIPPED_DIRECTORIES:
+                                stack.append(Path(entry.path))
+                        elif entry.is_file(follow_symlinks=False):
+                            yield Path(entry.path)
+                    except OSError as error:
+                        if errors is not None:
+                            errors.append(str(getattr(error, "filename", "") or entry.path))
+        except OSError as error:
+            if errors is not None:
+                errors.append(str(getattr(error, "filename", "") or current))
 
 
 def _build_inventory(root: Path) -> RepositoryInventory:
