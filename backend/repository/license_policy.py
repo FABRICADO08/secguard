@@ -199,7 +199,7 @@ def _license_id_selector_matches(rule: dict[str, Any], dependency: dict[str, Any
     license_ids = rule.get("license_ids", [])
     if not license_ids:
         return True
-    allowed_ids = set(license_ids)
+    allowed_ids = {licenses.normalize(item) for item in license_ids}
     expression = str(dependency.get("license_expression") or dependency.get("license") or "").upper()
     if " OR " in expression:
         return set(verdict.options).issubset(allowed_ids)
