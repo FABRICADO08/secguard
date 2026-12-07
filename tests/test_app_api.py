@@ -446,13 +446,16 @@ def test_portfolio_license_policy_update_is_audited_and_reevaluates_systems(
         "exceptions": [],
     })
 
-    assert response.status_code == 200
-    assert response.get_json()["reevaluated_systems"] == 1
     saved = scan_store.load_application("app-1")
     dependency = saved["repository"]["dependencies"][0]
-    assert dependency["license_policy"]["outcome"] == "deny"
-    assert any(item["rule_id"] == "REPO-LIC-007" for item in saved["security"]["findings"])
-    assert response.get_json()["history"][-1]["actor"] == "policy-admin"
+    result = response.get_json()
+    assert all((
+        response.status_code == 200,
+        result["reevaluated_systems"] == 1,
+        dependency["license_policy"]["outcome"] == "deny",
+        any(item["rule_id"] == "REPO-LIC-007" for item in saved["security"]["findings"]),
+        result["history"][-1]["actor"] == "policy-admin",
+    ))
 
 
 def test_portfolio_license_policy_rejects_unowned_exceptions(client, monkeypatch):
