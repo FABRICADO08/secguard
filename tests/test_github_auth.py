@@ -29,6 +29,8 @@ REPOS = [
      "permissions": {"pull": True, "push": True}},
     {"full_name": "acme/docs", "private": False, "html_url": "https://github.com/acme/docs", "default_branch": "trunk",
      "permissions": {"pull": True, "push": False}},
+    {"full_name": "acme/legacy", "private": True, "html_url": "https://github.com/acme/legacy", "default_branch": "trunk",
+     "permissions": {"pull": True, "push": True}},
 ]
 
 
@@ -557,3 +559,18 @@ def test_existing_workflow_is_preserved_when_registering_repository(client, gith
     assert response.get_json()["daily_schedule"] is False
     assert response.get_json()["manual_dispatch"] is True
     assert len(calls) == 1 and calls[0][0] == "GET"
+
+
+def test_registration_supports_non_main_default_branch_and_dispatches_that_ref(client, github):
+    sign_in(client)
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/legacy"},
+    )
+
+    result = added.get_json()
+    assert added.status_code == 201 and result["success"] is True
+    assert result["default_branch_checkout"] is True
+    assert result["first_scan_started"] is True
+    dispatch = next(kwargs for method, url, kwargs in github if url.endswith("/dispatches"))
+    assert dispatch["json"]["ref"] == "trunk"
