@@ -27,11 +27,12 @@ permissions:
   id-token: write
 
 concurrency:
-  group: secguard-${{ github.ref }}
+  group: secguard-${{ github.repository }}-${{ github.event.repository.default_branch }}
   cancel-in-progress: true
 
 jobs:
   scan:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
