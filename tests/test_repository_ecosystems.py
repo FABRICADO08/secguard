@@ -790,7 +790,7 @@ require (
 
 def test_cargo_lockfile_retains_transitive_crates(tmp_path):
     found = _discover(tmp_path, {
-        "Cargo.toml": '[dependencies]\\nserde = "=1.0.200"\\n',
+        "Cargo.toml": '[dependencies]\nserde = "=1.0.200"\n',
         "Cargo.lock": """[[package]]
 name = "serde"
 version = "1.0.200"
@@ -809,7 +809,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 
 def test_pubspec_lockfile_retains_transitive_hosted_packages(tmp_path):
     found = _discover(tmp_path, {
-        "pubspec.yaml": "name: app\\ndependencies:\\n  http: ^1.0.0\\n",
+        "pubspec.yaml": "name: app\ndependencies:\n  http: ^1.0.0\n",
         "pubspec.lock": """packages:
   http:
     dependency: direct main
@@ -845,7 +845,7 @@ def test_swift_resolved_file_retains_transitive_packages(tmp_path):
 
 def test_podfile_lock_retains_transitive_pods(tmp_path):
     found = _discover(tmp_path, {
-        "Podfile": "pod 'Alamofire', '5.9.0'\\n",
+        "Podfile": "pod 'Alamofire', '5.9.0'\n",
         "Podfile.lock": """PODS:
   - Alamofire (5.9.0)
   - AFNetworking (4.0.1)
