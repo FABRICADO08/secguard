@@ -271,24 +271,25 @@ def _assert_registered_repository_can_be_scanned(client, github):
     assert kwargs["json"] == {"ref": "main"}
 
 
-def test_workflow_scan_status_exposes_failed_step_names(monkeypatch):
+@pytest.mark.parametrize(("conclusion", "step_conclusion"), [("failure", "failure"), ("cancelled", "cancelled")])
+def test_workflow_scan_status_exposes_failed_step_names(monkeypatch, conclusion, step_conclusion):
     responses = iter([
         FakeResponse(payload={"workflow_runs": [{
             "id": 77, "name": "SecGuard", "status": "completed",
-            "conclusion": "failure", "event": "push", "head_branch": "main",
+            "conclusion": conclusion, "event": "push", "head_branch": "main",
             "head_sha": "deadbeef", "created_at": "2026-12-07T08:00:00Z",
             "updated_at": "2026-12-07T08:02:00Z",
             "html_url": "https://github.com/acme/api/actions/runs/77",
         }]}),
         FakeResponse(payload={"jobs": [{
-            "name": "scan", "status": "completed", "conclusion": "failure",
-            "steps": [{"name": "Run scanner", "status": "completed", "conclusion": "failure"}],
+            "name": "scan", "status": "completed", "conclusion": conclusion,
+            "steps": [{"name": "Run scanner", "status": "completed", "conclusion": step_conclusion}],
         }]}),
     ])
     monkeypatch.setattr(github_auth, "_api", lambda *args, **kwargs: next(responses))
     user = github_auth.GitHubUser(login="octo", name="Octo Cat", avatar_url="", token="gho_test")
     run = github_auth.workflow_scan_status(user, {"name": "acme/api"})
-    assert run["status"] == "completed" and run["conclusion"] == "failure"
+    assert run["status"] == "completed" and run["conclusion"] == conclusion
     assert run["failed_steps"] == ["scan: Run scanner"]
 
 
