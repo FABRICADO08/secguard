@@ -340,7 +340,7 @@ def evaluate_dependencies(dependencies: list[dict[str, Any]], policies: list[dic
         results.append(item)
         if result["outcome"] == "deny":
             findings.append(_policy_finding(dependency, result, "REPO-LIC-007", "high", "violates the configured licence policy"))
-        elif result["outcome"] == "review":
+        elif result["outcome"] == "review" and result["rule_ids"]:
             findings.append(_policy_finding(dependency, result, "REPO-LIC-008", "medium", "requires licence review under the configured policy"))
     return results, findings
 
