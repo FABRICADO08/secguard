@@ -295,18 +295,23 @@ def test_real_restore_uses_latest_daily_backup_and_isolated_target_database():
     _assert_restored_application_smoke_test(restore)
 
 
-def test_post_restore_smoke_is_scoped_to_successful_isolated_restore():
-    workflow = (WORKFLOWS / "post-restore-smoke.yml").read_text(encoding="utf-8")
+def _assert_post_restore_workflow_trigger(workflow: str) -> None:
     triggers = workflow.split("permissions:", 1)[0]
     assert "workflow_run:" in triggers
     assert "Restore encrypted Neon backup to isolated recovery database" in triggers
     assert "types: [completed]" in triggers
+
+
+def _assert_post_restore_workflow_isolation(workflow: str) -> None:
     assert "github.event.workflow_run.conclusion == 'success'" in workflow
     assert "github.event.workflow_run.head_repository.full_name == github.repository" in workflow
     assert "startsWith(github.event.workflow_run.head_branch, 'restore-drill/')" in workflow
     assert "SECGUARD_RESTORE_POSTGRES_URL" in workflow
     assert "SECGUARD_PRIVACY_EXPORT_API_TOKEN" in workflow
     assert "secguard_restore_test" in workflow
+
+
+def _assert_post_restore_workflow_outputs(workflow: str) -> None:
     assert "/auth/github/login" in workflow
     assert "/api/discover" in workflow
     assert "/report.pdf" in workflow
@@ -314,3 +319,10 @@ def test_post_restore_smoke_is_scoped_to_successful_isolated_restore():
     assert "retention-days: 90" in workflow
     assert "set +x" in workflow
     assert "rm -rf" in workflow
+
+
+def test_post_restore_smoke_is_scoped_to_successful_isolated_restore():
+    workflow = (WORKFLOWS / "post-restore-smoke.yml").read_text(encoding="utf-8")
+    _assert_post_restore_workflow_trigger(workflow)
+    _assert_post_restore_workflow_isolation(workflow)
+    _assert_post_restore_workflow_outputs(workflow)
