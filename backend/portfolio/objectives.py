@@ -203,6 +203,9 @@ def gate_markdown(result: dict[str, Any]) -> str:
             )
             for finding in result["new_findings"][:50]
         )
+    license_policy = result.get("license_policy", {})
+    if license_policy.get("enforced"):
+        lines += ["", f"Licence policy: {license_policy['violations']} violation(s) (enforced)."]
     rating = result["maintainability"]
     if rating["base"] is not None and rating["head"] is not None:
         lines += ["", f"Maintainability: {rating['base']:.1f} → {rating['head']:.1f} stars."]
