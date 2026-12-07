@@ -693,6 +693,7 @@ def _merge_locked(
 
 def discover_dependencies(root: Path) -> list[Dependency]:
     """Find supported manifests, parse them, and merge locked versions."""
+    root = Path(root).resolve()
     found: list[Dependency] = []
 
     for path in iter_files(root):
