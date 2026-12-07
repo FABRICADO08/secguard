@@ -664,3 +664,46 @@ def test_scan_status_rejects_invalid_since_and_event(client, github):
         query_string={"event": "workflow_run"},
     )
     assert invalid_event.status_code == 400
+
+
+def test_registered_repository_scan_upload_persists_coverage_and_provenance(client, github, tmp_path, monkeypatch):
+    from backend.security import github_oidc
+
+    sign_in(client)
+    registered = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+    assert registered.status_code == 201
+
+    root = tmp_path / "api"
+    root.mkdir()
+    (root / "requirements.txt").write_text("jinja2==3.1.6\n")
+    report = scan_repository(
+        root,
+        {
+            "name": "acme/api",
+            "provider": "github",
+            "commit": "0123456789abcdef",
+            "ref": "refs/heads/main",
+            "trigger": "workflow_dispatch",
+        },
+        fetch=lambda _url: None,
+        post=lambda _url, payload: {"results": [{"vulns": []} for _ in payload["queries"]]},
+    )
+    assert report["scan"]["status"] == "completed"
+    monkeypatch.setattr(github_oidc, "request_is_trusted_scan", lambda: True)
+    uploaded = client.post(
+        "/api/repository/scans",
+        json=report,
+        headers={"Authorization": "Bearer verified-oidc-token"},
+    )
+    assert uploaded.status_code == 201, uploaded.get_json()
+
+    listed = client.get("/api/repositories").get_json()["repositories"]
+    application = next(item for item in listed if item["name"] == "acme/api")
+    assert application["latest_scan"]["status"] == "analyzed"
+    assert application["latest_scan"]["scan"]["status"] == "completed"
+    assert application["latest_scan"]["repository"]["commit"] == "0123456789abcdef"
+    assert application["latest_scan"]["repository"]["ref"] == "refs/heads/main"
+    assert application["latest_scan"]["repository"]["trigger"] == "workflow_dispatch"
