@@ -37,41 +37,47 @@ def _shannon_entropy(value: str) -> float:
     return -sum((value.count(char) / len(value)) * math.log2(value.count(char) / len(value)) for char in set(value))
 
 
-def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
-    """Load bounded, validated repository-specific secret regexes."""
+def _read_custom_pattern_records(root: Path) -> list[Any]:
     config = root / CUSTOM_PATTERN_FILE
     if not config.is_file():
-        return ()
+        return []
     try:
         payload = json.loads(config.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, ValueError):
-        return ()
+        return []
     records = payload.get("patterns") if isinstance(payload, dict) else None
     if not isinstance(records, list) or len(records) > MAX_CUSTOM_PATTERNS:
-        return ()
+        return []
+    return records
+
+
+def _safe_custom_pattern(name: Any, source: Any) -> tuple[str, re.Pattern[str]] | None:
+    if not isinstance(name, str) or not name.strip() or len(name) > 80:
+        return None
+    if not isinstance(source, str) or not source or len(source) > MAX_CUSTOM_PATTERN_LENGTH:
+        return None
+    if any(token in source for token in ("(", ")", "*", "+", "?")):
+        return None
+    if re.search(r"\\\\[1-9]", source) or source.count("{") > 3:
+        return None
+    bounds = re.findall(r"\\d+", source)
+    if any(int(bound) > 512 for bound in bounds):
+        return None
+    try:
+        return name.strip(), re.compile(source)
+    except re.error:
+        return None
+
+
+def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """Load bounded, validated repository-specific secret regexes."""
     compiled = []
-    for record in records:
+    for record in _read_custom_pattern_records(root):
         if not isinstance(record, dict):
             continue
-        name, source = record.get("name"), record.get("regex")
-        if not isinstance(name, str) or not name.strip() or len(name) > 80:
-            continue
-        if not isinstance(source, str) or not source or len(source) > MAX_CUSTOM_PATTERN_LENGTH:
-            continue
-        # Keep custom regexes within a deliberately small, linear-time subset:
-        # no groups, lookarounds, backreferences or unbounded quantifiers.
-        if any(token in source for token in ("(", ")", "*", "+", "?")):
-            continue
-        if re.search(r"\\\\[1-9]", source) or source.count("{") > 3:
-            continue
-        if re.search(r"\{\d+(?:,\d*)?\}", source) and any(
-            int(bound) > 512 for bound in re.findall(r"\d+", source)
-        ):
-            continue
-        try:
-            compiled.append((name.strip(), re.compile(source)))
-        except re.error:
-            continue
+        pattern = _safe_custom_pattern(record.get("name"), record.get("regex"))
+        if pattern is not None:
+            compiled.append(pattern)
     return tuple(compiled)
 
 
