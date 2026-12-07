@@ -1,6 +1,6 @@
 import json
 
-from backend.repository.manifests import discover_dependencies
+from backend.repository.manifests import discover_dependencies, discover_dependencies_with_limitations
 from backend.repository.registry import HttpFetcher, package_info
 from backend.repository.sbom import purl
 from backend.repository.scanner import scan_repository
@@ -343,3 +343,93 @@ def test_registry_fetcher_retries_transient_get_failures():
     assert retry.status_forcelist == (429, 500, 502, 503, 504)
     assert retry.allowed_methods == frozenset({"GET"})
     assert retry.respect_retry_after_header is True
+
+
+
+def test_composer_manifest_and_lockfile_resolve_direct_runtime_and_dev_packages(tmp_path):
+    found = _discover(tmp_path, {
+        "composer.json": json.dumps({
+            "require": {"laravel/framework": "^10.0", "monolog/monolog": "2.9.1", "ext-json": "*"},
+            "require-dev": {"phpunit/phpunit": "^10.0"},
+        }),
+        "composer.lock": json.dumps({
+            "packages": [{"name": "laravel/framework", "version": "v10.2.0"},
+                         {"name": "monolog/monolog", "version": "2.9.1"},
+                         {"name": "psr/container", "version": "2.0.2"}],
+            "packages-dev": [{"name": "phpunit/phpunit", "version": "10.1.0"}],
+        }),
+    })
+    packages = {(item.name, item.version, item.scope, item.direct) for item in found}
+    assert ("laravel/framework", "10.2.0", "runtime", True) in packages
+    assert ("monolog/monolog", "2.9.1", "runtime", True) in packages
+    assert ("phpunit/phpunit", "10.1.0", "development", True) in packages
+    assert ("psr/container", "2.0.2", "runtime", False) in packages
+    assert not any(name == "ext-json" for name, *_ in packages)
+
+
+def test_gemfile_and_lockfile_resolve_static_gems_and_development_groups(tmp_path):
+    found = _discover(tmp_path, {
+        "Gemfile": """source "https://rubygems.org"
+gem "rails", "~> 7.1"
+group :development, :test do
+  gem "rspec", "~> 3.0"
+end
+""",
+        "Gemfile.lock": """GEM
+  remote: https://rubygems.org/
+  specs:
+    rails (7.1.2)
+    rspec (3.12.0)
+
+DEPENDENCIES
+  rails (~> 7.1)
+  rspec (~> 3.0)
+
+BUNDLED WITH
+   2.4.0
+""",
+    })
+    packages = {(item.name, item.version, item.scope, item.direct) for item in found}
+    assert ("rails", "7.1.2", "runtime", True) in packages
+    assert ("rspec", "3.12.0", "development", True) in packages
+
+
+def test_dynamic_gemfile_sources_are_reported_as_coverage_gaps(tmp_path):
+    (tmp_path / "Gemfile").write_text(
+        'gem "private-gem", git: "https://example.invalid/private-gem"\\n'
+    )
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Ruby / Bundler"
+    assert "not resolved" in limitations[0]["reason"]
+
+
+def test_malformed_composer_json_is_reported_as_a_coverage_gap(tmp_path):
+    (tmp_path / "composer.json").write_text('{"require": [}')
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "syntax is invalid" in limitations[0]["reason"]
+
+
+
+def test_composer_and_bundler_multi_project_manifests_keep_project_paths(tmp_path):
+    found = _discover(tmp_path, {
+        "services/billing/composer.json": json.dumps({"require": {"guzzlehttp/guzzle": "^7.0"}}),
+        "services/billing/composer.lock": json.dumps({"packages": [{"name": "guzzlehttp/guzzle", "version": "7.8.1"}]}),
+        "tools/release/Gemfile": 'gem "rake", "13.2.1"\\n',
+        "tools/release/Gemfile.lock": "GEM\n  specs:\n    rake (13.2.1)\n    thor (1.3.1)\n\nDEPENDENCIES\n  rake (= 13.2.1)\n",
+    })
+    assert any(item.name == "guzzlehttp/guzzle" and item.manifest == "services/billing/composer.json" for item in found)
+    assert any(item.name == "rake" and item.manifest == "tools/release/Gemfile" for item in found)
+    assert any(item.name == "thor" and not item.direct for item in found)
+
+
+
+def test_non_object_composer_manifest_is_reported_as_a_coverage_gap(tmp_path):
+    (tmp_path / "composer.json").write_text("[]")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "syntax is invalid" in limitations[0]["reason"]
