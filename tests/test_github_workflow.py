@@ -130,3 +130,13 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated_content
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in updated_content
     assert "keep this repository-specific comment" in updated_content
+
+
+def test_composite_action_exposes_bounded_repository_resource_inputs():
+    from pathlib import Path
+
+    action = (Path(__file__).resolve().parents[1] / "action.yml").read_text()
+    assert "max-repository-files:" in action
+    assert "max-repository-bytes:" in action
+    assert "SECGUARD_MAX_REPOSITORY_FILES: ${{ inputs.max-repository-files }}" in action
+    assert "SECGUARD_MAX_REPOSITORY_BYTES: ${{ inputs.max-repository-bytes }}" in action
