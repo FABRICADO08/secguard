@@ -476,3 +476,36 @@ def test_registry_http_sessions_retry_transient_responses():
     assert retry.connect == 2 and retry.read == 2 and retry.status == 2
     assert {429, 500, 502, 503, 504} <= set(retry.status_forcelist)
     assert {"GET", "POST"} <= set(retry.allowed_methods)
+
+
+def test_oversized_dependency_manifest_is_reported_as_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.repository.manifests.MAX_MANIFEST_BYTES", 10)
+    (tmp_path / "requirements.txt").write_text("flask==1.2\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/oversized-manifest", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["oversized_manifests"] == 1
+    assert any("10 MiB parser limit" in item["reason"] for item in report["scan"]["limitations"])
+
+
+def test_oversized_source_file_is_reported_as_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.repository.manifests.MAX_SOURCE_FILE_BYTES", 10)
+    monkeypatch.setattr("backend.repository.quality.MAX_SOURCE_BYTES", 10)
+    (tmp_path / "app.py").write_text("def run():\n    return 1\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/oversized-source", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["oversized_source_files"] == 1
+    assert any("1 MiB analysis limit" in item["reason"] for item in report["scan"]["limitations"])
