@@ -28,10 +28,6 @@ def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> 
     return suffix in source_suffixes or suffix in CONFIG_SUFFIXES or name.startswith(".env")
 
 
-def mask(value: str) -> str:
-    return "[REDACTED]"
-
-
 def line_secrets(line: str) -> list[tuple[str, str]]:
     if suppressed(line):
         return []
@@ -51,7 +47,7 @@ def tree_secrets(path: str, text: str) -> tuple[list[SecurityIssue], set[str]]:
             values.add(value)
             issues.append(
                 SecurityIssue("REPO-SEC-005", path, number, f"{label} is written into the source.",
-                              details={"kind": label, "secret": mask(value)})
+                              details={"kind": label})
             )
     return issues, values
 
@@ -67,11 +63,11 @@ def _git_log(root: Path) -> subprocess.Popen[str] | None:
     )
 
 
-def _history_issue(state: dict[str, str], label: str, value: str) -> SecurityIssue:
+def _history_issue(state: dict[str, str], label: str) -> SecurityIssue:
     return SecurityIssue(
         "REPO-SEC-006", state["path"], 0,
         f"{label} was committed in {state['commit'][:12]} and is still in the git history.",
-        details={"kind": label, "secret": mask(value), "commit": state["commit"], "committed_at": state["date"]},
+        details={"kind": label, "commit": state["commit"], "committed_at": state["date"]},
     )
 
 
@@ -221,4 +217,4 @@ def _history_line(line, state, issues, current, eligible) -> None:
     elif line.startswith("+") and state["path"]:
         for label, value in line_secrets(line[1:]):
             if value not in current and value not in issues:
-                issues[value] = _history_issue(state, label, value)
+                issues[value] = _history_issue(state, label)
