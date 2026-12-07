@@ -864,8 +864,8 @@ def _pubspec_limitations(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 def _cargo_limitations(text: str, manifest: str) -> list[dict[str, str]]:
-    unsupported = re.search(r"\\b(git|path|registry-index)\\s*=", text)
-    private_registry = re.search(r"""\\bregistry\\s*=\\s*["'](?!crates-io["'])""", text)
+    unsupported = re.search(r"\b(git|path|registry-index)\s*=", text)
+    private_registry = re.search(r"""\bregistry\s*=\s*["'](?!crates-io["'])""", text)
     if not unsupported and not private_registry:
         return []
     return [{
@@ -911,7 +911,7 @@ def _go_mod_limitations(text: str, manifest: str) -> list[dict[str, str]]:
 
 def _gradle_catalog_limitations(root: Path, manifest: str, text: str) -> list[dict[str, str]]:
     references = re.findall(
-        r"\\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|testRuntimeOnly|kapt|ksp|classpath)\\s*\\(?\\s*(libs\\.[\\w.]+)",
+        r"\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|testRuntimeOnly|kapt|ksp|classpath)\s*\(?\s*(libs\.[\w.]+)",
         text,
     )
     if not references:
@@ -937,7 +937,7 @@ def _gradle_catalog_limitations(root: Path, manifest: str, text: str) -> list[di
 
 
 def _parse_manifest_file(
-    path: Path, relative: str, parser: Any
+    root: Path, path: Path, relative: str, parser: Any
 ) -> tuple[list[Dependency], list[dict[str, str]]]:
     text = _read(path)
     try:
@@ -962,7 +962,7 @@ def _parse_manifest_file(
     if filename == "go.mod":
         limitations.extend(_go_mod_limitations(text, relative))
     if filename in {"build.gradle", "build.gradle.kts"}:
-        limitations.extend(_gradle_catalog_limitations(path.parents[len(Path(relative).parts) - 1], relative, text))
+        limitations.extend(_gradle_catalog_limitations(root, relative, text))
     return parser(text, relative), limitations
 
 
@@ -977,7 +977,7 @@ def discover_dependencies_with_limitations(
         relative = path.relative_to(root).as_posix()
         for pattern, parser in PARSERS:
             if pattern.search(relative):
-                dependencies, gaps = _parse_manifest_file(path, relative, parser)
+                dependencies, gaps = _parse_manifest_file(root, path, relative, parser)
                 found.extend(dependencies)
                 limitations.extend(gaps)
                 break
