@@ -1,0 +1,37 @@
+{
+  "id": "GHSA-nuget",
+  "summary": "Pinned offline NuGet advisory fixture",
+  "details": "Regression fixture for NuGet package version and fixed-release matching.",
+  "published": "2026-01-01T00:00:00Z",
+  "modified": "2026-02-01T00:00:00Z",
+  "database_specific": {
+    "severity": "HIGH"
+  },
+  "affected": [
+    {
+      "package": {
+        "name": "Newtonsoft.Json",
+        "ecosystem": "NuGet"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "12.0.3"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://osv.dev/vulnerability/GHSA-nuget"
+    }
+  ]
+}
