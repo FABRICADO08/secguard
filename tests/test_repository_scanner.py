@@ -560,3 +560,54 @@ def test_monorepo_scan_discovers_multiple_nested_projects(tmp_path):
         "apps/web/package.json",
         "services/api/requirements.txt",
     }
+
+
+def test_manual_scheduled_and_ci_scans_share_finding_fingerprints(repo):
+    fingerprints = []
+    for trigger in ("workflow_dispatch", "schedule", "push"):
+        report = scan_repository(
+            repo,
+            {
+                "name": "acme/demo",
+                "provider": "github",
+                "commit": "same-commit",
+                "ref": "refs/heads/main",
+                "trigger": trigger,
+            },
+            fetch=fake_fetch,
+            post=fake_post,
+            today=TODAY,
+        )
+        sarif = to_sarif(report)
+        fingerprints.append([
+            item["partialFingerprints"]["secguardFinding/v1"]
+            for run in sarif["runs"]
+            for item in run["results"]
+        ])
+    assert fingerprints[0]
+    assert fingerprints[0] == fingerprints[1] == fingerprints[2]
+
+
+def test_monorepo_scan_discovers_dependencies_in_nested_projects(tmp_path):
+    web = tmp_path / "apps" / "web"
+    api = tmp_path / "services" / "api"
+    web.mkdir(parents=True)
+    api.mkdir(parents=True)
+    (web / "package.json").write_text(json.dumps({
+        "name": "web",
+        "dependencies": {"lodash": "4.17.15"},
+    }))
+    (api / "requirements.txt").write_text("jinja2==2.10\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/monorepo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    assert {"npm", "PyPI"} <= set(report["statistics"]["ecosystems"])
+    assert {item["manifest"] for item in report["dependencies"]} >= {
+        "apps/web/package.json",
+        "services/api/requirements.txt",
+    }
