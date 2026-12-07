@@ -1,0 +1,41 @@
+{
+  "id": "GHSA-jinja",
+  "summary": "Sandbox escape in Jinja2",
+  "details": "A sandbox escape affecting Jinja2 releases before 2.10.1.",
+  "aliases": [
+    "CVE-2019-10906",
+    "PYSEC-jinja"
+  ],
+  "published": "2019-07-26T00:00:00Z",
+  "modified": "2021-06-23T00:00:00Z",
+  "database_specific": {
+    "severity": "HIGH"
+  },
+  "affected": [
+    {
+      "package": {
+        "name": "jinja2",
+        "ecosystem": "PyPI"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "2.10.1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://nvd.nist.gov/vuln/detail/CVE-2019-10906"
+    }
+  ]
+}
