@@ -213,6 +213,9 @@ def test_osv_unavailability_is_explicit_in_repository_report(repo):
     assert report["advisory_sources"]["osv"]["status"] == "unavailable"
     assert report["statistics"]["advisory_coverage_complete"] is False
     assert report["statistics"]["advisory_lookup_status"] == "unavailable"
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["advisory_coverage_complete"] is False
+    assert any("Vulnerability advisory coverage is incomplete" in item["reason"] for item in report["scan"]["limitations"])
 
 def _assert_jinja_vulnerability(report):
     jinja = [finding for finding in report["findings"] if finding["rule_id"] == "REPO-DEP-001" and finding["evidence"]["package"] == "jinja2"]
