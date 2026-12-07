@@ -60,7 +60,8 @@ def _review_due(record: dict[str, Any]) -> str:
             updated = datetime.fromisoformat(str(record.get("updated_at") or ""))
             return (updated.date() + timedelta(days=ACCEPTED_RISK_REVIEW_DAYS)).isoformat()
         except (TypeError, ValueError):
-            return (date.today() + timedelta(days=ACCEPTED_RISK_REVIEW_DAYS)).isoformat()
+            # Without a trustworthy acceptance timestamp, require immediate review.
+            return "1970-01-01"
     return ""
 
 
@@ -136,10 +137,7 @@ def _field_value(field: str, value: object) -> tuple[str, str]:
     return _text(value, field, MAX_OWNER if field == "owner" else MAX_TEXT)
 
 
-def clean_update(payload: object, previous: dict[str, Any]) -> tuple[dict[str, str], str]:
-    """Validate a workflow update; omitted fields keep their previous value."""
-    if not isinstance(payload, dict):
-        return {}, "Send the workflow change as a JSON object."
+def _validated_fields(payload: dict[str, Any], previous: dict[str, Any]) -> tuple[dict[str, str], str]:
     merged = {field: str(previous.get(field) or "") for field in FIELDS}
     merged["status"] = merged["status"] or OPEN
     for field in FIELDS:
@@ -149,14 +147,27 @@ def clean_update(payload: object, previous: dict[str, Any]) -> tuple[dict[str, s
                 return {}, problem
     if merged["status"] in NEEDS_REASON and not merged["reason"]:
         return {}, "Give a reason when marking a finding as a false positive or an accepted risk."
-    if merged["status"] == ACCEPTED_RISK and not merged["review_date"]:
-        merged["review_date"] = (
-            datetime.now(timezone.utc).date() + timedelta(days=ACCEPTED_RISK_REVIEW_DAYS)
-        ).isoformat()
-    if merged["status"] != ACCEPTED_RISK:
-        merged["review_date"] = ""
     return merged, ""
 
+
+def _apply_review_policy(update: dict[str, str]) -> dict[str, str]:
+    if update["status"] == ACCEPTED_RISK and not update["review_date"]:
+        update["review_date"] = (
+            datetime.now(timezone.utc).date() + timedelta(days=ACCEPTED_RISK_REVIEW_DAYS)
+        ).isoformat()
+    if update["status"] != ACCEPTED_RISK:
+        update["review_date"] = ""
+    return update
+
+
+def clean_update(payload: object, previous: dict[str, Any]) -> tuple[dict[str, str], str]:
+    """Validate a workflow update; omitted fields keep their previous value."""
+    if not isinstance(payload, dict):
+        return {}, "Send the workflow change as a JSON object."
+    update, problem = _validated_fields(payload, previous)
+    if problem:
+        return {}, problem
+    return _apply_review_policy(update), ""
 
 def apply_update(
     previous: dict[str, Any],
