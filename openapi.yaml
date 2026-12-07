@@ -378,6 +378,35 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/repositories/{owner}/{name}/scan/status:
+    parameters:
+      - in: path
+        name: owner
+        required: true
+        schema: { type: string }
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+      - in: query
+        name: since
+        required: false
+        description: ISO-8601 timestamp; when supplied, only a manual workflow run created at or after this time is returned.
+        schema: { type: string, format: date-time }
+    get:
+      summary: Read the latest manual scan workflow state and failed steps
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: queued, in_progress, completed, failed or cancelled workflow state, with run URL and failed step names when available.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/repositories/{owner}/{name}/name:
     parameters:
       - in: path
