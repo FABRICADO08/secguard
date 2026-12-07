@@ -133,7 +133,7 @@ def _scan_history_process(
     try:
         if process.stdout is not None:
             for raw in process.stdout:
-                _history_line(raw.rstrip("\\n"), state, issues, current, eligible)
+                _history_line(raw.rstrip("\r\n"), state, issues, current, eligible)
     finally:
         timer.cancel()
         if process.poll() is None:
