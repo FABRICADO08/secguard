@@ -159,9 +159,14 @@ def gate(
     objectives: dict[str, Any],
     severity: str = "high",
     max_rating_drop: float = 0.2,
+    fail_on_license_violations: bool = False,
 ) -> dict[str, Any]:
     """Fail when the pull request adds findings, lowers maintainability or newly misses an objective."""
     problems = []
+    license_policy = head.get("license_policy") if isinstance(head.get("license_policy"), dict) else {}
+    license_violations = int(license_policy.get("violations") or 0)
+    if fail_on_license_violations and license_violations:
+        problems.append(f"{license_violations} dependency licence policy violation(s).")
     added = new_findings(head, base, severity) if severity != "none" else []
     if added:
         problems.append(f"{len(added)} new finding(s) at or above {severity} severity.")
@@ -180,6 +185,7 @@ def gate(
         "passed": not problems,
         "problems": problems,
         "new_findings": added,
+        "license_policy": {"violations": license_violations, "enforced": fail_on_license_violations},
         "maintainability": {"base": before, "head": after},
     }
 
