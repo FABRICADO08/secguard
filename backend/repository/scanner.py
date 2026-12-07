@@ -254,7 +254,7 @@ class RepositoryScanner:
     ) -> None:
         self.root = Path(root).resolve()
         self.secret_history = True
-        self.secret_history_status: dict[str, Any] = {}
+        self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
         self.fetch = fetch
         self.post = post
@@ -408,7 +408,7 @@ class RepositoryScanner:
             code_security_finding(issue)
             for issue in analyse_code_security(self.root, self.secret_history, history_status)
         )
-        self.secret_history_status = history_status
+        self.git_history_coverage = history_status
         quality = analyse_quality(self.root)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
@@ -420,7 +420,7 @@ class RepositoryScanner:
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
         scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
-        _apply_history_coverage(scan, self.secret_history_status)
+        _apply_history_coverage(scan, self.git_history_coverage)
         unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
         _apply_manifest_coverage(scan, unsupported, has_supported_analysis, mendix, records)
         return self._report_payload(prepared, analysis, freshness, scan)
@@ -816,7 +816,7 @@ def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]],
 
 def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None) -> None:
     history = history or {"status": "not_applicable"}
-    scan["coverage"]["secret_history"] = history
+    scan["coverage"]["git_history"] = history
     state = str(history.get("status") or "unknown")
     if state in {"completed", "not_applicable"}:
         return
