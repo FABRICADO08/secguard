@@ -837,6 +837,8 @@ def _scan_coverage(
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)
     root = Path(root).resolve()
+    if not root.is_dir():
+        raise ValueError("Repository scan path must be an existing directory.")
     with repository_scan_inventory(root) as inventory:
         scanner = RepositoryScanner(root, **options)
         scanner.secret_history = secret_history
