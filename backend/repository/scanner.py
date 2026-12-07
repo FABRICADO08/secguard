@@ -368,65 +368,73 @@ class RepositoryScanner:
         )
         return record, (vulnerability_findings, package_findings)
 
-    def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _prepare_repository(self, repository):
         repository = dict(repository or {})
         repository.setdefault("name", self.root.resolve().name)
         repository["license"] = repository.get("license") or _project_license(self.root)
-
-        project_category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
-
+        category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
         dependencies = discover_dependencies(self.root)
-
         for dependency in dependencies:
             self._resolve_range(dependency)
-
         vulnerabilities, remediations = find_vulnerabilities(
             dependencies,
             post=self.post,
             fetch=self.fetch if self.post is not None else None,
         )
-
         records, findings, advisories = self._collect_dependency_data(
-            dependencies, vulnerabilities, remediations, project_category
+            dependencies, vulnerabilities, remediations, category
         )
+        return repository, category, records, findings, advisories
 
+    def _analyse_repository(self, findings):
         mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
         findings.extend(mendix_findings)
-        findings.extend(code_security_finding(issue) for issue in analyse_code_security(self.root, self.secret_history))
-
+        findings.extend(
+            code_security_finding(issue)
+            for issue in analyse_code_security(self.root, self.secret_history)
+        )
         quality = analyse_quality(self.root)
-        metrics = quality.metrics()
         quality_findings = [quality_finding(issue) for issue in quality.issues]
-
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
         quality_findings.sort(key=lambda item: -int(item["risk"]["score"]))
+        return mendix, quality, quality_findings
 
-        freshness_summary = self._freshness_summary(records)
-
-        license_counts = self._license_counts(records)
-
+    def _build_report(self, prepared, analysis):
+        repository, category, records, findings, advisories = prepared
+        mendix, quality, quality_findings = analysis
+        freshness = self._freshness_summary(records)
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
+            "scan": _scan_coverage(mendix),
             "repository": repository,
             "statistics": self._statistics(records),
             "dependencies": records,
             "vulnerabilities": advisories,
-            "licenses": {"project": repository["license"], "project_category": project_category, "categories": license_counts},
-            "freshness": freshness_summary,
+            "licenses": {
+                "project": repository["license"],
+                "project_category": category,
+                "categories": self._license_counts(records),
+            },
+            "freshness": freshness,
             "quality": {
-                "metrics": metrics,
+                "metrics": quality.metrics(),
                 "hotspots": quality.hotspots(),
                 "findings": quality_findings,
             },
             "findings": findings,
             "summary": summarize(findings),
-            "health": health_summary(findings, freshness_summary, metrics),
+            "health": health_summary(findings, freshness, quality.metrics()),
             "maintainability": quality.maintainability(),
         }
         if mendix:
             report["mendix"] = mendix
         return report
+
+    def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
+        prepared = self._prepare_repository(repository)
+        analysis = self._analyse_repository(prepared[3])
+        return self._build_report(prepared, analysis)
 
     def _statistics(self, records: list[dict[str, Any]]) -> dict[str, Any]:
         direct = sum(1 for record in records if record["direct"])
@@ -681,6 +689,27 @@ class RepositoryScanner:
             location,
             detail,
         )
+
+def _scan_coverage(mendix: dict[str, Any] | None) -> dict[str, Any]:
+    projects = (mendix or {}).get("projects", [])
+    incomplete = [item for item in projects if not item.get("analyzed")]
+    return {
+        "status": "partial" if incomplete else "completed",
+        "coverage": {
+            "mendix_projects": len(projects),
+            "mendix_projects_analyzed": len(projects) - len(incomplete),
+            "mendix_projects_incomplete": len(incomplete),
+        },
+        "limitations": [
+            {
+                "platform": "Mendix",
+                "path": item["path"],
+                "reason": item.get("reason", "Model analysis was not completed."),
+            }
+            for item in incomplete
+        ],
+    }
+
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)
