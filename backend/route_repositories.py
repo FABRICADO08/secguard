@@ -61,7 +61,11 @@ def _scan_summary(application: dict | None) -> dict | None:
             "severity_counts",
             "total_findings",
             "risk_grade",
+            "status",
         )
+    } | {
+        "scan": (application.get("repository") or {}).get("scan") or {},
+        "repository": (application.get("repository") or {}).get("repository") or {},
     }
 
 
