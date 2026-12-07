@@ -148,3 +148,13 @@ def register_routes(app):
             "history": stored["history"],
             "reevaluated_systems": affected,
         })
+
+
+def apply_current_policy(application: dict) -> dict:
+    """Apply the current portfolio/system policy to a freshly ingested scan."""
+    _reevaluate_application(
+        application,
+        _stored_policy(),
+        datetime.now(timezone.utc).isoformat(),
+    )
+    return application
