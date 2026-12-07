@@ -956,3 +956,14 @@ def test_unresolved_nuget_reference_marks_scan_partial(tmp_path):
         "Version for Unresolved.Package" in item["reason"]
         for item in report["scan"]["limitations"]
     )
+
+
+
+def test_malformed_maven_pom_is_reported_as_a_coverage_gap(tmp_path):
+    (tmp_path / "pom.xml").write_text("<project><dependencies>")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Dependencies"
+    assert limitations[0]["path"] == "pom.xml"
+    assert "syntax is invalid" in limitations[0]["reason"]
