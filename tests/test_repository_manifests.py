@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -372,6 +373,13 @@ def test_repository_file_traversal_skips_symlinks_and_generated_directories(tmp_
     (tmp_path / "kept.py").write_text("pass")
     (tmp_path / "linked.py").symlink_to(tmp_path / "kept.py")
     assert [path.name for path in iter_files(tmp_path)] == ["kept.py"]
+
+
+def test_discover_dependencies_accepts_relative_repository_root(tmp_path, monkeypatch):
+    (tmp_path / "requirements.txt").write_text("django==4.2.11")
+    monkeypatch.chdir(tmp_path.parent)
+    dependencies = discover_dependencies(Path(tmp_path.name))
+    assert [(item.name, item.version) for item in dependencies] == [("django", "4.2.11")]
 
 
 def test_discover_dependencies_merges_manifest_with_lockfile(tmp_path):
