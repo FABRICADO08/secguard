@@ -19,6 +19,8 @@
 - Set checkout `persist-credentials: false` unless a workflow step explicitly needs authenticated git operations.
 - Local actions from this repository (for example `uses: ./`) are not third-party references and are versioned with the repository commit.
 
+See [advisory and end-of-life intelligence](advisory-intelligence.md) for OSV provenance, freshness, version matching and outage behavior.
+
 ## Vulnerability triage
 
 1. Review Dependabot and GitHub Security alerts at least weekly.
