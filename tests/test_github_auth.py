@@ -154,6 +154,7 @@ def test_registration_rejects_non_main_default_branch(client, github):
     sign_in(client)
     response = client.post("/api/repositories/register", json={"url": "https://github.com/acme/legacy"})
     assert response.status_code == 409
+    assert response.get_json()["scan_status"] == "unsupported"
     assert "default branch" in response.get_json()["error"]
 
 
@@ -290,6 +291,7 @@ def test_workflow_scan_status_exposes_failed_step_names(monkeypatch, conclusion,
     user = github_auth.GitHubUser(login="octo", name="Octo Cat", avatar_url="", token="gho_test")
     run = github_auth.workflow_scan_status(user, {"name": "acme/api"})
     assert run["status"] == "completed" and run["conclusion"] == conclusion
+    assert run["scan_outcome"] == ("cancelled" if conclusion == "cancelled" else "failed")
     assert run["failed_steps"] == ["scan: Run scanner"]
 
 
