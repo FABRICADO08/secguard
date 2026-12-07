@@ -33,7 +33,7 @@ A newer run for the same repository/ref supersedes and cancels the previous in-p
 
 ## Secret detection configuration
 
-Repository secret scanning combines built-in provider patterns with high-entropy credential candidates in credential-like assignments. Entropy candidates require at least 24 characters and a Shannon entropy score of at least 4.2; thresholds are constants in the scanner so they can be calibrated with offline fixtures. Reports retain the rule kind, file and line, never the matched value.
+Repository secret scanning combines built-in provider patterns with high-entropy credential candidates in credential-like assignments. Entropy detection is enabled by default and is configurable in `.secguard/secrets.json` or organisation-wide `SECGUARD_SECRET_CONFIG_JSON`: set `entropy.enabled`, `entropy.threshold` (2.5–5.5) and `entropy.minimum_length` (16–128). Defaults are 4.2 bits per character and 24 characters. These bounds are validated and covered by positive, negative and placeholder fixtures. Reports retain the rule kind, file and line, never the matched value.
 
 A repository may add up to 50 custom patterns in `.secguard/secrets.json`:
 
