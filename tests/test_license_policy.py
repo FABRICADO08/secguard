@@ -58,7 +58,7 @@ def test_spdx_ids_and_expressions_are_normalised():
 def test_expression_matches_any_copyleft_option():
     policy = _policy([_rule("portfolio", "*", "deny", categories=["strong-copyleft"])])
     result = evaluate_dependency(
-        _dependency(license_value="MIT OR GPL-3.0-only"),
+        _dependency(license_value="MIT AND GPL-3.0-only"),
         [policy],
         {"portfolio": "portfolio", "repository": "acme/demo"},
         TODAY,
@@ -162,3 +162,14 @@ def test_custom_unknown_licence_is_preserved_as_raw_evidence():
     )
     assert result["raw_expression"] == "Example Custom Licence v2"
     assert result["category"] == licenses.UNKNOWN
+
+
+def test_permissive_spdx_or_option_satisfies_policy_without_forcing_copyleft():
+    policy = _policy([_rule("portfolio", "*", "deny", categories=["strong-copyleft"])])
+    result = evaluate_dependency(
+        _dependency(license_value="MIT OR GPL-3.0-only"),
+        [policy],
+        {"portfolio": "portfolio", "repository": "acme/demo"},
+        TODAY,
+    )
+    assert result["outcome"] == "allow"
