@@ -161,7 +161,10 @@ def history_secrets(
     finally:
         timer.cancel()
         if process.poll() is None:
-            process.kill()
+            try:
+                process.kill()
+            except OSError:
+                pass
         return_code = process.wait()
     incomplete = (
         timed_out.is_set()
