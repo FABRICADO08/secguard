@@ -6,6 +6,7 @@ import pytest
 from backend import app as app_module
 from backend.config import settings
 from backend.repository.scanner import scan_repository
+from backend.route_repositories import _repository_from_url
 from backend.security import github_auth
 from backend.storage import scans
 from backend.storage import sessions as session_store
@@ -29,6 +30,8 @@ REPOS = [
      "permissions": {"pull": True, "push": True}},
     {"full_name": "acme/docs", "private": False, "html_url": "https://github.com/acme/docs", "default_branch": "trunk",
      "permissions": {"pull": True, "push": False}},
+    {"full_name": "acme/legacy", "private": False, "html_url": "https://github.com/acme/legacy", "default_branch": "trunk",
+     "permissions": {"pull": True, "push": True}},
 ]
 
 
@@ -85,6 +88,40 @@ def sign_in(client):
     return query
 
 
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("https://github.com/acme/api", "acme/api"),
+        ("https://www.github.com/acme/api/", "acme/api"),
+        ("https://github.com/acme/api.git", "acme/api"),
+    ],
+)
+def test_repository_url_onboarding_accepts_supported_github_urls(value, expected):
+    assert _repository_from_url(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://github.com/acme/api",
+        "git@github.com:acme/api.git",
+        "https://github.com/acme/api/issues",
+        "https://github.com/acme",
+        "https://github.com/acme/api?tab=readme",
+        "https://example.com/acme/api",
+    ],
+)
+def test_repository_url_onboarding_rejects_unsupported_urls(value):
+    assert _repository_from_url(value) is None
+
+
+def test_registration_rejects_non_main_default_branch(client, github):
+    sign_in(client)
+    response = client.post("/api/repositories/register", json={"url": "https://github.com/acme/legacy"})
+    assert response.status_code == 409
+    assert "default branch" in response.get_json()["error"]
+
+
 def test_login_redirect_uri_is_the_registered_callback(client, github):
     login = client.get("/auth/github/login", base_url="https://secguard.example")
     query = parse_qs(urlparse(login.headers["Location"]).query)
@@ -137,7 +174,7 @@ def test_pkce_verifier_is_sent_with_the_code(client, github):
     exchange = next(kwargs for _, url, kwargs in github if url.endswith("/access_token"))
     assert exchange["data"]["code_verifier"] and exchange["data"]["code"] == "abc"
     me = client.get("/api/auth/me").get_json()
-    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 2
+    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 3
 
 
 def test_results_only_visible_for_accessible_repositories(client, github, tmp_path):
