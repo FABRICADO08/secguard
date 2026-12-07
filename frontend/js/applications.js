@@ -9,6 +9,19 @@
 let view = null;
 
 
+function repositoryScanStatusUrl(repository, since) {
+    const [owner, name] = repository.split("/", 2);
+    return `/api/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/scan/status?since=${encodeURIComponent(since)}`;
+}
+
+
+function workflowFailureDetails(status) {
+    return (status.failure_steps || [])
+        .map(item => `${item.job}: ${item.step}`)
+        .join("; ");
+}
+
+
 const OBJECTIVE_FIELDS = [
     "max_critical",
     "max_high",
@@ -471,6 +484,7 @@ function render(data, settings) {
         button.disabled = true;
         notice.innerHTML = "";
         try {
+            const registrationRequestedAt = new Date().toISOString();
             const response = await apiFetch("/api/repositories/register", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -519,22 +533,53 @@ function render(data, settings) {
                 for (let attempt = 0; attempt < 40; attempt += 1) {
                     await new Promise(resolve => window.setTimeout(resolve, 15000));
                     try {
-                        const latest = await getJson("/api/repositories");
-                        const current = latest.repositories.find(
-                            item => item.name.toLowerCase() === result.repository.toLowerCase()
-                        )?.latest_scan;
-                        if (current?.updated_at && current.updated_at !== previousScanTime) {
-                            window.location.reload();
+                        const status = await getJson(repositoryScanStatusUrl(result.repository, registrationRequestedAt));
+                        const progress = document.getElementById("firstScanProgress");
+                        if (status.status === "failed" || status.status === "cancelled") {
+                            const details = workflowFailureDetails(status);
+                            const message = status.status === "cancelled"
+                                ? "The first scan was cancelled."
+                                : "The first scan failed.";
+                            const target = document.getElementById("addRepositoryNotice");
+                            if (target) target.innerHTML = `
+                                <div class="notice notice--error" role="alert">
+                                    <strong>${escapeHtml(message)}</strong>
+                                    ${details ? escapeHtml(details) : "Open the workflow run to inspect the failing step."}
+                                    <a href="${escapeHtml(status.run_url || result.scan_actions_url)}" target="_blank" rel="noopener">View workflow run</a>
+                                </div>
+                            `;
                             return;
                         }
+                        if (status.status === "completed") {
+                            const latest = await getJson("/api/repositories");
+                            const current = latest.repositories.find(
+                                item => item.name.toLowerCase() === result.repository.toLowerCase()
+                            )?.latest_scan;
+                            if (current?.updated_at && current.updated_at !== previousScanTime) {
+                                window.location.reload();
+                                return;
+                            }
+                            const target = document.getElementById("addRepositoryNotice");
+                            if (target) target.innerHTML = `
+                                <div class="notice notice--warning" role="status">
+                                    The workflow completed, but SecGuard has not received a new report. Check the run for upload errors.
+                                    <a href="${escapeHtml(status.run_url || result.scan_actions_url)}" target="_blank" rel="noopener">View workflow run</a>
+                                </div>
+                            `;
+                            return;
+                        }
+                        if (progress) {
+                            progress.textContent = status.status === "in_progress"
+                                ? `First scan is running… (${attempt + 1}/40)`
+                                : `Waiting for GitHub to start the first scan… (${attempt + 1}/40)`;
+                        }
                     } catch {
-                        // Keep monitoring while GitHub Actions publishes the first report.
+                        const progress = document.getElementById("firstScanProgress");
+                        if (progress) progress.textContent = `Waiting for scan status… (${attempt + 1}/40)`;
                     }
-                    const progress = document.getElementById("firstScanProgress");
-                    if (progress) progress.textContent = `First scan is still running… (${attempt + 1}/40)`;
                 }
                 const progress = document.getElementById("firstScanProgress");
-                if (progress) progress.textContent = "The first report has not arrived yet. Check the workflow run for details.";
+                if (progress) progress.textContent = "No workflow result has arrived yet. Open the workflow to inspect its status.";
             }
         } catch (error) {
             notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
@@ -579,6 +624,7 @@ function render(data, settings) {
         button.disabled = true;
 
         try {
+            const requestedAt = new Date().toISOString();
             const result = await triggerRepositoryScan(button.dataset.scan);
 
             const repositoryName = button.dataset.scan;
@@ -595,29 +641,60 @@ function render(data, settings) {
             `;
             if (row) row.classList.add("is-scanning");
 
-            let completed = false;
             for (let attempt = 0; attempt < 40; attempt += 1) {
                 await new Promise(resolve => window.setTimeout(resolve, 15000));
                 try {
-                    const latest = await getJson("/api/repositories");
-                    const current = latest.repositories.find(
-                        item => item.name.toLowerCase() === repositoryName.toLowerCase()
-                    )?.latest_scan;
-                    if (current?.updated_at && current.updated_at !== previousUpdatedAt) {
-                        completed = true;
-                        window.location.reload();
+                    const status = await getJson(repositoryScanStatusUrl(repositoryName, requestedAt));
+                    const progress = document.getElementById("portfolioScanProgress");
+                    if (status.status === "failed" || status.status === "cancelled") {
+                        const details = workflowFailureDetails(status);
+                        const message = status.status === "cancelled"
+                            ? "The scan was cancelled."
+                            : "The scan failed.";
+                        notice.innerHTML = `
+                            <div class="notice notice--error" role="alert">
+                                <strong>${escapeHtml(message)}</strong>
+                                ${details ? escapeHtml(details) : "Open the workflow run to inspect the failing step."}
+                                <a href="${escapeHtml(status.run_url || result.actions_url)}" target="_blank" rel="noopener">View workflow run</a>
+                            </div>
+                        `;
+                        button.disabled = false;
+                        if (row) row.classList.remove("is-scanning");
                         return;
                     }
+                    if (status.status === "completed") {
+                        const latest = await getJson("/api/repositories");
+                        const current = latest.repositories.find(
+                            item => item.name.toLowerCase() === repositoryName.toLowerCase()
+                        )?.latest_scan;
+                        if (current?.updated_at && current.updated_at !== previousUpdatedAt) {
+                            window.location.reload();
+                            return;
+                        }
+                        notice.innerHTML = `
+                            <div class="notice notice--warning" role="status">
+                                The workflow completed, but no new scan report was saved. Check the run for upload or validation errors.
+                                <a href="${escapeHtml(status.run_url || result.actions_url)}" target="_blank" rel="noopener">View workflow run</a>
+                            </div>
+                        `;
+                        button.disabled = false;
+                        if (row) row.classList.remove("is-scanning");
+                        return;
+                    }
+                    if (progress) {
+                        progress.textContent = status.status === "in_progress"
+                            ? `Scan is running… (${attempt + 1}/40)`
+                            : `Waiting for GitHub to start the scan… (${attempt + 1}/40)`;
+                    }
                 } catch {
-                    // Continue polling after temporary network or API failures.
+                    const progress = document.getElementById("portfolioScanProgress");
+                    if (progress) progress.textContent = `Waiting for scan status… (${attempt + 1}/40)`;
                 }
-                const progress = document.getElementById("portfolioScanProgress");
-                if (progress) progress.textContent = `Scan still running… (${attempt + 1}/40)`;
             }
             button.disabled = false;
             if (row) row.classList.remove("is-scanning");
             const progress = document.getElementById("portfolioScanProgress");
-            if (progress) progress.textContent = "No new report has arrived yet. Check the workflow run for its current status.";
+            if (progress) progress.textContent = "No workflow result has arrived yet. Open the workflow to inspect its status.";
         } catch (error) {
             button.disabled = false;
 
