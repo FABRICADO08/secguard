@@ -27,9 +27,17 @@ class Advisory:
     source_url: str = ""
     last_reviewed: str = "2026-12-07"
 
+    def __post_init__(self) -> None:
+        if not self.source_url:
+            object.__setattr__(
+                self,
+                "source_url",
+                f"https://nvd.nist.gov/vuln/detail/{self.identifier}",
+            )
+
     @property
     def url(self) -> str:
-        return self.source_url or f"https://nvd.nist.gov/vuln/detail/{self.identifier}"
+        return self.source_url
 
 
 @dataclass(frozen=True)
