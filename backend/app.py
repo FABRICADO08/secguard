@@ -26,6 +26,7 @@ from backend.route_fixes import register_routes as register_fix_routes
 from backend.route_frontend import register_routes as register_frontend_routes
 from backend.route_models import register_routes as register_model_routes
 from backend.route_objectives import register_routes as register_objective_routes
+from backend.route_license_policies import register_routes as register_license_policy_routes
 from backend.route_reports import register_report_routes
 from backend.route_privacy import register_routes as register_privacy_routes
 from backend.route_repositories import register_routes as register_repository_routes
@@ -148,6 +149,7 @@ register_model_routes(app, compatibility)
 register_application_routes(app)
 register_repository_routes(app, compatibility)
 register_objective_routes(app)
+register_license_policy_routes(app)
 register_report_routes(app)
 register_team_routes(app)
 register_ticket_routes(app)
