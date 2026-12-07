@@ -73,6 +73,13 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
     return response.json()
 
 
+def _configure_secret_history(arguments: argparse.Namespace, options: dict[str, Any]) -> None:
+    if arguments.history:
+        options["secret_history"] = True
+    elif arguments.no_history:
+        options["secret_history"] = False
+
+
 def command_scan(arguments: argparse.Namespace) -> int:
     root = Path(arguments.path).resolve()
 
@@ -92,10 +99,7 @@ def command_scan(arguments: argparse.Namespace) -> int:
     mendix_model = arguments.mendix_model or os.environ.get("SECGUARD_MENDIX_MODEL", "")
     if mendix_model:
         options["mendix_model"] = Path(mendix_model).resolve()
-    if arguments.history:
-        options["secret_history"] = True
-    elif arguments.no_history:
-        options["secret_history"] = False
+    _configure_secret_history(arguments, options)
 
     try:
         report = scan_repository(root, _repository_metadata(arguments, root), **options)
