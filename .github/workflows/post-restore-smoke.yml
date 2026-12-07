@@ -124,10 +124,15 @@ jobs:
             "$SECGUARD_PRODUCTION_URL/auth/github/login?next=%2Fapplications.html" || true)"
           python3 - "$WORK/oauth.headers" "$status" "$GITHUB_OUTPUT" <<'PY'
           import pathlib, sys
+          from urllib.parse import urlsplit
           headers_path, status, output_path = sys.argv[1:]
           headers = pathlib.Path(headers_path).read_text(encoding="utf-8", errors="replace").lower()
           locations = [line.split(":", 1)[1].strip() for line in headers.splitlines() if line.lower().startswith("location:")]
-          if status != "302" or not locations or "github.com/login/oauth/authorize" not in locations[-1]:
+          location = urlsplit(locations[-1]) if locations else None
+          if status != "302" or location is None or location.hostname != "github.com" or location.path != "/login/oauth/authorize":
+              host = location.hostname if location else "none"
+              path = location.path if location else "none"
+              print(f"Observed OAuth response: HTTP {status}; redirect host={host}; path={path}. Query parameters were intentionally omitted.")
               raise SystemExit("Production GitHub OAuth initiation did not redirect to GitHub authorization.")
           pathlib.Path(output_path).open("a", encoding="utf-8").write("status=verified_redirect_to_github\n")
           print("Production GitHub OAuth initiation returned a GitHub authorization redirect.")

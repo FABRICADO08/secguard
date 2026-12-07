@@ -30,6 +30,12 @@ Production startup rejects missing required values and refuses private-target sc
 
 A Key Vault reference uses the App Service reference form `@Microsoft.KeyVault(SecretUri=https://<vault-name>.vault.azure.net/secrets/<secret-name>/)`. Store only this reference string in App Service configuration; do not paste secret values into ordinary settings. The main-branch deployment workflow verifies the system-assigned identity and checks that `SECGUARD_SECRET_KEY`, `SECGUARD_API_TOKEN`, `SECGUARD_GITHUB_CLIENT_SECRET`, and `POSTGRES_URL` (or `DATABASE_URL`) are Key Vault references with status `Resolved`. Deployment validation fails if a required secret is missing, stored as a plain setting or unresolved. The check logs setting names/status only, never values. Do not commit secret values, put them in the frontend or repository workflow variables, or expose them in logs. Rotate by updating the Key Vault secret version and restart/redeploy to refresh the reference.
 
+## App Service Easy Auth and GitHub OAuth
+
+The deployment workflow maintains a narrow App Service Easy Auth `excludedPaths` list for `/api/health`, `/api/health/ready`, `/auth/github/login`, `/auth/github/callback`, and `/api/privacy/deletions/export`. These routes must reach Flask directly: health probes are public, GitHub OAuth uses Flask's server-side one-time state and PKCE validation, and the privacy export still enforces `require_api_token` with `SECGUARD_API_TOKEN`. Excluding these paths from Azure Easy Auth does **not** make the privacy export or other application APIs unauthenticated. Do not broaden the exclusions to `/api/*` or `/auth/*`.
+
+The deployment workflow preserves existing exclusions, adds only these explicit paths and logs the path categories without logging credentials. Verify the production GitHub OAuth initiation route redirects to `github.com/login/oauth/authorize` after deployment.
+
 ## Optional settings
 
 | Setting | Purpose |

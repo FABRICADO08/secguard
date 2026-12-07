@@ -199,13 +199,19 @@ jobs:
           exclusions = validation.setdefault("excludedPaths", [])
           if not isinstance(exclusions, list):
               raise SystemExit("App Service excludedPaths setting is malformed.")
-          # These paths bypass Azure Easy Auth only. Health probes are public; the privacy export remains protected by Flask require_api_token and SECGUARD_API_TOKEN.
-          for path in ("/api/health", "/api/health/ready", "/api/privacy/deletions/export"):
+          # These paths bypass Azure Easy Auth only. Flask still owns GitHub OAuth: the callback consumes one-time server-side state and validates the PKCE verifier. The privacy export remains protected by Flask require_api_token and SECGUARD_API_TOKEN.
+          for path in (
+              "/api/health",
+              "/api/health/ready",
+              "/auth/github/login",
+              "/auth/github/callback",
+              "/api/privacy/deletions/export",
+          ):
               if path not in exclusions:
                   exclusions.append(path)
           with open(sys.argv[2], "w", encoding="utf-8") as stream:
               json.dump({"properties": properties}, stream)
-          print("Configured health probes and the Flask-token-protected privacy export endpoint to bypass Azure Easy Auth.")
+          print("Configured health probes, Flask-owned GitHub OAuth endpoints, and the Flask-token-protected privacy export endpoint to bypass Azure Easy Auth.")
           PY
           az rest --method put --url "$auth_url" --headers "Content-Type=application/json" --body "@$body_file" --output none
 
