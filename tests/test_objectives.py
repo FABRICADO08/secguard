@@ -151,3 +151,32 @@ def test_applications_list_shows_objective_status(client, tmp_path, monkeypatch)
     status = data["repositories"][0]["latest_scan"]["objectives"]
     assert [result["id"] for result in status["results"]] == ["max_critical", "min_health"]
     assert status["results"][0]["met"] is True
+
+
+def test_license_policy_gate_is_opt_in_and_deterministic():
+    head, base = report(), report()
+    head["license_policy"] = {"violations": 2}
+    default = gate(head, base, {}, severity="none")
+    enforced = gate(head, base, {}, severity="none", fail_on_license_violations=True)
+    assert default["passed"] is True
+    assert enforced["passed"] is False
+    assert enforced["license_policy"] == {"violations": 2, "new_violations": 2, "enforced": True}
+
+
+def test_gate_cli_can_enforce_license_policy(tmp_path):
+    head, base = tmp_path / "head.json", tmp_path / "base.json"
+    current = report()
+    current["license_policy"] = {"violations": 1}
+    head.write_text(json.dumps(current))
+    base.write_text(json.dumps(report()))
+    assert main(["gate", "--report", str(head), "--baseline", str(base), "--new-severity", "none"]) == 0
+    assert main(["gate", "--report", str(head), "--baseline", str(base), "--new-severity", "none", "--fail-on-license-violations"]) == 1
+
+
+def test_license_policy_gate_does_not_fail_on_unchanged_baseline_violations():
+    head, base = report(), report()
+    head["license_policy"] = {"violations": 2}
+    base["license_policy"] = {"violations": 2}
+    result = gate(head, base, {}, severity="none", fail_on_license_violations=True)
+    assert result["passed"] is True
+    assert result["license_policy"]["new_violations"] == 0

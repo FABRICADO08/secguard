@@ -202,6 +202,10 @@ function dependencyRow(dependency) {
                 ${dependency.license_category
                     ? `<div class="row-meta">${escapeHtml(dependency.license_category)}</div>`
                     : ""}
+                <div class="row-meta">Policy: ${escapeHtml(titleCase(String((dependency.license_policy || {}).status || "unknown").replaceAll("_", " ")))}</div>
+                ${(dependency.license_policy || {}).exception
+                    ? `<div class="row-meta">Exception owner: ${escapeHtml(dependency.license_policy.exception.owner || "unknown")} · until ${escapeHtml(dependency.license_policy.exception.expires || "unknown")}</div><div class="row-meta">${escapeHtml(dependency.license_policy.exception.reason || "")}</div>`
+                    : ""}
             </td>
             <td data-label="Reachability">
                 <span class="pill">${escapeHtml(dependency.reachability || "unknown")}</span>
@@ -413,6 +417,7 @@ function render(application, access) {
     const security = application.security || {};
     const supplyChainFindings = (security.findings || []).filter(isSupplyChainFinding);
     const supplyChainPolicy = report.supply_chain || {};
+    const licensePolicy = report.license_policy || {};
 
     const sbom = format =>
         `/api/applications/${encodeURIComponent(applicationId)}/sbom?format=${format}`;
@@ -516,6 +521,16 @@ function render(application, access) {
 
         ${scanCoverageCard(report.scan)}
         ${supplyChainCard(supplyChainFindings, supplyChainPolicy.policy)}
+        <section class="card" id="licence-policy">
+            <h2>Licence policy</h2>
+            <div class="kpi-grid">
+                <div><strong>${Number(licensePolicy.violations || 0)}</strong><div class="muted">Violations</div></div>
+                <div><strong>${Number(licensePolicy.review_required || 0)}</strong><div class="muted">Review required</div></div>
+                <div><strong>${Number(licensePolicy.exceptions || 0)}</strong><div class="muted">Active exceptions</div></div>
+            </div>
+            <p class="card__subtitle">Policy snapshot ${escapeHtml(licensePolicy.observed_at || "not evaluated")}. Unknown and non-permissive licences require review unless explicitly approved.</p>
+            <a href="/portfolio-open-source.html">View portfolio compliance inventory</a>
+        </section>
 
         <div class="grid-two" id="open-source">
             <section class="card">

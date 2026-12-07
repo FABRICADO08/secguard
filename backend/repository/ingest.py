@@ -167,7 +167,7 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
 
     application.repository = {
         key: report.get(key)
-        for key in ("schema", "generated_at", "scan", "repository", "statistics", "dependencies", "vulnerabilities", "advisory_sources", "licenses", "freshness", "health", "maintainability", "supply_chain")
+        for key in ("schema", "generated_at", "scan", "repository", "statistics", "dependencies", "vulnerabilities", "advisory_sources", "licenses", "freshness", "health", "maintainability", "supply_chain", "license_policy", "license_policy_config")
     }
     application.repository["quality"] = {
         "metrics": quality.get("metrics") or {},

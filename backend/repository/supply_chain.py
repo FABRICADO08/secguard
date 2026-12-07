@@ -159,6 +159,10 @@ REGISTRY_SOURCES = {
     "nuget": "https://api.nuget.org",
     "cargo": "https://crates.io",
     "pub": "https://pub.dev",
+    "maven": "https://repo1.maven.org/maven2",
+    "packagist": "https://repo.packagist.org",
+    "swifturl": "https://swiftpackageindex.com",
+    "cocoapods": "https://trunk.cocoapods.org",
 }
 
 ABANDONED_YEARS = 4.0

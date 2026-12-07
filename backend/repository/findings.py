@@ -45,6 +45,8 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     "REPO-LIC-004": {"title": "Licence is missing or unrecognised", "category": LICENSING, "cwe": "", "owasp": ""},
     "REPO-LIC-005": {"title": "Dual-licence trap", "category": LICENSING, "cwe": "", "owasp": ""},
     "REPO-LIC-006": {"title": "Weak copyleft licence", "category": LICENSING, "cwe": "", "owasp": ""},
+    "REPO-LIC-007": {"title": "Licence policy violation", "category": LICENSING, "cwe": "", "owasp": ""},
+    "REPO-LIC-008": {"title": "Licence policy review required", "category": LICENSING, "cwe": "", "owasp": ""},
     "REPO-SEC-001": {"title": "SQL injection", "category": INPUT_VALIDATION, "cwe": "CWE-89", "owasp": A03},
     "REPO-SEC-002": {"title": "OS command injection", "category": INPUT_VALIDATION, "cwe": "CWE-78", "owasp": A03},
     "REPO-SEC-003": {"title": "Code injection", "category": INPUT_VALIDATION, "cwe": "CWE-95", "owasp": A03},

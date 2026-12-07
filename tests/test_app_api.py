@@ -403,3 +403,74 @@ def test_supply_chain_api_rejects_non_supply_chain_rule_filter(client, stored_ap
     response = client.get("/api/applications/app-1/supply-chain?rule_id=REPO-DEP-001")
 
     assert response.status_code == 400
+
+
+def test_portfolio_license_policy_update_is_audited_and_reevaluates_systems(
+    client, stored_application, monkeypatch
+):
+    import backend.route_license_policies as license_policies
+    from backend.storage import scans as scan_store
+
+    monkeypatch.setattr(license_policies, "_can_edit", lambda: True)
+    monkeypatch.setattr(license_policies, "_actor", lambda: "policy-admin")
+    stored_application["platform"] = "Repository"
+    stored_application["repository"] = {
+        "repository": {"name": "acme/api"},
+        "license_policy_config": {"version": 1, "default": "allow", "rules": [], "exceptions": []},
+        "dependencies": [{
+            "name": "copyleft-lib",
+            "ecosystem": "npm",
+            "version": "1.0.0",
+            "license": "GPL-3.0-only",
+            "license_category": "strong-copyleft",
+            "scope": "transitive",
+            "direct": False,
+            "manifest": "package-lock.json",
+        }],
+        "licenses": {},
+    }
+    stored_application["security"] = {"findings": [], "risk_score": 0}
+    scan_store.save_application(stored_application)
+
+    response = client.put("/api/portfolio/license-policy", json={
+        "version": 1,
+        "default": "allow",
+        "rules": [{
+            "id": "portfolio-deny-gpl",
+            "scope": "portfolio",
+            "target": "*",
+            "outcome": "deny",
+            "categories": ["strong-copyleft"],
+            "reason": "Strong copyleft requires legal approval before distribution.",
+        }],
+        "exceptions": [],
+    })
+
+    assert response.status_code == 200
+    assert response.get_json()["reevaluated_systems"] == 1
+    saved = scan_store.load_application("app-1")
+    dependency = saved["repository"]["dependencies"][0]
+    assert dependency["license_policy"]["outcome"] == "deny"
+    assert any(item["rule_id"] == "REPO-LIC-007" for item in saved["security"]["findings"])
+    assert response.get_json()["history"][-1]["actor"] == "policy-admin"
+
+
+def test_portfolio_license_policy_rejects_unowned_exceptions(client, monkeypatch):
+    import backend.route_license_policies as license_policies
+
+    monkeypatch.setattr(license_policies, "_can_edit", lambda: True)
+    response = client.put("/api/portfolio/license-policy", json={
+        "version": 1,
+        "default": "allow",
+        "rules": [],
+        "exceptions": [{
+            "scope": "package",
+            "target": "npm:demo",
+            "ecosystem": "npm",
+            "package": "demo",
+            "reason": "Temporary exception",
+            "owner": "",
+            "expires": "2027-01-01",
+        }],
+    })
+    assert response.status_code == 400

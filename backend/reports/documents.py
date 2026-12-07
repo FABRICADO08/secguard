@@ -44,6 +44,7 @@ def scan_summary(application: dict[str, Any]) -> dict[str, Any]:
         "severity_counts": (application.get("security") or {}).get("severity_counts") or {},
         "maintainability": (repository.get("maintainability") or {}).get("rating"),
         "health": repository.get("health") or {},
+        "license_policy": repository.get("license_policy") or {},
     }
 
 
@@ -98,11 +99,17 @@ def _open_source(document: Document, application: dict[str, Any]) -> None:
     dependencies = repository.get("dependencies") or []
     vulnerable = [dependency for dependency in dependencies if dependency.get("vulnerabilities")]
     document.heading("Open source")
+    policy = repository.get("license_policy") or {}
     document.paragraph(
         f"{len(dependencies)} dependencies, {len(vulnerable)} with known vulnerabilities "
         f"({len(repository.get('vulnerabilities') or [])} advisories).",
         10,
     )
+    document.tiles([
+        ("Policy violations", str(policy.get("violations", 0))),
+        ("Review required", str(policy.get("review_required", 0))),
+        ("Exceptions", str(policy.get("exceptions", 0))),
+    ])
 
 
 def _findings(document: Document, application: dict[str, Any]) -> None:
@@ -142,12 +149,14 @@ def _portfolio_row(row: dict[str, Any]) -> list[str]:
     if scan is None:
         return [row["name"], "Not scanned", "-", "-", "-", "-"]
     counts = scan["severity_counts"] or {}
+    policy = scan.get("license_policy") or {}
     return [
         row["name"],
         _score((scan["health"] or {}).get("overall")),
         _stars(scan["maintainability"]),
         str(counts.get("critical", 0)),
         str(counts.get("high", 0)),
+        str(policy.get("violations", 0)),
         _status(row["objectives"]["met"]),
     ]
 
@@ -166,18 +175,20 @@ def portfolio_report(rows: list[dict[str, Any]], title: str = "Portfolio report"
     document.heading(title, 20)
     document.paragraph(f"Generated {_now()} · {len(scanned)} of {len(rows)} applications scanned", 9)
     document.heading("Summary")
+    policy_violations = sum((row["scan"].get("license_policy") or {}).get("violations", 0) for row in scanned)
     document.tiles(
         [
             ("Applications", str(len(rows))),
             ("Meeting objectives", f"{len(meeting)} of {len(measured)}"),
             ("Critical findings", str(_total(scanned, "critical"))),
             ("High findings", str(_total(scanned, "high"))),
+            ("Licence policy violations", str(policy_violations)),
         ]
     )
     document.heading("Applications")
     document.table(
-        ["Application", "Health", "Maintainability", "Critical", "High", "Objectives"],
-        [_portfolio_row(row) for row in rows],
-        [0.32, 0.14, 0.17, 0.11, 0.09, 0.17],
+        ["Application", "Health", "Maintainability", "Critical", "High", "Licence violations", "Objectives"],
+        [_portfolio_row(row) if row["scan"] is not None else [row["name"], "Not scanned", "-", "-", "-", "-", "-"] for row in rows],
+        [0.27, 0.12, 0.15, 0.09, 0.08, 0.13, 0.16],
     )
     return document.render()
