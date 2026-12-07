@@ -282,7 +282,10 @@ function scanCoverageCard(scan) {
     const history = coverage.secret_history || {};
     const rows = [
         ["Status", scan.status || "unknown"],
+        ["Files analysed", `${Number(coverage.files_scanned || 0).toLocaleString()} / ${Number(coverage.max_files || 0).toLocaleString()} maximum`],
+        ["Repository size", `${(Number(coverage.bytes_scanned || 0) / 1024 / 1024).toFixed(1)} MiB / ${(Number(coverage.max_bytes || 0) / 1024 / 1024).toFixed(1)} MiB budget`],
         ["Dependencies", `${Number(coverage.versioned_dependencies || 0)} versioned / ${Number(coverage.dependencies || 0)} discovered`],
+        ["Unsupported manifests", Number(coverage.unsupported_manifests || 0)],
         ["Ecosystems", ecosystems],
         ["Mendix projects", `${Number(coverage.mendix_projects_analyzed || 0)} / ${Number(coverage.mendix_projects || 0)} analysed`],
         ["Advisory source", `${escapeHtml(coverage.advisory_source || "OSV")} · ${escapeHtml(coverage.advisory_status || "unknown")}`],
