@@ -7,6 +7,7 @@ import hashlib
 import math
 import re
 from collections import Counter
+from dataclasses import dataclass
 from datetime import date
 from urllib.parse import unquote
 
@@ -123,19 +124,21 @@ def detect_line_secrets(line, builtins, config) -> list[tuple[str, str]]:
         found.extend(_encoded_findings(candidate, patterns, config))
     return list(dict.fromkeys(found))
 
-def secret_issue(
-    rule_id: str, path: str, line: int, label: str, value: str, commit: str = "", committed_at: str = ""
-) -> SecurityIssue:
+@dataclass(frozen=True)
+class SecretEvidence:
+    rule_id: str
+    path: str
+    line: int
+    label: str
+    value: str
+
+
+def secret_issue(evidence: SecretEvidence) -> SecurityIssue:
     details = {
-        "kind": label,
-        "fingerprint": secret_fingerprint(value),
+        "kind": evidence.label,
+        "fingerprint": secret_fingerprint(evidence.value),
         "evidence_redacted": True,
         "remediation": "Revoke or rotate the credential, remove it from source control, and move it to a managed secret store.",
     }
-    if commit:
-        details.update({"commit": commit, "committed_at": committed_at})
-    message = (
-        f"{label} was committed in {commit[:12]} and is still in the git history."
-        if commit else f"{label} was detected; rotate or revoke the credential."
-    )
-    return SecurityIssue(rule_id, path, line, message, details=details)
+    message = f"{evidence.label} was detected; rotate or revoke the credential."
+    return SecurityIssue(evidence.rule_id, evidence.path, evidence.line, message, details=details)
