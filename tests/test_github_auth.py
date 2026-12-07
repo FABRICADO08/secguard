@@ -292,10 +292,7 @@ def test_workflow_scan_status_exposes_failed_step_names(monkeypatch):
     assert run["failed_steps"] == ["scan: Run scanner"]
 
 
-def test_scan_status_exposes_live_workflow_progress(client, github):
-    assert client.get("/api/repositories/acme/api/scan-status").status_code == 401
-    sign_in(client)
-    response = client.get("/api/repositories/acme/api/scan-status")
+def _assert_live_scan_progress(response):
     assert response.status_code == 200
     run = response.get_json()["run"]
     assert run["status"] == "in_progress"
@@ -306,6 +303,12 @@ def test_scan_status_exposes_live_workflow_progress(client, github):
     assert run["progress_percent"] == 50
     assert run["failed_steps"] == []
     assert run["html_url"].endswith("/42")
+
+
+def test_scan_status_exposes_live_workflow_progress(client, github):
+    assert client.get("/api/repositories/acme/api/scan-status").status_code == 401
+    sign_in(client)
+    _assert_live_scan_progress(client.get("/api/repositories/acme/api/scan-status"))
 
 
 def test_manual_scan_dispatches_the_workflow(client, github):
