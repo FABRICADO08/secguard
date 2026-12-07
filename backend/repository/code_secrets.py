@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
 import shutil
 import subprocess  # nosec B404 - runs the local git binary with fixed arguments
 import threading
@@ -19,11 +21,22 @@ from backend.secrets.detection import (
 )
 
 CONFIG_SUFFIXES = frozenset(
-    {".env", ".yml", ".yaml", ".json", ".properties", ".xml", ".config", ".ini", ".toml", ".cfg", ".conf", ".sh", ".tf", ".tfvars", ".ps1"}
+    {
+        ".env", ".yml", ".yaml", ".json", ".properties", ".xml", ".config",
+        ".ini", ".toml", ".cfg", ".conf", ".sh", ".tf", ".tfvars", ".ps1",
+    }
 )
 SKIPPED_SUFFIXES = (".lock", "-lock.json", ".min.js", ".map", ".svg")
 HISTORY_COMMITS = 1000
 HISTORY_SECONDS = 120
+
+
+def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """Return compiled custom patterns for callers that only need regex matchers."""
+    config = load_secret_config(root)
+    return tuple((item.name, item.compiled) for item in config.custom_patterns)
+
+
 def line_secrets(line: str, config: SecretScanConfig | None = None) -> list[tuple[str, str]]:
     active = config or load_secret_config(Path.cwd())
     return detect_line_secrets(line, SECRET_PATTERNS, active)
@@ -58,15 +71,23 @@ def _git_log(root: Path) -> subprocess.Popen[str] | None:
     if git is None:
         return None
     return subprocess.Popen(  # nosec B603 - fixed argument list, no shell
-        [git, "-C", str(root), "log", "-p", "--relative", "--no-color", "--no-ext-diff", "--unified=0",
-         f"--max-count={HISTORY_COMMITS}", "--format=%x00%H %aI", "--", "."],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace",
+        [
+            git, "-C", str(root), "log", "-p", "--relative", "--no-color",
+            "--no-ext-diff", "--unified=0", f"--max-count={HISTORY_COMMITS}",
+            "--format=%x00%H %aI", "--", ".",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        errors="replace",
     )
 
 
 def _history_issue(state: dict[str, str], label: str) -> SecurityIssue:
     return SecurityIssue(
-        "REPO-SEC-006", state["path"], 0,
+        "REPO-SEC-006",
+        state["path"],
+        0,
         f"{label} was committed in {state['commit'][:12]} and is still in the git history.",
         details={"kind": label, "commit": state["commit"], "committed_at": state["date"]},
     )
@@ -117,7 +138,7 @@ def _scan_history_process(
     info: dict[str, Any],
     current: set[str],
     eligible: Callable[[str], bool],
-    custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] = (),
+    config: SecretScanConfig,
 ) -> tuple[list[SecurityIssue], bool, bool]:
     timed_out = threading.Event()
 
@@ -135,7 +156,7 @@ def _scan_history_process(
     try:
         if process.stdout is not None:
             for raw in process.stdout:
-                _history_line(raw.rstrip("\r\n"), state, issues, current, eligible, custom_patterns)
+                _history_line(raw.rstrip("\r\n"), state, issues, current, eligible, config)
     finally:
         timer.cancel()
         if process.poll() is None:
@@ -158,11 +179,11 @@ def history_secrets(
     current: set[str],
     eligible: Callable[[str], bool],
     status: dict[str, Any] | None = None,
-    custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] | None = None,
+    config: SecretScanConfig | None = None,
 ) -> list[SecurityIssue]:
     """Find secrets in recent Git history and report whether history coverage completed."""
     coverage = status if status is not None else {}
-    custom_patterns = custom_patterns if custom_patterns is not None else _custom_patterns(root)
+    active = config or load_secret_config(root)
     info = _git_history_info(root)
     if info is None:
         coverage.update(_history_coverage("not_applicable"))
@@ -175,7 +196,7 @@ def history_secrets(
     if process is None or process.stdout is None:
         coverage.update(_history_coverage("unavailable", shallow))
         return []
-    issues, incomplete, timed_out = _scan_history_process(process, info, current, eligible, custom_patterns)
+    issues, incomplete, timed_out = _scan_history_process(process, info, current, eligible, active)
     coverage.update({
         "status": "partial" if incomplete else "completed",
         "commits_scanned": min(int(info.get("commit_count") or 0), HISTORY_COMMITS),
@@ -185,14 +206,22 @@ def history_secrets(
     })
     return issues
 
-def _history_line(line, state, issues, current, eligible, custom_patterns=()) -> None:
+
+def _history_line(
+    line: str,
+    state: dict[str, str],
+    issues: dict[str, SecurityIssue],
+    current: set[str],
+    eligible: Callable[[str], bool],
+    config: SecretScanConfig,
+) -> None:
     if line.startswith("\x00"):
         state["commit"], _, state["date"] = line[1:].partition(" ")
     elif line.startswith("+++ "):
         target = line[4:]
         state["path"] = target[2:] if target.startswith("b/") and eligible(target[2:]) else ""
     elif line.startswith("+") and state["path"]:
-        for label, value in line_secrets(line[1:], custom_patterns):
+        for label, value in line_secrets(line[1:], config):
             fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
             if value not in current and fingerprint not in issues:
                 issues[fingerprint] = _history_issue(state, label)
