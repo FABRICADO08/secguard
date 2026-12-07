@@ -18,16 +18,33 @@ def _dependency(name, version, **extra):
     }
 
 
-LODASH_ADVISORY = {"id": "GHSA-lodash", "severity": "CRITICAL", "summary": "Prototype pollution", "minimum_fix": "4.17.19"}
+LODASH_ADVISORY = {
+    "id": "GHSA-lodash",
+    "severity": "CRITICAL",
+    "summary": "Prototype pollution",
+    "minimum_fix": "4.17.19",
+    "source": "OSV",
+    "url": "https://osv.dev/vulnerability/GHSA-lodash",
+    "source_modified_at": "2026-12-01T00:00:00Z",
+    "aliases": ["CVE-2020-8203"],
+}
 
 
-def _ingest(client, tmp_path, name, dependencies, advisories=()):
+def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available"):
     root = tmp_path / name.replace("/", "_")
     root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
     report = scan_repository(root, {"name": name, "provider": "github"})
     report["dependencies"] = dependencies
     report["vulnerabilities"] = list(advisories)
+    report["advisory_sources"] = {"osv": {
+        "source": "OSV",
+        "status": advisory_status,
+        "checked_at": "2026-12-07T00:00:00+00:00",
+        "latest_record_modified_at": "2026-12-01T00:00:00Z",
+    }}
+    report["statistics"]["advisory_lookup_status"] = advisory_status
+    report["statistics"]["advisory_coverage_complete"] = advisory_status in {"available", "not_applicable"}
     response = client.post("/api/repository/scans", json=report)
     assert response.status_code == 201, response.get_json()
     return response.get_json()["application_id"]
@@ -55,6 +72,9 @@ def _assert_libraries(listed, api, web):
     assert listed[0]["name"] == "lodash"
     assert lodash["systems"] == 2 and lodash["versions"] == ["4.17.15", "4.17.21"]
     assert lodash["severity"] == "critical" and lodash["advisories"][0]["summary"] == "Prototype pollution"
+    assert lodash["advisories"][0]["source"] == "OSV"
+    assert lodash["advisories"][0]["source_url"] == "https://osv.dev/vulnerability/GHSA-lodash"
+    assert lodash["advisories"][0]["aliases"] == ["CVE-2020-8203"]
     assert {usage["system_id"]: usage["advisories"] for usage in lodash["usages"]} == {api: ["GHSA-lodash"], web: []}
     _assert_copyleft(libraries["gpl-lib"])
 
@@ -68,6 +88,7 @@ def _assert_totals(totals):
     assert totals == {
         "systems": 2, "libraries": 3, "usages": 4, "vulnerable": 1, "major_behind": 1, "license_risk": 1,
         "advisories": {"critical": 1, "high": 0, "medium": 0, "low": 0, "informational": 0},
+        "advisory_incomplete": 0,
         "license_categories": {"permissive": 2, "strong-copyleft": 1},
     }
 
@@ -134,3 +155,21 @@ def test_each_installed_version_keeps_its_own_fix(client, tmp_path):
     library = client.get("/api/portfolio/open-source").get_json()["libraries"][0]
 
     assert [advisory["minimum_fix"] for advisory in library["advisories"]] == ["1.2.0, 2.2.0"]
+
+
+def test_open_source_portfolio_surfaces_incomplete_advisory_coverage(client, tmp_path):
+    app_id = _ingest(
+        client,
+        tmp_path,
+        "acme/partial",
+        [_dependency("lodash", "4.17.21")],
+        advisory_status="partial",
+    )
+
+    payload = client.get("/api/portfolio/open-source").get_json()
+    system = next(item for item in payload["systems"] if item["id"] == app_id)
+
+    assert system["advisory_status"] == "partial"
+    assert system["advisory_coverage_complete"] is False
+    assert system["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
+    assert payload["totals"]["advisory_incomplete"] == 1
