@@ -289,6 +289,15 @@ def test_an_unsupported_branch_is_reported_separately():
     assert {"GEN-DEP-001", "GEN-DEP-002"} <= rule_ids(findings)
 
 
+def test_maintenance_mode_is_low_severity_and_explicitly_labelled():
+    findings = run(with_libraries(("Moment", "2.29.4")))
+    support = next(item for item in findings if item["rule_id"] == "GEN-DEP-002")
+
+    assert support["severity"] == "low"
+    assert "maintenance mode" in support["title"]
+    assert support["evidence"]["support_status"] == "maintenance"
+
+
 def test_each_component_is_reported_once():
     findings = run(
         with_libraries(("jQuery", "1.12.4"), ("Lodash", "4.17.11"))
