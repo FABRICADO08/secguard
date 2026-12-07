@@ -1,7 +1,10 @@
 from datetime import datetime, timezone
 
+import pytest
+
 from backend.repository.license_policy import (
     evaluate_dependency,
+    load_repository_policy,
     evaluate_dependencies,
     validate_policy,
 )
@@ -222,3 +225,11 @@ def test_restrictive_licence_defaults_to_review_until_explicitly_allowed():
     allowed = evaluate_dependency(_dependency(license_value="MPL-2.0"), [allow_policy], context, TODAY)
     assert review["outcome"] == "review"
     assert allowed["outcome"] == "allow"
+
+
+def test_invalid_repository_policy_fails_closed(tmp_path):
+    policy_dir = tmp_path / ".secguard"
+    policy_dir.mkdir()
+    (policy_dir / "license-policy.json").write_text("{invalid json", encoding="utf-8")
+    with pytest.raises(ValueError, match="Cannot read licence policy"):
+        load_repository_policy(tmp_path)
