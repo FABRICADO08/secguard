@@ -8,7 +8,6 @@ import threading
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
-from typing import Any
 
 from backend.repository.code_issues import SecurityIssue, is_test_path, suppressed
 from backend.rules.generic.clientside import SECRET_PATTERNS, is_placeholder
