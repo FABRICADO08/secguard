@@ -48,6 +48,9 @@ def _clean_rule(raw: Any) -> dict[str, Any] | None:
         selectors[field] = values
     if not any(selectors.values()) and raw.get("all") is not True:
         return None
+    valid_categories = set(licenses.CATEGORIES.values()) | {licenses.UNKNOWN}
+    if any(category not in valid_categories for category in selectors["categories"]):
+        return None
     selectors["license_ids"] = [licenses.normalize(item) for item in selectors["license_ids"]]
     return {"id": identifier, "scope": scope, "target": target, "outcome": outcome, "reason": reason, **selectors}
 
