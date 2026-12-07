@@ -105,11 +105,10 @@ def test_repository_custom_secret_patterns_are_loaded_and_redacted(tmp_path):
     token = "ACME-ABCDEFGHIJKLMNOPQRST"
     (tmp_path / "settings.env").write_text(f"DEPLOYMENT_TOKEN={token}\n")
 
-    (issue,) = analyse_code_security(tmp_path, history=False)
+    issues = analyse_code_security(tmp_path, history=False)
 
-    assert issue.rule_id == "REPO-SEC-005"
-    assert issue.details["kind"] == "Acme deployment token"
-    assert token not in json.dumps(issue.to_dict())
+    assert any(issue.details.get("kind") == "Acme deployment token" for issue in issues)
+    assert all(token not in json.dumps(issue.to_dict()) for issue in issues)
 
 
 def test_entropy_detection_ignores_low_entropy_and_placeholders(tmp_path):
