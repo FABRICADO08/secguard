@@ -125,11 +125,19 @@ def _scope_target_matches(scope: str, target: str, context: dict[str, str], depe
 def _rule_matches(rule: dict[str, Any], dependency: dict[str, Any], verdict, context: dict[str, str]) -> bool:
     if not _scope_target_matches(rule["scope"], rule["target"], context, dependency):
         return False
-    categories = {licenses.category_of(option) for option in verdict.options} | {verdict.category}
+    categories = {verdict.category}
     if rule["categories"] and not categories.intersection(rule["categories"]):
         return False
-    if rule["license_ids"] and not set(rule["license_ids"]).intersection(verdict.options):
-        return False
+    if rule["license_ids"]:
+        allowed_ids = set(rule["license_ids"])
+        expression = str(dependency.get("license_expression") or dependency.get("license") or "").upper()
+        matched = (
+            set(verdict.options).issubset(allowed_ids)
+            if " OR " in expression
+            else bool(set(verdict.options).intersection(allowed_ids))
+        )
+        if not matched:
+            return False
     if rule["ecosystems"] and dependency.get("ecosystem", "").lower() not in {item.lower() for item in rule["ecosystems"]}:
         return False
     if rule["packages"] and dependency.get("name", "").casefold() not in {item.casefold() for item in rule["packages"]}:
