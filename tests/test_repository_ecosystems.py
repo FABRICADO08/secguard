@@ -882,3 +882,77 @@ def test_malformed_podfile_declaration_is_reported(tmp_path):
     assert dependencies == []
     assert limitations
     assert limitations[0]["platform"] == "CocoaPods"
+
+
+
+def _multi_project_ecosystem_files():
+    return {
+        "dotnet/api/Api.csproj": '<Project><ItemGroup><PackageReference Include="Api.Dependency" Version="1.0.0" /></ItemGroup></Project>',
+        "dotnet/worker/Worker.csproj": '<Project><ItemGroup><PackageReference Include="Worker.Dependency" Version="2.0.0" /></ItemGroup></Project>',
+        "java/api/pom.xml": "<project><dependencies><dependency><groupId>org.example</groupId><artifactId>api-client</artifactId><version>1.0.0</version></dependency></dependencies></project>",
+        "java/worker/pom.xml": "<project><dependencies><dependency><groupId>org.example</groupId><artifactId>worker-client</artifactId><version>2.0.0</version></dependency></dependencies></project>",
+        "android/app/build.gradle": "dependencies { implementation 'org.example:app-lib:1.0.0' }",
+        "android/admin/build.gradle": "dependencies { implementation 'org.example:admin-lib:2.0.0' }",
+        "go/api/go.mod": "module github.com/acme/api\ngo 1.22\nrequire github.com/acme/api-dep v1.0.0\n",
+        "go/worker/go.mod": "module github.com/acme/worker\ngo 1.22\nrequire github.com/acme/worker-dep v2.0.0\n",
+        "rust/app/Cargo.toml": '[dependencies]\napp-crate = "=1.0.0"\n',
+        "rust/cli/Cargo.toml": '[dependencies]\ncli-crate = "=2.0.0"\n',
+        "php/api/composer.json": json.dumps({"require": {"acme/api": "1.0.0"}}),
+        "php/worker/composer.json": json.dumps({"require": {"acme/worker": "2.0.0"}}),
+        "ruby/api/Gemfile": 'gem "api-gem", "1.0.0"\n',
+        "ruby/worker/Gemfile": 'gem "worker-gem", "2.0.0"\n',
+        "dart/app/pubspec.yaml": "name: app\ndependencies:\n  api_pub: 1.0.0\n",
+        "dart/worker/pubspec.yaml": "name: worker\ndependencies:\n  worker_pub: 2.0.0\n",
+        "swift/app/Package.swift": 'let package = Package(dependencies: [.package(url: "https://github.com/acme/api-swift.git", from: "1.0.0")])',
+        "swift/cli/Package.swift": 'let package = Package(dependencies: [.package(url: "https://github.com/acme/cli-swift.git", from: "2.0.0")])',
+        "ios/app/Podfile": "pod 'ApiPod', '1.0.0'\n",
+        "ios/extension/Podfile": "pod 'ExtensionPod', '2.0.0'\n",
+    }
+
+
+def _multi_project_ecosystem_expected():
+    return {
+        ("NuGet", "Api.Dependency"): "dotnet/api/Api.csproj",
+        ("NuGet", "Worker.Dependency"): "dotnet/worker/Worker.csproj",
+        ("Maven", "org.example:api-client"): "java/api/pom.xml",
+        ("Maven", "org.example:worker-client"): "java/worker/pom.xml",
+        ("Maven", "org.example:app-lib"): "android/app/build.gradle",
+        ("Maven", "org.example:admin-lib"): "android/admin/build.gradle",
+        ("Go", "github.com/acme/api-dep"): "go/api/go.mod",
+        ("Go", "github.com/acme/worker-dep"): "go/worker/go.mod",
+        ("crates.io", "app-crate"): "rust/app/Cargo.toml",
+        ("crates.io", "cli-crate"): "rust/cli/Cargo.toml",
+        ("Packagist", "acme/api"): "php/api/composer.json",
+        ("Packagist", "acme/worker"): "php/worker/composer.json",
+        ("RubyGems", "api-gem"): "ruby/api/Gemfile",
+        ("RubyGems", "worker-gem"): "ruby/worker/Gemfile",
+        ("Pub", "api_pub"): "dart/app/pubspec.yaml",
+        ("Pub", "worker_pub"): "dart/worker/pubspec.yaml",
+        ("SwiftURL", "github.com/acme/api-swift"): "swift/app/Package.swift",
+        ("SwiftURL", "github.com/acme/cli-swift"): "swift/cli/Package.swift",
+        ("CocoaPods", "ApiPod"): "ios/app/Podfile",
+        ("CocoaPods", "ExtensionPod"): "ios/extension/Podfile",
+    }
+
+
+def test_all_prioritised_ecosystems_keep_project_boundaries_in_monorepos(tmp_path):
+    found = _discover(tmp_path, _multi_project_ecosystem_files())
+    manifests = {(item.ecosystem, item.name): item.manifest for item in found}
+    for package, expected_manifest in _multi_project_ecosystem_expected().items():
+        assert manifests[package] == expected_manifest
+
+
+def test_unresolved_nuget_reference_marks_scan_partial(tmp_path):
+    (tmp_path / "Api.csproj").write_text(
+        '<Project><ItemGroup><PackageReference Include="Unresolved.Package" /></ItemGroup></Project>'
+    )
+    report = scan_repository(
+        tmp_path,
+        fetch=lambda _url: None,
+        post=lambda _url, payload: {"results": [{} for _ in payload.get("queries", [])]},
+    )
+    assert report["scan"]["status"] == "partial"
+    assert any(
+        "Version for Unresolved.Package" in item["reason"]
+        for item in report["scan"]["limitations"]
+    )
