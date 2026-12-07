@@ -897,10 +897,17 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
                 "path": relative,
                 "reason": "A repository path could not be read during inventory; coverage is incomplete.",
             })
-        if inventory.truncated or inventory.errors or inventory.oversized_manifests or inventory.oversized_sources:
+        non_unsupported_limitations = scan["limitations"][:-len(unsupported)] if unsupported else scan["limitations"]
+        if (
+            inventory.truncated
+            or inventory.errors
+            or inventory.oversized_manifests
+            or inventory.oversized_sources
+            or non_unsupported_limitations
+        ):
             scan["status"] = "partial"
         elif unsupported and not report["dependencies"]:
             scan["status"] = "unsupported"
-        elif scan["limitations"]:
+        elif unsupported:
             scan["status"] = "partial"
     return report
