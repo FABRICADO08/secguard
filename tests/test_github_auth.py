@@ -630,6 +630,7 @@ def test_public_repository_with_write_access_can_be_registered(client, github):
     )
     assert response.status_code == 201
     assert response.get_json()["first_scan_started"] is True
+    assert client.post("/api/repositories/acme/public/scan").status_code == 202
 
 
 def test_registration_installs_daily_and_manual_workflow(client, github):
