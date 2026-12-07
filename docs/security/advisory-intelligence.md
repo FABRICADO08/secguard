@@ -6,7 +6,7 @@
 |---|---|---|---|
 | Repository package vulnerabilities | [OSV](https://osv.dev/) | Query the OSV batch endpoint for every versioned dependency during each repository scan; fetch full records by advisory ID | OSV ID/URL, aliases, published/modified timestamps, fetch timestamp, affected range types, references, severity and fixed versions |
 | Curated browser/server component advisories | NVD CVE records | Versioned in-repository data for components discovered by URL and response-header scans | NVD record URL, source name and local review date |
-| Component end-of-life | Official project/vendor lifecycle documentation | Versioned in-repository records; reviewed quarterly | Source name, source URL, unsupported boundary and local review date |
+| Component end-of-life or maintenance mode | Official project/vendor lifecycle documentation | Versioned in-repository records; reviewed quarterly | Source name, source URL, unsupported boundary and local review date |
 
 OSV is the primary package-advisory source. When a query returns both a GitHub Security Advisory (GHSA) and a PYSEC/CVE alias, GHSA is processed first and aliases are deduplicated into one finding. Independent advisory IDs remain separate. Severity uses the OSV database-specific severity value when present, then a CVSS v3 score, and finally a conservative medium fallback. Withdrawn records are ignored.
 
