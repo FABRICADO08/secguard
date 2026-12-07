@@ -50,12 +50,20 @@ def _history_eligible(root: Path, relative: str, searched: set[str]) -> bool:
     return scans_for_secrets(relative, SUFFIXES) and not (root / relative).exists()
 
 
-def analyse_code_security(root: Path, history: bool = True) -> list[SecurityIssue]:
+def analyse_code_security(
+    root: Path,
+    history: bool = True,
+    history_status: dict[str, Any] | None = None,
+) -> list[SecurityIssue]:
     current: set[str] = set()
     searched: set[str] = set()
     issues: list[SecurityIssue] = []
     for path in iter_files(root):
         issues += _scan_file(path, path.relative_to(root).as_posix(), current, searched)
     if history:
-        issues += history_secrets(root, current, lambda relative: _history_eligible(root, relative, searched))
+        issues += history_secrets(
+            root, current, lambda relative: _history_eligible(root, relative, searched), history_status
+        )
+    elif history_status is not None:
+        history_status.update({"status": "disabled", "commits_scanned": 0, "commit_limit": 0, "timed_out": False, "shallow_repository": False})
     return issues
