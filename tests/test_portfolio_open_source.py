@@ -21,13 +21,21 @@ def _dependency(name, version, **extra):
 LODASH_ADVISORY = {"id": "GHSA-lodash", "severity": "CRITICAL", "summary": "Prototype pollution", "minimum_fix": "4.17.19"}
 
 
-def _ingest(client, tmp_path, name, dependencies, advisories=()):
+def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available"):
     root = tmp_path / name.replace("/", "_")
     root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
     report = scan_repository(root, {"name": name, "provider": "github"})
     report["dependencies"] = dependencies
     report["vulnerabilities"] = list(advisories)
+    report["advisory_sources"] = {"osv": {
+        "source": "OSV",
+        "status": advisory_status,
+        "checked_at": "2026-12-07T00:00:00+00:00",
+        "latest_record_modified_at": "2026-12-01T00:00:00Z",
+    }}
+    report["statistics"]["advisory_lookup_status"] = advisory_status
+    report["statistics"]["advisory_coverage_complete"] = advisory_status in {"available", "not_applicable"}
     response = client.post("/api/repository/scans", json=report)
     assert response.status_code == 201, response.get_json()
     return response.get_json()["application_id"]
