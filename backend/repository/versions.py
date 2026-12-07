@@ -193,33 +193,42 @@ def _npm_comparator(part: str, version: str) -> bool:
     }[operator]
 
 
+def _maven_intervals(spec: str) -> list[str]:
+    return re.split(r"(?<=[\]\)])\s*,\s*(?=[\[(])", spec)
+
+
+def _maven_interval_bounds(
+    opening: str,
+    lower: str,
+    upper: str | None,
+    closing: str,
+    version: str,
+) -> bool:
+    if upper is None:
+        return opening == "[" and closing == "]" and compare(MAVEN, version, lower.strip()) == 0
+    lower = lower.strip()
+    upper = upper.strip()
+    lower_ok = not lower or compare(MAVEN, version, lower) > 0 or (
+        opening == "[" and compare(MAVEN, version, lower) == 0
+    )
+    upper_ok = not upper or compare(MAVEN, version, upper) < 0 or (
+        closing == "]" and compare(MAVEN, version, upper) == 0
+    )
+    return lower_ok and upper_ok
+
+
+def _maven_interval_matches(interval: str, version: str) -> bool:
+    pattern = r"([\[(])\s*([^,\])]*?)\s*(?:,\s*([^\])]*?)\s*)?([\])])"
+    match = re.fullmatch(pattern, interval)
+    return bool(match and _maven_interval_bounds(*match.groups(), version))
+
+
 def _maven_range_match(spec: str, version: str) -> bool:
     """Maven exact versions, intervals and unions of intervals."""
     value = spec.strip()
     if not value.startswith(("[", "(")):
         return compare(MAVEN, version, value) == 0
-    intervals = re.split(r"(?<=[\]\)])\s*,\s*(?=[\[(])", value)
-    for interval in intervals:
-        match = re.fullmatch(r"([\[(])\s*([^,\])]*?)\s*(?:,\s*([^\])]*?)\s*)?([\])])", interval)
-        if match is None:
-            return False
-        opening, lower, upper, closing = match.groups()
-        if upper is None:
-            if opening == "[" and closing == "]" and compare(MAVEN, version, lower.strip()) == 0:
-                return True
-            continue
-        lower = lower.strip()
-        upper = upper.strip()
-        lower_ok = not lower or compare(MAVEN, version, lower) > 0 or (
-            opening == "[" and compare(MAVEN, version, lower) == 0
-        )
-        upper_ok = not upper or compare(MAVEN, version, upper) < 0 or (
-            closing == "]" and compare(MAVEN, version, upper) == 0
-        )
-        if lower_ok and upper_ok:
-            return True
-    return False
-
+    return any(_maven_interval_matches(item, version) for item in _maven_intervals(value))
 
 def _cargo_range_match(spec: str, version: str) -> bool:
     """Cargo requirements: comma-separated comparators, a bare version meaning ``^``."""
