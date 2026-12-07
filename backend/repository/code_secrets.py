@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import math
+import re
 import shutil
 import subprocess  # nosec B404 - runs the local git binary with fixed arguments
 import threading
@@ -19,6 +22,59 @@ CONFIG_SUFFIXES = frozenset(
 SKIPPED_SUFFIXES = (".lock", "-lock.json", ".min.js", ".map", ".svg")
 HISTORY_COMMITS = 1000
 HISTORY_SECONDS = 120
+CUSTOM_PATTERN_FILE = ".secguard/secrets.json"
+MAX_CUSTOM_PATTERNS = 50
+MAX_CUSTOM_PATTERN_LENGTH = 200
+ENTROPY_THRESHOLD = 4.2
+ENTROPY_MIN_LENGTH = 24
+ENTROPY_VALUE = re.compile(r"""(?:key|token|secret|password|credential|auth)[\\w-]*\\s*[:=]\\s*["']?([A-Za-z0-9+/=_-]{24,})""", re.IGNORECASE)
+
+
+def _shannon_entropy(value: str) -> float:
+    if not value:
+        return 0.0
+    return -sum((value.count(char) / len(value)) * math.log2(value.count(char) / len(value)) for char in set(value))
+
+
+def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
+    """Load bounded, validated repository-specific secret regexes."""
+    config = root / CUSTOM_PATTERN_FILE
+    if not config.is_file():
+        return ()
+    try:
+        payload = json.loads(config.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, ValueError):
+        return ()
+    records = payload.get("patterns") if isinstance(payload, dict) else None
+    if not isinstance(records, list) or len(records) > MAX_CUSTOM_PATTERNS:
+        return ()
+    compiled = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        name, source = record.get("name"), record.get("regex")
+        if not isinstance(name, str) or not name.strip() or len(name) > 80:
+            continue
+        if not isinstance(source, str) or not source or len(source) > MAX_CUSTOM_PATTERN_LENGTH:
+            continue
+        # Deliberately reject backtracking-heavy constructs; custom expressions
+        # are not allowed to use groups, lookarounds, backreferences or nested repeats.
+        if re.search(r"\\(\\?|\\\\[1-9]|\\([^)]*[+*{][^)]*\\)[+*{]|(?:[+*?]|\\{\\d+(?:,\\d*)?\\}){2}", source):
+            continue
+        try:
+            compiled.append((name.strip(), re.compile(source)))
+        except re.error:
+            continue
+    return tuple(compiled)
+
+
+def _entropy_candidates(line: str) -> list[tuple[str, str]]:
+    found = []
+    for match in ENTROPY_VALUE.finditer(line):
+        value = match.group(1).rstrip(".,;")
+        if len(value) >= ENTROPY_MIN_LENGTH and _shannon_entropy(value) >= ENTROPY_THRESHOLD and not is_placeholder(value):
+            found.append(("High-entropy credential candidate", value))
+    return found
 
 
 def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> bool:
@@ -29,22 +85,23 @@ def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> 
     return suffix in source_suffixes or suffix in CONFIG_SUFFIXES or name.startswith(".env")
 
 
-def line_secrets(line: str) -> list[tuple[str, str]]:
+def line_secrets(line: str, custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] = ()) -> list[tuple[str, str]]:
     if suppressed(line):
         return []
     found = []
-    for label, pattern in SECRET_PATTERNS:
+    for label, pattern in (*SECRET_PATTERNS, *custom_patterns):
         for match in pattern.finditer(line):
             if not is_placeholder(match.group(0)):
                 found.append((label, match.group(0)))
+    found.extend(_entropy_candidates(line))
     return found
 
 
-def tree_secrets(path: str, text: str) -> tuple[list[SecurityIssue], set[str]]:
+def tree_secrets(path: str, text: str, custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] = ()) -> tuple[list[SecurityIssue], set[str]]:
     issues: list[SecurityIssue] = []
     values: set[str] = set()
     for number, line in enumerate(text.splitlines(), start=1):
-        for label, value in line_secrets(line):
+        for label, value in line_secrets(line, custom_patterns):
             values.add(value)
             issues.append(
                 SecurityIssue("REPO-SEC-005", path, number, f"{label} is written into the source.",
@@ -117,6 +174,7 @@ def _scan_history_process(
     info: dict[str, Any],
     current: set[str],
     eligible: Callable[[str], bool],
+    custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] = (),
 ) -> tuple[list[SecurityIssue], bool, bool]:
     timed_out = threading.Event()
 
@@ -160,6 +218,7 @@ def history_secrets(
 ) -> list[SecurityIssue]:
     """Find secrets in recent Git history and report whether history coverage completed."""
     coverage = status if status is not None else {}
+    custom_patterns = _custom_patterns(root)
     info = _git_history_info(root)
     if info is None:
         coverage.update(_history_coverage("not_applicable"))
@@ -172,7 +231,7 @@ def history_secrets(
     if process is None or process.stdout is None:
         coverage.update(_history_coverage("unavailable", shallow))
         return []
-    issues, incomplete, timed_out = _scan_history_process(process, info, current, eligible)
+    issues, incomplete, timed_out = _scan_history_process(process, info, current, eligible, custom_patterns)
     coverage.update({
         "status": "partial" if incomplete else "completed",
         "commits_scanned": min(int(info.get("commit_count") or 0), HISTORY_COMMITS),
@@ -182,14 +241,14 @@ def history_secrets(
     })
     return issues
 
-def _history_line(line, state, issues, current, eligible) -> None:
+def _history_line(line, state, issues, current, eligible, custom_patterns=()) -> None:
     if line.startswith("\x00"):
         state["commit"], _, state["date"] = line[1:].partition(" ")
     elif line.startswith("+++ "):
         target = line[4:]
         state["path"] = target[2:] if target.startswith("b/") and eligible(target[2:]) else ""
     elif line.startswith("+") and state["path"]:
-        for label, value in line_secrets(line[1:]):
+        for label, value in line_secrets(line[1:], custom_patterns):
             fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
             if value not in current and fingerprint not in issues:
                 issues[fingerprint] = _history_issue(state, label)
