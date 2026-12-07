@@ -1,9 +1,12 @@
+import hashlib
 import json
 import subprocess
+import time
 
 from backend.repository.code_patterns import pattern_issues
 from backend.repository.code_python import python_issues
 from backend.repository.code_security import analyse_code_security
+from backend.repository.code_secrets import secret_suppressed
 from backend.repository.ingest import application_from_report
 from backend.repository.sarif import to_sarif
 from backend.repository.scanner import scan_repository
@@ -80,8 +83,183 @@ def test_secrets_in_tree_skip_placeholders_and_tests(tmp_path):
     assert "secret" not in issues[0].details
 
 
+
+def test_builtin_provider_credential_families_are_detected(tmp_path):
+    lines = [
+        f"aws_access_key={AWS_KEY}",
+        f"google_api_key=AIza{'A' * 35}",
+        f"slack_token=xoxb-{'A' * 20}",
+        f"github_token=ghp_{'A' * 36}",
+        f"stripe_secret=sk_live_{'A' * 20}",
+        f"sendgrid_token=SG.{'A' * 20}.{'B' * 20}",
+        f"npm_token=npm_{'A' * 30}",
+        f"pypi_token=pypi-{'A' * 50}",
+        f"twilio_key=SK{'a' * 32}",
+        f"openai_key=sk-{'A' * 24}",
+        f"azure_key=AccountKey={'A' * 40}",
+        "-----BEGIN PRIVATE KEY-----",
+    ]
+    (tmp_path / "settings.env").write_text("\n".join(lines))
+
+    findings = analyse_code_security(tmp_path, history=False)
+    kinds = {item.details["kind"] for item in findings}
+
+    assert {
+        "AWS access key id",
+        "Google API key",
+        "Slack token",
+        "GitHub token",
+        "Stripe secret key",
+        "SendGrid API key",
+        "npm access token",
+        "PyPI upload token",
+        "Twilio API key",
+        "OpenAI API key",
+        "Azure storage account key assignment",
+        "Private key block",
+    } <= kinds
+
+
+def test_entropy_detection_finds_high_entropy_credentials_without_exposing_values(tmp_path):
+    candidate = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
+    (tmp_path / "settings.env").write_text(f"service_token={candidate}\n")
+
+    (issue,) = analyse_code_security(tmp_path, history=False)
+
+    assert issue.rule_id == "REPO-SEC-005"
+    assert issue.details["kind"] == "High-entropy credential candidate"
+    assert candidate not in json.dumps(issue.to_dict())
+
+
+def test_repository_custom_secret_patterns_are_loaded_and_redacted(tmp_path):
+    config = tmp_path / ".secguard"
+    config.mkdir()
+    (config / "secrets.json").write_text(json.dumps({
+        "patterns": [
+            {"name": "Acme deployment token", "regex": r"ACME-[A-Z0-9]{20}"},
+            {"name": "Unsafe nested expression", "regex": r"(.+)+"},
+        ]
+    }))
+    token = "ACME-ABCDEFGHIJKLMNOPQRST"
+    (tmp_path / "settings.env").write_text(f"DEPLOYMENT_TOKEN={token}\n")
+
+    issues = analyse_code_security(tmp_path, history=False)
+
+    assert any(issue.details.get("kind") == "Acme deployment token" for issue in issues)
+    assert all(token not in json.dumps(issue.to_dict()) for issue in issues)
+
+
+def test_secret_scanning_performance_and_false_positive_fixture(tmp_path):
+    benign = [f"setting_{index}=ordinary-configuration-value-{index}" for index in range(2000)]
+    candidates = [
+        "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY",
+        "Q8mP2vR6xT0bN4kL9sD3fH7jW1cA5eG",
+        "Z5rT8mQ2pL7vC1xN9dF4hJ6kS3bW0eA",
+    ]
+    content = "\n".join(benign + [f"service_token={value}" for value in candidates])
+    content += "\napi_token=your_placeholder_token_value_123456\n"
+    (tmp_path / "settings.env").write_text(content)
+
+    started = time.perf_counter()
+    findings = analyse_code_security(tmp_path, history=False)
+    elapsed = time.perf_counter() - started
+
+    assert len(findings) == len(candidates)
+    assert {item.details["kind"] for item in findings} == {"High-entropy credential candidate"}
+    assert elapsed < 5.0
+
+
+def test_entropy_detection_ignores_low_entropy_and_placeholders(tmp_path):
+    (tmp_path / "settings.env").write_text(
+        "service_token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+        "api_token=your_placeholder_token_value_123456\n"
+    )
+
+    assert analyse_code_security(tmp_path, history=False) == []
+
+
+
+def test_secret_suppressions_require_rationale_and_unexpired_date():
+    assert secret_suppressed(
+        "TOKEN=value # secguard-secret-ignore expires=2099-12-31 reason=approved test credential"
+    )
+    assert not secret_suppressed(
+        "TOKEN=value # secguard-secret-ignore expires=2000-01-01 reason=approved test credential"
+    )
+    assert not secret_suppressed(
+        "TOKEN=value # secguard-secret-ignore expires=2099-12-31"
+    )
+    assert not secret_suppressed("TOKEN=value # nosec - reviewed")
+
+
+def test_configured_secret_suppressions_require_rationale_and_expiry(tmp_path):
+    secret = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
+    fingerprint = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:24]
+    config_dir = tmp_path / ".secguard"
+    config_dir.mkdir()
+    (tmp_path / "settings.env").write_text(f"service_token={secret}\n")
+    config_path = config_dir / "secrets.json"
+
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "suppressions": [{
+            "id": "missing-rationale",
+            "rule_id": "REPO-SEC-005",
+            "path_glob": "settings.env",
+            "fingerprint": fingerprint,
+            "expires_at": "2099-12-31",
+        }],
+    }))
+    assert any(issue.rule_id == "REPO-SEC-005" for issue in analyse_code_security(tmp_path, history=False))
+
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "suppressions": [{
+            "id": "approved-token",
+            "rule_id": "REPO-SEC-005",
+            "path_glob": "settings.env",
+            "fingerprint": fingerprint,
+            "rationale": "Approved fixture credential",
+            "expires_at": "2099-12-31",
+        }],
+    }))
+    assert analyse_code_security(tmp_path, history=False) == []
+
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "suppressions": [{
+            "id": "expired-token",
+            "rule_id": "REPO-SEC-005",
+            "path_glob": "settings.env",
+            "fingerprint": fingerprint,
+            "rationale": "Approved fixture credential",
+            "expires_at": "2000-01-01",
+        }],
+    }))
+    assert any(issue.rule_id == "REPO-SEC-005" for issue in analyse_code_security(tmp_path, history=False))
+
+
 def _git(root, *arguments):
     subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True)
+
+
+def test_git_history_scanning_is_opt_in_and_configurable(tmp_path):
+    target = _repository_with_removed_secret(tmp_path, "settings.env")
+    target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
+    _git(tmp_path, "commit", "-qam", "replace secret with environment variable")
+
+    assert analyse_code_security(tmp_path) == []
+
+    config = tmp_path / ".secguard"
+    config.mkdir()
+    (config / "secrets.json").write_text(json.dumps({
+        "schema_version": 1,
+        "history": {"enabled": True},
+    }))
+    assert any(
+        issue.rule_id == "REPO-SEC-006"
+        for issue in analyse_code_security(tmp_path)
+    )
 
 
 def test_removed_secret_is_found_in_history(tmp_path):
@@ -95,10 +273,12 @@ def test_removed_secret_is_found_in_history(tmp_path):
     settings.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(tmp_path, "commit", "-qam", "use env")
 
-    (issue,) = analyse_code_security(tmp_path)
+    (issue,) = analyse_code_security(tmp_path, history=True)
 
     assert (issue.rule_id, issue.path, issue.line) == ("REPO-SEC-006", "settings.env", 0)
     assert len(issue.details["commit"]) == 40
+    assert len(issue.details["fingerprint"]) == 24
+    assert issue.details["evidence_redacted"] is True
     assert "secret" not in issue.details
     assert analyse_code_security(tmp_path, history=False) == []
 
@@ -161,7 +341,7 @@ def test_history_is_read_when_scanning_a_subdirectory(tmp_path):
     target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(tmp_path, "commit", "-qam", "use env")
 
-    (issue,) = analyse_code_security(tmp_path / "packages" / "api")
+    (issue,) = analyse_code_security(tmp_path / "packages" / "api", history=True)
 
     assert (issue.rule_id, issue.path) == ("REPO-SEC-006", "settings.env")
 
@@ -179,7 +359,7 @@ def test_git_history_secret_values_never_enter_scan_report(tmp_path):
     target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(tmp_path, "commit", "-qam", "replace secret with environment variable")
 
-    report = scan_repository(tmp_path, {"name": "acme/portal"})
+    report = scan_repository(tmp_path, {"name": "acme/portal"}, secret_history=True)
     serialized = json.dumps(report)
 
     assert any(item["rule_id"] == "REPO-SEC-006" for item in report["findings"])

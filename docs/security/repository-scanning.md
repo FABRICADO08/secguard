@@ -31,6 +31,27 @@ Package-registry GET and OSV batch POST requests use three retries with exponent
 
 A newer run for the same repository/ref supersedes and cancels the previous in-progress run (`concurrency.cancel-in-progress: true`). The scan-status API reports cancelled runs separately from failed runs and exposes failed step names without returning log contents or secrets.
 
+## Secret detection configuration
+
+Repository secret scanning combines built-in provider patterns with high-entropy credential candidates in credential-like assignments. Entropy detection is enabled by default and is configurable in `.secguard/secrets.json` or organisation-wide `SECGUARD_SECRET_CONFIG_JSON`: set `entropy.enabled`, `entropy.threshold` (2.5–5.5) and `entropy.minimum_length` (16–128). Defaults are 4.2 bits per character and 24 characters. These bounds are validated and covered by positive, negative and placeholder fixtures. Reports retain the rule kind, file and line, never the matched value.
+
+A repository may add up to 50 custom patterns in `.secguard/secrets.json`:
+
+```json
+{
+  "patterns": [
+    {
+      "name": "Acme deployment token",
+      "regex": "ACME-[A-Z0-9]{20}"
+    }
+  ]
+}
+```
+
+Custom expressions are deliberately limited to a safe subset: patterns are at most 200 characters, use no groups, lookarounds, backreferences or unbounded quantifiers, and bounded quantifiers may not exceed 512. Invalid entries are ignored rather than executing potentially expensive expressions. The same configured patterns are applied to the working tree and the bounded Git history. Do not place real credential values in this configuration.
+
+A reviewed secret line may use `secguard-secret-ignore expires=YYYY-MM-DD reason=...` in its comment. The expiry date must be today or later and the reason must contain at least ten characters; expired, malformed or reason-free suppressions are ignored. Generic `nosec`/`secguard-ignore` comments do not suppress secret findings. Rotate any exposed credential before adding a suppression.
+
 ## Scan outcomes
 
 - `completed`: analysis completed with the reported coverage.

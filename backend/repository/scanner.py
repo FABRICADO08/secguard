@@ -253,7 +253,7 @@ class RepositoryScanner:
         mendix_model: Path | None = None,
     ) -> None:
         self.root = Path(root).resolve()
-        self.secret_history = True
+        self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
         self.fetch = fetch
@@ -818,7 +818,7 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
     history = history or {"status": "not_applicable"}
     scan["coverage"]["git_history"] = history
     state = str(history.get("status") or "unknown")
-    if state in {"completed", "not_applicable"}:
+    if state in {"completed", "not_applicable", "disabled"}:
         return
     if history.get("timed_out"):
         reason = "Git-history secret scanning exceeded its time limit before all selected commits were analysed."
@@ -942,7 +942,7 @@ def _scan_coverage(
     }
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
-    secret_history = options.pop("secret_history", True)
+    secret_history = options.pop("secret_history", None)
     root = Path(root).resolve()
     scanner = RepositoryScanner(root, **options)
     scanner.secret_history = secret_history
