@@ -45,6 +45,7 @@ def _assert_workflow_status_reports_all_required_capabilities():
     assert status["push_main"] is True
     assert status["submodules"] is True
     assert status["timeout_minutes"] == 60
+    assert "cancel-in-progress: true" in WORKFLOW_TEMPLATE
     assert status["immutable_actions"] is True
 
 
