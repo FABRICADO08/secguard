@@ -57,9 +57,9 @@ jobs:
       SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
       BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261207T012149Z.dump.gpg' }}
       MANIFEST_BLOB: ${{ inputs.manifest_blob || 'postgres/secguard-neon-20261207T012149Z.manifest.json' }}
-      PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-20261207T014210Z.json.gpg' || inputs.privacy_register_blob }}
-      PRIVACY_MANIFEST_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-20261207T014210Z.manifest.json' || inputs.privacy_manifest_blob }}
-      RESTORE_DATABASE_NAME: ${{ github.event_name == 'push' && 'secguard_restore_test_20261207b' || inputs.restore_database_name || 'secguard_restore_test_latest' }}
+      PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261207T014210Z.json.gpg' || inputs.privacy_register_blob }}
+      PRIVACY_MANIFEST_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261207T014210Z.manifest.json' || inputs.privacy_manifest_blob }}
+      RESTORE_DATABASE_NAME: ${{ github.event_name == 'push' && 'secguard_restore_test_20261207c' || inputs.restore_database_name || 'secguard_restore_test_latest' }}
     steps:
       - name: Validate restore configuration and target isolation
         id: start
