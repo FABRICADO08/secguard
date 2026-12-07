@@ -23,6 +23,13 @@ class Advisory:
     summary: str
     fixed_in: str
     introduced_in: str = "0"
+    source: str = "NVD"
+    source_url: str = ""
+    last_reviewed: str = "2026-12-07"
+
+    @property
+    def url(self) -> str:
+        return self.source_url or f"https://nvd.nist.gov/vuln/detail/{self.identifier}"
 
 
 @dataclass(frozen=True)
@@ -31,6 +38,9 @@ class EndOfLife:
 
     unsupported_below: str
     note: str
+    source: str
+    source_url: str
+    last_reviewed: str = "2026-12-07"
 
 
 def parse_version(value: str) -> tuple[int, ...]:
@@ -262,23 +272,33 @@ END_OF_LIFE: dict[str, EndOfLife] = {
         "999.0.0",
         "AngularJS reached end of life in January 2022 and receives no "
         "security fixes.",
+        "AngularJS official end-of-life announcement",
+        "https://blog.angular.io/discontinued-long-term-support-for-angularjs-cc066b82e65a",
     ),
     "jquery": EndOfLife(
         "3.0.0",
         "jQuery 1.x and 2.x are no longer maintained.",
+        "jQuery official upgrade and support guidance",
+        "https://jquery.com/upgrade-guide/3.0/",
     ),
     "bootstrap": EndOfLife(
         "4.0.0",
         "Bootstrap 3 is no longer maintained.",
+        "Bootstrap official project release and migration documentation",
+        "https://getbootstrap.com/docs/4.0/migration/",
     ),
     "php": EndOfLife(
         "8.1.0",
         "PHP branches below 8.1 no longer receive security support.",
+        "PHP supported versions",
+        "https://www.php.net/supported-versions.php",
     ),
     "moment": EndOfLife(
         "0",
         "Moment.js is in maintenance mode and its authors recommend "
         "migrating to a modern date library.",
+        "Moment.js project status",
+        "https://momentjs.com/docs/#/-project-status/",
     ),
 }
 
