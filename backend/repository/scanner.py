@@ -707,6 +707,42 @@ class RepositoryScanner:
             detail,
         )
 
+def _mendix_scan_limitations(projects: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [
+        {
+            "platform": "Mendix",
+            "path": item["path"],
+            "reason": item.get("reason", "Model analysis was not completed."),
+        }
+        for item in projects
+        if not item.get("analyzed")
+    ]
+
+
+def _dependency_scan_limitations(
+    records: list[dict[str, Any]], advisory_state: str
+) -> list[dict[str, str]]:
+    versioned = [item for item in records if item.get("version")]
+    unversioned = len(records) - len(versioned)
+    limitations = []
+    if versioned and advisory_state not in {"available", "not_applicable"}:
+        limitations.append({
+            "platform": "Dependencies",
+            "path": "",
+            "reason": f"Vulnerability advisory coverage is incomplete: {advisory_state}.",
+        })
+    if unversioned:
+        limitations.append({
+            "platform": "Dependencies",
+            "path": "",
+            "reason": (
+                f"{unversioned} discovered dependencies have no resolved version; "
+                "advisory matching for those packages is incomplete."
+            ),
+        })
+    return limitations
+
+
 def _scan_coverage(
     mendix: dict[str, Any] | None,
     advisory_status: dict[str, Any] | None = None,
@@ -718,49 +754,23 @@ def _scan_coverage(
     records = dependencies or []
     metadata = repository or {}
     advisory = advisory_status or {}
-    incomplete_projects = [item for item in projects if not item.get("analyzed")]
-    unversioned = [item for item in records if not item.get("version")]
     versioned = [item for item in records if item.get("version")]
-    limitations = [
-        {
-            "platform": "Mendix",
-            "path": item["path"],
-            "reason": item.get("reason", "Model analysis was not completed."),
-        }
-        for item in incomplete_projects
-    ]
-
     advisory_state = str(advisory.get("status") or "unknown")
-    if versioned and advisory_state not in {"available", "not_applicable"}:
-        limitations.append({
-            "platform": "Dependencies",
-            "path": "",
-            "reason": (
-                "Vulnerability advisory coverage is incomplete: "
-                + advisory_state
-                + "."
-            ),
-        })
-    if unversioned:
-        limitations.append({
-            "platform": "Dependencies",
-            "path": "",
-            "reason": (
-                f"{len(unversioned)} discovered dependencies have no resolved version; "
-                "advisory matching for those packages is incomplete."
-            ),
-        })
-
+    if not versioned and advisory_state in {"disabled", "unknown"}:
+        advisory_state = "not_applicable"
+    limitations = _mendix_scan_limitations(projects)
+    limitations.extend(_dependency_scan_limitations(records, advisory_state))
+    incomplete_projects = len(projects) - len(limitations[:len(_mendix_scan_limitations(projects))])
     return {
         "status": "partial" if limitations else "completed",
         "coverage": {
             "dependencies": len(records),
             "versioned_dependencies": len(versioned),
-            "unresolved_dependencies": len(unversioned),
+            "unresolved_dependencies": len(records) - len(versioned),
             "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
             "mendix_projects": len(projects),
-            "mendix_projects_analyzed": len(projects) - len(incomplete_projects),
-            "mendix_projects_incomplete": len(incomplete_projects),
+            "mendix_projects_analyzed": len(projects) - len(_mendix_scan_limitations(projects)),
+            "mendix_projects_incomplete": len(_mendix_scan_limitations(projects)),
             "advisory_source": advisory.get("source", "OSV"),
             "advisory_status": advisory_state,
             "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
@@ -773,7 +783,6 @@ def _scan_coverage(
         },
         "limitations": limitations,
     }
-
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)
