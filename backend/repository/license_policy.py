@@ -176,8 +176,21 @@ def evaluate_dependency(dependency: dict[str, Any], policies: list[dict[str, Any
         reason = "; ".join(sorted({rule["reason"] for rule in selected}))
         rule_ids = sorted({rule["id"] for rule in selected})
     else:
-        outcome = "review" if verdict.category == licenses.UNKNOWN else default
-        reason = "Licence is missing or cannot be confidently identified." if verdict.category == licenses.UNKNOWN else "No matching licence policy rule; using the configured default."
+        restrictive = {
+            licenses.UNKNOWN,
+            licenses.WEAK_COPYLEFT,
+            licenses.STRONG_COPYLEFT,
+            licenses.NETWORK_COPYLEFT,
+            licenses.NON_COMMERCIAL,
+        }
+        outcome = ("deny" if default == "deny" else "review") if verdict.category in restrictive else default
+        reason = (
+            "Licence is missing or cannot be confidently identified."
+            if verdict.category == licenses.UNKNOWN
+            else "No explicit policy rule matched; restrictive or non-SPDX licences require review."
+            if verdict.category in restrictive
+            else "No matching licence policy rule; using the configured default."
+        )
         rule_ids = []
     status = {"allow": "compliant", "deny": "violation", "review": "review_required"}[outcome]
     return {
