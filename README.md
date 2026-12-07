@@ -261,7 +261,7 @@ Findings are normalised (rule id, severity, confidence, category, CWE, OWASP, ev
 - **Code quality**: cyclomatic and cognitive complexity, long functions, many parameters, oversized classes/files, unused imports and variables, unreachable code, duplicated blocks, docstring and type-annotation coverage, missing README or API specification.
 - **Health**: security, open-source and maintainability scores (0-100), an overall A-F grade and a star rating.
 
-Outputs: a JSON report, SARIF for GitHub code scanning, CycloneDX 1.5 and SPDX 2.3 SBOMs. `--offline` skips registry and advisory lookups; `--fail-on high` fails the run on high or critical findings.
+Outputs: a JSON report, SARIF for GitHub code scanning, CycloneDX 1.5 and SPDX 2.3 SBOMs. Every report includes an explicit scan status and coverage metadata. Disabled or incomplete advisory lookups, unsupported dependency manifests, incomplete Mendix exports, unreadable paths and repository inventory limits are recorded as limitations; they are never presented as a clean completed scan. The default inventory budget is 50,000 files / 2 GiB (configurable with `SECGUARD_MAX_REPOSITORY_FILES` and `SECGUARD_MAX_REPOSITORY_BYTES`); the installed GitHub workflow also has a 60-minute job timeout and cancels superseded runs. `--offline` skips registry and advisory lookups and therefore produces partial coverage; `--fail-on high` fails the run on high or critical findings.
 
 ### GitHub Action
 
