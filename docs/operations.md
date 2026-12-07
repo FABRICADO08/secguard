@@ -128,6 +128,16 @@ Record one evidence entry per exercise in the organisation's restricted service 
 
 Retain the evidence register entry and non-sensitive manifests according to the approved operational evidence policy. Keep encrypted backups and database/file archives in their approved restricted storage; retain the CI synthetic evidence artifact for 90 days only. A missed or failed quarterly exercise is an operational exception and must remain visible until remediated and re-tested.
 
+## Post-restore OAuth, scan and report smoke workflow
+
+After a successful real encrypted restore from a `restore-drill/**` branch, the `.github/workflows/post-restore-smoke.yml` workflow runs automatically through GitHub's `workflow_run` event. It downloads only the sanitized 90-day restore evidence artifact, validates the isolated target database name and derives a masked connection URL from `SECGUARD_RESTORE_POSTGRES_URL`.
+
+The workflow starts the current application code locally against that isolated recovery database. It checks that readiness reports Postgres storage as healthy, verifies that the production GitHub OAuth initiation route redirects to GitHub authorization, then uses the restricted administrative API token to scan SecGuard's own public `/api/health` endpoint. It reads the created application and findings back from Postgres and retrieves the generated PDF report. The scan is written only to the isolated recovery database; it does not modify production application data.
+
+The workflow uses `SECGUARD_PRIVACY_EXPORT_API_TOKEN` as the master API token inside the ephemeral runner. It never prints the token or database URL. Its 90-day evidence artifact contains the isolated database identifier, readiness outcome, OAuth initiation result, synthetic application identifier, finding count and PDF checksum only.
+
+**Important OAuth limitation:** this verifies that the OAuth initiation route redirects to GitHub. It does not perform an interactive user authorization or prove that the callback completed and established a browser session. The service owner must still complete and confirm an interactive browser sign-in after the recovery drill. Do not mark OAuth end-to-end acceptance complete based solely on the automated redirect check.
+
 ## Schema changes
 
 Add a new numbered entry to `MIGRATIONS` in `backend/storage/db.py`; never edit a version that has already been applied. Migrations run in one transaction under an advisory lock the first time a process opens a connection. Take a backup before deploying a release that adds a migration.
