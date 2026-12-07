@@ -43,20 +43,24 @@ def test_project_without_export_is_reported_as_not_analysed(tmp_path):
     _assert_partial_scan(report)
 
 
+def _assert_project_findings(report):
+    findings = [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
+    assert report["mendix"]["findings"] == len(findings) > 0
+    assert {item["location"] for item in findings} == {"App.mpr"}
+    assert all(item["evidence"]["element"] in item["title"] for item in findings)
+
+
 def test_export_findings_are_located_at_the_project(tmp_path):
     root = _mendix_repository(tmp_path)
     model = tmp_path / "export.json"
     shutil.copy(FIXTURE, model)
     report = scan_repository(root, {"name": "acme/portal"}, mendix_model=model)
-    mendix = [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
 
     assert report["mendix"]["analyzed"] is True
     assert report["scan"]["status"] == "completed"
     assert report["scan"]["coverage"]["mendix_projects_analyzed"] == 1
-    assert report["mendix"]["findings"] == len(mendix) > 0
-    assert {item["location"] for item in mendix} == {"App.mpr"}
-    assert all(item["evidence"]["element"] in item["title"] for item in mendix)
     assert report["health"]["security"]["score"] < 100
+    _assert_project_findings(report)
 
 
 def test_partial_mendix_report_is_not_ingested_as_clean(tmp_path):
