@@ -204,7 +204,7 @@ def _is_supply_chain_rule(rule_id: str) -> bool:
     }
 
 
-def _supply_chain_findings(report: dict[str, Any]) -> list[dict[str, Any]]:
+def _supply_chain_findings(report):
     risk_rules = {f"REPO-DEP-{number:03d}" for number in range(2, 8)}
     return [
         item for item in report.get("findings", [])
