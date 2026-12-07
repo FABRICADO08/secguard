@@ -1,5 +1,8 @@
 """HTTP routes for repository scans, health, and GitHub workflow actions."""
 
+from datetime import datetime, timezone
+from urllib.parse import urlencode
+
 from flask import jsonify, request
 
 from backend.config import settings
@@ -492,6 +495,134 @@ def _register_scan_route(app):
         return _workflow_response(repository, response)
 
 
+
+def _parse_scan_since(value: str):
+    if not value:
+        return None, ""
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None, "since must be an ISO-8601 timestamp."
+    if parsed.tzinfo is None:
+        return None, "since must include a timezone."
+    return parsed.astimezone(timezone.utc), ""
+
+
+def _failed_workflow_steps(user, repository, run_id):
+    path = f"/repos/{repository['name']}/actions/runs/{run_id}/jobs?per_page=100"
+    try:
+        response = github_auth._api("GET", path, user.token)
+        if response.status_code != 200:
+            return []
+        jobs = (response.json() or {}).get("jobs") or []
+        return [
+            {
+                "job": str(job.get("name") or "Scan job"),
+                "step": str(step.get("name") or "Unknown step"),
+            }
+            for job in jobs
+            for step in (job.get("steps") or [])
+            if step.get("conclusion") == "failure"
+        ]
+    except (github_auth.requests.RequestException, ValueError, TypeError):
+        return []
+
+
+def _register_scan_status_route(app):
+    @app.get("/api/repositories/<owner>/<name>/scan/status")
+    @rate_limited
+    def repository_scan_status(owner: str, name: str):
+        user = github_auth.current_user()
+        repository, error = _writable_repository(
+            user,
+            owner,
+            name,
+            "Sign in with GitHub to view scan status.",
+            "You need write access to view this repository's workflow status.",
+        )
+        if error:
+            return error
+        since, problem = _parse_scan_since(str(request.args.get("since") or ""))
+        if problem:
+            return jsonify({"success": False, "error": problem}), 400
+        query = urlencode({
+            "branch": repository.get("default_branch") or "main",
+            "event": "workflow_dispatch",
+            "per_page": 10,
+        })
+        path = (
+            f"/repos/{repository['name']}/actions/workflows/"
+            f"{settings.GITHUB_WORKFLOW}/runs?{query}"
+        )
+        try:
+            response = github_auth._api("GET", path, user.token)
+        except github_auth.requests.RequestException:
+            return jsonify({"success": False, "error": "Could not reach GitHub to retrieve scan status."}), 502
+        if response.status_code != 200:
+            return jsonify({
+                "success": False,
+                "error": "GitHub could not read this repository's SecGuard workflow runs. Check the workflow file and GitHub permissions.",
+                "github_status": response.status_code,
+            }), 502
+        runs = (response.json() or {}).get("workflow_runs") or []
+        candidates = []
+        for run in runs:
+            created = str(run.get("created_at") or "")
+            try:
+                created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if since is None or created_at.astimezone(timezone.utc) >= since:
+                candidates.append(run)
+        if not candidates:
+            return jsonify({
+                "success": True,
+                "status": "queued",
+                "conclusion": None,
+                "default_branch": repository.get("default_branch") or "main",
+                "message": "GitHub has not published the workflow run yet.",
+            })
+        run = max(candidates, key=lambda item: str(item.get("created_at") or ""))
+        workflow_status = str(run.get("status") or "queued")
+        conclusion = str(run.get("conclusion") or "")
+        if workflow_status != "completed":
+            state = "in_progress" if workflow_status == "in_progress" else "queued"
+        elif conclusion == "success":
+            state = "completed"
+        elif conclusion == "cancelled":
+            state = "cancelled"
+        else:
+            state = "failed"
+        failures = (
+            _failed_workflow_steps(user, repository, run.get("id"))
+            if state == "failed" and run.get("id")
+            else []
+        )
+        return jsonify({
+            "success": True,
+            "status": state,
+            "conclusion": conclusion or None,
+            "run_id": run.get("id"),
+            "run_url": run.get("html_url") or "",
+            "created_at": run.get("created_at") or "",
+            "updated_at": run.get("updated_at") or "",
+            "default_branch": repository.get("default_branch") or "main",
+            "failure_steps": failures,
+            "message": (
+                "Scan workflow completed successfully."
+                if state == "completed"
+                else "Scan workflow was cancelled."
+                if state == "cancelled"
+                else "Scan workflow failed."
+                if state == "failed"
+                else "Scan workflow is running."
+                if state == "in_progress"
+                else "Scan workflow is queued."
+            ),
+        })
+
+
+
 def _register_rename_route(app):
     @app.put("/api/repositories/<owner>/<name>/name")
     def rename_repository_application(owner: str, name: str):
@@ -535,4 +666,5 @@ def register_routes(app, compatibility):
     _register_application_management_routes(app)
     _register_refresh_route(app)
     _register_scan_route(app)
+    _register_scan_status_route(app)
     _register_rename_route(app)
