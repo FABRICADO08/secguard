@@ -72,6 +72,45 @@ def _run(
     )
 
 
+def _version_error(
+    status: str, resolved: str, message: str, *, exit_code: int | None = None
+) -> MxBuildResult:
+    return MxBuildResult(
+        status=status,
+        executable=resolved,
+        exit_code=exit_code,
+        log_excerpt=_excerpt(message),
+    )
+
+
+def _version_from_output(output: str) -> str:
+    match = _VERSION.search(output)
+    return match.group(1) if match else ""
+
+
+def _validate_version(
+    version: str,
+    output: str,
+    exit_code: int,
+    resolved: str,
+    supported_versions: Sequence[str],
+) -> tuple[str, MxBuildResult | None]:
+    if exit_code != 0 or not version:
+        message = output or "MxBuild version could not be determined."
+        return "", _version_error(
+            "unsupported_version", resolved, message, exit_code=exit_code
+        )
+    if supported_versions and version not in set(supported_versions):
+        return "", MxBuildResult(
+            status="unsupported_version",
+            executable=resolved,
+            version=version,
+            exit_code=exit_code,
+            log_excerpt=output,
+        )
+    return version, None
+
+
 def _version_result(
     resolved: str,
     *,
@@ -87,36 +126,15 @@ def _version_result(
             timeout_seconds=min(timeout_seconds, 30),
         )
     except subprocess.TimeoutExpired as exc:
-        return "", MxBuildResult(
-            status="build_timeout",
-            executable=resolved,
-            log_excerpt=_excerpt(str(exc.stdout or ""), str(exc.stderr or "")),
-        )
+        message = _excerpt(str(exc.stdout or ""), str(exc.stderr or ""))
+        return "", _version_error("build_timeout", resolved, message)
     except OSError as exc:
-        return "", MxBuildResult(
-            status="tool_unavailable",
-            executable=resolved,
-            log_excerpt=_excerpt(str(exc)),
-        )
+        return "", _version_error("tool_unavailable", resolved, str(exc))
     output = _excerpt(result.stdout, result.stderr)
-    match = _VERSION.search(output)
-    version = match.group(1) if match else ""
-    if result.returncode != 0 or not version:
-        return "", MxBuildResult(
-            status="unsupported_version",
-            executable=resolved,
-            exit_code=result.returncode,
-            log_excerpt=output or "MxBuild version could not be determined.",
-        )
-    if supported_versions and version not in set(supported_versions):
-        return "", MxBuildResult(
-            status="unsupported_version",
-            executable=resolved,
-            version=version,
-            exit_code=result.returncode,
-            log_excerpt=output,
-        )
-    return version, None
+    version = _version_from_output(output)
+    return _validate_version(
+        version, output, result.returncode, resolved, supported_versions
+    )
 
 
 def _build_result(
