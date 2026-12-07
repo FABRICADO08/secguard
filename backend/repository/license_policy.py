@@ -222,3 +222,16 @@ def _policy_finding(dependency: dict[str, Any], result: dict[str, Any], rule_id:
             "observed_at": result["observed_at"],
         },
     }
+
+
+def summarize_policy_results(results: list[dict[str, Any]], policy_hash: str, observed_at: str) -> dict[str, Any]:
+    statuses = [item.get("license_policy", {}).get("status", "") for item in results]
+    return {
+        "evaluated": len(statuses),
+        "compliant": statuses.count("compliant"),
+        "violations": statuses.count("violation"),
+        "review_required": statuses.count("review_required"),
+        "exceptions": statuses.count("compliant_with_exception"),
+        "policy_hash": policy_hash,
+        "observed_at": observed_at,
+    }
