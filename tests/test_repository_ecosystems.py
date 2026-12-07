@@ -544,3 +544,105 @@ require
     assert dependencies == []
     assert limitations
     assert "Malformed Go require" in limitations[0]["reason"]
+
+
+
+def test_nuget_lockfile_preserves_direct_and_transitive_packages(tmp_path):
+    found = _discover(tmp_path, {
+        "api/Api.csproj": '<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="12.0.1" /></ItemGroup></Project>',
+        "api/packages.lock.json": json.dumps({
+            "dependencies": {"net8.0": {
+                "Newtonsoft.Json": {"type": "Direct", "resolved": "12.0.1"},
+                "System.Memory": {"type": "Transitive", "resolved": "4.5.5"},
+            }},
+        }),
+    })
+    packages = {(item.name, item.version, item.direct) for item in found}
+    assert ("Newtonsoft.Json", "12.0.1", True) in packages
+    assert ("System.Memory", "4.5.5", False) in packages
+
+
+def test_gradle_lockfile_preserves_direct_and_transitive_packages(tmp_path):
+    found = _discover(tmp_path, {
+        "service/build.gradle": """dependencies {
+    implementation 'org.example:service-api:1.0.0'
+    testImplementation 'org.example:test-kit:1.0.0'
+}
+""",
+        "service/gradle.lockfile": """org.example:service-api:1.2.0=compileClasspath
+org.example:core:2.0.0=runtimeClasspath
+org.example:test-kit:1.1.0=testCompileClasspath
+""",
+    })
+    packages = {(item.name, item.version, item.direct, item.scope) for item in found}
+    assert ("org.example:service-api", "1.2.0", True, "runtime") in packages
+    assert ("org.example:core", "2.0.0", False, "runtime") in packages
+    assert ("org.example:test-kit", "1.1.0", True, "development") in packages
+
+
+def test_maven_parent_and_bom_resolution_are_reported_as_partial(tmp_path):
+    (tmp_path / "pom.xml").write_text("""<project>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>org.example</groupId><artifactId>platform-bom</artifactId><version>1.0.0</version><type>pom</type><scope>import</scope></dependency>
+  </dependencies></dependencyManagement>
+  <dependencies><dependency><groupId>org.example</groupId><artifactId>client</artifactId></dependency></dependencies>
+</project>
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert any(item.name == "org.example:client" and item.version == "" for item in dependencies)
+    assert limitations
+    assert limitations[0]["platform"] == "Java / Maven"
+
+
+def test_composer_custom_path_repository_is_a_coverage_gap(tmp_path):
+    (tmp_path / "composer.json").write_text(json.dumps({
+        "repositories": [{"type": "path", "url": "packages/*"}],
+        "require": {"acme/internal-package": "^1.0"},
+    }))
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert any(item.name == "acme/internal-package" for item in dependencies)
+    assert limitations
+    assert limitations[0]["platform"] == "PHP / Composer"
+
+
+def test_swift_path_package_syntax_is_reported_as_unparsed(tmp_path):
+    (tmp_path / "Package.swift").write_text(
+        'let package = Package(dependencies: [.package(path: "../LocalPackage")])'
+    )
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Swift Package Manager"
+
+
+def test_cocoapods_git_source_is_not_sent_to_public_registry(tmp_path):
+    (tmp_path / "Podfile").write_text("pod 'PrivateKit', :git => 'https://example.invalid/private.git'\\n")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "CocoaPods"
+
+
+def test_malformed_gradle_catalog_toml_is_reported(tmp_path):
+    (tmp_path / "gradle").mkdir()
+    (tmp_path / "gradle/libs.versions.toml").write_text("[libraries\\nfoo = \"org.example:foo:1.0\"")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "syntax is invalid" in limitations[0]["reason"]
+
+
+def test_malformed_swift_package_resolved_json_is_reported(tmp_path):
+    (tmp_path / "Package.resolved").write_text('{"pins": [}')
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "syntax is invalid" in limitations[0]["reason"]
+
+
+def test_malformed_pubspec_yaml_is_reported(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text("dependencies\\n  http ^1.0.0\\n")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Flutter / Dart pub"
