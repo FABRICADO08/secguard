@@ -52,7 +52,8 @@ jobs:
 
   browser-smoke:
     name: Browser smoke tests (360px and 1280px)
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 supports Ubuntu 24.04; GitHub's ubuntu-latest moved to 26.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
