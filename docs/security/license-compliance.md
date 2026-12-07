@@ -53,9 +53,9 @@ When multiple rules match at the same scope, deny takes precedence over review, 
 }
 ```
 
-Rules require a unique ID, scope, target, allow/deny/review outcome and rationale. Selectors can constrain categories, SPDX IDs, ecosystems and package names. A rule with no selectors must explicitly set `all: true`.
+Rules require a unique ID, scope, target, allow/deny/review outcome and rationale. Selectors can constrain categories, SPDX IDs, ecosystems and package names. A rule with no selectors must explicitly set `all: true`. An invalid repository policy file fails the scan rather than silently falling back to an allow policy.
 
-Exceptions require an owner, rationale of at least ten characters and an ISO expiry date. Expired exceptions are ignored. Portfolio policy updates record actor, timestamp, previous and new policy hashes, and re-evaluate stored repository systems. Repository policy changes are auditable through Git history. Applied exceptions remain in dependency evidence with owner, rationale and expiry.
+Exceptions require an owner, rationale of at least ten characters and an ISO expiry date. Expired exceptions are ignored. An exception with `license_id` applies only when the dependency has that single SPDX licence; omit it only when the exception intentionally covers every licence expression for the package. Portfolio policy updates record actor, timestamp, previous and new policy hashes, and re-evaluate stored repository systems. Repository policy changes are auditable through Git history. Applied exceptions remain in dependency evidence with owner, rationale and expiry.
 
 ## Evaluation and CI
 
