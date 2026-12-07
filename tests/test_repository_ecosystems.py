@@ -882,3 +882,93 @@ def test_malformed_podfile_declaration_is_reported(tmp_path):
     assert dependencies == []
     assert limitations
     assert limitations[0]["platform"] == "CocoaPods"
+
+
+def test_every_prioritised_ecosystem_is_discovered_across_multiple_projects(tmp_path):
+    projects = {
+        "nuget": (
+            "csproj",
+            lambda name: f'<Project><ItemGroup><PackageReference Include="{name}" Version="1.2.3" /></ItemGroup></Project>',
+            "NuGet",
+        ),
+        "maven": (
+            "pom.xml",
+            lambda name: f'<project><dependencies><dependency><groupId>example.test</groupId><artifactId>{name}</artifactId><version>1.2.3</version></dependency></dependencies></project>',
+            "Maven",
+        ),
+        "gradle": (
+            "build.gradle",
+            lambda name: f"dependencies {{ implementation 'example.test:{name}:1.2.3' }}",
+            "Maven",
+        ),
+        "go": (
+            "go.mod",
+            lambda name: f"module example.test/{name}\\ngo 1.22\\nrequire example.test/{name} v1.2.3\\n",
+            "Go",
+        ),
+        "cargo": (
+            "Cargo.toml",
+            lambda name: f'[package]\\nname = "{name}"\\nversion = "0.1.0"\\n[dependencies]\\nserde = "=1.2.3"\\n',
+            "crates.io",
+        ),
+        "composer": (
+            "composer.json",
+            lambda name: json.dumps({"require": {f"example.test/{name}": "1.2.3"}}),
+            "Packagist",
+        ),
+        "bundler": (
+            "Gemfile",
+            lambda name: f'gem "{name}", "1.2.3"\\n',
+            "RubyGems",
+        ),
+        "swift": (
+            "Package.swift",
+            lambda name: f'let package = Package(dependencies: [.package(url: "https://github.com/example/{name}.git", exact: "1.2.3")])',
+            "SwiftURL",
+        ),
+        "dart": (
+            "pubspec.yaml",
+            lambda name: f'name: {name}\\ndependencies:\\n  http: 1.2.3\\n',
+            "Pub",
+        ),
+        "cocoapods": (
+            "Podfile",
+            lambda name: f"pod '{name}', '1.2.3'\\n",
+            "CocoaPods",
+        ),
+    }
+
+    expected = set()
+    for ecosystem, (manifest_name, render, expected_ecosystem) in projects.items():
+        for project_number in (1, 2):
+            project = f"projects/{ecosystem}-{project_number}"
+            package = f"{ecosystem}-package-{project_number}"
+            if ecosystem == "nuget":
+                package = f"Example.{ecosystem.title()}{project_number}"
+            elif ecosystem == "maven":
+                package = f"maven-client-{project_number}"
+            elif ecosystem == "gradle":
+                package = f"gradle-client-{project_number}"
+            elif ecosystem == "go":
+                package = f"example.test/go-client-{project_number}"
+            elif ecosystem == "cargo":
+                package = "serde"
+            elif ecosystem == "dart":
+                package = "http"
+            elif ecosystem == "cocoapods":
+                package = f"PodClient{project_number}"
+
+            file_name = (
+                f"{project}/Api.csproj" if ecosystem == "nuget"
+                else f"{project}/{manifest_name}"
+            )
+            file_path = tmp_path / file_name
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(render(package))
+            expected.add((expected_ecosystem, package, file_name))
+
+    found = discover_dependencies(tmp_path)
+    actual = {(item.ecosystem, item.name, item.manifest) for item in found}
+
+    for item in expected:
+        assert item in actual
