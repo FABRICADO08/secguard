@@ -532,6 +532,30 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/portfolio/license-policy:
+    get:
+      summary: Read portfolio licence policy and its change history
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Update scoped licence rules and time-bound exceptions
+      description: Validates policy scopes, allow/deny/review outcomes and exception owner, rationale and expiry. Updates are audited and re-evaluate stored repository systems.
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/objectives:
     get:
       summary: Read portfolio security objectives
