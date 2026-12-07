@@ -29,7 +29,7 @@ The API is generated from the same registries used by the analyzers. Do not main
 
 | Platform | Identifier family | Coverage |
 | --- | --- | --- |
-| Generic web application | Registered by `backend/rules/generic/` and returned by `default_rules()` | Discovery, authentication, authorization, configuration, content security, transport, information disclosure and dependency signals |
+| Generic web application | Registered by `backend/rules/generic/` and returned by `default_rules()` | Discovery, authentication, authorization, configuration (including shared-cache session responses), content security, transport, information disclosure and dependency signals |
 | Mendix | `MXSEC-101`, `MXSEC-102`, `MXSEC-106`, `MXSEC-401` | Entity access, sensitive entities/attributes and association delete behaviour |
 | OutSystems | `OSSEC-101`–`OSSEC-107` | Screen/REST access, entity writes, site-property secrets, sensitive attributes, SQL and transport |
 | Repository dependencies and supply chain | `REPO-DEP-*`, `REPO-SUP-*` | Vulnerabilities, deprecation, maintenance, version lag, maintainers, typosquatting and package adoption |
