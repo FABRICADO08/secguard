@@ -20,6 +20,7 @@ import requests
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
+from backend.repository.manifests import RepositoryScanLimitError
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, spdx
 from backend.repository.scanner import scan_repository
@@ -94,7 +95,11 @@ def command_scan(arguments: argparse.Namespace) -> int:
     if arguments.no_history:
         options["secret_history"] = False
 
-    report = scan_repository(root, _repository_metadata(arguments, root), **options)
+    try:
+        report = scan_repository(root, _repository_metadata(arguments, root), **options)
+    except RepositoryScanLimitError as error:
+        print(f"Repository scan failed: {error}", file=sys.stderr)
+        return 2
     _write_scan_outputs(arguments, report)
 
     health = report["health"]["overall"]
