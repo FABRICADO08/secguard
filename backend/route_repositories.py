@@ -1,7 +1,5 @@
 """HTTP routes for repository scans, health, and GitHub workflow actions."""
 
-from typing import Any
-
 from flask import jsonify, request
 
 from backend.config import settings
