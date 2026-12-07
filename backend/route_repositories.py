@@ -90,6 +90,7 @@ def _workflow_response(repository, response):
         return jsonify(
             {
                 "success": False,
+                "scan_status": "unsupported",
                 "error": (
                     f"The repository has no .github/workflows/{settings.GITHUB_WORKFLOW} "
                     "on its default branch. Add the SecGuard workflow first."
@@ -363,6 +364,7 @@ def _registration_error(user, full_name):
     if str(repository.get("default_branch") or "").lower() != "main":
         return None, (jsonify({
             "success": False,
+            "scan_status": "unsupported",
             "error": "This repository's default branch is not 'main'. SecGuard schedules GitHub Actions workflows only from the default branch, so change the repository default branch to main before registering it."
         }), 409)
     return repository, None
