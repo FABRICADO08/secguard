@@ -810,10 +810,12 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
     name = posixpath.basename(relative).lower()
     if name in {
         "package.json", "package-lock.json", "npm-shrinkwrap.json",
-        "pipfile.lock", "composer.lock", "packages.lock.json",
+        "pipfile.lock", "composer.json", "composer.lock", "packages.lock.json",
         "package.resolved",
     }:
-        json.loads(text)
+        document = json.loads(text)
+        if name == "composer.json" and not isinstance(document, dict):
+            raise ValueError("Composer manifest root must be an object.")
     elif name in {"pyproject.toml", "cargo.toml", "cargo.lock"}:
         tomllib.loads(text)
     elif name == "pom.xml":
