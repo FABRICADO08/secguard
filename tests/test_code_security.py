@@ -1,6 +1,7 @@
 import hashlib
 import json
 import subprocess
+import time
 
 from backend.repository.code_patterns import pattern_issues
 from backend.repository.code_python import python_issues
@@ -110,6 +111,26 @@ def test_repository_custom_secret_patterns_are_loaded_and_redacted(tmp_path):
 
     assert any(issue.details.get("kind") == "Acme deployment token" for issue in issues)
     assert all(token not in json.dumps(issue.to_dict()) for issue in issues)
+
+
+def test_secret_scanning_performance_and_false_positive_fixture(tmp_path):
+    benign = [f"setting_{index}=ordinary-configuration-value-{index}" for index in range(2000)]
+    candidates = [
+        "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY",
+        "Q8mP2vR6xT0bN4kL9sD3fH7jW1cA5eG",
+        "Z5rT8mQ2pL7vC1xN9dF4hJ6kS3bW0eA",
+    ]
+    content = "\\n".join(benign + [f"service_token={value}" for value in candidates])
+    content += "\\napi_token=your_placeholder_token_value_123456\\n"
+    (tmp_path / "settings.env").write_text(content)
+
+    started = time.perf_counter()
+    findings = analyse_code_security(tmp_path, history=False)
+    elapsed = time.perf_counter() - started
+
+    assert len(findings) == len(candidates)
+    assert {item.details["kind"] for item in findings} == {"High-entropy credential candidate"}
+    assert elapsed < 5.0
 
 
 def test_entropy_detection_ignores_low_entropy_and_placeholders(tmp_path):
