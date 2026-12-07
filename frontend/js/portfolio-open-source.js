@@ -141,7 +141,8 @@ function systemRow(system) {
             </td>
             <td data-label="Advisory source">
                 <span class="pill">${escapeHtml(system.advisory_status || "unknown")}</span>
-                <div class="row-meta">${escapeHtml(formatDateTime(system.advisory_checked_at) || "No check recorded")}</div>
+                <div class="row-meta">Checked: ${escapeHtml(system.advisory_checked_at ? formatDateTime(system.advisory_checked_at) : "No check recorded")}</div>
+                <div class="row-meta">Updated: ${escapeHtml(system.advisory_latest_record_modified_at ? formatDateTime(system.advisory_latest_record_modified_at) : "Unknown")}</div>
             </td>
         </tr>
     `;
