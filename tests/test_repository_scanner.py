@@ -463,7 +463,7 @@ def test_disabling_git_history_secret_scan_marks_report_partial(repo):
         secret_history=False,
     )
     assert report["scan"]["status"] == "partial"
-    assert report["scan"]["coverage"]["secret_history"]["status"] == "disabled"
+    assert report["scan"]["coverage"]["git_history"]["status"] == "disabled"
     assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
 
 
@@ -486,7 +486,7 @@ def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
         post=fake_post,
         today=TODAY,
     )
-    history = report["scan"]["coverage"]["secret_history"]
+    history = report["scan"]["coverage"]["git_history"]
     assert history["status"] == "partial"
     assert history["commit_limit"] == 1
     assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
@@ -557,7 +557,7 @@ def test_git_history_timeout_marks_scan_partial(repo, monkeypatch):
         post=fake_post,
         today=TODAY,
     )
-    history = report["scan"]["coverage"]["secret_history"]
+    history = report["scan"]["coverage"]["git_history"]
     assert history["status"] == "partial"
     assert history["timed_out"] is True
     assert report["scan"]["status"] == "partial"
