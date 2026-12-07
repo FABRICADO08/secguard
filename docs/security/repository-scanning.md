@@ -31,6 +31,25 @@ Package-registry GET and OSV batch POST requests use three retries with exponent
 
 A newer run for the same repository/ref supersedes and cancels the previous in-progress run (`concurrency.cancel-in-progress: true`). The scan-status API reports cancelled runs separately from failed runs and exposes failed step names without returning log contents or secrets.
 
+## Secret detection configuration
+
+Repository secret scanning combines built-in provider patterns with high-entropy credential candidates in credential-like assignments. Entropy candidates require at least 24 characters and a Shannon entropy score of at least 4.2; thresholds are constants in the scanner so they can be calibrated with offline fixtures. Reports retain the rule kind, file and line, never the matched value.
+
+A repository may add up to 50 custom patterns in `.secguard/secrets.json`:
+
+```json
+{
+  "patterns": [
+    {
+      "name": "Acme deployment token",
+      "regex": "ACME-[A-Z0-9]{20}"
+    }
+  ]
+}
+```
+
+Custom expressions are deliberately limited to a safe subset: patterns are at most 200 characters, use no groups, lookarounds, backreferences or unbounded quantifiers, and bounded quantifiers may not exceed 512. Invalid entries are ignored rather than executing potentially expensive expressions. The same configured patterns are applied to the working tree and the bounded Git history. Do not place real credential values in this configuration.
+
 ## Scan outcomes
 
 - `completed`: analysis completed with the reported coverage.
