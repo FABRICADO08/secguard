@@ -19,6 +19,11 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("GitHub token", re.compile(r"\bgh[pousr]_[0-9A-Za-z]{36}\b")),
     ("Stripe secret key", re.compile(r"\bsk_live_[0-9A-Za-z]{16,}\b")),
     ("SendGrid API key", re.compile(r"\bSG\.[0-9A-Za-z_\-]{20,}\.[0-9A-Za-z_\-]{20,}")),
+    ("npm access token", re.compile(r"\bnpm_[A-Za-z0-9]{30,}\b")),
+    ("PyPI upload token", re.compile(r"\bpypi-[A-Za-z0-9_-]{50,}\b")),
+    ("Twilio API key", re.compile(r"\bSK[0-9a-fA-F]{32}\b")),
+    ("OpenAI API key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b")),
+    ("Azure storage account key assignment", re.compile(r"(?i)AccountKey=[A-Za-z0-9+/]{40,}={0,2}")),
     (
         "Private key block",
         re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"),
