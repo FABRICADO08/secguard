@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import shutil
@@ -25,7 +26,9 @@ FIXTURES = ROOT / "tests" / "fixtures" / "repositories"
 REPOSITORIES = ("python-flask", "node-api", "monorepo", "offline-python")
 # Derive a deterministic test credential at runtime so the benchmark source
 # itself never contains a credential-shaped high-entropy literal.
-SYNTHETIC_SECRET = hashlib.sha256(b"secguard synthetic benchmark credential v1").hexdigest()
+SYNTHETIC_SECRET = base64.urlsafe_b64encode(
+    hashlib.sha256(b"secguard synthetic benchmark credential v1").digest()
+).decode("ascii").rstrip("=")
 PLACEHOLDER = "your_placeholder_token_value_123456"
 MAX_SECONDS_PER_REPOSITORY = 10.0
 
