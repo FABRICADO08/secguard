@@ -770,3 +770,115 @@ def test_vulnerability_findings_keep_ecosystem_package_version_and_source_eviden
         assert package in json.dumps(finding)
         assert ecosystem in json.dumps(finding)
         assert version in json.dumps(finding)
+
+
+
+def test_go_mod_indirect_modules_remain_transitive(tmp_path):
+    found = _discover(tmp_path, {
+        "go.mod": """module example.com/app
+go 1.22
+require (
+    github.com/google/uuid v1.6.0
+    golang.org/x/text v0.15.0 // indirect
+)
+""",
+    })
+    packages = {(item.name, item.version, item.direct) for item in found}
+    assert ("github.com/google/uuid", "v1.6.0", True) in packages
+    assert ("golang.org/x/text", "v0.15.0", False) in packages
+
+
+def test_cargo_lockfile_retains_transitive_crates(tmp_path):
+    found = _discover(tmp_path, {
+        "Cargo.toml": '[dependencies]\nserde = "=1.0.200"\n',
+        "Cargo.lock": """[[package]]
+name = "serde"
+version = "1.0.200"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+
+[[package]]
+name = "itoa"
+version = "1.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+""",
+    })
+    packages = {(item.name, item.version, item.direct) for item in found}
+    assert ("serde", "1.0.200", True) in packages
+    assert ("itoa", "1.0.11", False) in packages
+
+
+def test_pubspec_lockfile_retains_transitive_hosted_packages(tmp_path):
+    found = _discover(tmp_path, {
+        "pubspec.yaml": "name: app\ndependencies:\n  http: ^1.0.0\n",
+        "pubspec.lock": """packages:
+  http:
+    dependency: direct main
+    description:
+      name: http
+    source: hosted
+    version: "1.2.0"
+  meta:
+    dependency: transitive
+    description:
+      name: meta
+    source: hosted
+    version: "1.15.0"
+""",
+    })
+    packages = {(item.name, item.version, item.direct) for item in found}
+    assert ("http", "1.2.0", True) in packages
+    assert ("meta", "1.15.0", False) in packages
+
+
+def test_swift_resolved_file_retains_transitive_packages(tmp_path):
+    found = _discover(tmp_path, {
+        "Package.swift": 'let package = Package(dependencies: [.package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0")])',
+        "Package.resolved": json.dumps({"pins": [
+            {"identity": "swift-nio", "location": "https://github.com/apple/swift-nio.git", "state": {"version": "2.65.0"}},
+            {"identity": "swift-collections", "location": "https://github.com/apple/swift-collections.git", "state": {"version": "1.0.0"}},
+        ]}),
+    })
+    packages = {(item.name, item.version, item.direct) for item in found}
+    assert ("github.com/apple/swift-nio", "2.65.0", True) in packages
+    assert ("github.com/apple/swift-collections", "1.0.0", False) in packages
+
+
+def test_podfile_lock_retains_transitive_pods(tmp_path):
+    found = _discover(tmp_path, {
+        "Podfile": "pod 'Alamofire', '5.9.0'\n",
+        "Podfile.lock": """PODS:
+  - Alamofire (5.9.0)
+  - AFNetworking (4.0.1)
+
+DEPENDENCIES:
+  - Alamofire (5.9.0)
+""",
+    })
+    packages = {(item.name, item.version, item.direct) for item in found}
+    assert ("Alamofire", "5.9.0", True) in packages
+    assert ("AFNetworking", "4.0.1", False) in packages
+
+
+def test_malformed_gemfile_declaration_is_reported(tmp_path):
+    (tmp_path / "Gemfile").write_text('gem rails, "7.1.2"')
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Ruby / Bundler"
+
+
+def test_malformed_swift_package_declaration_is_reported(tmp_path):
+    (tmp_path / "Package.swift").write_text('let package = Package(dependencies: [.package(url: , from: )])')
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Swift Package Manager"
+
+
+
+def test_malformed_podfile_declaration_is_reported(tmp_path):
+    (tmp_path / "Podfile").write_text("pod Alamofire, 5.9.0")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "CocoaPods"
