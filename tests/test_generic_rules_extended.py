@@ -337,6 +337,7 @@ def test_shared_cacheable_session_response_is_reported_with_cookie_name_only():
         ("private, no-store", [{"name": "sessionid"}]),
         ("public, max-age=3600", [{"name": "analytics"}]),
         ("private, max-age=60", [{"name": "sessionid"}]),
+        ("public, private, max-age=3600", [{"name": "sessionid"}]),
     ],
 )
 def test_non_shared_or_non_session_responses_are_not_reported(cache_control, cookies):
