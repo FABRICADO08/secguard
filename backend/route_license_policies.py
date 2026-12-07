@@ -39,7 +39,7 @@ def _actor() -> str:
 
 def _stored_policy() -> dict:
     stored = portfolio_settings.load(POLICY_KEY)
-    policy, error = validate_policy(stored) if stored else (dict(DEFAULT_POLICY), "")
+    policy, _ = validate_policy(stored) if stored else (dict(DEFAULT_POLICY), "")
     return policy if policy is not None else dict(DEFAULT_POLICY)
 
 
@@ -120,7 +120,7 @@ def _reevaluate_portfolio(policy: dict) -> int:
         if not application_id:
             continue
         application = scans.load_application(application_id)
-        if application.get("platform") != "Repository":
+        if not isinstance(application, dict) or application.get("platform") != "Repository":
             continue
         if _reevaluate_application(application, policy, observed_at):
             scans.save_application(application)
