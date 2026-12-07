@@ -195,7 +195,8 @@ def _matching_popular_target(ecosystem: str, plain: str, original: str) -> Typos
     if _homoglyph_match(plain, comparable):
         return TyposquatSignal(original, "look-alike characters")
 
-    if len(original) >= 5 and damerau_levenshtein(plain, comparable, 1) == 1:
+    minimum_length = 4 if ecosystem == PUB else 5
+    if len(original) >= minimum_length and damerau_levenshtein(plain, comparable, 1) == 1:
         return TyposquatSignal(original, "one-character edit")
 
     return None

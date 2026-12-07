@@ -27,6 +27,7 @@ const LIBRARY_FILTERS = {
 
 
 let overview = null;
+let supplyChainFindings = [];
 
 
 function healthLink(systemId) {
@@ -225,6 +226,84 @@ function paintSystems() {
 }
 
 
+function supplyChainRow(item) {
+    const finding = item.finding;
+    const evidence = finding.evidence || {};
+    const confidence = finding.confidence || "unknown";
+    const packageName = evidence.package || item.package || "Unknown package";
+    const source = Object.values(evidence.metadata_sources || {}).filter(Boolean).join(" · ") || "Source unavailable";
+    const detail = finding.id
+        ? `/finding-detail.html?application=${encodeURIComponent(item.systemId)}&finding=${encodeURIComponent(finding.id)}`
+        : healthLink(item.systemId);
+
+    return `
+        <tr>
+            <td data-label="System"><a href="${escapeHtml(healthLink(item.systemId))}">${escapeHtml(item.systemName)}</a></td>
+            <td data-label="Package"><strong>${escapeHtml(packageName)}</strong><div class="row-meta">${escapeHtml(evidence.ecosystem || "Unknown ecosystem")}</div></td>
+            <td data-label="Signal"><a href="${escapeHtml(detail)}">${escapeHtml(finding.title || finding.rule_id || "Supply-chain signal")}</a><div class="row-meta mono">${escapeHtml(finding.rule_id || "")}</div></td>
+            <td data-label="Severity"><span class="pill">${escapeHtml(titleCase(finding.severity || "low"))}</span></td>
+            <td data-label="Confidence"><span class="pill">${escapeHtml(titleCase(confidence))}</span></td>
+            <td data-label="Evidence source"><span class="row-meta">${escapeHtml(source)}</span><div class="row-meta">Observed ${escapeHtml(evidence.observed_at || "date unavailable")}</div></td>
+        </tr>
+    `;
+}
+
+
+function matchingSupplyChainFindings() {
+    const term = document.getElementById("supplyChainSearch").value.trim().toLowerCase();
+    const ecosystem = document.getElementById("supplyChainEcosystem").value;
+    const signal = document.getElementById("supplyChainSignal").value;
+
+    return supplyChainFindings.filter(item => {
+        const finding = item.finding;
+        const evidence = finding.evidence || {};
+        const text = [item.systemName, evidence.package, evidence.ecosystem, finding.title, finding.rule_id]
+            .join(" ").toLowerCase();
+        return (!term || text.includes(term))
+            && (!ecosystem || String(evidence.ecosystem || "").toLowerCase() === ecosystem)
+            && (!signal || finding.rule_id === signal);
+    });
+}
+
+
+function paintSupplyChainFindings() {
+    const matching = matchingSupplyChainFindings();
+    document.getElementById("supplyChainRows").innerHTML = matching.length
+        ? matching.map(supplyChainRow).join("")
+        : '<tr><td colspan="6" class="empty">No supply-chain signals match these filters.</td></tr>';
+}
+
+
+function supplyChainCard() {
+    const ecosystems = [...new Set(supplyChainFindings
+        .map(item => String((item.finding.evidence || {}).ecosystem || "").toLowerCase())
+        .filter(Boolean))].sort();
+    const rules = [...new Set(supplyChainFindings
+        .map(item => item.finding.rule_id)
+        .filter(Boolean))].sort();
+    return `
+        <section class="card">
+            <div class="card__head">
+                <h2>Supply-chain risk</h2>
+                <div class="toolbar">
+                    <input id="supplyChainSearch" type="search" placeholder="Search package, system or signal" aria-label="Search supply-chain findings">
+                    <select id="supplyChainEcosystem" aria-label="Filter by ecosystem">
+                        <option value="">All ecosystems</option>
+                        ${ecosystems.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("")}
+                    </select>
+                    <select id="supplyChainSignal" aria-label="Filter by signal">
+                        <option value="">All signals</option>
+                        ${rules.map(value => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`).join("")}
+                    </select>
+                </div>
+            </div>
+            <p class="card__subtitle">Heuristic indicators are evidence-based risk signals, not proof of malicious activity. Open a signal to inspect its finding details.</p>
+            ${tableMarkup(["System", "Package", "Signal", "Severity", "Confidence", "Evidence source"], "supplyChainRows")}
+        </section>
+    `;
+}
+
+
 function librariesCard() {
     const options = Object.entries(LIBRARY_FILTERS).map(
         ([value, [label]]) => `<option value="${value}">${escapeHtml(label)}</option>`
@@ -267,6 +346,8 @@ function render() {
             ${kpi("Advisory gaps", totals.advisory_incomplete, "systems with incomplete OSV coverage", "span-3")}
         </div>
 
+        ${supplyChainCard()}
+
         ${librariesCard()}
 
         <section class="card">
@@ -278,6 +359,9 @@ function render() {
         </section>
     `;
 
+    document.getElementById("supplyChainSearch").addEventListener("input", paintSupplyChainFindings);
+    document.getElementById("supplyChainEcosystem").addEventListener("change", paintSupplyChainFindings);
+    document.getElementById("supplyChainSignal").addEventListener("change", paintSupplyChainFindings);
     document.getElementById("librarySearch").addEventListener("input", paintLibraries);
     document.getElementById("libraryFilter").addEventListener("change", paintLibraries);
     document.getElementById("systemSearch").addEventListener("input", paintSystems);
@@ -288,6 +372,7 @@ function render() {
         () => libraryCsvRows(matchingLibraries())
     );
 
+    paintSupplyChainFindings();
     paintLibraries();
     paintSystems();
 }
@@ -298,6 +383,19 @@ async function load() {
 
     try {
         overview = await getJson("/api/portfolio/open-source");
+        const supplyChainResults = await Promise.all(overview.systems.map(async system => {
+            try {
+                const result = await getJson(`/api/applications/${encodeURIComponent(system.id)}/supply-chain`);
+                return (result.findings || []).map(finding => ({
+                    systemId: system.id,
+                    systemName: system.name,
+                    finding,
+                }));
+            } catch (error) {
+                return [];
+            }
+        }));
+        supplyChainFindings = supplyChainResults.flat();
 
         if (!overview.systems.length) {
             view.innerHTML = portfolioEmptyState();

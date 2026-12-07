@@ -32,8 +32,13 @@ from backend.repository.suggestions import (
 )
 from backend.repository.typosquat import damerau_levenshtein, typosquat_target
 from backend.repository.versions import (
+    CARGO,
+    MAVEN,
     NPM,
+    NUGET,
+    PUB,
     PYPI,
+    RUBYGEMS,
     is_breaking_upgrade,
     newest_satisfying,
     satisfies,
@@ -179,6 +184,22 @@ def test_manifests_skip_vendored_directories(repo):
     assert all("node_modules" not in dependency.manifest for dependency in discover_dependencies(repo))
 
 
+
+@pytest.mark.parametrize(
+    ("ecosystem", "candidate", "expected"),
+    [
+        (CARGO, "tokioo", "tokio"),
+        (MAVEN, "com.fasterxml.jackson.cores:jackson-databind", "com.fasterxml.jackson.core:jackson-databind"),
+        (NUGET, "newtonsoft.jso", "newtonsoft.json"),
+        (PUB, "httpp", "http"),
+        (RUBYGEMS, "nokogirii", "nokogiri"),
+    ],
+)
+def test_typosquat_detection_covers_additional_ecosystems(ecosystem, candidate, expected):
+    signal = typosquat_target(ecosystem, candidate)
+    assert signal is not None
+    assert signal.target == expected
+
 def test_typosquatting():
     assert typosquat_target(PYPI, "reqeusts").target == "requests"
     assert typosquat_target(NPM, "expresss").target == "express"
@@ -238,7 +259,19 @@ def test_supply_chain_and_license_findings(report):
     _assert_typosquat_findings(report)
     _assert_license_findings(report)
     _assert_deprecated_package_finding(report)
+    _assert_maintainer_concentration_findings(report)
     assert report["licenses"]["project"] == "MIT"
+
+
+def _assert_maintainer_concentration_findings(report):
+    finding = next(
+        item for item in report["findings"]
+        if item["rule_id"] == "REPO-DEP-007" and item["evidence"]["package"] == "lodash"
+    )
+    assert finding["evidence"]["maintainer_count"] == 2
+    assert finding["evidence"]["maintainer_count_source"] == "registry"
+    assert finding["evidence"]["maintainer_concentration_threshold"] == 2
+    assert finding["severity"] == "informational"
 
 
 def _assert_typosquat_findings(report):
@@ -574,3 +607,53 @@ def test_failed_cancelled_and_unsupported_reports_are_rejected(client, report, s
         "The upload is not a valid SecGuard repository report. "
         "Generate it with 'python -m backend.repository scan'."
     )
+
+
+def test_typosquat_signal_survives_sparse_registry_metadata_with_provenance(tmp_path):
+    (tmp_path / "requirements.txt").write_text("reqeusts==1.0.0\n", encoding="utf-8")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/lookalike", "provider": "github"},
+        fetch=lambda _url: None,
+        post=lambda _url, _payload: {"results": [{"vulns": []}]},
+        today=TODAY,
+    )
+    finding = next(item for item in report["findings"] if item["rule_id"] == "REPO-SUP-001")
+    assert finding["confidence"] == "tentative"
+    assert finding["evidence"]["observed_at"] == TODAY.isoformat()
+    assert finding["evidence"]["metadata_sources"]["registry"] is None
+
+
+def test_repository_supply_chain_suppression_is_expiring_and_reported(tmp_path):
+    import json
+
+    (tmp_path / "requirements.txt").write_text("reqeusts==1.0.0\n", encoding="utf-8")
+    config = tmp_path / ".secguard"
+    config.mkdir()
+    (config / "supply-chain.json").write_text(json.dumps({
+        "version": 1,
+        "suppressions": [{
+            "ecosystem": "pypi",
+            "package": "reqeusts",
+            "rules": ["REPO-SUP-001"],
+            "reason": "Security team reviewed this private mirror package.",
+            "expires": "2026-12-31",
+        }],
+    }), encoding="utf-8")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/lookalike", "provider": "github"},
+        fetch=lambda _url: None,
+        post=lambda _url, _payload: {"results": [{"vulns": []}]},
+        today=TODAY,
+    )
+    assert not any(item["rule_id"] == "REPO-SUP-001" for item in report["findings"])
+    suppressed = report["supply_chain"]["suppressed_findings"]
+    assert suppressed[0]["rule_id"] == "REPO-SUP-001"
+    assert suppressed[0]["expires"] == "2026-12-31"
+
+
+def test_benign_related_package_names_are_not_typosquat_findings():
+    assert typosquat_target(PYPI, "requests-toolbelt") is None
+    assert typosquat_target(NPM, "expressive") is None
+    assert typosquat_target(NPM, "@types/react") is None

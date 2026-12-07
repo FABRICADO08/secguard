@@ -37,13 +37,12 @@ from backend.repository.registry import (
     PackageInfo,
     RepositoryActivity,
     offline_fetcher,
-    package_info,
     parse_time,
-    repository_activity,
 )
 from backend.repository.sbom import purl
-from backend.repository.typosquat import typosquat_target
-from backend.repository.versions import compare, newest_satisfying, release_parts
+from backend.repository.supply_chain import load_policy
+from backend.repository.supply_chain_scanner import SupplyChainScannerMixin
+from backend.repository.versions import compare, release_parts
 from backend.repository.vulnerabilities import (
     Poster,
     Vulnerability,
@@ -52,12 +51,6 @@ from backend.repository.vulnerabilities import (
 from backend.risk.scoring import summarize
 
 SCHEMA = "secguard.repository-report/1"
-
-UNMAINTAINED_YEARS = 2.0
-ABANDONED_YEARS = 4.0
-NEW_PACKAGE_DAYS = 90
-LOW_ADOPTION_DOWNLOADS = 1000
-
 
 def _license_fields(info: PackageInfo | None, verdict: Any) -> dict[str, Any]:
     if info is None:
@@ -69,64 +62,6 @@ def _license_fields(info: PackageInfo | None, verdict: Any) -> dict[str, Any]:
         "license_category": verdict.category,
         "registry": info.to_dict(),
     }
-
-
-def _new_and_unadopted(age_days: int | None, downloads: int | None) -> bool:
-    return (
-        age_days is not None and age_days < NEW_PACKAGE_DAYS
-        and downloads is not None and downloads < LOW_ADOPTION_DOWNLOADS
-    )
-
-
-def _typosquat_finding(name, squat, location, evidence, adoption) -> dict[str, Any]:
-    age_days, downloads = adoption
-    suspicious_registry = (age_days is not None and age_days < NEW_PACKAGE_DAYS) or (
-        downloads is not None and downloads < LOW_ADOPTION_DOWNLOADS
-    )
-    published = f" It was first published {age_days} days ago." if age_days is not None else ""
-    adopted = f" It has {downloads} downloads in the last week." if downloads is not None else ""
-    return make_finding(
-        "REPO-SUP-001",
-        "critical" if suspicious_registry else "high",
-        f"`{name}` differs from the popular package `{squat.target}` by {squat.technique}." + published + adopted,
-        f"Confirm `{name}` is the package you intended. If you meant `{squat.target}`, replace it, "
-        "rotate any credentials available to builds that installed it, and review the install scripts it ran.",
-        location,
-        {**evidence, "lookalike_of": squat.target, "technique": squat.technique, "age_days": age_days, "weekly_downloads": downloads},
-        confidence=FIRM if suspicious_registry else TENTATIVE,
-    )
-
-
-def _unmaintained_finding(name, info, activity, idle_years, location, evidence) -> dict[str, Any]:
-    commits = activity.commits_last_year if activity else None
-    contributors = activity.contributors if activity else None
-    detail = f" and {commits} commits in the last year" if commits is not None else ""
-    detail += f"; {contributors} contributors" if contributors is not None else ""
-    return make_finding(
-        "REPO-DEP-003",
-        "medium" if idle_years >= ABANDONED_YEARS else "low",
-        f"{name} has had no release for {idle_years:.1f} years{detail}.",
-        f"Check whether {name} is still maintained; budget for a fork or replacement if not.",
-        location,
-        {**evidence, "latest_release": info.latest_release, "idle_years": round(idle_years, 1),
-         "commits_last_year": commits, "contributors": contributors},
-    )
-
-
-def _floats_unpinned(dependency: Dependency, resolved_counts: bool) -> bool:
-    """A direct runtime range that no lockfile pins to one release."""
-    if not (dependency.direct and dependency.spec and dependency.scope != DEVELOPMENT):
-        return False
-    return not dependency.version or (resolved_counts and dependency.resolved_from_range)
-
-
-def _years_between(start: str, end: datetime) -> float | None:
-    moment = parse_time(start)
-
-    if moment is None:
-        return None
-
-    return max((end - moment).days / 365.25, 0.0)
 
 
 def _project_license(root: Path) -> str:
@@ -242,7 +177,7 @@ def _vulnerability_recommendation(dependency, vulnerability, fix) -> str:
     )
 
 
-class RepositoryScanner:
+class RepositoryScanner(SupplyChainScannerMixin):
     def __init__(
         self,
         root: Path,
@@ -260,48 +195,14 @@ class RepositoryScanner:
         self.post = post
         self.github_fetch = github_fetch
         self.today = today or datetime.now(timezone.utc)
+        self.supply_chain_policy = load_policy(self.root)
+        self.suppressed_supply_chain_findings: list[dict[str, Any]] = []
         self.reachability = ReachabilityIndex(root)
         self._info: dict[tuple[str, str], PackageInfo | None] = {}
         self._activity: dict[str, RepositoryActivity | None] = {}
 
-    def info(self, dependency: Dependency) -> PackageInfo | None:
-        key = dependency.key()
 
-        if key not in self._info:
-            self._info[key] = package_info(dependency.ecosystem, dependency.name, self.fetch)
 
-        return self._info[key]
-
-    def activity(self, slug: str) -> RepositoryActivity | None:
-        if not slug or self.github_fetch is None:
-            return None
-
-        if slug not in self._activity:
-            self._activity[slug] = repository_activity(slug, self.github_fetch)
-
-        return self._activity[slug]
-
-    def _resolve_range(self, dependency: Dependency) -> None:
-        """
-        Without a lockfile, a ranged dependency is checked as the newest
-        release its range allows: what a fresh install would get.
-        """
-
-        if dependency.version or not dependency.spec:
-            return
-
-        info = self.info(dependency)
-
-        if info is None:
-            return
-
-        version = newest_satisfying(dependency.ecosystem, dependency.spec, list(info.release_dates))
-
-        if version:
-            dependency.version = version
-            dependency.resolved_from_range = True
-
-    # ------------------------------------------------------------------
 
     def _collect_dependency_data(
         self,
@@ -431,6 +332,15 @@ class RepositoryScanner:
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
+            "supply_chain": {
+                "policy": {
+                    "new_package_days": self.supply_chain_policy.new_package_days,
+                    "low_adoption_weekly_downloads": self.supply_chain_policy.low_adoption_weekly_downloads,
+                    "unmaintained_years": self.supply_chain_policy.unmaintained_years,
+                    "minimum_commits_per_year": self.supply_chain_policy.minimum_commits_per_year,
+                },
+                "suppressed_findings": self.suppressed_supply_chain_findings,
+            },
             "scan": scan,
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
@@ -566,162 +476,17 @@ class RepositoryScanner:
             "freshness_index": round(100 * current / counts["known"]) if counts["known"] else None,
         }
 
-    def _lookalike_findings(
-        self, dependency, location, evidence, age_days, downloads
-    ):
-        squat = typosquat_target(dependency.ecosystem, dependency.name)
-        if squat:
-            yield _typosquat_finding(dependency.name, squat, location, evidence, (age_days, downloads))
-        elif _new_and_unadopted(age_days, downloads):
-            yield make_finding(
-                "REPO-SUP-002",
-                "low",
-                f"`{dependency.name}` was first published {age_days} days ago and has {downloads} weekly downloads.",
-                "Review the package source and maintainer before depending on it; prefer established alternatives.",
-                location,
-                {**evidence, "age_days": age_days, "weekly_downloads": downloads},
-                confidence=TENTATIVE,
-            )
 
-    def _registry_status_findings(
-        self, dependency, info, freshness, activity, location, evidence
-    ):
-        name = dependency.name
-        runtime = dependency.scope != DEVELOPMENT
-        if info.deprecated:
-            yield make_finding(
-                "REPO-DEP-002",
-                "medium",
-                f"{name} is deprecated: {info.deprecated}",
-                f"Migrate away from {name} to its recommended successor.",
-                location,
-                {**evidence, "deprecation": info.deprecated},
-                confidence=CONFIRMED,
-            )
 
-        if activity and activity.archived:
-            yield make_finding(
-                "REPO-DEP-004",
-                "medium",
-                f"The upstream repository of {name} ({info.repository}) is archived and read-only.",
-                f"Plan a replacement for {name}; archived projects receive no security fixes.",
-                location,
-                {**evidence, "repository": info.repository},
-                confidence=CONFIRMED,
-            )
 
-        yield from self._emit_maintenance_findings(
-            dependency, info, activity, location, evidence, runtime
-        )
-        behind = (freshness.get("behind") or {}).get("major", 0)
-        if behind >= 2:
-            yield make_finding(
-                "REPO-DEP-005",
-                "low",
-                f"{name} {dependency.version} is {behind} major versions behind the latest {freshness['latest']}.",
-                f"Plan an upgrade of {name} toward {freshness['latest']}; old major lines stop receiving fixes.",
-                location,
-                {**evidence, "latest": freshness["latest"], "major_versions_behind": behind, "libyears": freshness.get("libyears")},
-                confidence=CONFIRMED,
-            )
 
-    def _emit_maintenance_findings(
-        self, dependency, info, activity, location, evidence, runtime
-    ):
-        idle_years = _years_between(info.latest_release, self.today)
-        commits = activity.commits_last_year if activity else None
-        if (
-            not info.deprecated
-            and idle_years is not None
-            and idle_years >= UNMAINTAINED_YEARS
-            and (commits is None or commits < 5)
-        ):
-            yield _unmaintained_finding(dependency.name, info, activity, idle_years, location, evidence)
 
-        if info.maintainers == 1 and runtime:
-            yield make_finding(
-                "REPO-DEP-007",
-                "informational",
-                f"{dependency.name} is published by a single maintainer account.",
-                "Single-maintainer packages are a bus-factor and account-takeover risk; monitor releases closely.",
-                location,
-                {**evidence, "maintainers": 1},
-                confidence=CONFIRMED,
-            )
 
-    def _package_findings(self, dependency, info, verdict, project_category, freshness, activity):
-        name = dependency.name
-        location = _location(dependency)
-        evidence = {"package": name, "ecosystem": dependency.ecosystem, "version": dependency.version, "scope": dependency.scope}
-        runtime = dependency.scope != DEVELOPMENT
-        downloads = info.weekly_downloads if info else None
-        yield from self._lookalike_findings(
-            dependency, location, evidence, self._age_days(info), downloads
-        )
-        if info is not None:
-            yield from self._registry_status_findings(
-                dependency, info, freshness, activity, location, evidence
-            )
 
-        if _floats_unpinned(dependency, resolved_counts=info is not None):
-            yield self._unpinned(dependency, location, evidence)
 
-        if info is None:
-            return
 
-        if runtime:
-            yield from self._license_findings(dependency, info, verdict, project_category, location, evidence)
 
-    def _age_days(self, info: PackageInfo | None) -> int | None:
-        first = parse_time(info.first_release) if info and info.first_release else None
-        return (self.today - first).days if first else None
 
-    def _unpinned(self, dependency, location, evidence):
-        return make_finding(
-            "REPO-DEP-006",
-            "informational",
-            f"{dependency.name} is declared as `{dependency.spec}` and no lockfile resolves it, so builds may install different releases"
-            + (f" (currently {dependency.version})." if dependency.version else "."),
-            "Commit a lockfile (or pin exact versions) so builds are reproducible and advisories can be matched.",
-            location,
-            {**evidence, "spec": dependency.spec},
-            confidence=CONFIRMED,
-        )
-
-    def _license_findings(self, dependency, info, verdict, project_category, location, evidence):
-        name = dependency.name
-        detail = {**evidence, "license": info.license, "category": verdict.category, "project_category": project_category}
-
-        if verdict.dual_license_trap:
-            yield make_finding(
-                "REPO-LIC-005",
-                "medium",
-                f"{name} is offered as `{info.license}`: the only free option is copyleft, so proprietary use needs a paid licence.",
-                f"Obtain a commercial licence for {name} or replace it.",
-                location,
-                detail,
-            )
-            return
-
-        if not licensing.conflicts_with_project(verdict.category, project_category):
-            return
-
-        rule, severity, text = {
-            licensing.STRONG_COPYLEFT: ("REPO-LIC-001", "high", "requires derivative works to be released under the same licence"),
-            licensing.NETWORK_COPYLEFT: ("REPO-LIC-002", "high", "requires source disclosure even when the software is only offered over a network"),
-            licensing.NON_COMMERCIAL: ("REPO-LIC-003", "high", "restricts commercial use or is proprietary"),
-            licensing.UNKNOWN: ("REPO-LIC-004", "low", "could not be identified, so its obligations are unknown"),
-            licensing.WEAK_COPYLEFT: ("REPO-LIC-006", "low", "requires modifications to the library itself to be shared"),
-        }[verdict.category]
-
-        yield make_finding(
-            rule,
-            severity,
-            f"{name} is licensed `{info.license or 'unspecified'}`, which {text}.",
-            f"Have legal review {name}'s licence against how you distribute the product, or replace it with a permissively licensed alternative.",
-            location,
-            detail,
-        )
 
 def _mendix_scan_limitations(projects: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [
