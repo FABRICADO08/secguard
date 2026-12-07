@@ -41,7 +41,6 @@ from backend.repository.registry import (
 from backend.repository.sbom import purl
 from backend.repository.supply_chain import load_policy
 from backend.repository.supply_chain_scanner import SupplyChainScannerMixin
-from backend.repository.typosquat import typosquat_target
 from backend.repository.versions import compare, release_parts
 from backend.repository.vulnerabilities import (
     Poster,
