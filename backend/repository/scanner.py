@@ -588,7 +588,7 @@ class RepositoryScanner:
             )
 
         yield from self._emit_maintenance_findings(
-            dependency, info, activity, location, evidence, runtime
+            dependency, info, activity, evidence, runtime
         )
         behind = (freshness.get("behind") or {}).get("major", 0)
         if behind >= 2:
@@ -642,7 +642,7 @@ class RepositoryScanner:
             confidence=CONFIRMED,
         )
 
-    def _emit_maintenance_findings(self, dependency, info, activity, location, evidence, runtime):
+    def _emit_maintenance_findings(self, dependency, info, activity, evidence, runtime):
         unmaintained = self._unmaintained_signal(
             dependency, info, activity, evidence
         )
