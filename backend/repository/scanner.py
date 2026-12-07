@@ -443,7 +443,8 @@ class RepositoryScanner:
                 "path": "",
                 "reason": "No supported source files or dependency manifests were found.",
             })
-            scan["status"] = "unsupported"
+            if scan["status"] != "partial":
+                scan["status"] = "unsupported"
         elif unsupported:
             scan["status"] = "partial"
         scan["coverage"]["unsupported_manifests"] = len(unsupported)
