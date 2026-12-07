@@ -156,3 +156,92 @@ def test_unchanged_values_add_no_audit_entry():
     assert record == {}
     assert resaved == earlier
     assert triage.workflow({"severity": "info"}, record, date(2026, 1, 1))["due_date"] == ""
+
+
+def test_accepted_risk_gets_a_bounded_review_date_and_reports_expiry():
+    update, problem = triage.clean_update(
+        {"status": "accepted_risk", "reason": "Compensating controls are in place"},
+        {},
+    )
+    assert problem == ""
+    assert update["review_date"]
+    assert (date.fromisoformat(update["review_date"]) - date.today()).days in range(89, 91)
+
+    record = triage.apply_update({}, update, "alice", datetime(2026, 1, 1, tzinfo=timezone.utc))
+    assert triage.workflow({}, record, date(2026, 1, 2))["review_overdue"] is False
+    assert triage.workflow({}, record, date.fromisoformat(update["review_date"]))["review_overdue"] is True
+
+
+def test_accepted_risk_can_use_an_explicit_review_date_and_requires_reason():
+    missing_reason, problem = triage.clean_update(
+        {"status": "accepted_risk", "review_date": "2027-01-31"}, {}
+    )
+    assert missing_reason == {}
+    assert "reason" in problem
+
+    update, problem = triage.clean_update(
+        {"status": "accepted_risk", "reason": "Risk accepted", "review_date": "2027-01-31"}, {}
+    )
+    assert problem == ""
+    assert update["review_date"] == "2027-01-31"
+
+    invalid, problem = triage.clean_update(
+        {"status": "accepted_risk", "reason": "Risk accepted", "review_date": "next month"}, {}
+    )
+    assert invalid == {}
+    assert "review_date" in problem
+
+
+def test_scan_lifecycle_tracks_first_last_seen_evidence_changes_resolution_and_regression(client):
+    from backend.storage.findings import load_findings, save_findings
+    from backend.storage import triage as triage_store
+
+    _store("scan-1", detected="2026-01-01T00:00:00+00:00")
+    application = scans.load_application("scan-1")
+    application["updated_at"] = "2026-01-01T00:00:00+00:00"
+    scans.save_application(application)
+    save_findings("scan-1", load_findings("scan-1"))
+
+    first = triage_store.load_system("https://portal.test")[
+        "GEN-TLS-001|https://portal.test|Weak TLS"
+    ]
+    assert first["lifecycle_status"] == "new"
+    assert first["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert first["scan_count"] == 1
+
+    _store("scan-2", detected="2026-01-02T00:00:00+00:00")
+    application = scans.load_application("scan-2")
+    application["updated_at"] = "2026-01-02T00:00:00+00:00"
+    scans.save_application(application)
+    changed = load_findings("scan-2")
+    changed[0]["evidence"] = {"observed_header": "changed"}
+    save_findings("scan-2", changed)
+
+    records = triage_store.load_system("https://portal.test")
+    record = records["GEN-TLS-001|https://portal.test|Weak TLS"]
+    assert record["lifecycle_status"] == "persistent"
+    assert record["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert record["last_seen"] == "2026-01-02T00:00:00+00:00"
+    assert record["scan_count"] == 2
+    assert any(event["event"] == "evidence_changed" for event in record["lifecycle_history"])
+
+    _store("scan-3", detected="2026-01-03T00:00:00+00:00")
+    application = scans.load_application("scan-3")
+    application["updated_at"] = "2026-01-03T00:00:00+00:00"
+    scans.save_application(application)
+    save_findings("scan-3", [])
+
+    record = triage_store.load_system("https://portal.test")["GEN-TLS-001|https://portal.test|Weak TLS"]
+    assert record["lifecycle_status"] == "resolved"
+    assert record["resolved_at"] == "2026-01-03T00:00:00+00:00"
+
+    _store("scan-4", detected="2026-01-04T00:00:00+00:00")
+    application = scans.load_application("scan-4")
+    application["updated_at"] = "2026-01-04T00:00:00+00:00"
+    scans.save_application(application)
+    save_findings("scan-4", load_findings("scan-4"))
+
+    record = triage_store.load_system("https://portal.test")["GEN-TLS-001|https://portal.test|Weak TLS"]
+    assert record["lifecycle_status"] == "regressed"
+    assert record["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert record["last_seen"] == "2026-01-04T00:00:00+00:00"
