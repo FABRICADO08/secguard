@@ -662,7 +662,7 @@ def test_vulnerability_findings_keep_ecosystem_package_version_and_source_eviden
     implementation 'org.example:gradle-client:1.2.3'
 }
 """,
-        "gradle/gradle.lockfile": "org.example:gradle-client:1.2.3=compileClasspath\\n",
+        "gradle/gradle.lockfile": "org.example:gradle-client:1.2.3=compileClasspath\n",
         "go/go.mod": """module example.com/app
 go 1.22
 require github.com/google/uuid v1.6.0
@@ -677,8 +677,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 """,
         "php/composer.json": json.dumps({"require": {"monolog/monolog": "2.9.1"}}),
         "php/composer.lock": json.dumps({"packages": [{"name": "monolog/monolog", "version": "2.9.1"}]}),
-        "ruby/Gemfile": 'gem "rails", "7.1.2"\\n',
-        "ruby/Gemfile.lock": "GEM\\n  specs:\\n    rails (7.1.2)\\n\\nDEPENDENCIES\\n  rails (= 7.1.2)\\n",
+        "ruby/Gemfile": 'gem "rails", "7.1.2"\n',
+        "ruby/Gemfile.lock": "GEM\n  specs:\n    rails (7.1.2)\n\nDEPENDENCIES\n  rails (= 7.1.2)\n",
         "dart/pubspec.yaml": """name: fixture
 dependencies:
   http: 1.2.0
@@ -693,8 +693,8 @@ dependencies:
 """,
         "swift/Package.swift": 'let package = Package(dependencies: [.package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0")])',
         "swift/Package.resolved": json.dumps({"pins": [{"identity": "swift-nio", "kind": "remoteSourceControl", "location": "https://github.com/apple/swift-nio.git", "state": {"version": "2.65.0"}}]}),
-        "ios/Podfile": "pod 'Alamofire', '5.9.0'\\n",
-        "ios/Podfile.lock": "PODS:\\n  - Alamofire (5.9.0)\\n",
+        "ios/Podfile": "pod 'Alamofire', '5.9.0'\n",
+        "ios/Podfile.lock": "PODS:\n  - Alamofire (5.9.0)\n",
     }
     for name, content in files.items():
         path = tmp_path / name
@@ -749,5 +749,5 @@ dependencies:
         finding = next(item for item in report["findings"] if advisory_id in json.dumps(item))
         assert finding["location"].startswith(manifest + ":")
         assert package in json.dumps(finding)
-        assert ecosystem in rendered
+        assert ecosystem in json.dumps(finding)
         assert version in json.dumps(finding)
