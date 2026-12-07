@@ -52,7 +52,7 @@ def _repository_finding(finding: dict[str, Any], project: str) -> dict[str, Any]
 
 
 def _analyse_project(project: str, export: Path | None, reason: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    entry: dict[str, Any] = {"path": project, "analyzed": False}
+    entry: dict[str, Any] = {"path": project, "analyzed": False, "status": "analysis_partial"}
 
     if export is None:
         entry["reason"] = reason
@@ -61,6 +61,7 @@ def _analyse_project(project: str, export: Path | None, reason: str) -> tuple[di
     try:
         result = analyze_model(json.loads(export.read_text(encoding="utf-8")))
     except (OSError, ValueError) as exc:
+        entry["status"] = "invalid_export"
         entry["reason"] = f"Could not analyse the Mendix export: {exc}"
         return entry, []
 
@@ -71,6 +72,7 @@ def _analyse_project(project: str, export: Path | None, reason: str) -> tuple[di
     ]
     entry.update(
         analyzed=True,
+        status="analysis_completed",
         modules=len(result["model"]["modules"]),
         entities=len(result["model"]["entities"]),
         findings=len(findings),
@@ -103,6 +105,10 @@ def analyse_mendix(root: Path, model: Path | None) -> tuple[dict[str, Any], list
 
     summary = {
         "analyzed": all(entry["analyzed"] for entry in entries),
+        "status": (
+            "analysis_completed" if all(entry["analyzed"] for entry in entries)
+            else "analysis_partial"
+        ),
         "projects": entries,
         "findings": len(findings),
     }
