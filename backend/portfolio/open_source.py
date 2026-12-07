@@ -114,6 +114,7 @@ def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]
         "behind": _behind(dependency),
         "advisories": [advisory["id"] for advisory in _advisories(dependency)],
         "license_policy": _policy_evidence(dependency),
+        "license_provenance": dependency.get("license_provenance") or {},
     }
 
 
