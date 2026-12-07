@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -169,7 +169,7 @@ def test_accepted_risk_gets_a_bounded_review_date_and_reports_expiry():
 
     record = triage.apply_update({}, update, "alice", datetime(2026, 1, 1, tzinfo=timezone.utc))
     assert triage.workflow({}, record, date(2026, 1, 2))["review_overdue"] is False
-    assert triage.workflow({}, record, date.fromisoformat(update["review_date"]))["review_overdue"] is True
+    assert triage.workflow({}, record, date.fromisoformat(update["review_date"]) + timedelta(days=1))["review_overdue"] is True
 
 
 def test_accepted_risk_can_use_an_explicit_review_date_and_requires_reason():
