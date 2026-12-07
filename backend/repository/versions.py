@@ -59,10 +59,10 @@ def _maven_version(value: str) -> Version:
     normalized = value.strip().lower()
     normalized = re.sub(r"[.-](?:final|release|ga)$", "", normalized)
     normalized = re.sub(r"[.-]snapshot$", ".dev0", normalized)
-    normalized = re.sub(r"[.-]rc[.-]?(\\d+)", r"rc\\1", normalized)
-    normalized = re.sub(r"[.-]m[.-]?(\\d+)", r"a\\1", normalized)
-    normalized = re.sub(r"[.-]alpha[.-]?(\\d+)", r"a\\1", normalized)
-    normalized = re.sub(r"[.-]beta[.-]?(\\d+)", r"b\\1", normalized)
+    normalized = re.sub(r"[.-]rc[.-]?(\d+)", r"rc\1", normalized)
+    normalized = re.sub(r"[.-]m[.-]?(\d+)", r"a\1", normalized)
+    normalized = re.sub(r"[.-]alpha[.-]?(\d+)", r"a\1", normalized)
+    normalized = re.sub(r"[.-]beta[.-]?(\d+)", r"b\1", normalized)
     return Version(normalized)
 
 
@@ -198,9 +198,9 @@ def _maven_range_match(spec: str, version: str) -> bool:
     value = spec.strip()
     if not value.startswith(("[", "(")):
         return compare(MAVEN, version, value) == 0
-    intervals = re.split(r"(?<=\\])\\s*,\\s*(?=[\\[(])", value)
+    intervals = re.split(r"(?<=\])\s*,\s*(?=[\[(])", value)
     for interval in intervals:
-        match = re.fullmatch(r"([\\[(])\\s*([^,\\])]*?)\\s*(?:,\\s*([^\\])]*?)\\s*)?([\\])])", interval)
+        match = re.fullmatch(r"([\[(])\s*([^,\])]*?)\s*(?:,\s*([^\])]*?)\s*)?([\])])", interval)
         if match is None:
             return False
         opening, lower, upper, closing = match.groups()
