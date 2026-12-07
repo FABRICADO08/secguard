@@ -405,9 +405,28 @@ class RepositoryScanner:
 
         license_counts = self._license_counts(records)
 
+        mendix_projects = (mendix or {}).get("projects", [])
+        incomplete_projects = [item for item in mendix_projects if not item.get("analyzed")]
+        scan_status = "partial" if incomplete_projects else "completed"
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
+            "scan": {
+                "status": scan_status,
+                "coverage": {
+                    "mendix_projects": len(mendix_projects),
+                    "mendix_projects_analyzed": len(mendix_projects) - len(incomplete_projects),
+                    "mendix_projects_incomplete": len(incomplete_projects),
+                },
+                "limitations": [
+                    {
+                        "platform": "Mendix",
+                        "path": item["path"],
+                        "reason": item.get("reason", "Model analysis was not completed."),
+                    }
+                    for item in incomplete_projects
+                ],
+            },
             "repository": repository,
             "statistics": self._statistics(records),
             "dependencies": records,
