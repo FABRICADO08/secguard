@@ -184,7 +184,8 @@ def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict
     aspect = health.get("open_source") if isinstance(health.get("open_source"), dict) else {}
     sources = report.get("advisory_sources") if isinstance(report.get("advisory_sources"), dict) else {}
     osv = sources.get("osv") if isinstance(sources.get("osv"), dict) else {}
-    status = _text(osv.get("status")) or _text((report.get("statistics") or {}).get("advisory_lookup_status")) or "unknown"
+    statistics = report.get("statistics") if isinstance(report.get("statistics"), dict) else {}
+    status = _text(osv.get("status")) or _text(statistics.get("advisory_lookup_status")) or "unknown"
     return {
         "id": str(summary.get("id") or ""),
         "name": str(summary.get("name") or summary.get("repository") or ""),
