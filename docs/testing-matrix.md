@@ -48,5 +48,5 @@ The following ecosystems have deterministic manifest/lockfile fixtures in `test_
 ## Scope boundaries and follow-up
 
 - Existing IaC rules for Docker/Containerfile, Kubernetes, Terraform and GitHub Actions are covered by `tests/test_infrastructure.py`. Azure Bicep and additional cloud-provider patterns remain Phase 1 expansion; add fixtures alongside each new rule.
-- Registry and advisory behaviour in required CI uses deterministic fixtures/mocks or the offline mode. The pinned OSV regression set lives in `tests/fixtures/osv/`; tests inject the batch and detail clients. CI does not require live registry credentials or live GitHub OAuth credentials.
+- Registry and advisory behaviour in required CI uses deterministic fixtures/mocks or the offline mode. The pinned OSV regression set lives in `tests/fixtures/osv/`; tests inject the batch and detail clients. CI does not require live registry credentials or live GitHub OAuth credentials. The scheduled Curated advisory intelligence freshness workflow runs the curated-source review-date checks quarterly.
 - Coverage is reported, not yet enforced with a global percentage threshold. Establish and review the measured baseline before introducing a threshold, so the threshold cannot be set arbitrarily or hide untested high-risk paths.
