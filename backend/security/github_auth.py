@@ -439,6 +439,75 @@ def refresh_repositories(user: GitHubUser) -> None:
         session_store.put("user", session_id, _encode(user))
 
 
+def _workflow_job_summary(job: dict[str, Any]) -> dict[str, Any]:
+    steps = [
+        {
+            "name": str(step.get("name") or "Step"),
+            "status": str(step.get("status") or "unknown"),
+            "conclusion": step.get("conclusion"),
+        }
+        for step in job.get("steps") or []
+    ]
+    return {
+        "name": str(job.get("name") or "Job"),
+        "status": str(job.get("status") or "unknown"),
+        "conclusion": job.get("conclusion"),
+        "steps": steps,
+    }
+
+
+def _workflow_progress(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    steps = [step for job in jobs for step in job["steps"]]
+    completed = sum(step["status"] == "completed" for step in steps)
+    failed = [
+        f"{job['name']}: {step['name']}"
+        for job in jobs
+        for step in job["steps"]
+        if step["conclusion"] in {"failure", "timed_out", "cancelled"}
+    ]
+    return {
+        "completed_steps": completed,
+        "total_steps": len(steps),
+        "progress_percent": round(100 * completed / len(steps)) if steps else 0,
+        "failed_steps": failed,
+        "jobs": jobs,
+    }
+
+
+def workflow_scan_status(user: GitHubUser, repository: dict[str, Any]) -> dict[str, Any] | None:
+    """Return safe progress and failure summaries for the latest main-branch scan."""
+    owner_repo = repository["name"]
+    path = f"/repos/{owner_repo}/actions/workflows/{settings.GITHUB_WORKFLOW}/runs"
+    response = _api("GET", path, user.token, params={"branch": "main", "per_page": 1})
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    runs = response.json().get("workflow_runs") or []
+    if not runs:
+        return None
+    run = runs[0]
+    run_id = int(run["id"])
+    jobs_response = _api(
+        "GET", f"/repos/{owner_repo}/actions/runs/{run_id}/jobs", user.token,
+        params={"per_page": 100},
+    )
+    jobs_response.raise_for_status()
+    jobs = [_workflow_job_summary(job) for job in (jobs_response.json().get("jobs") or [])]
+    return {
+        "id": run_id,
+        "name": str(run.get("name") or "SecGuard"),
+        "status": str(run.get("status") or "unknown"),
+        "conclusion": run.get("conclusion"),
+        "event": str(run.get("event") or ""),
+        "head_branch": str(run.get("head_branch") or ""),
+        "head_sha": str(run.get("head_sha") or ""),
+        "created_at": run.get("created_at"),
+        "updated_at": run.get("updated_at"),
+        "html_url": str(run.get("html_url") or ""),
+        **_workflow_progress(jobs),
+    }
+
+
 def dispatch_workflow(user: GitHubUser, repository: dict[str, Any]) -> requests.Response:
     """Request a workflow dispatch on the repository's default branch."""
     owner_repo = repository["name"]
