@@ -146,8 +146,13 @@ function vulnerableRow(dependency) {
                         <span class="chip-count ${escapeHtml(item.severity)}">
                             ${SEVERITY_INITIAL[item.severity] || ""}
                         </span>
-                        <span class="mono">${escapeHtml(item.id)}</span>
+                        <a class="mono" href="${escapeHtml(item.url || item.source_url || "#")}"
+                            target="_blank" rel="noopener">${escapeHtml(item.id)}</a>
+                        <span class="pill">${escapeHtml(item.source || "source unknown")}</span>
                         <span class="muted">${escapeHtml(item.summary || "")}</span>
+                        ${item.source_modified_at
+                            ? `<div class="row-meta">Source updated ${escapeHtml(formatDateTime(item.source_modified_at))}</div>`
+                            : ""}
                     </div>
                 `).join("")}
             </td>
