@@ -509,3 +509,38 @@ serde = "1.0"
     assert dependencies == []
     assert limitations
     assert "syntax is invalid" in limitations[0]["reason"]
+
+
+
+def test_missing_gradle_catalog_alias_is_reported_as_a_coverage_gap(tmp_path):
+    (tmp_path / "build.gradle").write_text(
+        'dependencies { implementation(libs.notDefined) }'
+    )
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Java / Gradle"
+    assert "libs.notDefined" in limitations[0]["reason"]
+
+
+def test_go_replace_directives_are_reported_as_coverage_gaps(tmp_path):
+    (tmp_path / "go.mod").write_text("""module example.com/app
+go 1.22
+require github.com/google/uuid v1.6.0
+replace github.com/google/uuid => ../uuid
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert any(item.name == "github.com/google/uuid" for item in dependencies)
+    assert limitations
+    assert limitations[0]["platform"] == "Go modules"
+
+
+def test_malformed_go_require_directive_is_reported(tmp_path):
+    (tmp_path / "go.mod").write_text("""module example.com/app
+go 1.22
+require
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "Malformed Go require" in limitations[0]["reason"]
