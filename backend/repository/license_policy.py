@@ -172,8 +172,10 @@ def evaluate_dependency(dependency: dict[str, Any], policies: list[dict[str, Any
         default = policy.get("default", default)
         matches.extend(rule for rule in policy.get("rules", []) if _rule_matches(rule, dependency, verdict, context))
         exceptions.extend(item for item in policy.get("exceptions", []) if _active_exception(item, dependency, verdict, context, observed_at.date()))
-    if exceptions:
-        exception = max(exceptions, key=lambda item: SCOPE_PRIORITY[item["scope"]])
+    exception = max(exceptions, key=lambda item: SCOPE_PRIORITY[item["scope"]], default=None)
+    rule_priority = max((SCOPE_PRIORITY[rule["scope"]] for rule in matches), default=-1)
+    exception_priority = SCOPE_PRIORITY[exception["scope"]] if exception else -1
+    if exception and exception_priority >= rule_priority:
         return {
             "outcome": "exception", "status": "compliant_with_exception",
             "rule_ids": [], "reason": exception["reason"], "exception": exception,
@@ -181,7 +183,7 @@ def evaluate_dependency(dependency: dict[str, Any], policies: list[dict[str, Any
             "normalized_options": verdict.options, "category": verdict.category,
         }
     if matches:
-        priority = max(SCOPE_PRIORITY[rule["scope"]] for rule in matches)
+        priority = rule_priority
         selected = [rule for rule in matches if SCOPE_PRIORITY[rule["scope"]] == priority]
         outcome = max((rule["outcome"] for rule in selected), key=lambda item: {"allow": 0, "review": 1, "deny": 2}[item])
         reason = "; ".join(sorted({rule["reason"] for rule in selected}))
@@ -230,7 +232,7 @@ def _policy_finding(dependency: dict[str, Any], result: dict[str, Any], rule_id:
         "package": dependency.get("name", ""),
         "ecosystem": dependency.get("ecosystem", ""),
         "version": dependency.get("version", ""),
-        "license": dependency.get("license", ""),
+        "license": dependency.get("license") or dependency.get("license_raw") or dependency.get("license_spdx") or "",
         "license_category": result["category"],
         "policy_outcome": result["outcome"],
         "policy_rules": result["rule_ids"],
