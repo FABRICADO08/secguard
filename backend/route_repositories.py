@@ -499,6 +499,23 @@ def _register_scan_route(app):
         return _workflow_response(repository, response)
 
 
+def _register_scan_status_route(app):
+    @app.get("/api/repositories/<owner>/<name>/scan-status")
+    @rate_limited
+    def repository_scan_status(owner: str, name: str):
+        user = github_auth.current_user()
+        if user is None:
+            return jsonify({"success": False, "error": "Sign in with GitHub to view scan progress."}), 401
+        repository = user.repositories.get(f"{owner}/{name}".lower())
+        if repository is None:
+            return jsonify({"success": False, "error": "Repository is not accessible to your signed-in GitHub account."}), 404
+        try:
+            run = github_auth.workflow_scan_status(user, repository)
+        except github_auth.requests.RequestException:
+            return jsonify({"success": False, "error": "Could not retrieve GitHub Actions scan status."}), 502
+        return jsonify({"success": True, "run": run})
+
+
 def _register_rename_route(app):
     @app.put("/api/repositories/<owner>/<name>/name")
     def rename_repository_application(owner: str, name: str):
@@ -542,4 +559,5 @@ def register_routes(app, compatibility):
     _register_application_management_routes(app)
     _register_refresh_route(app)
     _register_scan_route(app)
+    _register_scan_status_route(app)
     _register_rename_route(app)
