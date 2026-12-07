@@ -609,7 +609,7 @@ def parse_podfile(text: str, manifest: str) -> list[Dependency]:
     dependencies = []
 
     for number, line in enumerate(text.splitlines(), start=1):
-        if re.search(r":(?:git|path|podspec|branch|tag|commit)\\s*=>", line):
+        if re.search(r":(?:git|path|podspec|branch|tag|commit)\s*=>", line):
             continue
         match = _PODFILE_POD.match(line)
 
