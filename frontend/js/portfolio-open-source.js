@@ -79,6 +79,8 @@ function usageMarkup(usage) {
     const lag = usage.behind.major
         ? ` · ${Number(usage.behind.major)} major behind`
         : "";
+    const policy = usage.license_policy || {};
+    const provenance = usage.license_provenance || {};
 
     return `
         <div>
@@ -87,6 +89,7 @@ function usageMarkup(usage) {
                 ${escapeHtml(usage.version || "-")}
                 · ${usage.direct ? "direct" : "transitive"}${escapeHtml(lag)}
             </span>
+            <span class="row-meta">Policy: ${escapeHtml(policy.status || "unknown")} · ${escapeHtml(provenance.source || "source unavailable")}</span>
         </div>
     `;
 }
