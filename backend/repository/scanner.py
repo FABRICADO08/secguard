@@ -254,6 +254,7 @@ class RepositoryScanner:
     ) -> None:
         self.root = root
         self.secret_history = True
+        self.secret_history_status: dict[str, Any] = {}
         self.mendix_model = mendix_model
         self.fetch = fetch
         self.post = post
@@ -402,10 +403,12 @@ class RepositoryScanner:
     def _analyse_repository(self, findings):
         mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
         findings.extend(mendix_findings)
+        history_status: dict[str, Any] = {}
         findings.extend(
             code_security_finding(issue)
-            for issue in analyse_code_security(self.root, self.secret_history)
+            for issue in analyse_code_security(self.root, self.secret_history, history_status)
         )
+        self.secret_history_status = history_status
         quality = analyse_quality(self.root)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
@@ -416,10 +419,27 @@ class RepositoryScanner:
         repository, category, records, findings, advisories, advisory_status = prepared
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
+        scan = _scan_coverage(mendix, advisory_status, records, repository)
+        history = self.secret_history_status or {"status": "not_applicable"}
+        scan["coverage"]["secret_history"] = history
+        history_state = str(history.get("status") or "unknown")
+        if history_state not in {"completed", "not_applicable"}:
+            if history_state == "disabled":
+                reason = "Git-history secret scanning was disabled; deleted-secret coverage is incomplete."
+            elif history.get("timed_out"):
+                reason = "Git-history secret scanning exceeded its time limit before all selected commits were analysed."
+            elif history.get("shallow_repository"):
+                reason = "The checkout is shallow; earlier Git history was not available for secret scanning."
+            elif history_state == "partial":
+                reason = f"Git-history secret scanning was limited to {history.get('commit_limit', 0)} commits."
+            else:
+                reason = "Git-history secret scanning could not complete."
+            scan["limitations"].append({"platform": "Secret history", "path": "", "reason": reason})
+            scan["status"] = _scan_result_status(scan["limitations"])
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
-            "scan": _scan_coverage(mendix, advisory_status, records, repository),
+            "scan": scan,
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
