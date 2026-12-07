@@ -585,7 +585,9 @@ def parse_gemfile(text: str, manifest: str) -> list[Dependency]:
             continue
 
         match = _GEM_DECLARATION.match(raw)
-        if not match:
+        if not match or re.search(
+            r"\b(git|github|path|branch|ref|source|platforms?)\s*:", raw
+        ):
             continue
         name, spec = match.group(1), match.group(2) or ""
         scope = DEVELOPMENT if development_group or re.search(
