@@ -69,7 +69,7 @@ The repository scan report includes per-dependency outcome, matched rule IDs, ra
 python -m backend.repository gate --report head.json --baseline base.json --fail-on-license-violations
 ```
 
-The equivalent workflow setting is `SECGUARD_FAIL_ON_LICENSE_VIOLATIONS=true`. When enabled, any deny outcome fails the gate; review-required results remain visible but do not fail unless a policy explicitly denies them.
+The equivalent workflow setting is `SECGUARD_FAIL_ON_LICENSE_VIOLATIONS=true`. When enabled, newly introduced deny outcomes fail the gate; violations already present in the base report do not fail the pull request. Review-required results remain visible but do not fail unless a policy explicitly denies them.
 
 ## Limitations
 
