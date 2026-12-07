@@ -86,7 +86,11 @@ class VulnerableComponent(Rule):
                                 "id": item.identifier,
                                 "severity": item.severity,
                                 "summary": item.summary,
+                                "introduced_in": item.introduced_in,
                                 "fixed_in": item.fixed_in,
+                                "source": item.source,
+                                "source_url": item.url,
+                                "last_reviewed": item.last_reviewed,
                             }
                             for item in matches
                         ],
@@ -137,6 +141,10 @@ class UnsupportedComponent(Rule):
                         "version": version,
                         "source": entry.get("source", ""),
                         "note": unsupported.note,
+                        "unsupported_below": unsupported.unsupported_below,
+                        "source_name": unsupported.source,
+                        "source_url": unsupported.source_url,
+                        "last_reviewed": unsupported.last_reviewed,
                     },
                 )
             )
