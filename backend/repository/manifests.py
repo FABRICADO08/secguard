@@ -102,9 +102,7 @@ UNSUPPORTED_MANIFESTS = {
     "yarn.lock": "Yarn lockfile",
     "build.sbt": "Scala / sbt",
     "Paket.lock": ".NET / Paket",
-    "Gemfile": "Ruby / Bundler manifest",
     "Pipfile": "Python / Pipenv manifest",
-    "composer.json": "PHP / Composer manifest",
 }
 
 
@@ -513,6 +511,33 @@ def _parse_pom_dependency(
     )
 
 
+def parse_composer_json(text: str, manifest: str) -> list[Dependency]:
+    """Parse direct Composer requirements, retaining the declaration location."""
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError:
+        return []
+
+    dependencies = []
+    for section, scope in (("require", RUNTIME), ("require-dev", DEVELOPMENT)):
+        for name, raw_spec in (document.get(section) or {}).items():
+            if name.startswith(("ext-", "lib-")):
+                continue
+            spec = str(raw_spec)
+            dependencies.append(
+                Dependency(
+                    name=name,
+                    ecosystem=PACKAGIST,
+                    version=spec.lstrip("v") if is_exact(spec) else "",
+                    spec=spec,
+                    manifest=manifest,
+                    line=_line_of(text, f'"{name}"'),
+                    scope=scope,
+                )
+            )
+    return dependencies
+
+
 def parse_composer_lock(text: str, manifest: str) -> list[Dependency]:
     """Parse package records from a Composer lockfile."""
     try:
@@ -533,6 +558,67 @@ def parse_composer_lock(text: str, manifest: str) -> list[Dependency]:
         for package in document.get(section) or []
         if package.get("name")
     ]
+
+
+_GEM_DECLARATION = re.compile(r"""^\\s*gem\\s+['"]([^'"]+)['"](?:\\s*,\\s*['"]([^'"]+)['"])?""")
+
+
+def parse_gemfile(text: str, manifest: str) -> list[Dependency]:
+    """Parse static Bundler gem declarations; dynamic sources are reported as coverage gaps."""
+    dependencies = []
+    development_group = False
+    group_depth = 0
+
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        group = re.match(r"^group\\s+(.+?)\\s+do\\s*$", line)
+        if group:
+            group_depth += 1
+            development_group = development_group or bool(
+                re.search(r":(?:development|test)\\b", group.group(1))
+            )
+            continue
+        if line == "end" and group_depth:
+            group_depth -= 1
+            if group_depth == 0:
+                development_group = False
+            continue
+
+        match = _GEM_DECLARATION.match(raw)
+        if not match:
+            continue
+        name, spec = match.group(1), match.group(2) or ""
+        scope = DEVELOPMENT if development_group or re.search(
+            r"dev|test", manifest, re.IGNORECASE
+        ) else RUNTIME
+        dependencies.append(
+            Dependency(
+                name=name,
+                ecosystem=RUBYGEMS,
+                version=spec if is_exact(spec) else "",
+                spec=spec,
+                manifest=manifest,
+                line=number,
+                scope=scope,
+            )
+        )
+    return dependencies
+
+
+def _gemfile_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    unsupported = []
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if re.match(r"^gemspec\\b", line) or (
+            re.match(r"^gem\\s+", line)
+            and re.search(r"\\b(git|github|path|branch|ref|source|platforms?)\\s*:", line)
+        ):
+            unsupported.append({
+                "platform": "Ruby / Bundler",
+                "path": manifest,
+                "reason": f"Dynamic or non-registry Gemfile declaration at line {number} is not resolved.",
+            })
+    return unsupported
 
 
 def parse_gemfile_lock(text: str, manifest: str) -> list[Dependency]:
@@ -752,6 +838,8 @@ def discover_dependencies_with_limitations(
                     })
                     break
                 found.extend(parser(text, relative))
+                if posixpath.basename(relative) == "Gemfile":
+                    limitations.extend(_gemfile_limitations(text, relative))
                 break
 
     return _merge(found), limitations
