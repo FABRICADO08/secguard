@@ -275,6 +275,7 @@ function render(application, access) {
     const statistics = report.statistics || {};
     const advisorySource = (report.advisory_sources || {}).osv || {};
     const advisoryStatus = advisorySource.status || statistics.advisory_lookup_status || "unknown";
+    const advisoryStatusLabel = titleCase(advisoryStatus.replaceAll("_", " "));
     const advisoryWarning = ["partial", "unavailable", "disabled", "unknown"].includes(advisoryStatus);
     const freshness = report.freshness || {};
     const licenses = report.licenses || {};
@@ -410,7 +411,7 @@ function render(application, access) {
             <section class="card">
                 <h2>Advisory intelligence</h2>
                 <div class="metric-list">
-                    <div><strong>${escapeHtml(titleCase(advisoryStatus))}</strong>
+                    <div><strong>${escapeHtml(advisoryStatusLabel)}</strong>
                         <span class="muted">OSV source status</span></div>
                     <div><strong>${Number(advisorySource.query_count || 0)}</strong>
                         <span class="muted">versioned dependencies queried</span></div>
