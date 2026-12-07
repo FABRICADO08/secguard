@@ -42,7 +42,7 @@ class Advisory:
 
 @dataclass(frozen=True)
 class EndOfLife:
-    """A branch that no longer receives security fixes at all."""
+    """Lifecycle status and provenance for a component release line."""
 
     unsupported_below: str
     note: str
