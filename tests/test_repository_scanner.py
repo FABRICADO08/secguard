@@ -6,6 +6,7 @@ import pytest
 
 from backend import app as app_module
 from backend.repository import licenses
+from backend.repository.ingest import application_from_report
 from backend.repository.__main__ import main
 from backend.repository.health import benchmark, grade, health_summary
 from backend.repository.manifests import Dependency, discover_dependencies
@@ -411,6 +412,8 @@ def test_offline_scan_is_partial_not_clean_when_advisory_checks_are_disabled(tmp
     assert report["scan"]["status"] == "partial"
     assert report["scan"]["coverage"]["advisory_status"] == "disabled"
     assert any(item["platform"] == "OSV" for item in report["scan"]["limitations"])
+    application, _ = application_from_report(report)
+    assert application.status == "partial"
 
 
 def test_repository_with_only_unsupported_manifest_is_not_reported_clean(tmp_path):
@@ -425,3 +428,5 @@ def test_repository_with_only_unsupported_manifest_is_not_reported_clean(tmp_pat
     assert report["scan"]["status"] == "unsupported"
     assert report["scan"]["coverage"]["unsupported_manifests"] == 1
     assert any("Elixir / Mix" == item["platform"] for item in report["scan"]["limitations"])
+    application, _ = application_from_report(report)
+    assert application.status == "partial"
