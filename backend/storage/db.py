@@ -327,6 +327,7 @@ def application_summary(data: dict[str, Any]) -> dict[str, Any]:
         "repository": (repository.get("repository") or {}).get("name", ""),
         "health": repository.get("health") or {},
         "maintainability": (repository.get("maintainability") or {}).get("rating"),
+        "scan": repository.get("scan") or {},
     }
 
 
