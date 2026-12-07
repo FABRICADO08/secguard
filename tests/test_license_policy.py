@@ -211,3 +211,14 @@ def test_system_scope_matches_application_id_and_overrides_portfolio_default():
         TODAY,
     )
     assert result["outcome"] == "allow"
+
+
+def test_restrictive_licence_defaults_to_review_until_explicitly_allowed():
+    context = {"portfolio": "portfolio", "repository": "acme/demo"}
+    review = evaluate_dependency(_dependency(license_value="MPL-2.0"), [], context, TODAY)
+    allow_policy = _policy([
+        _rule("repository", "acme/demo", "allow", categories=["weak-copyleft"]),
+    ])
+    allowed = evaluate_dependency(_dependency(license_value="MPL-2.0"), [allow_policy], context, TODAY)
+    assert review["outcome"] == "review"
+    assert allowed["outcome"] == "allow"
