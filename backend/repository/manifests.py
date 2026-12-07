@@ -106,6 +106,7 @@ class RepositoryInventory:
     max_files: int
     max_bytes: int
     truncated: bool = False
+    limit_reason: str = ""
     errors: list[str] = dataclasses.field(default_factory=list)
 
 
@@ -152,6 +153,7 @@ def _build_inventory(root: Path) -> RepositoryInventory:
     files: list[Path] = []
     total_bytes = 0
     truncated = False
+    limit_reason = ""
     errors: list[str] = []
     for path in _walk_repository_files(resolved, errors):
         try:
@@ -159,8 +161,13 @@ def _build_inventory(root: Path) -> RepositoryInventory:
         except OSError:
             errors.append(path.relative_to(resolved).as_posix())
             continue
-        if len(files) >= max_files or total_bytes + size > max_bytes:
+        if len(files) >= max_files:
             truncated = True
+            limit_reason = "file_count"
+            break
+        if total_bytes + size > max_bytes:
+            truncated = True
+            limit_reason = "total_bytes"
             break
         files.append(path)
         total_bytes += size
@@ -172,6 +179,7 @@ def _build_inventory(root: Path) -> RepositoryInventory:
         max_files=max_files,
         max_bytes=max_bytes,
         truncated=truncated,
+        limit_reason=limit_reason,
         errors=errors,
     )
 
