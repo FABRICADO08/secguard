@@ -429,3 +429,14 @@ button, input, select, textarea { font: inherit; }
 @media (min-width: 1025px) {
  .content { padding-top:28px; }
 }
+
+/* --------------------------------------------------------------- search */
+.search { position: relative; flex: 0 1 300px; min-width: 160px; }
+.search input { width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); font: inherit; color: var(--ink); }
+.search input:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; background: var(--surface); }
+.search__results { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; right: 0; margin: 0; padding: 4px; list-style: none; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(16, 29, 50, .16); }
+.search__results a { display: grid; gap: 1px; padding: 8px 10px; border-radius: 6px; color: var(--ink); }
+.search__results a:hover, .search__results [aria-selected="true"] a { background: var(--accent-soft); text-decoration: none; }
+.search__empty { padding: 10px; color: var(--ink-muted); font-size: 13px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 720px) { .search { flex: 1 1 100%; order: 3; } }

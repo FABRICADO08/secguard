@@ -249,6 +249,12 @@ def _assert_restore_workflow_triggers(restore: str) -> None:
     assert "main" not in push
 
 
+def _assert_restore_trigger_shell_syntax(restore: str) -> None:
+    assert 'if [[ "$EVENT_NAME" == "push" ]]; then' in restore
+    assert "\n          PY\n          else\n" in restore
+    assert "else:" not in restore
+
+
 def _assert_push_restore_defaults(restore: str) -> None:
     assert "BACKUP_BLOB: ${{ inputs.backup_blob }}" in restore
     assert "MANIFEST_BLOB: ${{ inputs.manifest_blob }}" in restore
@@ -258,6 +264,7 @@ def _assert_push_restore_defaults(restore: str) -> None:
     assert "Backup manifest must match the encrypted backup timestamp." in restore
     assert "Privacy manifest must match the encrypted register timestamp." in restore
     assert restore.count("if: env.PRIVACY_REGISTER_BLOB != ''") == 4
+    _assert_restore_trigger_shell_syntax(restore)
 
 
 def _assert_restore_target_isolated(restore: str) -> None:
