@@ -31,7 +31,7 @@ A failed OSV batch or detail fetch is not represented as a clean advisory result
 
 The OSV service is queried at scan time, so the effective refresh cadence is every repository scan. The upstream modified timestamp and local checked_at are both retained to distinguish source freshness from the last successful check.
 
-The curated component advisory and EOL datasets are reviewed quarterly. Each record carries a source URL and last_reviewed date. Changes to the affected/fixed boundary, severity, lifecycle state or source URL must update the record and its positive/negative fixtures in the same change.
+The curated component advisory and EOL datasets are reviewed quarterly. Each record carries a source URL and last_reviewed date; CI rejects a curated record whose review date is more than 120 days old. Changes to the affected/fixed boundary, severity, lifecycle state or source URL must update the record and its positive/negative fixtures in the same change.
 
 ## Offline fixtures and verification
 
