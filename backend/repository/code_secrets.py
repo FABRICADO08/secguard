@@ -58,9 +58,9 @@ def _safe_custom_pattern(name: Any, source: Any) -> tuple[str, re.Pattern[str]] 
         return None
     if any(token in source for token in ("(", ")", "*", "+", "?")):
         return None
-    if re.search(r"\\\\[1-9]", source) or source.count("{") > 3:
+    if re.search(r"\\[1-9]", source) or source.count("{") > 3:
         return None
-    bounds = re.findall(r"\\d+", source)
+    bounds = re.findall(r"\d+", source)
     if any(int(bound) > 512 for bound in bounds):
         return None
     try:
