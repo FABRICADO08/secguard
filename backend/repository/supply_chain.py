@@ -130,8 +130,11 @@ def registry_source(ecosystem: str) -> str | None:
     return REGISTRY_SOURCES.get(ecosystem.lower())
 
 
-def typosquat_finding(name, squat, location, evidence, adoption, policy: SupplyChainPolicy):
-    age_days, downloads = adoption
+def typosquat_finding(dependency, squat, evidence, policy: SupplyChainPolicy):
+    name = dependency.name
+    location = f"{dependency.manifest}:{dependency.line}" if dependency.line else dependency.manifest
+    age_days = evidence.get("age_days")
+    downloads = evidence.get("weekly_downloads")
     suspicious_registry = (
         age_days is not None and age_days < policy.new_package_days
     ) or (
@@ -151,7 +154,9 @@ def typosquat_finding(name, squat, location, evidence, adoption, policy: SupplyC
     )
 
 
-def unmaintained_finding(name, info: PackageInfo, activity: RepositoryActivity | None, idle_years: float, location, evidence):
+def unmaintained_finding(dependency, info: PackageInfo, activity: RepositoryActivity | None, idle_years: float, evidence):
+    name = dependency.name
+    location = f"{dependency.manifest}:{dependency.line}" if dependency.line else dependency.manifest
     commits = activity.commits_last_year if activity else None
     contributors = activity.contributors if activity else None
     detail = f" and {commits} commits in the last year" if commits is not None else ""
