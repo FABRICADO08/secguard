@@ -701,6 +701,27 @@ class RepositoryScanner:
             detail,
         )
 
+def _scan_coverage(mendix: dict[str, Any] | None) -> dict[str, Any]:
+    projects = (mendix or {}).get("projects", [])
+    incomplete = [item for item in projects if not item.get("analyzed")]
+    return {
+        "status": "partial" if incomplete else "completed",
+        "coverage": {
+            "mendix_projects": len(projects),
+            "mendix_projects_analyzed": len(projects) - len(incomplete),
+            "mendix_projects_incomplete": len(incomplete),
+        },
+        "limitations": [
+            {
+                "platform": "Mendix",
+                "path": item["path"],
+                "reason": item.get("reason", "Model analysis was not completed."),
+            }
+            for item in incomplete
+        ],
+    }
+
+
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)
     scanner = RepositoryScanner(root, **options)
