@@ -280,6 +280,57 @@ class PermissiveCorsPolicy(Rule):
         ]
 
 
+class CacheableSessionResponse(Rule):
+    """Detect shared-cache directives on responses that set session cookies."""
+
+    id = "GEN-HDR-008"
+    title = "Session response can be stored by shared caches"
+    severity = "medium"
+    confidence = "confirmed"
+    category = CONFIGURATION
+    cwe = "CWE-524"
+    owasp = "A05:2021 Security Misconfiguration"
+    description = (
+        "The response sets a session or authentication cookie while "
+        "explicitly permitting shared caches to store the response. A "
+        "misconfigured proxy or CDN could serve an authenticated response "
+        "to another user."
+    )
+    recommendation = (
+        "Use Cache-Control: no-store for authentication and sensitive "
+        "responses, and verify that reverse proxies and CDNs do not cache "
+        "responses carrying session cookies."
+    )
+    SESSION_MARKERS = (
+        "session", "sess", "sid", "auth", "token", "jwt",
+        "jsessionid", "phpsessid", "asp.net",
+    )
+
+    def evaluate(self, context: ScanContext) -> list[Finding]:
+        cache_control = context.header("Cache-Control").lower()
+        directives = {item.strip().split("=", 1)[0] for item in cache_control.split(",")}
+        if "no-store" in directives or not ({"public", "s-maxage"} & directives):
+            return []
+        cookies = [
+            str(cookie.get("name") or "")
+            for cookie in context.cookies
+            if any(marker in str(cookie.get("name") or "").lower() for marker in self.SESSION_MARKERS)
+        ]
+        if not cookies:
+            return []
+        return [
+            self.finding(
+                context,
+                location=context.final_url,
+                evidence={
+                    "session_cookie_names": sorted(set(cookies)),
+                    "cache_control": cache_control,
+                    "shared_cache_directives": sorted({"public", "s-maxage"} & directives),
+                },
+            )
+        ]
+
+
 class InsecureTransport(Rule):
     """Detect applications whose requested URL uses plain HTTP."""
 
@@ -508,6 +559,7 @@ def rules() -> list[Rule]:
         MissingReferrerPolicy(),
         MissingPermissionsPolicy(),
         PermissiveCorsPolicy(),
+        CacheableSessionResponse(),
         InsecureTransport(),
         MissingHttpsRedirect(),
         MixedContent(),
