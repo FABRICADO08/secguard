@@ -1,0 +1,41 @@
+# Repository scanning limits and execution policy
+
+SecGuard repository scans are executed by the repository's GitHub Actions runner. The installed workflow checks out the complete `main` history, recursively checks out submodules, and supports scheduled, manual and `main`-push triggers. Pull-request and non-main-branch runs are intentionally disabled; all scan triggers call the same pinned SecGuard action.
+
+## Supported onboarding
+
+- Repository URLs must be HTTPS URLs on `github.com`, in `owner/repository` form (optional `.git` suffix and trailing slash are accepted).
+- The signed-in GitHub user must have repository read access; registration and scan dispatch require write access.
+- The repository default branch must be `main`. A repository with another default branch is reported as unsupported rather than scanned from an ambiguous ref.
+- Public and private repositories are supported through the signed-in user's GitHub permissions.
+- Monorepos are scanned recursively. Generated/dependency directories such as `.git`, `node_modules`, `vendor`, `build`, `dist`, `.venv`, `Pods` and `target` are excluded.
+- Submodules are checked out recursively. Private submodules must be accessible to the workflow's checkout credentials; checkout failure fails the workflow with a visible step failure.
+
+## Resource boundaries
+
+The scanner uses deterministic traversal and does not follow symlinks. The current hard limits are:
+
+| Resource | Limit | Behaviour when exceeded |
+| --- | ---: | --- |
+| Repository files visited | 50,000 | Scan fails with a resource-limit error |
+| Directory depth | 40 levels | Scan fails with a resource-limit error |
+| Individual dependency manifest | 10 MiB | Scan fails with a resource-limit error |
+| GitHub Actions scan job | 60 minutes | GitHub Actions marks the run timed out |
+
+A limit failure returns a non-zero scanner exit code. The composite action skips SARIF publication, PR review and baseline gating for a failed scan, and the workflow run is reported as failed. A failed scan is never ingested as a clean result.
+
+## Network retries and cancellation
+
+Package-registry GET requests use three retries with exponential backoff and honour `Retry-After` for HTTP 429, 500, 502, 503 and 504 responses. Only GET requests are retried. A final unavailable advisory lookup is reflected as partial coverage when versioned dependencies exist.
+
+A newer run for the same repository/ref supersedes and cancels the previous in-progress run (`concurrency.cancel-in-progress: true`). The scan-status API reports cancelled runs separately from failed runs and exposes failed step names without returning log contents or secrets.
+
+## Scan outcomes
+
+- `completed`: analysis completed with the reported coverage.
+- `partial`: one or more analysis areas could not be completed; limitations and coverage are included in the report.
+- `unsupported`: repository/ref/workflow configuration is outside the supported onboarding policy.
+- `failed`: scan execution or a configured hard resource limit failed.
+- `cancelled`: GitHub Actions cancelled a superseded or manually cancelled run.
+
+The Applications page and scan-status API expose the workflow progress, commit/ref/event provenance, coverage, failed steps and direct GitHub Actions run link. A successful workflow may still produce a `partial` repository report; workflow success and analysis completeness are separate states.
