@@ -79,10 +79,14 @@ def _new_and_unadopted(age_days: int | None, downloads: int | None) -> bool:
     )
 
 
-def _typosquat_finding(name, squat, location, evidence, adoption) -> dict[str, Any]:
+def _typosquat_finding(
+    name, squat, location, evidence, adoption,
+    new_package_days=NEW_PACKAGE_DAYS,
+    low_adoption_downloads=LOW_ADOPTION_DOWNLOADS,
+) -> dict[str, Any]:
     age_days, downloads = adoption
-    suspicious_registry = (age_days is not None and age_days < NEW_PACKAGE_DAYS) or (
-        downloads is not None and downloads < LOW_ADOPTION_DOWNLOADS
+    suspicious_registry = (age_days is not None and age_days < new_package_days) or (
+        downloads is not None and downloads < low_adoption_downloads
     )
     published = f" It was first published {age_days} days ago." if age_days is not None else ""
     adopted = f" It has {downloads} downloads in the last week." if downloads is not None else ""
@@ -583,7 +587,11 @@ class RepositoryScanner:
     ):
         squat = typosquat_target(dependency.ecosystem, dependency.name)
         if squat:
-            yield _typosquat_finding(dependency.name, squat, location, evidence, (age_days, downloads))
+            yield _typosquat_finding(
+                dependency.name, squat, location, evidence, (age_days, downloads),
+                self.supply_chain_policy.new_package_days,
+                self.supply_chain_policy.low_adoption_weekly_downloads,
+            )
         elif (
             age_days is not None and age_days < self.supply_chain_policy.new_package_days
             and downloads is not None
