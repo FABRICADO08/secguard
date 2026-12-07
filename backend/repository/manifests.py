@@ -833,8 +833,44 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
             raise ValueError("Composer manifest root must be an object.")
     elif name in {"pyproject.toml", "cargo.toml", "cargo.lock"}:
         tomllib.loads(text)
-    elif name == "pom.xml":
+    elif (
+        name == "pom.xml"
+        or name == "packages.config"
+        or name == "directory.packages.props"
+        or name.endswith((".csproj", ".fsproj", ".vbproj"))
+    ):
         ElementTree.fromstring(text)
+
+
+def _pubspec_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    unsupported = []
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if re.match(r"^(path|git|sdk):", line):
+            unsupported.append({
+                "platform": "Flutter / Dart pub",
+                "path": manifest,
+                "reason": f"Local, Git or SDK dependency at line {number} is not advisory-resolved.",
+            })
+        elif line.startswith(("hosted:", "url:")) and not re.search(
+            r"pub\\.dev|pub\\.dartlang\\.org", line
+        ):
+            unsupported.append({
+                "platform": "Flutter / Dart pub",
+                "path": manifest,
+                "reason": f"Non-pub.dev hosted dependency at line {number} is not advisory-resolved.",
+            })
+    return unsupported
+
+
+def _cargo_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    if not re.search(r"\\b(git|path|registry|registry-index)\\s*=", text):
+        return []
+    return [{
+        "platform": "Rust / Cargo",
+        "path": manifest,
+        "reason": "Git, path and private-registry Cargo dependencies are not resolved against the public crates.io advisory source.",
+    }]
 
 
 def _parse_manifest_file(
@@ -852,7 +888,14 @@ def _parse_manifest_file(
                 f"were not analysed ({type(error).__name__})."
             ),
         }]
-    limitations = _gemfile_limitations(text, relative) if posixpath.basename(relative) == "Gemfile" else []
+    limitations = []
+    filename = posixpath.basename(relative).lower()
+    if filename == "gemfile":
+        limitations.extend(_gemfile_limitations(text, relative))
+    if filename == "pubspec.yaml":
+        limitations.extend(_pubspec_limitations(text, relative))
+    if filename == "cargo.toml":
+        limitations.extend(_cargo_limitations(text, relative))
     return parser(text, relative), limitations
 
 
