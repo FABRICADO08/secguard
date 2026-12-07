@@ -39,6 +39,32 @@ def _previous_scan_findings(application_id: str, system: str) -> list[dict[str, 
     return load_findings(str(previous[-1]["id"])) if previous else []
 
 
+def _next_lifecycle_status(key: str, previous_keys: set[str], previous_record: dict[str, Any]) -> str:
+    if key in previous_keys:
+        return "persistent"
+    if previous_record.get("lifecycle_status") == "resolved":
+        return "regressed"
+    return "new"
+
+
+def _observation_history(
+    previous_record: dict[str, Any],
+    status: str,
+    digest: str,
+    moment: str,
+) -> list[dict[str, Any]]:
+    history = list(previous_record.get("lifecycle_history") or [])
+    prior_status = str(previous_record.get("lifecycle_status") or "")
+    if not previous_record.get("first_seen"):
+        history = _event(history, moment, "first_seen")
+    if prior_status != status:
+        history = _event(history, moment, "status_changed", **{"from": prior_status or "untracked", "to": status})
+    old_digest = str(previous_record.get("evidence_hash") or "")
+    if old_digest and old_digest != digest:
+        history = _event(history, moment, "evidence_changed", previous_sha256=old_digest, current_sha256=digest)
+    return history
+
+
 def _observation_state(
     finding: dict[str, Any],
     previous_keys: set[str],
@@ -47,18 +73,9 @@ def _observation_state(
 ) -> tuple[str, str, list[dict[str, Any]]]:
     key = finding_key(finding)
     digest = _evidence_hash(finding)
-    prior_status = str(previous_record.get("lifecycle_status") or "")
-    status = "persistent" if key in previous_keys else "regressed" if prior_status == "resolved" else "new"
-    history = list(previous_record.get("lifecycle_history") or [])
-    if not previous_record.get("first_seen"):
-        history = _event(history, moment, "first_seen")
-    if prior_status != status:
-        history = _event(history, moment, "status_changed", **{"from": prior_status or "untracked", "to": status})
-    old_digest = str(previous_record.get("evidence_hash") or "")
-    if old_digest and old_digest != digest:
-        history = _event(history, moment, "evidence_changed", previous_sha256=old_digest, current_sha256=digest)
+    status = _next_lifecycle_status(key, previous_keys, previous_record)
+    history = _observation_history(previous_record, status, digest, moment)
     return status, digest, history
-
 
 def _save_observation(
     system: str,
