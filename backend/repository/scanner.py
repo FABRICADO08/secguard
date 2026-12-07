@@ -24,6 +24,10 @@ from backend.repository.manifests import (
     Dependency,
     discover_dependencies,
     normalize_package,
+    MAX_MANIFEST_BYTES,
+    MAX_SOURCE_FILE_BYTES,
+    UNSUPPORTED_MANIFESTS,
+    repository_scan_inventory,
 )
 from backend.repository.mendix import analyse_mendix
 from backend.repository.quality import analyse_quality
@@ -812,6 +816,69 @@ def _scan_coverage(
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)
+    root = Path(root).resolve()
     scanner = RepositoryScanner(root, **options)
     scanner.secret_history = secret_history
-    return scanner.run(repository)
+    with repository_scan_inventory(root) as inventory:
+        report = scanner.run(repository)
+        scan = report["scan"]
+        coverage = scan["coverage"]
+        coverage.update({
+            "files_scanned": inventory.file_count,
+            "bytes_scanned": inventory.total_bytes,
+            "max_files": inventory.max_files,
+            "max_bytes": inventory.max_bytes,
+            "oversized_manifests": len(inventory.oversized_manifests),
+            "oversized_source_files": len(inventory.oversized_sources),
+        })
+        for relative in inventory.oversized_manifests:
+            scan["limitations"].append({
+                "platform": "Dependencies",
+                "path": relative,
+                "reason": f"The dependency manifest exceeded the {MAX_MANIFEST_BYTES // (1024 * 1024)} MiB parser limit and was not analysed.",
+            })
+        for relative in inventory.oversized_sources:
+            scan["limitations"].append({
+                "platform": "Code security and maintainability",
+                "path": relative,
+                "reason": f"The source file exceeded the {MAX_SOURCE_FILE_BYTES // (1024 * 1024)} MiB analysis limit and was skipped.",
+            })
+        unsupported = [
+            {
+                "platform": UNSUPPORTED_MANIFESTS[path.name],
+                "path": path.relative_to(root).as_posix(),
+                "reason": f"{UNSUPPORTED_MANIFESTS[path.name]} dependency metadata is not analysed by this scanner version.",
+            }
+            for path in inventory.files
+            if path.name in UNSUPPORTED_MANIFESTS
+        ]
+        scan["limitations"].extend(unsupported)
+        coverage["unsupported_manifests"] = len(unsupported)
+        if inventory.truncated:
+            limit = (
+                f"the {inventory.max_files:,}-file limit"
+                if inventory.limit_reason == "file_count"
+                else f"the {inventory.max_bytes:,}-byte repository inventory limit"
+            )
+            scan["limitations"].append({
+                "platform": "Repository",
+                "path": "",
+                "reason": f"Repository traversal stopped at {limit}; files after the limit were not analysed.",
+            })
+        for unreadable in inventory.errors:
+            try:
+                relative = Path(unreadable).resolve().relative_to(inventory.root).as_posix()
+            except (OSError, ValueError):
+                relative = ""
+            scan["limitations"].append({
+                "platform": "Repository",
+                "path": relative,
+                "reason": "A repository path could not be read during inventory; coverage is incomplete.",
+            })
+        if inventory.truncated or inventory.errors or inventory.oversized_manifests or inventory.oversized_sources:
+            scan["status"] = "partial"
+        elif unsupported and not report["dependencies"]:
+            scan["status"] = "unsupported"
+        elif scan["limitations"]:
+            scan["status"] = "partial"
+    return report
