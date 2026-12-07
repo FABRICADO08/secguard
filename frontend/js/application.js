@@ -15,7 +15,7 @@ const view = renderShell({
     period: false,
     breadcrumbs: [
         { text: "Portfolio", href: "/dashboard.html" },
-        { text: "System Overview" },
+        { text: "Summary" },
     ],
 });
 
@@ -85,7 +85,108 @@ function historyRows(system) {
 }
 
 
-function render(application, statistics, system) {
+/*
+|--------------------------------------------------------------------------
+| Summary: rating, history and the findings to fix first
+|--------------------------------------------------------------------------
+*/
+
+const ACTION_COUNT = 5;
+
+
+function systemRatingHistory(system) {
+    return system
+        ? system.history.map(scan => ({
+            at: scan.scan_date,
+            rating: ratingFromScore(scan.risk_score),
+        }))
+        : [];
+}
+
+
+function summaryRatingCard(system, security) {
+    const rating = system ? system.rating : ratingFromScore(security.risk_score);
+    const deltas = system ? Object.values(system.severity_deltas || {}).reduce((sum, value) => sum + value, 0) : 0;
+
+    return `
+        <section class="card span-5">
+            <p class="card__title">Security rating</p>
+            <div class="kpi"><div>
+                ${ratingMarkup(rating)}
+                <div class="kpi__label">
+                    Risk score ${escapeHtml(security.risk_score ?? 0)}/100 · grade ${escapeHtml(security.risk_grade || "-")}
+                </div>
+                ${system ? deltaMarkup(deltas) : ""}
+            </div></div>
+        </section>
+    `;
+}
+
+
+function summarySeverityCard(findings, system) {
+    const counts = countBySeverity(findings);
+
+    return `
+        <section class="card span-7">
+            <p class="card__title">Open findings</p>
+            ${severityBar(counts)}
+            ${severityLegend(counts, (system || {}).severity_deltas || {})}
+        </section>
+    `;
+}
+
+
+function actionRow(finding) {
+    const link = `/finding-detail.html?application=${encodeURIComponent(applicationId)}&finding=${encodeURIComponent(finding.id || "")}`;
+
+    return `
+        <a class="attention__item" href="${link}">
+            <span class="row-title">${escapeHtml(finding.title)}</span>
+            <span class="row-meta">
+                ${escapeHtml(titleCase(finding.severity))} · ${escapeHtml(finding.location || "no location")} · ${escapeHtml(findingAge(finding.detected_at))}
+            </span>
+        </a>
+    `;
+}
+
+
+function fixFirstCard(findings) {
+    const first = sortFindings(findings).slice(0, ACTION_COUNT);
+
+    return `
+        <section class="card">
+            <div class="card__head">
+                <h2>Fix first</h2>
+                <a class="chip" href="/findings.html?application=${encodeURIComponent(applicationId)}">All findings</a>
+            </div>
+            <p class="card__subtitle">The most severe open findings of the latest scan.</p>
+            ${first.length ? first.map(actionRow).join("") : '<p class="muted">No open findings.</p>'}
+        </section>
+    `;
+}
+
+
+function summaryTop(application, findings, system) {
+    const security = application.security || {};
+
+    return `
+        <div class="kpi-grid">
+            ${summaryRatingCard(system, security)}
+            ${summarySeverityCard(findings, system)}
+        </div>
+
+        <div class="grid-two grid-two--wide">
+            <section class="card">
+                <div class="card__head"><h2>Rating history</h2></div>
+                ${ratingChart(systemRatingHistory(system))}
+            </section>
+            ${fixFirstCard(findings)}
+        </div>
+    `;
+}
+
+
+function render(application, statistics, system, findings) {
     const surface = application.attack_surface || {};
 
     const security = application.security || {};
@@ -100,6 +201,8 @@ function render(application, statistics, system) {
                     HTTP response was ever observed.
                 </div>`
             : ""}
+
+        ${summaryTop(application, findings, system)}
 
         <section class="card">
 
@@ -260,11 +363,14 @@ async function load() {
     view.innerHTML = '<div class="card empty">Loading system…</div>';
 
     try {
-        const [details, summary] = await Promise.all([
+        const [details, summary, findingsPayload] = await Promise.all([
             getJson(
                 `/api/applications/${encodeURIComponent(applicationId)}`
             ),
             getJson("/api/portfolio/summary"),
+            getJson(
+                `/api/applications/${encodeURIComponent(applicationId)}/findings`
+            ),
         ]);
 
         render(
@@ -272,7 +378,8 @@ async function load() {
             details.model_statistics,
             summary.systems.find(system =>
                 system.history.some(entry => entry.id === applicationId)
-            )
+            ),
+            findingsPayload.findings || []
         );
     } catch (error) {
         renderLoadError(view, error, "Could not load the system.");

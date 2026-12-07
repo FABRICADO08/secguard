@@ -14,20 +14,20 @@ on:
         type: string
         default: postgres/secguard-neon-20261207T012149Z.manifest.json
       privacy_register_blob:
-        description: Optional encrypted privacy register blob (required for a complete privacy-safe recovery)
-        required: false
+        description: Exact encrypted privacy register blob (required for a privacy-safe recovery)
+        required: true
         type: string
-        default: ""
+        default: postgres/privacy/secguard-privacy-20261207T014210Z.json.gpg
       privacy_manifest_blob:
-        description: Matching encrypted privacy register manifest blob
-        required: false
+        description: Exact matching encrypted privacy register manifest blob
+        required: true
         type: string
-        default: ""
+        default: postgres/privacy/secguard-privacy-20261207T014210Z.manifest.json
       restore_database_name:
         description: Isolated recovery database name (must start with secguard_restore_test)
         required: false
         type: string
-        default: secguard_restore_test
+        default: secguard_restore_test_latest
   push:
     branches:
       - 'restore-drill/**'
@@ -55,12 +55,74 @@ jobs:
       AZURE_STORAGE_READ_SAS: ${{ secrets.AZURE_BACKUP_STORAGE_READ_SAS }}
       SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
       SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
-      BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261207T012149Z.dump.gpg' }}
-      MANIFEST_BLOB: ${{ inputs.manifest_blob || 'postgres/secguard-neon-20261207T012149Z.manifest.json' }}
-      PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261207T014210Z.json.gpg' || inputs.privacy_register_blob }}
-      PRIVACY_MANIFEST_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261207T014210Z.manifest.json' || inputs.privacy_manifest_blob }}
-      RESTORE_DATABASE_NAME: ${{ github.event_name == 'push' && 'secguard_restore_test_20261207c' || inputs.restore_database_name || 'secguard_restore_test_latest' }}
+      BACKUP_BLOB: ${{ inputs.backup_blob }}
+      MANIFEST_BLOB: ${{ inputs.manifest_blob }}
+      PRIVACY_REGISTER_BLOB: ${{ inputs.privacy_register_blob }}
+      PRIVACY_MANIFEST_BLOB: ${{ inputs.privacy_manifest_blob }}
+      RESTORE_DATABASE_NAME: ${{ inputs.restore_database_name || 'secguard_restore_test_latest' }}
     steps:
+      - name: Check out restricted push-trigger metadata
+        if: github.event_name == 'push'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Resolve backup and privacy inputs
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -Eeuo pipefail
+          set +x
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            python3 - "$GITHUB_WORKSPACE/.github/restore-drill/trigger.txt" "$GITHUB_ENV" <<'PY'
+          import pathlib, re, sys
+          trigger, env_path = map(pathlib.Path, sys.argv[1:])
+          if not trigger.is_file():
+              raise SystemExit("Restricted restore trigger file is missing.")
+          values = {}
+          for raw in trigger.read_text(encoding="utf-8").splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              key, value = key.strip(), value.strip()
+              if key in values:
+                  raise SystemExit(f"Duplicate restore trigger key: {key}")
+              values[key] = value
+          required = {
+              "backup_blob", "manifest_blob", "privacy_register_blob",
+              "privacy_manifest_blob", "restore_database_name",
+          }
+          if set(values) != required:
+              raise SystemExit("Trigger file must contain exactly the five documented non-secret restore keys.")
+          if not re.fullmatch(r"postgres/secguard-neon-[0-9]{8}T[0-9]{6}Z.dump.gpg", values["backup_blob"]):
+              raise SystemExit("Invalid encrypted PostgreSQL backup blob path.")
+          stamp = re.fullmatch(r"postgres/secguard-neon-([0-9]{8}T[0-9]{6}Z).dump.gpg", values["backup_blob"]).group(1)
+          if values["manifest_blob"] != f"postgres/secguard-neon-{stamp}.manifest.json":
+              raise SystemExit("Backup manifest must match the encrypted backup timestamp.")
+          if not re.fullmatch(r"postgres/privacy/secguard-privacy-[0-9]{8}T[0-9]{6}Z.json.gpg", values["privacy_register_blob"]):
+              raise SystemExit("Invalid encrypted privacy register blob path.")
+          privacy_stamp = re.fullmatch(r"postgres/privacy/secguard-privacy-([0-9]{8}T[0-9]{6}Z).json.gpg", values["privacy_register_blob"]).group(1)
+          if values["privacy_manifest_blob"] != f"postgres/privacy/secguard-privacy-{privacy_stamp}.manifest.json":
+              raise SystemExit("Privacy manifest must match the encrypted register timestamp.")
+          if not re.fullmatch(r"secguard_restore_test(?:_[a-z0-9]+)?", values["restore_database_name"]):
+              raise SystemExit("Restore database name must use the isolated secguard_restore_test prefix.")
+          with env_path.open("a", encoding="utf-8") as stream:
+              for key, value in values.items():
+                  stream.write(key.upper() + "=" + value + "\n")
+          print("Validated non-secret restore trigger metadata.")
+          PY
+          else
+            for name in BACKUP_BLOB MANIFEST_BLOB PRIVACY_REGISTER_BLOB PRIVACY_MANIFEST_BLOB; do
+              if [[ -z "${!name:-}" ]]; then
+                echo "::error::Manual restore requires $name."
+                exit 1
+              fi
+            done
+          fi
+
       - name: Validate restore configuration and target isolation
         id: start
         shell: bash
