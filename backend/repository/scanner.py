@@ -41,6 +41,7 @@ from backend.repository.registry import (
 )
 from backend.repository.sbom import purl
 from backend.repository.supply_chain import load_policy
+from backend.repository.license_policy import evaluate_dependencies, load_repository_policy, policy_digest
 from backend.repository.supply_chain_scanner import SupplyChainScannerMixin
 from backend.repository.versions import compare, release_parts
 from backend.repository.vulnerabilities import (
@@ -52,15 +53,33 @@ from backend.risk.scoring import summarize
 
 SCHEMA = "secguard.repository-report/1"
 
-def _license_fields(info: PackageInfo | None, verdict: Any) -> dict[str, Any]:
-    if info is None:
-        return {"license": "", "license_spdx": "", "license_category": "", "registry": None}
+def _license_registry_source(ecosystem: str) -> str | None:
+    return {
+        "pypi": "https://pypi.org",
+        "npm": "https://registry.npmjs.org",
+        "rubygems": "https://rubygems.org",
+        "cargo": "https://crates.io",
+        "nuget": "https://api.nuget.org",
+        "go": "https://proxy.golang.org",
+        "pub": "https://pub.dev",
+    }.get(ecosystem.lower())
+
+
+def _license_fields(info: PackageInfo | None, verdict: Any, ecosystem: str, observed_at: str) -> dict[str, Any]:
+    raw = info.license if info is not None else ""
     single = len(verdict.options) == 1 and verdict.category != licensing.UNKNOWN
     return {
-        "license": info.license,
+        "license": raw,
+        "license_raw": raw,
+        "license_expression": verdict.expression,
+        "license_options": verdict.options,
         "license_spdx": verdict.options[0] if single else "",
         "license_category": verdict.category,
-        "registry": info.to_dict(),
+        "license_provenance": {
+            "source": _license_registry_source(ecosystem) if info is not None else None,
+            "observed_at": observed_at,
+        },
+        "registry": info.to_dict() if info is not None else None,
     }
 
 
@@ -196,6 +215,8 @@ class RepositoryScanner(SupplyChainScannerMixin):
         self.github_fetch = github_fetch
         self.today = today or datetime.now(timezone.utc)
         self.supply_chain_policy = load_policy(self.root)
+        self.license_policy = load_repository_policy(self.root)
+        self.repository_context = {"portfolio": "portfolio", "repository": self.root.name}
         self.suppressed_supply_chain_findings: list[dict[str, Any]] = []
         self.reachability = ReachabilityIndex(root)
         self._info: dict[tuple[str, str], PackageInfo | None] = {}
@@ -257,7 +278,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         record = {
             **dependency.to_dict(),
             "purl": package_url,
-            **_license_fields(info, verdict),
+            **_license_fields(info, verdict, dependency.ecosystem, self.today.isoformat()),
             "reachability": reach,
             "upstream": activity.__dict__ if activity else None,
             "freshness": freshness,
@@ -267,11 +288,16 @@ class RepositoryScanner(SupplyChainScannerMixin):
         vulnerability_findings = self._vulnerability_findings(
             dependency, found, fix, reach, package_url, advisories
         )
+        evaluated, policy_findings = evaluate_dependencies(
+            [record], [self.license_policy], self.repository_context, self.today
+        )
+        record = evaluated[0]
         package_findings = list(
             self._package_findings(
                 dependency, info, verdict, project_category, freshness, activity
             )
         )
+        package_findings.extend(policy_findings)
         return record, (vulnerability_findings, package_findings)
 
     def _lookup_vulnerabilities(
@@ -291,6 +317,12 @@ class RepositoryScanner(SupplyChainScannerMixin):
         repository = dict(repository or {})
         repository.setdefault("name", self.root.resolve().name)
         repository["license"] = repository.get("license") or _project_license(self.root)
+        self.repository_context = {
+            "portfolio": "portfolio",
+            "system_id": str(repository.get("application_id") or ""),
+            "system_name": str(repository.get("application_name") or repository.get("name") or ""),
+            "repository": str(repository.get("name") or self.root.name),
+        }
         category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
         dependencies, manifest_limitations = discover_dependencies_with_limitations(self.root)
         for dependency in dependencies:
@@ -351,7 +383,10 @@ class RepositoryScanner(SupplyChainScannerMixin):
                 "project": repository["license"],
                 "project_category": category,
                 "categories": self._license_counts(records),
+                "policy": self._license_policy_summary(records),
             },
+            "license_policy": self._license_policy_summary(records),
+            "license_policy_config": self.license_policy,
             "freshness": freshness,
             "quality": {
                 "metrics": quality.metrics(),
@@ -389,6 +424,22 @@ class RepositoryScanner(SupplyChainScannerMixin):
             "advisory_lookups": self.post is not None,
             "advisory_lookup_status": advisory_status.get("status", "unknown"),
             "advisory_coverage_complete": advisory_status.get("status") in {"available", "not_applicable"},
+        }
+
+    def _license_policy_summary(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+        outcomes = [record.get("license_policy") or {} for record in records]
+        counts = {
+            "evaluated": len(outcomes),
+            "compliant": sum(item.get("status") == "compliant" for item in outcomes),
+            "violations": sum(item.get("status") == "violation" for item in outcomes),
+            "review_required": sum(item.get("status") == "review_required" for item in outcomes),
+            "exceptions": sum(item.get("status") == "compliant_with_exception" for item in outcomes),
+        }
+        return {
+            **counts,
+            "policy_hash": policy_digest(self.license_policy),
+            "observed_at": self.today.isoformat(),
+            "scope": "repository",
         }
 
     @staticmethod
