@@ -62,6 +62,10 @@ def _license_registry_source(ecosystem: str) -> str | None:
         "nuget": "https://api.nuget.org",
         "go": "https://proxy.golang.org",
         "pub": "https://pub.dev",
+        "maven": "https://repo1.maven.org/maven2",
+        "packagist": "https://repo.packagist.org",
+        "swifturl": "https://swiftpackageindex.com",
+        "cocoapods": "https://trunk.cocoapods.org",
     }.get(ecosystem.lower())
 
 
