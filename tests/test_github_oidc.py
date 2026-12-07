@@ -157,3 +157,42 @@ def test_repository_report_upload_rejects_untrusted_oidc(client, monkeypatch):
         environ_overrides={"REMOTE_ADDR": "203.0.113.10"},
     )
     assert response.status_code == 401
+
+
+def test_oidc_accepts_registered_non_main_default_branch(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(
+        github_oidc.jwt,
+        "decode",
+        lambda *args, **kwargs: _claims(
+            ref="refs/heads/trunk",
+            workflow_ref="Acme/Portal/.github/workflows/secguard.yml@refs/heads/trunk",
+        ),
+    )
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: repository == "acme/portal")
+    monkeypatch.setattr(github_oidc, "_default_branch", lambda repository: "trunk")
+
+    assert github_oidc.verify_request(JWT, "https://secguard.example")["ref"] == "refs/heads/trunk"
+
+
+def test_oidc_rejects_main_when_registered_default_branch_is_trunk(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: _claims())
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: True)
+    monkeypatch.setattr(github_oidc, "_default_branch", lambda repository: "trunk")
+
+    assert github_oidc.verify_request(JWT, "https://secguard.example") is None
+
+
+def test_repository_trust_persists_and_removes_default_branch(monkeypatch):
+    state = {}
+    monkeypatch.setattr(github_oidc.portfolio_settings, "load", lambda document: dict(state))
+    monkeypatch.setattr(github_oidc.portfolio_settings, "save", lambda document, value: state.update(value))
+
+    github_oidc.trust_repository("Acme/Portal", "ane", "trunk")
+    assert state["default_branches"]["acme/portal"] == "trunk"
+    assert state["repositories"]["acme/portal"] == ["ane"]
+
+    github_oidc.untrust_repository("Acme/Portal", "ane")
+    assert "acme/portal" not in state["repositories"]
+    assert "acme/portal" not in state["default_branches"]
