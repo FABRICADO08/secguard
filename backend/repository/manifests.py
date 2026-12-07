@@ -696,11 +696,11 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
     name = posixpath.basename(relative).lower()
     if name in {
         "package.json", "package-lock.json", "npm-shrinkwrap.json",
-        "pipfile.lock", "composer.lock", "cargo.lock",
-        "packages.lock.json", "pubspec.lock", "package.resolved",
+        "pipfile.lock", "composer.lock", "packages.lock.json",
+        "package.resolved",
     }:
         json.loads(text)
-    elif name in {"pyproject.toml", "cargo.toml"}:
+    elif name in {"pyproject.toml", "cargo.toml", "cargo.lock"}:
         tomllib.loads(text)
     elif name == "pom.xml":
         ElementTree.fromstring(text)
