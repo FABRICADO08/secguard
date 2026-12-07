@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -41,6 +41,19 @@ def _store(application_id, detected="2026-01-01T00:00:00+00:00"):
         },
     )
 
+
+
+def _persist_lifecycle_scan(application_id, moment, findings=None, evidence=None):
+    from backend.storage.findings import load_findings, save_findings
+
+    _store(application_id, detected=moment)
+    application = scans.load_application(application_id)
+    application["updated_at"] = moment
+    scans.save_application(application)
+    observed = load_findings(application_id) if findings is None else findings
+    if evidence is not None:
+        observed[0]["evidence"] = evidence
+    save_findings(application_id, observed)
 
 def _url(application_id):
     return f"/api/applications/{application_id}/findings/{application_id}-f1/workflow"
@@ -156,3 +169,124 @@ def test_unchanged_values_add_no_audit_entry():
     assert record == {}
     assert resaved == earlier
     assert triage.workflow({"severity": "info"}, record, date(2026, 1, 1))["due_date"] == ""
+
+
+def test_accepted_risk_gets_a_bounded_review_date_and_reports_expiry():
+    update, problem = triage.clean_update(
+        {"status": "accepted_risk", "reason": "Compensating controls are in place"},
+        {},
+    )
+    assert problem == ""
+    assert update["review_date"]
+    assert (date.fromisoformat(update["review_date"]) - date.today()).days in range(89, 91)
+
+    record = triage.apply_update({}, update, "alice", datetime(2026, 1, 1, tzinfo=timezone.utc))
+    assert triage.workflow({}, record, date(2026, 1, 2))["review_overdue"] is False
+    assert triage.workflow({}, record, date.fromisoformat(update["review_date"]) + timedelta(days=1))["review_overdue"] is True
+
+
+def test_accepted_risk_can_use_an_explicit_review_date_and_requires_reason():
+    missing_reason, problem = triage.clean_update(
+        {"status": "accepted_risk", "review_date": "2027-01-31"}, {}
+    )
+    assert missing_reason == {}
+    assert "reason" in problem
+
+    update, problem = triage.clean_update(
+        {"status": "accepted_risk", "reason": "Risk accepted", "review_date": "2027-01-31"}, {}
+    )
+    assert problem == ""
+    assert update["review_date"] == "2027-01-31"
+
+    invalid, problem = triage.clean_update(
+        {"status": "accepted_risk", "reason": "Risk accepted", "review_date": "next month"}, {}
+    )
+    assert invalid == {}
+    assert "review_date" in problem
+
+
+def test_scan_lifecycle_tracks_first_seen_persistence_and_evidence_changes(client):
+    from backend.storage import triage as triage_store
+
+    _persist_lifecycle_scan("scan-1", "2026-01-01T00:00:00+00:00")
+    _persist_lifecycle_scan(
+        "scan-2",
+        "2026-01-02T00:00:00+00:00",
+        evidence={"observed_header": "changed"},
+    )
+
+    record = triage_store.load_system("https://portal.test")[
+        "GEN-TLS-001|https://portal.test|Weak TLS"
+    ]
+    assert record["lifecycle_status"] == "persistent"
+    assert record["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert record["last_seen"] == "2026-01-02T00:00:00+00:00"
+    assert record["scan_count"] == 2
+    assert any(event["event"] == "evidence_changed" for event in record["lifecycle_history"])
+
+
+def test_scan_lifecycle_tracks_resolution_and_regression(client):
+    from backend.storage import triage as triage_store
+
+    _persist_lifecycle_scan("scan-1", "2026-01-01T00:00:00+00:00")
+    _persist_lifecycle_scan("scan-2", "2026-01-02T00:00:00+00:00", findings=[])
+
+    record = triage_store.load_system("https://portal.test")[
+        "GEN-TLS-001|https://portal.test|Weak TLS"
+    ]
+    assert record["lifecycle_status"] == "resolved"
+    assert record["resolved_at"] == "2026-01-02T00:00:00+00:00"
+
+    _persist_lifecycle_scan("scan-3", "2026-01-03T00:00:00+00:00")
+    record = triage_store.load_system("https://portal.test")[
+        "GEN-TLS-001|https://portal.test|Weak TLS"
+    ]
+    assert record["lifecycle_status"] == "regressed"
+    assert record["first_seen"] == "2026-01-01T00:00:00+00:00"
+    assert record["last_seen"] == "2026-01-03T00:00:00+00:00"
+
+def test_finding_identity_is_stable_for_equivalent_observations_and_separates_other_rules():
+    from backend.portfolio.summary import finding_key
+
+    original = {
+        "rule_id": "GEN-TLS-001",
+        "title": "Weak TLS",
+        "location": "https://portal.test",
+    }
+    repeated = {**original, "id": "new-scan-uuid", "detected_at": "2026-12-07T00:00:00+00:00"}
+    unrelated = {**original, "rule_id": "GEN-SEC-099"}
+
+    assert finding_key(original) == finding_key(repeated)
+    assert finding_key(original) != finding_key(unrelated)
+
+
+def test_legacy_triage_and_ticket_data_are_extended_without_being_lost(client):
+    from backend.storage.findings import load_findings, save_findings
+    from backend.storage import triage as triage_store
+
+    _store("legacy-scan")
+    system = "https://portal.test"
+    key = "GEN-TLS-001|https://portal.test|Weak TLS"
+    triage_store.update_record(
+        system,
+        key,
+        lambda previous: ({
+            **previous,
+            "status": "accepted_risk",
+            "reason": "Legacy approved exception",
+            "updated_at": "2026-12-01T00:00:00+00:00",
+            "ticket": {"provider": "github", "id": "octo/demo#42", "url": "https://github.com/octo/demo/issues/42"},
+        }, ""),
+    )
+    application = scans.load_application("legacy-scan")
+    application["updated_at"] = "2026-12-02T00:00:00+00:00"
+    scans.save_application(application)
+    save_findings("legacy-scan", load_findings("legacy-scan"))
+
+    record = triage_store.load_system(system)[key]
+    assert record["status"] == "accepted_risk"
+    assert record["reason"] == "Legacy approved exception"
+    assert record["ticket"]["id"] == "octo/demo#42"
+    assert record["first_seen"]
+    assert record["last_seen"] == "2026-12-02T00:00:00+00:00"
+    assert triage.workflow({}, record, date(2026, 12, 2))["review_date"] == "2027-03-01"

@@ -116,6 +116,7 @@ function ticketMarkup(ticket, canEdit) {
 
 function workflowCard(finding, canEdit) {
     const workflow = finding.workflow || {};
+    const lifecycle = workflow.lifecycle || {};
     const disabled = canEdit ? "" : "disabled";
     const options = Object.entries(WORKFLOW_STATUSES)
         .map(([value, label]) => `<option value="${value}" ${
@@ -145,6 +146,12 @@ function workflowCard(finding, canEdit) {
                     <textarea id="workflowReason" name="reason" maxlength="500" rows="2"
                         ${disabled}>${escapeHtml(workflow.reason || "")}</textarea>
                 </div>
+                <div class="field">
+                    <label for="workflowReviewDate">Accepted-risk review date</label>
+                    <input id="workflowReviewDate" name="review_date" type="date"
+                        value="${escapeHtml(workflow.review_date || "")}" ${disabled}>
+                    <small class="muted">Accepted risks are reviewed within 90 days by default. Set an earlier review date when needed.</small>
+                </div>
                 <div>
                     ${canEdit
                         ? '<button class="button" type="submit">Save</button>'
@@ -154,18 +161,45 @@ function workflowCard(finding, canEdit) {
             </form>
             <p class="muted">Deadline by severity: ${
                 escapeHtml(formatDate(workflow.sla_due_date) || "none")}</p>
+            ${workflow.review_overdue ? '<p class="notice notice--warning">Accepted-risk review is overdue. Reassess the disposition or renew its review date.</p>' : ""}
+            <div class="card__head"><h2>Finding lifecycle</h2></div>
+            <dl class="pairs">
+                <dt>Lifecycle status</dt><dd>${escapeHtml(titleCase(lifecycle.status || "untracked"))}</dd>
+                <dt>First seen</dt><dd>${escapeHtml(formatDateTime(lifecycle.first_seen) || "-")}</dd>
+                <dt>Last seen</dt><dd>${escapeHtml(formatDateTime(lifecycle.last_seen) || "-")}</dd>
+                <dt>Resolved at</dt><dd>${escapeHtml(formatDateTime(lifecycle.resolved_at) || "-")}</dd>
+                <dt>Observed scans</dt><dd>${escapeHtml(lifecycle.scan_count ?? 0)}</dd>
+            </dl>
+            ${lifecycleHistoryMarkup(lifecycle.history || [])}
             ${ticketMarkup(workflow.ticket, canEdit)}
-            <div class="card__head"><h2>History</h2></div>
+            <div class="card__head"><h2>Disposition history</h2></div>
             ${historyMarkup(workflow.history || [])}
         </section>
     `;
 }
 
 
+function lifecycleHistoryMarkup(history) {
+    if (!history.length) {
+        return '<p class="muted">No scan lifecycle events recorded yet.</p>';
+    }
+    return `<ul class="audit">${history.slice().reverse().map(entry => `
+        <li>
+            <strong>${escapeHtml(titleCase(entry.event || "event"))}</strong>
+            <span class="muted">${escapeHtml(formatDateTime(entry.at))}</span>
+            <div>${escapeHtml(entry.from ? titleCase(entry.from) + " → " + titleCase(entry.to) : "")}</div>
+            ${entry.previous_sha256 ? '<div class="muted">Evidence changed (SHA-256 fingerprints recorded).</div>' : ""}
+        </li>
+    `).join("")}</ul>`;
+}
+
+
 function workflowChange(form) {
     const change = Object.fromEntries(new FormData(form));
-    if (change.due_date === form.elements.due_date.defaultValue) {
-        delete change.due_date;
+    for (const field of ["due_date", "review_date"]) {
+        if (change[field] === form.elements[field].defaultValue) {
+            delete change[field];
+        }
     }
     return change;
 }
