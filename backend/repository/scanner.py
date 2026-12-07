@@ -420,37 +420,18 @@ class RepositoryScanner:
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
         scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
-        history = self.secret_history_status or {"status": "not_applicable"}
-        scan["coverage"]["secret_history"] = history
-        history_state = str(history.get("status") or "unknown")
-        if history_state not in {"completed", "not_applicable"}:
-            if history_state == "disabled":
-                reason = "Git-history secret scanning was disabled; deleted-secret coverage is incomplete."
-            elif history.get("timed_out"):
-                reason = "Git-history secret scanning exceeded its time limit before all selected commits were analysed."
-            elif history.get("shallow_repository"):
-                reason = "The checkout is shallow; earlier Git history was not available for secret scanning."
-            elif history_state == "partial":
-                reason = f"Git-history secret scanning was limited to {history.get('commit_limit', 0)} commits."
-            else:
-                reason = "Git-history secret scanning could not complete."
-            scan["limitations"].append({"platform": "Secret history", "path": "", "reason": reason})
-            scan["status"] = "partial"
+        _apply_history_coverage(scan, self.secret_history_status)
         unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
-        if unsupported:
-            scan["limitations"].extend(unsupported)
-        has_supported_analysis = has_supported_analysis or bool(mendix and mendix.get("analyzed"))
-        if not has_supported_analysis and not records:
-            scan["limitations"].append({
-                "platform": "Repository",
-                "path": "",
-                "reason": "No supported source files, infrastructure files, dependency manifests, or analysed models were found.",
-            })
-            if scan["status"] != "partial":
-                scan["status"] = "unsupported"
-        elif unsupported:
-            scan["status"] = "partial"
-        scan["coverage"]["unsupported_manifests"] = len(unsupported)
+        _apply_manifest_coverage(scan, unsupported, has_supported_analysis, mendix, records)
+        return self._report_payload(
+            repository, category, records, findings, advisories, advisory_status,
+            freshness, scan, mendix, quality, quality_findings,
+        )
+
+    def _report_payload(
+        self, repository, category, records, findings, advisories, advisory_status,
+        freshness, scan, mendix, quality, quality_findings,
+    ):
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
@@ -782,56 +763,102 @@ def _dependency_scan_limitations(
     return limitations
 
 
+def _ecosystem_record(ecosystem: str, items: list[dict[str, Any]], advisory_state: str) -> dict[str, Any]:
+    versioned = [item for item in items if item.get("version")]
+    return {
+        "ecosystem": ecosystem,
+        "dependencies": len(items),
+        "versioned_dependencies": len(versioned),
+        "unresolved_dependencies": len(items) - len(versioned),
+        "advisory_status": advisory_state if versioned else "not_applicable",
+        "manifests": sorted({str(item.get("manifest") or "") for item in items if item.get("manifest")}),
+    }
+
+
 def _ecosystem_coverage(records: list[dict[str, Any]], advisory_state: str) -> list[dict[str, Any]]:
     groups: dict[str, list[dict[str, Any]]] = {}
     for record in records:
         ecosystem = str(record.get("ecosystem") or "unknown")
         groups.setdefault(ecosystem, []).append(record)
     return [
-        {
-            "ecosystem": ecosystem,
-            "dependencies": len(items),
-            "versioned_dependencies": sum(1 for item in items if item.get("version")),
-            "unresolved_dependencies": sum(1 for item in items if not item.get("version")),
-            "advisory_status": advisory_state if any(item.get("version") for item in items) else "not_applicable",
-            "manifests": sorted({str(item.get("manifest") or "") for item in items if item.get("manifest")}),
-        }
+        _ecosystem_record(ecosystem, items, advisory_state)
         for ecosystem, items in sorted(groups.items())
     ]
 
 
-def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]], bool]:
-    files = list(iter_files(root))
+def _unsupported_manifest_entries(root: Path, files: list[Path]) -> list[dict[str, str]]:
     relative_paths = {path.relative_to(root).as_posix() for path in files}
-    counterpart = {
-        "Gemfile": "Gemfile.lock",
-        "Pipfile": "Pipfile.lock",
-        "composer.json": "composer.lock",
-    }
+    counterpart = {"Gemfile": "Gemfile.lock", "Pipfile": "Pipfile.lock", "composer.json": "composer.lock"}
     limitations = []
     for path in files:
         platform = UNSUPPORTED_MANIFESTS.get(path.name)
-        if not platform:
-            continue
         lock_name = counterpart.get(path.name)
         lock_path = (path.parent / lock_name).relative_to(root).as_posix() if lock_name else ""
-        if lock_path and lock_path in relative_paths:
-            continue
-        limitations.append({
-            "platform": platform,
-            "path": path.relative_to(root).as_posix(),
-            "reason": f"{platform} dependency metadata is not analysed by this scanner version.",
+        if platform and not (lock_path and lock_path in relative_paths):
+            limitations.append({
+                "platform": platform,
+                "path": path.relative_to(root).as_posix(),
+                "reason": f"{platform} dependency metadata is not analysed by this scanner version.",
+            })
+    return limitations
+
+
+def _has_supported_analysis(root: Path, files: list[Path]) -> bool:
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        if path.suffix.lower() in SOURCE_SUFFIXES or is_infrastructure_file(relative):
+            return True
+        if any(pattern.search(relative) for pattern, _parser in PARSERS):
+            return True
+    return False
+
+
+def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]], bool]:
+    files = list(iter_files(root))
+    return _unsupported_manifest_entries(root, files), _has_supported_analysis(root, files)
+
+
+def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None) -> None:
+    history = history or {"status": "not_applicable"}
+    scan["coverage"]["secret_history"] = history
+    state = str(history.get("status") or "unknown")
+    if state in {"completed", "not_applicable"}:
+        return
+    if history.get("timed_out"):
+        reason = "Git-history secret scanning exceeded its time limit before all selected commits were analysed."
+    elif history.get("shallow_repository"):
+        reason = "The checkout is shallow; earlier Git history was not available for secret scanning."
+    elif state == "partial":
+        reason = f"Git-history secret scanning was limited to {history.get('commit_limit', 0)} commits."
+    elif state == "disabled":
+        reason = "Git-history secret scanning was disabled; deleted-secret coverage is incomplete."
+    else:
+        reason = "Git-history secret scanning could not complete."
+    scan["limitations"].append({"platform": "Secret history", "path": "", "reason": reason})
+    scan["status"] = "partial"
+
+
+def _apply_manifest_coverage(
+    scan: dict[str, Any],
+    unsupported: list[dict[str, str]],
+    has_supported_analysis: bool,
+    mendix: dict[str, Any] | None,
+    records: list[dict[str, Any]],
+) -> None:
+    if unsupported:
+        scan["limitations"].extend(unsupported)
+    supported = has_supported_analysis or bool(mendix and mendix.get("analyzed"))
+    if not supported and not records:
+        scan["limitations"].append({
+            "platform": "Repository",
+            "path": "",
+            "reason": "No supported source files, infrastructure files, dependency manifests, or analysed models were found.",
         })
-    has_supported_source = any(path.suffix.lower() in SOURCE_SUFFIXES for path in files)
-    has_supported_manifest = any(
-        pattern.search(path.relative_to(root).as_posix())
-        for path in files
-        for pattern, _parser in PARSERS
-    )
-    has_supported_infrastructure = any(
-        is_infrastructure_file(path.relative_to(root).as_posix()) for path in files
-    )
-    return limitations, has_supported_source or has_supported_manifest or has_supported_infrastructure
+        if scan["status"] != "partial":
+            scan["status"] = "unsupported"
+    elif unsupported:
+        scan["status"] = "partial"
+    scan["coverage"]["unsupported_manifests"] = len(unsupported)
 
 
 def _scan_coverage_metrics(
