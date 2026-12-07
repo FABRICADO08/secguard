@@ -268,6 +268,56 @@ function mendixCard(mendix) {
 }
 
 
+function scanCoverageCard(scan) {
+    if (!scan || typeof scan !== "object") {
+        return "";
+    }
+    const coverage = scan.coverage || {};
+    const limitations = scan.limitations || [];
+    const status = scan.status || "unknown";
+    const label = status === "completed"
+        ? "Completed"
+        : status === "unsupported"
+            ? "Unsupported"
+            : status === "partial"
+                ? "Partial coverage"
+                : status;
+    const bytes = Number(coverage.bytes_scanned || 0);
+    const maxBytes = Number(coverage.max_bytes || 0);
+    const sizeLabel = `${(bytes / 1024 / 1024).toFixed(1)} MiB${maxBytes ? ` / ${(maxBytes / 1024 / 1024).toFixed(1)} MiB budget` : ""}`;
+    const limits = limitations.length
+        ? `<ul class="recommendation-list">${limitations.map(item => `
+            <li>
+                <strong>${escapeHtml(item.platform || "Analysis")}</strong>
+                ${item.path ? `<span class="mono">${escapeHtml(item.path)}</span> · ` : ""}
+                ${escapeHtml(item.reason || "Coverage limitation")}
+            </li>
+        `).join("")}</ul>`
+        : '<p class="muted">All configured analysis sources completed without reported coverage limitations.</p>';
+    return `
+        <section class="card" id="scan-coverage">
+            <div class="card__head">
+                <h2>Scan coverage</h2>
+                <span class="muted">${escapeHtml(label)}</span>
+            </div>
+            <dl class="pairs">
+                <dt>Files analysed</dt>
+                <dd>${Number(coverage.files_scanned || 0).toLocaleString()} / ${Number(coverage.max_files || 0).toLocaleString()} maximum</dd>
+                <dt>Repository size</dt>
+                <dd>${escapeHtml(sizeLabel)}</dd>
+                <dt>Dependencies</dt>
+                <dd>${Number(coverage.dependencies || 0).toLocaleString()}</dd>
+                <dt>OSV advisory coverage</dt>
+                <dd>${escapeHtml(coverage.advisory_status || "Unknown")}</dd>
+                <dt>Unsupported manifests</dt>
+                <dd>${Number(coverage.unsupported_manifests || 0)}</dd>
+            </dl>
+            ${limits}
+        </section>
+    `;
+}
+
+
 function render(application, access) {
     const report = application.repository || {};
     const meta = report.repository || {};
@@ -298,6 +348,7 @@ function render(application, access) {
         <nav class="system-tabs" aria-label="Application analysis sections">
             <a href="/application.html?application=${encodeURIComponent(applicationId)}">Overview</a>
             <a href="/system-security.html?application=${encodeURIComponent(applicationId)}">Security</a>
+            <a href="#scan-coverage">Scan coverage</a>
             <a href="#open-source">Open Source</a>
             <a href="#maintainability">Maintainability</a>
             <a href="#dependencies">Dependencies &amp; Licences</a>
@@ -362,6 +413,8 @@ function render(application, access) {
             ${aspectCard("Maintainability", maintainabilityAspect(health.maintainability, report.maintainability),
                 `${(quality.findings || []).length} issues`)}
         </div>
+
+        ${scanCoverageCard(report.scan)}
 
         <div id="maintainability">
             ${maintainabilityCard(report.maintainability)}
