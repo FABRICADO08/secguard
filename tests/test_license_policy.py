@@ -173,3 +173,10 @@ def test_permissive_spdx_or_option_satisfies_policy_without_forcing_copyleft():
         TODAY,
     )
     assert result["outcome"] == "allow"
+
+
+def test_policy_rejects_unknown_category_selectors():
+    document = _policy([_rule("portfolio", "*", "deny", categories=["permissivee"])])
+    validated, error = validate_policy(document)
+    assert validated is None
+    assert "valid selectors" in error
