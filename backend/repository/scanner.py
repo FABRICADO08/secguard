@@ -248,7 +248,7 @@ class RepositoryScanner:
         today: datetime | None = None,
         mendix_model: Path | None = None,
     ) -> None:
-        self.root = root
+        self.root = Path(root).resolve()
         self.secret_history = True
         self.mendix_model = mendix_model
         self.fetch = fetch
