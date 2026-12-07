@@ -140,7 +140,7 @@ function systemRow(system) {
                     : escapeHtml(Number(system.libyears).toFixed(1))}
             </td>
             <td data-label="Advisory source">
-                <span class="pill">${escapeHtml(system.advisory_status || "unknown")}</span>
+                <span class="pill">${escapeHtml(titleCase(String(system.advisory_status || "unknown").replaceAll("_", " ")))}</span>
                 <div class="row-meta">Checked: ${escapeHtml(system.advisory_checked_at ? formatDateTime(system.advisory_checked_at) : "No check recorded")}</div>
                 <div class="row-meta">Updated: ${escapeHtml(system.advisory_latest_record_modified_at ? formatDateTime(system.advisory_latest_record_modified_at) : "Unknown")}</div>
             </td>
