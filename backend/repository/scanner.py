@@ -415,7 +415,7 @@ class RepositoryScanner:
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
-            "scan": _scan_coverage(mendix),
+            "scan": _scan_coverage(mendix, advisory_status, records, repository),
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
@@ -707,24 +707,71 @@ class RepositoryScanner:
             detail,
         )
 
-def _scan_coverage(mendix: dict[str, Any] | None) -> dict[str, Any]:
+def _scan_coverage(
+    mendix: dict[str, Any] | None,
+    advisory_status: dict[str, Any] | None = None,
+    dependencies: list[dict[str, Any]] | None = None,
+    repository: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Describe what this run actually analysed; incomplete coverage is never clean."""
     projects = (mendix or {}).get("projects", [])
-    incomplete = [item for item in projects if not item.get("analyzed")]
+    records = dependencies or []
+    metadata = repository or {}
+    advisory = advisory_status or {}
+    incomplete_projects = [item for item in projects if not item.get("analyzed")]
+    unversioned = [item for item in records if not item.get("version")]
+    versioned = [item for item in records if item.get("version")]
+    limitations = [
+        {
+            "platform": "Mendix",
+            "path": item["path"],
+            "reason": item.get("reason", "Model analysis was not completed."),
+        }
+        for item in incomplete_projects
+    ]
+
+    advisory_state = str(advisory.get("status") or "unknown")
+    if versioned and advisory_state not in {"available", "not_applicable"}:
+        limitations.append({
+            "platform": "Dependencies",
+            "path": "",
+            "reason": (
+                "Vulnerability advisory coverage is incomplete: "
+                + advisory_state
+                + "."
+            ),
+        })
+    if unversioned:
+        limitations.append({
+            "platform": "Dependencies",
+            "path": "",
+            "reason": (
+                f"{len(unversioned)} discovered dependencies have no resolved version; "
+                "advisory matching for those packages is incomplete."
+            ),
+        })
+
     return {
-        "status": "partial" if incomplete else "completed",
+        "status": "partial" if limitations else "completed",
         "coverage": {
+            "dependencies": len(records),
+            "versioned_dependencies": len(versioned),
+            "unresolved_dependencies": len(unversioned),
+            "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
             "mendix_projects": len(projects),
-            "mendix_projects_analyzed": len(projects) - len(incomplete),
-            "mendix_projects_incomplete": len(incomplete),
+            "mendix_projects_analyzed": len(projects) - len(incomplete_projects),
+            "mendix_projects_incomplete": len(incomplete_projects),
+            "advisory_source": advisory.get("source", "OSV"),
+            "advisory_status": advisory_state,
+            "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
         },
-        "limitations": [
-            {
-                "platform": "Mendix",
-                "path": item["path"],
-                "reason": item.get("reason", "Model analysis was not completed."),
-            }
-            for item in incomplete
-        ],
+        "provenance": {
+            "provider": metadata.get("provider", ""),
+            "commit": metadata.get("commit", ""),
+            "ref": metadata.get("ref", ""),
+            "trigger": metadata.get("trigger", ""),
+        },
+        "limitations": limitations,
     }
 
 
