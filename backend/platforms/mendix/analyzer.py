@@ -100,8 +100,42 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
         self._check_sensitive_entities()
         self._check_sensitive_attributes()
         self._check_associations()
+        self._check_unprotected_microflows()
 
         return self.findings
+
+    def _check_unprotected_microflows(self) -> None:
+        """Flag server microflows that bypass entity access and have no role allow-list."""
+        for flow in self._get(self.model, "microflows", []) or []:
+            if self._get(flow, "apply_entity_access", True) is not False:
+                continue
+            roles = self._get(flow, "allowed_module_roles", []) or []
+            if isinstance(roles, str):
+                roles = [roles] if roles.strip() else []
+            if roles:
+                continue
+            name = self._get(flow, "qualified_name") or self._get(flow, "name") or ""
+            if not name:
+                continue
+            module = self._get(flow, "module") or self._module_from_entity(str(name))
+            self.findings.append({
+                "rule_id": "MXSEC-201",
+                "severity": "high",
+                "title": "Microflow bypasses entity access without a role restriction",
+                "microflow": str(name),
+                "module": str(module),
+                "roles": [],
+                "evidence": {
+                    "apply_entity_access": False,
+                    "allowed_module_roles": [],
+                    "access_scope": "unrestricted_by_module_role_allow_list",
+                },
+                "recommendation": (
+                    "Enable entity access where possible. If bypass is required, "
+                    "restrict the microflow to the minimum module roles and enforce "
+                    "authorization and object-level checks inside the flow."
+                ),
+            })
 
     # ------------------------------------------------------------------
     # GENERAL HELPERS
