@@ -43,7 +43,7 @@ inputs:
     description: Pull-request gate - largest allowed maintainability drop, in stars.
     default: "0.2"
   gate-fail-on-license-violations:
-    description: Fail the pull-request gate when any dependency violates the configured licence policy.
+    description: Fail the pull-request gate when the change introduces a new dependency licence policy violation.
     default: "false"
   objective-max-critical:
     description: Objective - critical findings at most. Empty switches it off.
