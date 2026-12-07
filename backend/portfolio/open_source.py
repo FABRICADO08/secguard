@@ -90,6 +90,19 @@ def _advisories(dependency: dict[str, Any]) -> list[dict[str, Any]]:
     return advisories
 
 
+def _policy_evidence(dependency: dict[str, Any]) -> dict[str, Any]:
+    policy = dependency.get("license_policy")
+    policy = policy if isinstance(policy, dict) else {}
+    exception = policy.get("exception") if isinstance(policy.get("exception"), dict) else None
+    return {
+        "outcome": _text(policy.get("outcome")) or "unknown",
+        "status": _text(policy.get("status")) or "unknown",
+        "reason": _text(policy.get("reason")),
+        "observed_at": _text(policy.get("observed_at")),
+        "exception": exception,
+    }
+
+
 def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]:
     return {
         "system_id": system["id"],
@@ -100,6 +113,7 @@ def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]
         "reachability": _text(dependency.get("reachability")) or "unknown",
         "behind": _behind(dependency),
         "advisories": [advisory["id"] for advisory in _advisories(dependency)],
+        "license_policy": _policy_evidence(dependency),
     }
 
 
@@ -159,6 +173,14 @@ def _with_fixes(advisory: dict[str, Any]) -> dict[str, Any]:
     return {**advisory, "minimum_fix": ", ".join(sorted(fixes))}
 
 
+def _library_policy_status(usages: list[dict[str, Any]]) -> str:
+    statuses = {usage["license_policy"]["status"] for usage in usages}
+    for status in ("violation", "review_required", "compliant_with_exception", "compliant"):
+        if status in statuses:
+            return status
+    return "unknown"
+
+
 def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
     library.pop("_latest_at")
     names = library.pop("_names")
@@ -178,6 +200,10 @@ def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
         "license": licences.get(category, ""),
         "license_category": category,
         "license_risk": category in LICENCE_RISK,
+        "license_policy_status": _library_policy_status(usages),
+        "license_policy_violations": sum(usage["license_policy"]["status"] == "violation" for usage in usages),
+        "license_policy_reviews": sum(usage["license_policy"]["status"] == "review_required" for usage in usages),
+        "license_policy_exceptions": sum(usage["license_policy"]["status"] == "compliant_with_exception" for usage in usages),
         "advisories": advisories,
         "severity": _worst([item["severity"] for item in advisories]),
         "major_behind": max((usage["behind"]["major"] for usage in usages), default=0),
@@ -277,6 +303,15 @@ def _system_totals(system: dict[str, Any], dependencies: list[dict[str, Any]]) -
         "severity": _worst(severities),
         "major_behind": sum(flag[2] for flag in flags),
         "license_risk": sum(flag[3] for flag in flags),
+        "license_policy_violations": sum(
+            _policy_evidence(dependency)["status"] == "violation" for dependency in dependencies
+        ),
+        "license_policy_reviews": sum(
+            _policy_evidence(dependency)["status"] == "review_required" for dependency in dependencies
+        ),
+        "license_policy_exceptions": sum(
+            _policy_evidence(dependency)["status"] == "compliant_with_exception" for dependency in dependencies
+        ),
     }
 
 
@@ -287,6 +322,9 @@ def _library_usage_totals(libraries: list[dict[str, Any]]) -> dict[str, int]:
         "vulnerable": sum(1 for library in libraries if library["advisories"]),
         "major_behind": sum(1 for library in libraries if library["major_behind"]),
         "license_risk": sum(1 for library in libraries if library["license_risk"]),
+        "license_policy_violations": sum(library["license_policy_violations"] for library in libraries),
+        "license_policy_reviews": sum(library["license_policy_reviews"] for library in libraries),
+        "license_policy_exceptions": sum(library["license_policy_exceptions"] for library in libraries),
     }
 
 
