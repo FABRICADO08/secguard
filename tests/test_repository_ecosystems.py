@@ -726,7 +726,7 @@ def _ecosystem_evidence_targets():
     }
 
 
-def _ecosystem_evidence_callbacks(targets, advisory_ids):
+def _ecosystem_evidence_callbacks(advisory_ids):
     advisories = {
         advisory_id: {
             "id": advisory_id,
@@ -760,7 +760,7 @@ def test_vulnerability_findings_keep_ecosystem_package_version_and_source_eviden
     advisory_ids = {
         key: f"GHSA-fixture-{index:04d}" for index, key in enumerate(targets, start=1)
     }
-    fetch, post = _ecosystem_evidence_callbacks(targets, advisory_ids)
+    fetch, post = _ecosystem_evidence_callbacks(advisory_ids)
     report = scan_repository(tmp_path, fetch=fetch, post=post)
 
     for (ecosystem, package), (manifest, version) in targets.items():
