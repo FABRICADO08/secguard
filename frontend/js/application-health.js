@@ -273,6 +273,9 @@ function render(application, access) {
     const meta = report.repository || {};
     const health = report.health || {};
     const statistics = report.statistics || {};
+    const advisorySource = (report.advisory_sources || {}).osv || {};
+    const advisoryStatus = advisorySource.status || statistics.advisory_lookup_status || "unknown";
+    const advisoryWarning = ["partial", "unavailable", "disabled"].includes(advisoryStatus);
     const freshness = report.freshness || {};
     const licenses = report.licenses || {};
     const quality = report.quality || {};
@@ -404,6 +407,28 @@ function render(application, access) {
                 </div>
             </section>
 
+            <section class="card">
+                <h2>Advisory intelligence</h2>
+                <div class="metric-list">
+                    <div><strong>${escapeHtml(titleCase(advisoryStatus))}</strong>
+                        <span class="muted">OSV source status</span></div>
+                    <div><strong>${Number(advisorySource.query_count || 0)}</strong>
+                        <span class="muted">versioned dependencies queried</span></div>
+                    <div><strong>${Number(advisorySource.matched_advisories || 0)}</strong>
+                        <span class="muted">advisories matched</span></div>
+                    <div><strong>${escapeHtml(formatDateTime(advisorySource.latest_record_modified_at) || "-")}</strong>
+                        <span class="muted">latest upstream advisory update</span></div>
+                    <div><strong>${escapeHtml(formatDateTime(advisorySource.checked_at) || "-")}</strong>
+                        <span class="muted">last OSV check</span></div>
+                </div>
+                <div class="notice ${advisoryWarning ? "notice--warning" : "notice--info"}" role="status">
+                    ${advisoryWarning
+                        ? "Advisory coverage is incomplete. A missing advisory result must not be treated as a clean dependency scan."
+                        : advisoryStatus === "not_applicable"
+                            ? "No versioned dependencies required an OSV lookup."
+                            : "OSV lookup completed for this scan."}
+                </div>
+            </section>
             <section class="card">
                 <h2>Licences</h2>
                 <div class="metric-list">
