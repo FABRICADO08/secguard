@@ -354,7 +354,8 @@ def test_composer_manifest_and_lockfile_resolve_direct_runtime_and_dev_packages(
         }),
         "composer.lock": json.dumps({
             "packages": [{"name": "laravel/framework", "version": "v10.2.0"},
-                         {"name": "monolog/monolog", "version": "2.9.1"}],
+                         {"name": "monolog/monolog", "version": "2.9.1"},
+                         {"name": "psr/container", "version": "2.0.2"}],
             "packages-dev": [{"name": "phpunit/phpunit", "version": "10.1.0"}],
         }),
     })
@@ -362,6 +363,7 @@ def test_composer_manifest_and_lockfile_resolve_direct_runtime_and_dev_packages(
     assert ("laravel/framework", "10.2.0", "runtime", True) in packages
     assert ("monolog/monolog", "2.9.1", "runtime", True) in packages
     assert ("phpunit/phpunit", "10.1.0", "development", True) in packages
+    assert ("psr/container", "2.0.2", "runtime", False) in packages
     assert not any(name == "ext-json" for name, *_ in packages)
 
 
@@ -409,3 +411,16 @@ def test_malformed_composer_json_is_reported_as_a_coverage_gap(tmp_path):
     assert dependencies == []
     assert limitations
     assert "syntax is invalid" in limitations[0]["reason"]
+
+
+
+def test_composer_and_bundler_multi_project_manifests_keep_project_paths(tmp_path):
+    found = _discover(tmp_path, {
+        "services/billing/composer.json": json.dumps({"require": {"guzzlehttp/guzzle": "^7.0"}}),
+        "services/billing/composer.lock": json.dumps({"packages": [{"name": "guzzlehttp/guzzle", "version": "7.8.1"}]}),
+        "tools/release/Gemfile": 'gem "rake", "13.2.1"\\n',
+        "tools/release/Gemfile.lock": "GEM\n  specs:\n    rake (13.2.1)\n    thor (1.3.1)\n\nDEPENDENCIES\n  rake (= 13.2.1)\n",
+    })
+    assert any(item.name == "guzzlehttp/guzzle" and item.manifest == "services/billing/composer.json" for item in found)
+    assert any(item.name == "rake" and item.manifest == "tools/release/Gemfile" for item in found)
+    assert any(item.name == "thor" and not item.direct for item in found)
