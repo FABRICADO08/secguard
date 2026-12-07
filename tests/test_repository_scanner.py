@@ -657,3 +657,43 @@ def test_benign_related_package_names_are_not_typosquat_findings():
     assert typosquat_target(PYPI, "requests-toolbelt") is None
     assert typosquat_target(NPM, "expressive") is None
     assert typosquat_target(NPM, "@types/react") is None
+
+
+def test_scan_report_preserves_license_provenance_and_policy_outcomes(repo):
+    policy_dir = repo / ".secguard"
+    policy_dir.mkdir()
+    (policy_dir / "license-policy.json").write_text(json.dumps({
+        "version": 1,
+        "default": "allow",
+        "rules": [{
+            "id": "repo-deny-strong-copyleft",
+            "scope": "repository",
+            "target": "acme/demo",
+            "outcome": "deny",
+            "categories": ["strong-copyleft"],
+            "reason": "Strong copyleft requires approval for this repository.",
+        }],
+        "exceptions": [],
+    }), encoding="utf-8")
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    dependencies = {item["name"]: item for item in report["dependencies"]}
+    blocked = dependencies["oldlib"]
+    unknown = dependencies["reqeusts"]
+
+    assert all((
+        blocked["license_raw"] == "GPL-3.0-only",
+        blocked["license_spdx"] == "GPL-3.0-only",
+        blocked["license_provenance"]["source"] == "https://pypi.org",
+        blocked["license_provenance"]["observed_at"] == TODAY.isoformat(),
+        blocked["license_policy"]["outcome"] == "deny",
+        unknown["license_policy"]["status"] == "review_required",
+        report["license_policy"]["violations"] >= 1,
+        report["license_policy"]["review_required"] >= 1,
+        any(item["rule_id"] == "REPO-LIC-007" for item in report["findings"]),
+    ))
