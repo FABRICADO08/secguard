@@ -66,18 +66,23 @@ def test_libraries_are_folded_across_systems(client, tmp_path):
     _assert_systems({system["id"]: system for system in payload["systems"]}, api, web)
 
 
-def _assert_libraries(listed, api, web):
-    libraries = {library["name"].lower(): library for library in listed}
-    lodash = libraries["lodash"]
-    assert listed[0]["name"] == "lodash"
-    assert lodash["systems"] == 2 and lodash["versions"] == ["4.17.15", "4.17.21"]
-    assert lodash["severity"] == "critical" and lodash["advisories"][0]["summary"] == "Prototype pollution"
+def _assert_lodash(lodash, api, web):
+    assert lodash["systems"] == 2
+    assert lodash["versions"] == ["4.17.15", "4.17.21"]
+    assert lodash["severity"] == "critical"
+    assert lodash["advisories"][0]["summary"] == "Prototype pollution"
     assert lodash["advisories"][0]["source"] == "OSV"
     assert lodash["advisories"][0]["source_url"] == "https://osv.dev/vulnerability/GHSA-lodash"
     assert lodash["advisories"][0]["aliases"] == ["CVE-2020-8203"]
-    assert {usage["system_id"]: usage["advisories"] for usage in lodash["usages"]} == {api: ["GHSA-lodash"], web: []}
-    _assert_copyleft(libraries["gpl-lib"])
+    usage = {item["system_id"]: item["advisories"] for item in lodash["usages"]}
+    assert usage == {api: ["GHSA-lodash"], web: []}
 
+
+def _assert_libraries(listed, api, web):
+    libraries = {library["name"].lower(): library for library in listed}
+    assert listed[0]["name"] == "lodash"
+    _assert_lodash(libraries["lodash"], api, web)
+    _assert_copyleft(libraries["gpl-lib"])
 
 def _assert_copyleft(library):
     assert library["license_risk"] is True and library["major_behind"] == 2
