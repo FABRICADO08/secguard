@@ -912,6 +912,8 @@ def test_every_prioritised_ecosystem_is_discovered_across_multiple_projects(tmp_
                 dependency_name = f"gradle-client-{project_number}"
             elif ecosystem == "go":
                 dependency_name = f"example.test/go-client-{project_number}"
+            elif ecosystem == "swift":
+                dependency_name = f"github.com/example/swift-package-{project_number}"
             elif ecosystem == "cocoapods":
                 dependency_name = f"PodClient{project_number}"
 
