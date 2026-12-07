@@ -1,3 +1,4 @@
+import hashlib
 import json
 import subprocess
 
@@ -134,6 +135,53 @@ def test_secret_suppressions_require_rationale_and_unexpired_date():
     assert not secret_suppressed("TOKEN=value # nosec - reviewed")
 
 
+def test_configured_secret_suppressions_require_rationale_and_expiry(tmp_path):
+    secret = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
+    fingerprint = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:24]
+    config_dir = tmp_path / ".secguard"
+    config_dir.mkdir()
+    (tmp_path / "settings.env").write_text(f"service_token={secret}\n")
+    config_path = config_dir / "secrets.json"
+
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "suppressions": [{
+            "id": "missing-rationale",
+            "rule_id": "REPO-SEC-005",
+            "path_glob": "settings.env",
+            "fingerprint": fingerprint,
+            "expires_at": "2099-12-31",
+        }],
+    }))
+    assert any(issue.rule_id == "REPO-SEC-005" for issue in analyse_code_security(tmp_path, history=False))
+
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "suppressions": [{
+            "id": "approved-token",
+            "rule_id": "REPO-SEC-005",
+            "path_glob": "settings.env",
+            "fingerprint": fingerprint,
+            "rationale": "Approved fixture credential",
+            "expires_at": "2099-12-31",
+        }],
+    }))
+    assert analyse_code_security(tmp_path, history=False) == []
+
+    config_path.write_text(json.dumps({
+        "schema_version": 1,
+        "suppressions": [{
+            "id": "expired-token",
+            "rule_id": "REPO-SEC-005",
+            "path_glob": "settings.env",
+            "fingerprint": fingerprint,
+            "rationale": "Approved fixture credential",
+            "expires_at": "2000-01-01",
+        }],
+    }))
+    assert any(issue.rule_id == "REPO-SEC-005" for issue in analyse_code_security(tmp_path, history=False))
+
+
 def _git(root, *arguments):
     subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True)
 
@@ -153,6 +201,8 @@ def test_removed_secret_is_found_in_history(tmp_path):
 
     assert (issue.rule_id, issue.path, issue.line) == ("REPO-SEC-006", "settings.env", 0)
     assert len(issue.details["commit"]) == 40
+    assert len(issue.details["fingerprint"]) == 24
+    assert issue.details["evidence_redacted"] is True
     assert "secret" not in issue.details
     assert analyse_code_security(tmp_path, history=False) == []
 
