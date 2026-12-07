@@ -84,6 +84,42 @@ def test_secrets_in_tree_skip_placeholders_and_tests(tmp_path):
 
 
 
+def test_builtin_provider_credential_families_are_detected(tmp_path):
+    lines = [
+        f"aws_access_key={AWS_KEY}",
+        f"google_api_key=AIza{'A' * 35}",
+        f"slack_token=xoxb-{'A' * 20}",
+        f"github_token=ghp_{'A' * 36}",
+        f"stripe_secret=sk_live_{'A' * 20}",
+        f"sendgrid_token=SG.{'A' * 20}.{'B' * 20}",
+        f"npm_token=npm_{'A' * 30}",
+        f"pypi_token=pypi-{'A' * 50}",
+        f"twilio_key=SK{'a' * 32}",
+        f"openai_key=sk-{'A' * 24}",
+        f"azure_key=AccountKey={'A' * 40}",
+        "-----BEGIN PRIVATE KEY-----",
+    ]
+    (tmp_path / "settings.env").write_text("\\n".join(lines))
+
+    findings = analyse_code_security(tmp_path, history=False)
+    kinds = {item.details["kind"] for item in findings}
+
+    assert {
+        "AWS access key id",
+        "Google API key",
+        "Slack token",
+        "GitHub token",
+        "Stripe secret key",
+        "SendGrid API key",
+        "npm access token",
+        "PyPI upload token",
+        "Twilio API key",
+        "OpenAI API key",
+        "Azure storage account key assignment",
+        "Private key block",
+    } <= kinds
+
+
 def test_entropy_detection_finds_high_entropy_credentials_without_exposing_values(tmp_path):
     candidate = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
     (tmp_path / "settings.env").write_text(f"service_token={candidate}\n")
