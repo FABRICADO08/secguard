@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import secrets
 import json
+import secrets
 import shutil
 import sys
 import tempfile
