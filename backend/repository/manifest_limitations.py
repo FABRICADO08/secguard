@@ -180,13 +180,20 @@ def _composer_limitations(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 def _maven_limitations(text: str, manifest: str) -> list[dict[str, str]]:
-    if not re.search(r"<parent\b|<dependencyManagement\b|<scope>\s*import\s*</scope>", text):
-        return []
-    return [{
-        "platform": "Java / Maven",
-        "path": manifest,
-        "reason": "Maven parent and imported BOM dependency management are not evaluated; inherited or managed dependencies may be missing.",
-    }]
+    limitations = []
+    if re.search(r"<dependencies\b", text):
+        limitations.append({
+            "platform": "Java / Maven",
+            "path": manifest,
+            "reason": "Maven POM parsing covers declared direct dependencies only; the transitive dependency graph is not resolved.",
+        })
+    if re.search(r"<parent\b|<dependencyManagement\b|<scope>\s*import\s*</scope>", text):
+        limitations.append({
+            "platform": "Java / Maven",
+            "path": manifest,
+            "reason": "Maven parent and imported BOM dependency management are not evaluated; inherited or managed dependencies may be missing.",
+        })
+    return limitations
 
 
 def _swift_limitations(text: str, manifest: str) -> list[dict[str, str]]:

@@ -646,3 +646,127 @@ def test_malformed_pubspec_yaml_is_reported(tmp_path):
     assert dependencies == []
     assert limitations
     assert limitations[0]["platform"] == "Flutter / Dart pub"
+
+
+
+def _ecosystem_evidence_files_primary():
+    return {
+        "dotnet/Api.csproj": '<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="12.0.1" /></ItemGroup></Project>',
+        "java/pom.xml": """<project>
+  <dependencies>
+    <dependency><groupId>org.example</groupId><artifactId>java-client</artifactId><version>1.0.0</version></dependency>
+  </dependencies>
+</project>
+""",
+        "gradle/build.gradle": """dependencies {
+    implementation 'org.example:gradle-client:1.2.3'
+}
+""",
+        "gradle/gradle.lockfile": "org.example:gradle-client:1.2.3=compileClasspath\n",
+        "go/go.mod": """module example.com/app
+go 1.22
+require github.com/google/uuid v1.6.0
+""",
+        "rust/Cargo.toml": """[dependencies]
+serde = "=1.0.200"
+""",
+        "rust/Cargo.lock": """[[package]]
+name = "serde"
+version = "1.0.200"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+""",
+    }
+
+
+def _ecosystem_evidence_files_secondary():
+    return {
+        "php/composer.json": json.dumps({"require": {"monolog/monolog": "2.9.1"}}),
+        "php/composer.lock": json.dumps({"packages": [{"name": "monolog/monolog", "version": "2.9.1"}]}),
+        "ruby/Gemfile": 'gem "rails", "7.1.2"\n',
+        "ruby/Gemfile.lock": "GEM\n  specs:\n    rails (7.1.2)\n\nDEPENDENCIES\n  rails (= 7.1.2)\n",
+        "dart/pubspec.yaml": """name: fixture
+dependencies:
+  http: 1.2.0
+""",
+        "dart/pubspec.lock": """packages:
+  http:
+    dependency: direct main
+    description:
+      name: http
+    source: hosted
+    version: "1.2.0"
+""",
+        "swift/Package.swift": 'let package = Package(dependencies: [.package(url: "https://github.com/apple/swift-nio.git", from: "2.65.0")])',
+        "swift/Package.resolved": json.dumps({"pins": [{"identity": "swift-nio", "kind": "remoteSourceControl", "location": "https://github.com/apple/swift-nio.git", "state": {"version": "2.65.0"}}]}),
+        "ios/Podfile": "pod 'Alamofire', '5.9.0'\n",
+        "ios/Podfile.lock": "PODS:\n  - Alamofire (5.9.0)\n",
+    }
+
+
+def _write_ecosystem_evidence_files(root):
+    for files in (_ecosystem_evidence_files_primary(), _ecosystem_evidence_files_secondary()):
+        for name, content in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+
+
+def _ecosystem_evidence_targets():
+    return {
+        ("NuGet", "Newtonsoft.Json"): ("dotnet/Api.csproj", "12.0.1"),
+        ("Maven", "org.example:java-client"): ("java/pom.xml", "1.0.0"),
+        ("Maven", "org.example:gradle-client"): ("gradle/build.gradle", "1.2.3"),
+        ("Go", "github.com/google/uuid"): ("go/go.mod", "1.6.0"),
+        ("crates.io", "serde"): ("rust/Cargo.toml", "1.0.200"),
+        ("Packagist", "monolog/monolog"): ("php/composer.json", "2.9.1"),
+        ("RubyGems", "rails"): ("ruby/Gemfile", "7.1.2"),
+        ("Pub", "http"): ("dart/pubspec.yaml", "1.2.0"),
+        ("SwiftURL", "github.com/apple/swift-nio"): ("swift/Package.swift", "2.65.0"),
+        ("CocoaPods", "Alamofire"): ("ios/Podfile", "5.9.0"),
+    }
+
+
+def _ecosystem_evidence_callbacks(advisory_ids):
+    advisories = {
+        advisory_id: {
+            "id": advisory_id,
+            "summary": "Fixture vulnerability for source evidence verification",
+            "database_specific": {"severity": "HIGH"},
+            "affected": [{
+                "package": {"name": name, "ecosystem": ecosystem},
+                "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "99.0.0"}]}],
+            }],
+        }
+        for (ecosystem, name), advisory_id in advisory_ids.items()
+    }
+
+    def post(_url, payload):
+        results = []
+        for query in payload["queries"]:
+            key = (query["package"]["ecosystem"], query["package"]["name"])
+            advisory_id = advisory_ids.get(key)
+            results.append({"vulns": [{"id": advisory_id}]} if advisory_id else {})
+        return {"results": results}
+
+    def fetch(url):
+        return advisories.get(url.rsplit("/", 1)[-1])
+
+    return fetch, post
+
+
+def test_vulnerability_findings_keep_ecosystem_package_version_and_source_evidence(tmp_path):
+    targets = _ecosystem_evidence_targets()
+    _write_ecosystem_evidence_files(tmp_path)
+    advisory_ids = {
+        key: f"GHSA-fixture-{index:04d}" for index, key in enumerate(targets, start=1)
+    }
+    fetch, post = _ecosystem_evidence_callbacks(advisory_ids)
+    report = scan_repository(tmp_path, fetch=fetch, post=post)
+
+    for (ecosystem, package), (manifest, version) in targets.items():
+        advisory_id = advisory_ids[(ecosystem, package)]
+        finding = next(item for item in report["findings"] if advisory_id in json.dumps(item))
+        assert finding["location"].startswith(manifest + ":")
+        assert package in json.dumps(finding)
+        assert ecosystem in json.dumps(finding)
+        assert version in json.dumps(finding)

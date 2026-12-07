@@ -9,7 +9,7 @@ This page describes parser behaviour that is implemented in SecGuard's repositor
 | Python / PyPI | `requirements*.txt`, `pyproject.toml` | `poetry.lock`, `Pipfile.lock` | PEP 621, Poetry and requirements declarations; lockfile versions are preferred when uniquely resolved. A standalone `Pipfile` is not yet parsed. |
 | JavaScript / npm | `package.json` | `package-lock.json`, `npm-shrinkwrap.json` | Runtime, optional, peer and development declarations; npm lockfile package trees supply transitive versions. pnpm, Yarn, Bun and Deno formats are not yet parsed. |
 | .NET / NuGet | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Packages.props`, `packages.config` | `packages.lock.json` | PackageReference, central PackageVersion definitions, legacy packages.config and resolved lock entries. |
-| Java / Maven | `pom.xml` | Maven dependency metadata | Dependency coordinates, basic project properties and test scope. Parent/BOM inheritance and full Maven effective-model evaluation are not performed; parent/BOM usage is reported as a coverage gap. |
+| Java / Maven | `pom.xml` | Maven dependency metadata | Dependency coordinates, basic project properties and test scope. Only declared direct dependencies are scanned; the missing transitive graph is an explicit coverage gap. Parent/BOM inheritance and full Maven effective-model evaluation are not performed. |
 | Java / Gradle | `build.gradle`, `build.gradle.kts`, `gradle/libs.versions.toml` | `gradle.lockfile` | String/map declarations, version-catalog aliases/bundles and lockfile coordinates. Arbitrary Gradle script evaluation is intentionally not performed; unresolved version-catalog aliases are reported as coverage gaps. |
 | Go | `go.mod` | — | Module requirements and indirect markers. `go.sum` checksum entries are not independently treated as resolved packages; replace directives and malformed require declarations are reported as coverage gaps. |
 | Rust / Cargo | `Cargo.toml` | `Cargo.lock` | Registry dependencies, workspace definitions and crates.io lock entries. Git, path and private-registry dependencies are excluded from public-registry advisory lookups and reported as coverage gaps. |
@@ -50,3 +50,5 @@ The support matrix must be updated in the same change as parser behaviour. Do no
 - Malformed .NET project XML, malformed Cargo TOML, malformed Go require declarations and unresolved Gradle version-catalog aliases are covered by regression tests.
 
 - The fixture suite now checks NuGet and Gradle direct/transitive lockfile merging, Maven parent/BOM gaps, Composer custom repositories, Swift path declarations, CocoaPods Git sources, malformed Gradle catalogs, malformed Swift resolution JSON and malformed pubspec input.
+
+- A report-level fixture verifies that findings from each prioritised package ecosystem preserve the package name, ecosystem, resolved version and source manifest location. Maven remains explicitly partial because its transitive dependency graph is not computed.
