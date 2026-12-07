@@ -691,17 +691,53 @@ def _merge_locked(
             merged[identity] = dependency
 
 
-def discover_dependencies(root: Path) -> list[Dependency]:
-    """Find supported manifests, parse them, and merge locked versions."""
+def _validate_manifest_syntax(relative: str, text: str) -> None:
+    """Reject malformed structured manifests instead of treating them as empty."""
+    name = posixpath.basename(relative).lower()
+    if name in {
+        "package.json", "package-lock.json", "npm-shrinkwrap.json",
+        "pipfile.lock", "composer.lock", "packages.lock.json",
+        "package.resolved",
+    }:
+        json.loads(text)
+    elif name in {"pyproject.toml", "cargo.toml", "cargo.lock"}:
+        tomllib.loads(text)
+    elif name == "pom.xml":
+        ElementTree.fromstring(text)
+
+
+def discover_dependencies_with_limitations(
+    root: Path,
+) -> tuple[list[Dependency], list[dict[str, str]]]:
+    """Find dependencies and report malformed structured manifests explicitly."""
     root = Path(root).resolve()
     found: list[Dependency] = []
+    limitations: list[dict[str, str]] = []
 
     for path in iter_files(root):
         relative = path.relative_to(root).as_posix()
 
         for pattern, parser in PARSERS:
             if pattern.search(relative):
-                found.extend(parser(_read(path), relative))
+                text = _read(path)
+                try:
+                    _validate_manifest_syntax(relative, text)
+                except (ValueError, tomllib.TOMLDecodeError, ElementTree.ParseError) as error:
+                    limitations.append({
+                        "platform": "Dependencies",
+                        "path": relative,
+                        "reason": (
+                            "Manifest syntax is invalid; dependencies in this file "
+                            f"were not analysed ({type(error).__name__})."
+                        ),
+                    })
+                    break
+                found.extend(parser(text, relative))
                 break
 
-    return _merge(found)
+    return _merge(found), limitations
+
+
+def discover_dependencies(root: Path) -> list[Dependency]:
+    """Backward-compatible dependency-only discovery interface."""
+    return discover_dependencies_with_limitations(root)[0]
