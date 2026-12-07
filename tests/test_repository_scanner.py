@@ -619,3 +619,15 @@ def test_incomplete_terminal_scan_states_cannot_be_ingested(client, report, stat
     response = client.post("/api/repository/scans", json=invalid)
     assert response.status_code == 400
     assert "cannot be ingested" in response.get_json()["error"]
+
+
+def test_unsupported_manifest_with_other_incomplete_coverage_is_partial(tmp_path):
+    (tmp_path / "mix.exs").write_text("defmodule Example.MixProject do\nend\n")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/elixir-partial", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        secret_history=False,
+    )
+    assert report["scan"]["status"] == "partial"
