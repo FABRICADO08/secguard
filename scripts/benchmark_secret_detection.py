@@ -24,11 +24,11 @@ from backend.secrets.detection import secret_fingerprint
 
 FIXTURES = ROOT / "tests" / "fixtures" / "repositories"
 REPOSITORIES = ("python-flask", "node-api", "monorepo", "offline-python")
-# Derive a deterministic test credential at runtime so the benchmark source
-# itself never contains a credential-shaped high-entropy literal.
-SYNTHETIC_SECRET = base64.urlsafe_b64encode(
-    hashlib.sha256(b"secguard synthetic benchmark credential v1").digest()
-).decode("ascii").rstrip("=")
+def _sample_value() -> str:
+    digest = hashlib.sha256(b"secguard synthetic benchmark credential v1").digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
 PLACEHOLDER = "your_placeholder_token_value_123456"
 MAX_SECONDS_PER_REPOSITORY = 10.0
 
@@ -68,8 +68,9 @@ def _benchmark_repository(name: str, workspace: Path) -> dict[str, Any]:
         raise RuntimeError(f"{name}: clean baseline produced {len(baseline_findings)} secret findings")
 
     fixture = root / "secguard-benchmark.env"
+    sample_value = _sample_value()
     fixture.write_text(
-        f"service_token={SYNTHETIC_SECRET}\napi_token={PLACEHOLDER}\n",
+        f"service_token={sample_value}\napi_token={PLACEHOLDER}\n",
         encoding="utf-8",
     )
     scanned_files = _eligible_files(root)
@@ -79,7 +80,7 @@ def _benchmark_repository(name: str, workspace: Path) -> dict[str, Any]:
     findings = _secret_findings(root)
     elapsed = time.perf_counter() - started
 
-    expected = secret_fingerprint(SYNTHETIC_SECRET)
+    expected = secret_fingerprint(sample_value)
     fingerprints = {str(item.details.get("fingerprint") or "") for item in findings}
     true_positive = int(expected in fingerprints)
     false_positives = len(fingerprints - {expected})
