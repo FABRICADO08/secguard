@@ -95,3 +95,6 @@ Repositories may tune thresholds in `.secguard/supply-chain.json`:
 ```
 
 Thresholds are bounded and invalid values fall back to defaults. Suppressions require an ecosystem, exact package, supported supply-chain rule IDs, a rationale of at least ten characters and an ISO date expiry. Expired entries are ignored. Applied suppressions are included in the scan report with their rationale and expiry. Keep this file in version control: its commit history is the review/audit trail for policy changes. A suppression affects only the listed heuristic rule/package pair; it does not suppress OSV advisories or confirmed vulnerability findings.
+
+
+Maven coordinates are compared as group-and-artifact identities: a look-alike group can be flagged, while artifact-name similarities inside the same group are treated as owner-controlled and excluded. Pub.dev's short common package names use a four-character minimum for one-edit similarity; these remain heuristic signals and should be reviewed against registry metadata.
