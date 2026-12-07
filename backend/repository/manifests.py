@@ -853,7 +853,7 @@ def _pubspec_limitations(text: str, manifest: str) -> list[dict[str, str]]:
                 "reason": f"Local, Git or SDK dependency at line {number} is not advisory-resolved.",
             })
         elif line.startswith(("hosted:", "url:")) and not re.search(
-            r"pub\\.dev|pub\\.dartlang\\.org", line
+            r"pub\.dev|pub\.dartlang\.org", line
         ):
             unsupported.append({
                 "platform": "Flutter / Dart pub",
@@ -864,7 +864,7 @@ def _pubspec_limitations(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 def _cargo_limitations(text: str, manifest: str) -> list[dict[str, str]]:
-    if not re.search(r"\\b(git|path|registry|registry-index)\\s*=", text):
+    if not re.search(r"\b(git|path|registry|registry-index)\s*=", text):
         return []
     return [{
         "platform": "Rust / Cargo",
