@@ -310,3 +310,41 @@ def test_script_blocks_with_spaced_closing_tags_are_inspected():
     )
 
     assert [f for f in run(context) if f["rule_id"] == "GEN-JS-001"]
+
+
+def test_shared_cacheable_session_response_is_reported_with_cookie_name_only():
+    context = make_context(
+        response={
+            "headers": {
+                "Cache-Control": "public, max-age=3600",
+                "Set-Cookie": "sessionid=secret-value",
+            },
+            "cookies": [{"name": "sessionid", "value": "secret-value"}],
+        }
+    )
+
+    findings = [item for item in run(context) if item["rule_id"] == "GEN-HDR-008"]
+
+    assert len(findings) == 1
+    assert findings[0]["severity"] == "medium"
+    assert findings[0]["evidence"]["session_cookie_names"] == ["sessionid"]
+    assert "secret-value" not in str(findings[0]["evidence"])
+
+
+@pytest.mark.parametrize(
+    "cache_control,cookies",
+    [
+        ("private, no-store", [{"name": "sessionid"}]),
+        ("public, max-age=3600", [{"name": "analytics"}]),
+        ("private, max-age=60", [{"name": "sessionid"}]),
+    ],
+)
+def test_non_shared_or_non_session_responses_are_not_reported(cache_control, cookies):
+    context = make_context(
+        response={
+            "headers": {"Cache-Control": cache_control},
+            "cookies": cookies,
+        }
+    )
+
+    assert "GEN-HDR-008" not in rule_ids(run(context))
