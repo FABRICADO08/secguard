@@ -1,0 +1,4 @@
+SecGuard isolated encrypted-backup restore drill trigger.
+Branch: restore-drill/2026-12-07
+Purpose: restore the verified encrypted production backup and privacy deletion register into the isolated secguard_restore_test_20261207 database only.
+This is not a production restore.
