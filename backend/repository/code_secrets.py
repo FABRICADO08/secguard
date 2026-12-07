@@ -57,9 +57,15 @@ def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
             continue
         if not isinstance(source, str) or not source or len(source) > MAX_CUSTOM_PATTERN_LENGTH:
             continue
-        # Deliberately reject backtracking-heavy constructs; custom expressions
-        # are not allowed to use groups, lookarounds, backreferences or nested repeats.
-        if re.search(r"\(\?|\[1-9]|\\([^)]*[+*{][^)]*\\)[+*{]|(?:[+*?]|\{\d+(?:,\d*)?\}){2}", source):
+        # Keep custom regexes within a deliberately small, linear-time subset:
+        # no groups, lookarounds, backreferences or unbounded quantifiers.
+        if any(token in source for token in ("(", ")", "*", "+", "?")):
+            continue
+        if re.search(r"\\\\[1-9]", source) or source.count("{") > 3:
+            continue
+        if re.search(r"\\{\\d+(?:,\\d*)?\\}", source) and any(
+            int(bound) > 512 for bound in re.findall(r"\\d+", source)
+        ):
             continue
         try:
             compiled.append((name.strip(), re.compile(source)))
