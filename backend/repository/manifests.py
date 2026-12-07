@@ -892,8 +892,8 @@ def _go_mod_limitations(text: str, manifest: str) -> list[dict[str, str]]:
         if in_require and line == ")":
             in_require = False
             continue
-        if line.startswith("require "):
-            parts = line[len("require "):].split()
+        if line == "require" or line.startswith("require "):
+            parts = line[len("require"):].strip().split()
             if len(parts) < 2:
                 limitations.append({
                     "platform": "Go modules",
