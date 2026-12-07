@@ -147,6 +147,7 @@ function systemRow(system) {
             <td data-label="Licence risk">${Number(system.license_risk)}</td>
             <td data-label="Policy violations">${Number(system.license_policy_violations || 0)}
                 <div class="row-meta">${Number(system.license_policy_reviews || 0)} review required</div>
+                <div class="row-meta">${Number(system.license_policy_exceptions || 0)} exceptions</div>
             </td>
             <td data-label="Libyears">
                 ${system.libyears === null || system.libyears === undefined
@@ -351,6 +352,7 @@ function render() {
             ${kpi("Licence risk", totals.license_risk, "copyleft or non-commercial", "span-3")}
             ${kpi("Policy violations", totals.license_policy_violations, "dependencies denied by policy", "span-3")}
             ${kpi("Review required", totals.license_policy_reviews, "dependencies needing legal review", "span-3")}
+            ${kpi("Exceptions", totals.license_policy_exceptions, "time-bound approvals", "span-3")}
             ${kpi("Advisory gaps", totals.advisory_incomplete, "systems with incomplete OSV coverage", "span-3")}
         </div>
 
