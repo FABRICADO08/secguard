@@ -256,7 +256,11 @@ def command_gate(arguments: argparse.Namespace) -> int:
     head = json.loads(Path(arguments.report).read_text(encoding="utf-8"))
     base = json.loads(Path(arguments.baseline).read_text(encoding="utf-8"))
     objectives = {name: getattr(arguments, name) for name in CATALOGUE}
-    result = gate(head, base, objectives, arguments.new_severity, arguments.max_rating_drop)
+    enforce_licenses = arguments.fail_on_license_violations or os.environ.get("SECGUARD_FAIL_ON_LICENSE_VIOLATIONS", "").lower() == "true"
+    result = gate(
+        head, base, objectives, arguments.new_severity,
+        arguments.max_rating_drop, enforce_licenses,
+    )
     text = gate_markdown(result)
     print(text)
     summary = arguments.summary or os.environ.get("GITHUB_STEP_SUMMARY", "")
@@ -276,6 +280,11 @@ def _add_gate_parser(commands: Any) -> None:
     gate_parser.add_argument("--baseline", required=True, help="Scan of the pull request's base commit.")
     gate_parser.add_argument("--new-severity", default="high", choices=["none", *SEVERITY_RANK], help="Fail on new findings at or above this severity.")
     gate_parser.add_argument("--max-rating-drop", type=float, default=0.2, help="Largest allowed maintainability drop, in stars.")
+    gate_parser.add_argument(
+        "--fail-on-license-violations",
+        action="store_true",
+        help="Fail when the report contains any dependency licence policy violations.",
+    )
     for name in CATALOGUE:
         gate_parser.add_argument(f"--{name.replace('_', '-')}", dest=name, type=_optional_number, default=None, help=f"Objective: {CATALOGUE[name][0].lower()}.")
     gate_parser.add_argument("--summary", default="", help="Append the result to this file; defaults to $GITHUB_STEP_SUMMARY.")

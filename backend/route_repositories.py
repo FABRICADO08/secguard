@@ -11,6 +11,7 @@ from backend.portfolio.applications import (
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
+from backend.route_license_policies import apply_current_policy
 from backend.request_validation import json_object_body
 from backend.repository.sbom import cyclonedx, spdx
 from backend.security import github_auth, github_workflow
@@ -142,6 +143,8 @@ def _register_ingest_route(app, compatibility):
             application, findings = application_from_report(
                 request.get_json(silent=True)
             )
+            apply_current_policy(application.__dict__)
+            findings = application.security.get("findings", [])
         except ValueError:
             return jsonify(
                 {

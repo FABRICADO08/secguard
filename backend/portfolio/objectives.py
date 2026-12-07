@@ -153,33 +153,91 @@ def new_findings(
     return added
 
 
+def _license_violation_keys(report: dict[str, Any]) -> set[tuple[str, str, str, str]]:
+    dependencies = report.get("dependencies")
+    if not isinstance(dependencies, list):
+        return set()
+    return {
+        (
+            str(item.get("ecosystem") or ""),
+            str(item.get("name") or ""),
+            str(item.get("version") or ""),
+            str(item.get("manifest") or ""),
+        )
+        for item in dependencies
+        if isinstance(item, dict)
+        and isinstance(item.get("license_policy"), dict)
+        and item["license_policy"].get("status") == "violation"
+    }
+
+
+def _license_policy_delta(head: dict[str, Any], base: dict[str, Any]) -> tuple[int, int]:
+    head_policy = head.get("license_policy") if isinstance(head.get("license_policy"), dict) else {}
+    base_policy = base.get("license_policy") if isinstance(base.get("license_policy"), dict) else {}
+    head_keys = _license_violation_keys(head)
+    base_keys = _license_violation_keys(base)
+    current = int(head_policy.get("violations") or 0)
+    new = len(head_keys - base_keys) if head_keys or base_keys else max(
+        0, current - int(base_policy.get("violations") or 0)
+    )
+    return current, new
+
+
+def _finding_gate_problems(findings: list[dict[str, Any]], severity: str) -> list[str]:
+    if not findings:
+        return []
+    return [f"{len(findings)} new finding(s) at or above {severity} severity."]
+
+
+def _maintainability_gate_problem(before: float | None, after: float | None, max_drop: float) -> list[str]:
+    if before is None or after is None or after >= before - max_drop:
+        return []
+    return [f"Maintainability drops from {before:.1f} to {after:.1f} stars."]
+
+
+def _objective_gate_problems(objectives, head_summary, base_summary) -> list[str]:
+    previous = {
+        result["id"]: result["met"]
+        for result in evaluate(objectives, base_summary)["results"]
+    }
+    missed = [
+        result for result in evaluate(objectives, head_summary)["results"]
+        if result["met"] is False and previous.get(result["id"]) is not False
+    ]
+    return [
+        f"Objective missed: {result['label']} {result['target']:g} (now {result['actual']:g})."
+        for result in missed
+    ]
+
+
 def gate(
     head: dict[str, Any],
     base: dict[str, Any],
     objectives: dict[str, Any],
     severity: str = "high",
     max_rating_drop: float = 0.2,
+    fail_on_license_violations: bool = False,
 ) -> dict[str, Any]:
-    """Fail when the pull request adds findings, lowers maintainability or newly misses an objective."""
-    problems = []
+    """Fail on new findings, maintainability regressions, objective misses or enabled licence violations."""
     added = new_findings(head, base, severity) if severity != "none" else []
-    if added:
-        problems.append(f"{len(added)} new finding(s) at or above {severity} severity.")
-
     head_summary, base_summary = report_summary(head), report_summary(base)
-    before, after = base_summary["maintainability"], head_summary["maintainability"]
-    if before is not None and after is not None and after < before - max_rating_drop:
-        problems.append(f"Maintainability drops from {before:.1f} to {after:.1f} stars.")
-
-    was = {result["id"]: result["met"] for result in evaluate(objectives, base_summary)["results"]}
-    for result in evaluate(objectives, head_summary)["results"]:
-        if result["met"] is False and was.get(result["id"]) is not False:
-            problems.append(f"Objective missed: {result['label']} {result['target']:g} (now {result['actual']:g}).")
-
+    before = base_summary["maintainability"]
+    after = head_summary["maintainability"]
+    license_violations, new_license_violations = _license_policy_delta(head, base)
+    problems = _finding_gate_problems(added, severity)
+    problems.extend(_maintainability_gate_problem(before, after, max_rating_drop))
+    problems.extend(_objective_gate_problems(objectives, head_summary, base_summary))
+    if fail_on_license_violations and new_license_violations:
+        problems.append(f"{new_license_violations} new dependency licence policy violation(s).")
     return {
         "passed": not problems,
         "problems": problems,
         "new_findings": added,
+        "license_policy": {
+            "violations": license_violations,
+            "new_violations": new_license_violations,
+            "enforced": fail_on_license_violations,
+        },
         "maintainability": {"base": before, "head": after},
     }
 
@@ -197,6 +255,9 @@ def gate_markdown(result: dict[str, Any]) -> str:
             )
             for finding in result["new_findings"][:50]
         )
+    license_policy = result.get("license_policy", {})
+    if license_policy.get("enforced"):
+        lines += ["", f"Licence policy: {license_policy['new_violations']} new violation(s) (enforced)."]
     rating = result["maintainability"]
     if rating["base"] is not None and rating["head"] is not None:
         lines += ["", f"Maintainability: {rating['base']:.1f} → {rating['head']:.1f} stars."]
