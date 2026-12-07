@@ -36,37 +36,53 @@ const finding = {
 };
 
 async function mockApi(page, withFinding = false) {
+  const application = {
+    id: "smoke-app",
+    name: "Smoke Test Application",
+    platform: "Repository",
+    status_code: 200,
+    response_time_ms: 12,
+    security: { total_findings: 1, rules_evaluated: 10, risk_score: 25, risk_grade: "A" },
+    attack_surface: { pages: [], forms: [], scripts: [], endpoints: [], exposed_paths: [], libraries: [] },
+    repository: {
+      repository: { name: "owner/repo", url: "https://github.com/owner/repo" },
+      health: {},
+      statistics: {},
+      freshness: {},
+      licenses: {},
+      quality: {},
+      dependencies: [],
+    },
+    history: [],
+  };
+  const responses = [
+    ["/api/auth/me", { github_enabled: false, authenticated: false, user: null }],
+    ["/api/portfolio/summary", { systems: [] }],
+    ["/api/portfolio/security", { systems: [] }],
+    ["/api/portfolio/open-source", { systems: [] }],
+    ["/api/repositories", { github_enabled: false, repositories: [] }],
+    ["/api/objectives", {
+      objectives: { max_critical: null, max_high: null, min_maintainability: null, min_health: null },
+      catalogue: {}, can_edit: false,
+    }],
+    ["/api/teams", { teams: [] }],
+    ["/api/tickets", { provider: null, configured: false, missing: [], can_edit: false }],
+    ["/api/alerts", { channels: { slack: false, teams: false, email: false }, min_severity: "high", can_edit: false }],
+    ["/api/health", { status: "ok", service: "SecGuard test fixture", version: "test" }],
+    ["/api/applications/smoke-app", { application, model_statistics: {} }],
+    ["/api/applications/smoke-app/findings", { findings: [finding] }],
+    ["/api/applications/smoke-app/findings/smoke-finding", { finding, can_edit: false }],
+  ];
+  const byPath = new Map(responses);
   await page.route("**/api/**", async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === "/api/auth/me") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          github_enabled: false,
-          authenticated: false,
-          user: null,
-        }),
-      });
-    }
-    if (withFinding && url.pathname === "/api/applications/smoke-app/findings") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ findings: [finding] }),
-      });
-    }
-    if (withFinding && url.pathname === "/api/applications/smoke-app/findings/smoke-finding") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ finding, can_edit: false }),
-      });
-    }
+    const payload = withFinding || url.pathname !== "/api/applications/smoke-app/findings"
+      ? byPath.get(url.pathname)
+      : { findings: [] };
     return route.fulfill({
-      status: 503,
+      status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ error: "Synthetic API unavailable in browser smoke test." }),
+      body: JSON.stringify(payload || { success: true, items: [], systems: [], repositories: [], teams: [], findings: [] }),
     });
   });
 }
