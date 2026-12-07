@@ -24,9 +24,11 @@ from backend.repository.manifests import (
     Dependency,
     discover_dependencies,
     normalize_package,
+    PARSERS,
+    UNSUPPORTED_MANIFESTS,
 )
 from backend.repository.mendix import analyse_mendix
-from backend.repository.quality import analyse_quality
+from backend.repository.quality import SOURCE_SUFFIXES, analyse_quality
 from backend.repository.reachability import IMPORTED, NOT_IMPORTED, ReachabilityIndex
 from backend.repository.registry import (
     Fetcher,
@@ -412,10 +414,24 @@ class RepositoryScanner:
         repository, category, records, findings, advisories, advisory_status = prepared
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
+        scan = _scan_coverage(mendix, advisory_status, records, repository)
+        unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
+        if unsupported:
+            scan["limitations"].extend(unsupported)
+        if not has_supported_analysis and not records:
+            scan["limitations"].append({
+                "platform": "Repository",
+                "path": "",
+                "reason": "No supported source files or dependency manifests were found.",
+            })
+            scan["status"] = "unsupported"
+        elif unsupported:
+            scan["status"] = "partial"
+        scan["coverage"]["unsupported_manifests"] = len(unsupported)
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
-            "scan": _scan_coverage(mendix, advisory_status, records, repository),
+            "scan": scan,
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
@@ -743,6 +759,55 @@ def _dependency_scan_limitations(
     return limitations
 
 
+def _ecosystem_coverage(records: list[dict[str, Any]], advisory_state: str) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        ecosystem = str(record.get("ecosystem") or "unknown")
+        groups.setdefault(ecosystem, []).append(record)
+    return [
+        {
+            "ecosystem": ecosystem,
+            "dependencies": len(items),
+            "versioned_dependencies": sum(1 for item in items if item.get("version")),
+            "unresolved_dependencies": sum(1 for item in items if not item.get("version")),
+            "advisory_status": advisory_state if any(item.get("version") for item in items) else "not_applicable",
+            "manifests": sorted({str(item.get("manifest") or "") for item in items if item.get("manifest")}),
+        }
+        for ecosystem, items in sorted(groups.items())
+    ]
+
+
+def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]], bool]:
+    files = list(iter_files(root))
+    relative_paths = {path.relative_to(root).as_posix() for path in files}
+    counterpart = {
+        "Gemfile": "Gemfile.lock",
+        "Pipfile": "Pipfile.lock",
+        "composer.json": "composer.lock",
+    }
+    limitations = []
+    for path in files:
+        platform = UNSUPPORTED_MANIFESTS.get(path.name)
+        if not platform:
+            continue
+        lock_name = counterpart.get(path.name)
+        lock_path = (path.parent / lock_name).relative_to(root).as_posix() if lock_name else ""
+        if lock_path and lock_path in relative_paths:
+            continue
+        limitations.append({
+            "platform": platform,
+            "path": path.relative_to(root).as_posix(),
+            "reason": f"{platform} dependency metadata is not analysed by this scanner version.",
+        })
+    has_supported_source = any(path.suffix.lower() in SOURCE_SUFFIXES for path in files)
+    has_supported_manifest = any(
+        pattern.search(path.relative_to(root).as_posix())
+        for path in files
+        for pattern, _parser in PARSERS
+    )
+    return limitations, has_supported_source or has_supported_manifest
+
+
 def _scan_coverage_metrics(
     records: list[dict[str, Any]],
     projects: list[dict[str, Any]],
@@ -756,6 +821,7 @@ def _scan_coverage_metrics(
         "versioned_dependencies": len(versioned),
         "unresolved_dependencies": len(records) - len(versioned),
         "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
+        "ecosystem_coverage": _ecosystem_coverage(records, advisory_state),
         "mendix_projects": len(projects),
         "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
         "mendix_projects_incomplete": len(mendix_limitations),
