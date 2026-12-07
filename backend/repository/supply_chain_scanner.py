@@ -23,10 +23,8 @@ from backend.repository.supply_chain import (
 from backend.repository.typosquat import typosquat_target
 from backend.repository.versions import newest_satisfying
 
-UNMAINTAINED_YEARS = 2.0
 
-
-def _dependency_dependency_location(dependency: Dependency) -> str:
+def _location(dependency: Dependency) -> str:
     return f"{dependency.manifest}:{dependency.line}" if dependency.line else dependency.manifest
 
 
