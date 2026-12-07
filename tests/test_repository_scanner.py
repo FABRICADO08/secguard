@@ -453,7 +453,7 @@ def test_manual_scheduled_and_ci_scans_share_stable_finding_identity(repo):
     assert fingerprints[0] == fingerprints[1] == fingerprints[2]
 
 
-def test_disabling_git_history_secret_scan_marks_report_partial(repo):
+def test_disabling_git_history_secret_scan_keeps_report_complete(repo):
     report = scan_repository(
         repo,
         {"name": "acme/demo", "provider": "github"},
@@ -462,9 +462,9 @@ def test_disabling_git_history_secret_scan_marks_report_partial(repo):
         today=TODAY,
         secret_history=False,
     )
-    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["status"] == "completed"
     assert report["scan"]["coverage"]["git_history"]["status"] == "disabled"
-    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+    assert not any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
 
 
 def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
@@ -485,6 +485,7 @@ def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
         fetch=fake_fetch,
         post=fake_post,
         today=TODAY,
+        secret_history=True,
     )
     history = report["scan"]["coverage"]["git_history"]
     assert history["status"] == "partial"
@@ -545,9 +546,9 @@ def test_git_history_timeout_marks_scan_partial(repo, monkeypatch):
     monkeypatch.setattr(
         code_secrets,
         "_git_history_info",
-        lambda _root: {"status": "available", "shallow": False, "commit_count": 1},
+        lambda _root, max_commits=1000: {"status": "available", "shallow": False, "commit_count": 1},
     )
-    monkeypatch.setattr(code_secrets, "_git_log", lambda _root: process)
+    monkeypatch.setattr(code_secrets, "_git_log", lambda _root, max_commits=1000: process)
     monkeypatch.setattr(code_secrets, "HISTORY_SECONDS", 0.001)
 
     report = scan_repository(
@@ -556,6 +557,7 @@ def test_git_history_timeout_marks_scan_partial(repo, monkeypatch):
         fetch=fake_fetch,
         post=fake_post,
         today=TODAY,
+        secret_history=True,
     )
     history = report["scan"]["coverage"]["git_history"]
     assert history["status"] == "partial"
