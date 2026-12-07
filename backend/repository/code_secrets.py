@@ -89,13 +89,13 @@ def _git_log(root: Path) -> subprocess.Popen[str] | None:
     )
 
 
-def _history_issue(state: dict[str, str], label: str) -> SecurityIssue:
+def _history_issue(state: dict[str, str], label: str, fingerprint: str) -> SecurityIssue:
     return SecurityIssue(
         "REPO-SEC-006",
         state["path"],
         0,
         f"{label} was committed in {state['commit'][:12]} and is still in the git history.",
-        details={"kind": label, "commit": state["commit"], "committed_at": state["date"]},
+        details={"kind": label, "commit": state["commit"], "committed_at": state["date"], "fingerprint": fingerprint[:24], "evidence_redacted": True},
     )
 
 
@@ -230,4 +230,4 @@ def _history_line(
         for label, value in line_secrets(line[1:], config):
             fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
             if value not in current and fingerprint not in issues:
-                issues[fingerprint] = _history_issue(state, label)
+                issues[fingerprint] = _history_issue(state, label, fingerprint)
