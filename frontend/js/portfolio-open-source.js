@@ -341,6 +341,60 @@ function librariesCard() {
 }
 
 
+async function loadLicensePolicyEditor() {
+    const status = document.getElementById("licensePolicyStatus");
+    const editor = document.getElementById("licensePolicyEditor");
+    const history = document.getElementById("licensePolicyHistory");
+    if (!status || !editor || !history) return;
+    try {
+        const result = await getJson("/api/portfolio/license-policy");
+        editor.value = JSON.stringify(result.policy, null, 2);
+        history.innerHTML = (result.history || []).slice(-8).reverse().map(entry => (
+            `<li><strong>${escapeHtml(entry.actor || "unknown")}</strong> · ${escapeHtml(entry.changed_at || "")}
+             <div class="row-meta">${Number(entry.rules || 0)} rules · ${Number(entry.exceptions || 0)} exceptions · ${escapeHtml(String(entry.new_hash || "").slice(0, 12))}</div></li>`
+        )).join("") || "<li>No policy changes recorded yet.</li>";
+        status.textContent = result.can_edit ? "Portfolio policy loaded. Changes are audited and re-evaluate stored systems." : "Read-only policy access.";
+    } catch (error) {
+        status.textContent = error.message || "Sign in with GitHub to view or edit the portfolio policy.";
+    }
+}
+
+async function saveLicensePolicyEditor() {
+    const status = document.getElementById("licensePolicyStatus");
+    const editor = document.getElementById("licensePolicyEditor");
+    const button = document.getElementById("saveLicensePolicy");
+    if (!status || !editor || !button) return;
+    let policy;
+    try {
+        policy = JSON.parse(editor.value);
+    } catch {
+        status.textContent = "Policy JSON is invalid. Correct it before saving.";
+        return;
+    }
+    button.disabled = true;
+    status.textContent = "Saving policy and re-evaluating repository systems…";
+    try {
+        const response = await fetch("/api/portfolio/license-policy", {
+            method: "PUT",
+            credentials: "same-origin",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(policy),
+        });
+        const result = await response.json();
+        if (!response.ok || !result.success) throw new Error(result.error || "Policy update failed.");
+        status.textContent = `Saved. Re-evaluated ${Number(result.reevaluated_systems || 0)} repository systems.`;
+        await loadLicensePolicyEditor();
+        overview = await getJson("/api/portfolio/open-source");
+        paintLibraries();
+        paintSystems();
+    } catch (error) {
+        status.textContent = error.message || "Policy update failed.";
+    } finally {
+        button.disabled = false;
+    }
+}
+
+
 function render() {
     const totals = overview.totals;
 
@@ -358,6 +412,27 @@ function render() {
 
         ${supplyChainCard()}
 
+        <section class="card" id="licensePolicyManagement">
+            <div class="card__header">
+                <div>
+                    <h2>Licence policy management</h2>
+                    <p class="card__subtitle">Configure portfolio, system, repository and package rules. Active exceptions require an owner, rationale and expiry.</p>
+                </div>
+                <button class="btn btn-secondary" id="reloadLicensePolicy" type="button">Reload policy</button>
+            </div>
+            <label for="licensePolicyEditor">Policy JSON</label>
+            <textarea id="licensePolicyEditor" rows="14" spellcheck="false" class="form-control" aria-label="Licence policy JSON"></textarea>
+            <div class="button-row">
+                <button class="btn btn-primary" id="saveLicensePolicy" type="button">Save policy</button>
+                <span class="muted" id="licensePolicyStatus" role="status">Loading policy…</span>
+            </div>
+            <details>
+                <summary>Policy change history</summary>
+                <ol id="licensePolicyHistory" class="activity-list"></ol>
+            </details>
+            <p class="row-meta">See <a href="https://github.com/FABRICADO08/secguard/blob/main/docs/security/license-compliance.md" target="_blank" rel="noopener">licence policy guidance</a> for scopes, SPDX handling and exception rules.</p>
+        </section>
+
         ${librariesCard()}
 
         <section class="card">
@@ -370,6 +445,8 @@ function render() {
     `;
 
     document.getElementById("supplyChainSearch").addEventListener("input", paintSupplyChainFindings);
+    document.getElementById("reloadLicensePolicy").addEventListener("click", loadLicensePolicyEditor);
+    document.getElementById("saveLicensePolicy").addEventListener("click", saveLicensePolicyEditor);
     document.getElementById("supplyChainEcosystem").addEventListener("change", paintSupplyChainFindings);
     document.getElementById("supplyChainSignal").addEventListener("change", paintSupplyChainFindings);
     document.getElementById("librarySearch").addEventListener("input", paintLibraries);
@@ -385,6 +462,7 @@ function render() {
     paintSupplyChainFindings();
     paintLibraries();
     paintSystems();
+    loadLicensePolicyEditor();
 }
 
 
