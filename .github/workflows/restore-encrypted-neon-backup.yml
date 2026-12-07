@@ -7,12 +7,12 @@ on:
         description: Exact encrypted backup blob name in the postgres/ folder
         required: true
         type: string
-        default: postgres/secguard-neon-20261206T011954Z.dump.gpg
+        default: postgres/secguard-neon-20261207T012149Z.dump.gpg
       manifest_blob:
         description: Exact matching manifest blob name
         required: true
         type: string
-        default: postgres/secguard-neon-20261206T011954Z.manifest.json
+        default: postgres/secguard-neon-20261207T012149Z.manifest.json
       privacy_register_blob:
         description: Optional encrypted privacy register blob (required for a complete privacy-safe recovery)
         required: false
@@ -55,11 +55,11 @@ jobs:
       AZURE_STORAGE_READ_SAS: ${{ secrets.AZURE_BACKUP_STORAGE_READ_SAS }}
       SECGUARD_RESTORE_POSTGRES_URL: ${{ secrets.SECGUARD_RESTORE_POSTGRES_URL }}
       SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.SECGUARD_BACKUP_ENCRYPTION_PASSPHRASE }}
-      BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261206T011954Z.dump.gpg' }}
-      MANIFEST_BLOB: ${{ inputs.manifest_blob || 'postgres/secguard-neon-20261206T011954Z.manifest.json' }}
-      PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.json.gpg' || inputs.privacy_register_blob }}
-      PRIVACY_MANIFEST_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.manifest.json' || inputs.privacy_manifest_blob }}
-      RESTORE_DATABASE_NAME: ${{ github.event_name == 'push' && 'secguard_restore_test_20261207' || inputs.restore_database_name || 'secguard_restore_test_latest' }}
+      BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261207T012149Z.dump.gpg' }}
+      MANIFEST_BLOB: ${{ inputs.manifest_blob || 'postgres/secguard-neon-20261207T012149Z.manifest.json' }}
+      PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-20261207T014210Z.json.gpg' || inputs.privacy_register_blob }}
+      PRIVACY_MANIFEST_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-20261207T014210Z.manifest.json' || inputs.privacy_manifest_blob }}
+      RESTORE_DATABASE_NAME: ${{ github.event_name == 'push' && 'secguard_restore_test_20261207b' || inputs.restore_database_name || 'secguard_restore_test_latest' }}
     steps:
       - name: Validate restore configuration and target isolation
         id: start
