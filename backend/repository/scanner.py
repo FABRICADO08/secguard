@@ -24,6 +24,7 @@ from backend.repository.manifests import (
     Dependency,
     discover_dependencies,
     normalize_package,
+    repository_scan_inventory,
 )
 from backend.repository.mendix import analyse_mendix
 from backend.repository.quality import analyse_quality
@@ -771,4 +772,36 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     secret_history = options.pop("secret_history", True)
     scanner = RepositoryScanner(root, **options)
     scanner.secret_history = secret_history
-    return scanner.run(repository)
+    with repository_scan_inventory(root) as inventory:
+        report = scanner.run(repository)
+        coverage = report["scan"]["coverage"]
+        coverage.update({
+            "files_scanned": inventory.file_count,
+            "bytes_scanned": inventory.total_bytes,
+            "max_files": inventory.max_files,
+            "max_bytes": inventory.max_bytes,
+        })
+        if inventory.truncated:
+            limit = (
+                f"the {inventory.max_files:,}-file limit"
+                if inventory.limit_reason == "file_count"
+                else f"the {inventory.max_bytes:,}-byte repository inventory limit"
+            )
+            report["scan"]["status"] = "partial"
+            report["scan"]["limitations"].append({
+                "platform": "Repository",
+                "path": "",
+                "reason": f"Repository traversal stopped at {limit}; files after the limit were not analysed.",
+            })
+        for unreadable in inventory.errors:
+            try:
+                relative = Path(unreadable).resolve().relative_to(inventory.root).as_posix()
+            except (OSError, ValueError):
+                relative = ""
+            report["scan"]["status"] = "partial"
+            report["scan"]["limitations"].append({
+                "platform": "Repository",
+                "path": relative,
+                "reason": "A repository path could not be read during inventory; coverage is incomplete.",
+            })
+    return report
