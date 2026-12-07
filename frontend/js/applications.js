@@ -590,40 +590,53 @@ function render(data, settings) {
         button.disabled = true;
 
         try {
-            const result = await triggerRepositoryScan(button.dataset.scan);
-
             const repositoryName = button.dataset.scan;
+            const requestedAt = Date.now();
+            const result = await triggerRepositoryScan(repositoryName);
             const row = button.closest("tr");
             const previousScan = data.repositories.find(item => item.name.toLowerCase() === repositoryName.toLowerCase())?.latest_scan;
             const previousUpdatedAt = previousScan?.updated_at || "";
+            const [owner, name] = repositoryName.split("/");
+            const statusUrl = `/api/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/scan-status`;
             notice.innerHTML = `
                 <div class="notice notice--info" role="status" aria-live="polite">
-                    <strong>Scan queued for ${escapeHtml(repositoryName)}.</strong>
-                    SecGuard is waiting for GitHub Actions to finish and publish the report.
+                    <strong>Scan requested for ${escapeHtml(repositoryName)}.</strong>
                     <a href="${escapeHtml(result.actions_url)}" target="_blank" rel="noopener">View workflow</a>
-                    <span id="portfolioScanProgress">Waiting for scan results…</span>
+                    <span id="portfolioScanProgress">Waiting for GitHub Actions to create the run…</span>
                 </div>
             `;
             if (row) row.classList.add("is-scanning");
 
-            let completed = false;
             for (let attempt = 0; attempt < 40; attempt += 1) {
                 await new Promise(resolve => window.setTimeout(resolve, 15000));
                 try {
-                    const latest = await getJson("/api/repositories");
-                    const current = latest.repositories.find(
-                        item => item.name.toLowerCase() === repositoryName.toLowerCase()
-                    )?.latest_scan;
-                    if (current?.updated_at && current.updated_at !== previousUpdatedAt) {
-                        completed = true;
-                        window.location.reload();
+                    const status = await getJson(statusUrl);
+                    const run = status.run;
+                    const progress = document.getElementById("portfolioScanProgress");
+                    if (!run || !run.created_at || Date.parse(run.created_at) < requestedAt - 60000) {
+                        if (progress) progress.textContent = `Waiting for GitHub Actions to create the run… (${attempt + 1}/40)`;
+                        continue;
+                    }
+                    if (progress) progress.textContent = `${run.status}: ${run.completed_steps}/${run.total_steps} steps (${run.progress_percent}%).`;
+                    if (run.status === "completed" && run.conclusion !== "success") {
+                        const failed = (run.failed_steps || []).join("; ") || run.conclusion || "Workflow failed";
+                        notice.innerHTML = `<div class="notice notice--error" role="alert"><strong>Scan did not complete successfully.</strong><p>${escapeHtml(failed)}</p><a href="${escapeHtml(run.html_url || result.actions_url)}" target="_blank" rel="noopener">View failed workflow</a></div>`;
+                        button.disabled = false;
+                        if (row) row.classList.remove("is-scanning");
                         return;
+                    }
+                    if (run.status === "completed" && run.conclusion === "success") {
+                        const latest = await getJson("/api/repositories");
+                        const current = latest.repositories.find(item => item.name.toLowerCase() === repositoryName.toLowerCase())?.latest_scan;
+                        if (current?.updated_at && current.updated_at !== previousUpdatedAt) {
+                            window.location.reload();
+                            return;
+                        }
+                        if (progress) progress.textContent = "Workflow succeeded; waiting for SecGuard to publish the scan report…";
                     }
                 } catch {
                     // Continue polling after temporary network or API failures.
                 }
-                const progress = document.getElementById("portfolioScanProgress");
-                if (progress) progress.textContent = `Scan still running… (${attempt + 1}/40)`;
             }
             button.disabled = false;
             if (row) row.classList.remove("is-scanning");
