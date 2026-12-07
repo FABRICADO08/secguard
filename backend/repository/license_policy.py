@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.repository import licenses
+from backend.repository.findings import make_finding
 
 
 SCOPES = ("portfolio", "system", "repository", "package")
@@ -201,37 +202,24 @@ def evaluate_dependencies(dependencies: list[dict[str, Any]], policies: list[dic
 
 
 def _policy_finding(dependency: dict[str, Any], result: dict[str, Any], rule_id: str, severity: str, summary: str) -> dict[str, Any]:
-    return {
-        "rule_id": rule_id,
-        "title": f"{dependency.get('name', 'Dependency')} {summary}.",
-        "severity": severity,
-        "description": result["reason"],
-        "recommendation": "Review the licence obligations with the owner and legal team, then update the policy or record a time-bound exception.",
-        "confidence": "firm",
-        "location": dependency.get("manifest", ""),
-        "references": [],
-        "evidence": {
-            "package": dependency.get("name", ""),
-            "ecosystem": dependency.get("ecosystem", ""),
-            "version": dependency.get("version", ""),
-            "license": dependency.get("license", ""),
-            "license_category": result["category"],
-            "policy_outcome": result["outcome"],
-            "policy_rules": result["rule_ids"],
-            "policy_reason": result["reason"],
-            "observed_at": result["observed_at"],
-        },
+    evidence = {
+        "package": dependency.get("name", ""),
+        "ecosystem": dependency.get("ecosystem", ""),
+        "version": dependency.get("version", ""),
+        "license": dependency.get("license", ""),
+        "license_category": result["category"],
+        "policy_outcome": result["outcome"],
+        "policy_rules": result["rule_ids"],
+        "policy_reason": result["reason"],
+        "observed_at": result["observed_at"],
     }
-
-
-def summarize_policy_results(results: list[dict[str, Any]], policy_hash: str, observed_at: str) -> dict[str, Any]:
-    statuses = [item.get("license_policy", {}).get("status", "") for item in results]
-    return {
-        "evaluated": len(statuses),
-        "compliant": statuses.count("compliant"),
-        "violations": statuses.count("violation"),
-        "review_required": statuses.count("review_required"),
-        "exceptions": statuses.count("compliant_with_exception"),
-        "policy_hash": policy_hash,
-        "observed_at": observed_at,
-    }
+    return make_finding(
+        rule_id,
+        severity,
+        f"{dependency.get('name', 'Dependency')} {summary}.",
+        result["reason"],
+        str(dependency.get("manifest") or ""),
+        evidence,
+        confidence="firm",
+        recommendation="Review the licence obligations with the owner and legal team, then update the policy or record a time-bound exception.",
+    )
