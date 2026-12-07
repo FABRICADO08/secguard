@@ -78,6 +78,13 @@ def _advisories(dependency: dict[str, Any]) -> list[dict[str, Any]]:
                 "severity": normalize_severity(item.get("severity")),
                 "summary": _text(item.get("summary"))[:300],
                 "minimum_fix": _text(item.get("minimum_fix")),
+                "source": _text(item.get("source")),
+                "source_url": _text(item.get("url")) or _text(item.get("source_url")),
+                "source_modified_at": _text(item.get("source_modified_at")),
+                "aliases": [
+                    _text(alias) for alias in item.get("aliases", [])
+                    if _text(alias)
+                ] if isinstance(item.get("aliases"), list) else [],
             }
         )
     return advisories
