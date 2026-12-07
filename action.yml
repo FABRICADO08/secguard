@@ -33,6 +33,12 @@ inputs:
   fail-on:
     description: Fail the job on findings at or above this severity (none, informational, low, medium, high, critical).
     default: "none"
+  max-repository-files:
+    description: Maximum repository files included in one scan (1-100000).
+    default: "50000"
+  max-repository-bytes:
+    description: Maximum total repository file size in bytes (1-8589934592).
+    default: "2147483648"
   gate:
     description: On pull requests, also scan the base commit and fail when the change adds findings, lowers maintainability or newly misses an objective (true/false).
     default: "true"
@@ -134,6 +140,8 @@ runs:
         SECGUARD_SERVER: ${{ inputs.server-url }}
         SECGUARD_FAIL_ON: ${{ inputs.fail-on }}
         SECGUARD_APPLICATION_NAME: ${{ inputs.application-name }}
+        SECGUARD_MAX_REPOSITORY_FILES: ${{ inputs.max-repository-files }}
+        SECGUARD_MAX_REPOSITORY_BYTES: ${{ inputs.max-repository-bytes }}
         SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
       run: |
         out="$RUNNER_TEMP/secguard"
