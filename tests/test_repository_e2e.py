@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import threading
 
 import pytest
 
@@ -8,6 +10,7 @@ from backend.repository.ingest import InvalidReportError, application_from_repor
 from backend.repository.registry import offline_fetcher
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, spdx
+from backend.repository.vulnerabilities import http_poster
 from backend.repository.scanner import scan_repository
 
 
@@ -98,3 +101,38 @@ def test_offline_repository_fixture_is_explicitly_partial():
     assert report["scan"]["status"] == "partial"
     assert report["scan"]["coverage"]["advisory_status"] == "disabled"
     assert report["scan"]["limitations"]
+
+
+def test_osv_batch_post_retries_transient_503_responses():
+    class Handler(BaseHTTPRequestHandler):
+        attempts = 0
+
+        def do_POST(self):
+            type(self).attempts += 1
+            length = int(self.headers.get("Content-Length", "0"))
+            self.rfile.read(length)
+            status = 503 if type(self).attempts < 3 else 200
+            body = b'{"results": []}'
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = http_poster(
+            f"http://127.0.0.1:{server.server_port}/querybatch",
+            {"queries": []},
+        )
+        assert result == {"results": []}
+        assert Handler.attempts == 3
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
