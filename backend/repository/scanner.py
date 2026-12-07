@@ -72,13 +72,6 @@ def _license_fields(info: PackageInfo | None, verdict: Any) -> dict[str, Any]:
     }
 
 
-def _new_and_unadopted(age_days: int | None, downloads: int | None) -> bool:
-    return (
-        age_days is not None and age_days < NEW_PACKAGE_DAYS
-        and downloads is not None and downloads < LOW_ADOPTION_DOWNLOADS
-    )
-
-
 def _typosquat_finding(
     name, squat, location, evidence, adoption,
     new_package_days=NEW_PACKAGE_DAYS,
