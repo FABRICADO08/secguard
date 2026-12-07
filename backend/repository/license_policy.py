@@ -159,12 +159,16 @@ def validate_policy(document: Any) -> tuple[dict[str, Any] | None, str]:
 
 def load_repository_policy(root: Path) -> dict[str, Any]:
     path = Path(root) / ".secguard" / "license-policy.json"
+    if not path.exists():
+        return dict(DEFAULT_POLICY)
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return dict(DEFAULT_POLICY)
+    except (OSError, ValueError) as error:
+        raise ValueError(f"Cannot read licence policy at {path}: {error}") from error
     policy, error = validate_policy(raw)
-    return policy if policy is not None else dict(DEFAULT_POLICY)
+    if policy is None:
+        raise ValueError(f"Invalid licence policy at {path}: {error}")
+    return policy
 
 
 def policy_digest(policy: dict[str, Any]) -> str:
