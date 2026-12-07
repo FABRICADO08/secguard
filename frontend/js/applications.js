@@ -249,6 +249,16 @@ function applicationRow(repository) {
     const health = scan && scan.health ? scan.health.overall || {} : {};
 
     const label = repository.display_name || systemName(repository.name);
+    const scanStatus = scan?.status || "analyzed";
+    const coverageLabel = scanStatus === "partial"
+        ? "Partial coverage"
+        : scanStatus === "unsupported"
+            ? "Unsupported dependency analysis"
+            : scanStatus === "failed"
+                ? "Scan failed"
+                : scanStatus === "cancelled"
+                    ? "Scan cancelled"
+                    : "";
 
     const title = scan
         ? `<a class="row-title" href="/application-health.html?application=${encodeURIComponent(scan.id)}">
@@ -261,6 +271,7 @@ function applicationRow(repository) {
             <td data-label="Application">
                 <div>
                     ${title}
+                    ${coverageLabel ? `<div class="row-meta">${escapeHtml(coverageLabel)}</div>` : ""}
                     <div class="row-meta">
                         ${repository.private === null
                             ? ""
@@ -367,7 +378,7 @@ function render(data, settings) {
                 <article class="metric-card">
                     <span class="metric-card__label">Scanned applications</span>
                     <strong class="metric-card__value">${scanned.length}</strong>
-                    <span class="metric-card__hint">At least one completed scan</span>
+                    <span class="metric-card__hint">Completed and partial reports received</span>
                 </article>
                 <article class="metric-card">
                     <span class="metric-card__label">Awaiting first scan</span>
