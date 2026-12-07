@@ -56,58 +56,72 @@ def _matches(labelled_patterns, value: str) -> list[tuple[str, str]]:
     return matches
 
 
+def _decode_base64(value: str) -> str | None:
+    if len(value) < 24 or len(value) % 4:
+        return None
+    try:
+        decoded = base64.b64decode(value, validate=True).decode("utf-8")
+    except (ValueError, UnicodeError):
+        return None
+    return decoded if decoded.isprintable() else None
+
+
+def _decode_hex(value: str) -> str | None:
+    if len(value) < 40 or len(value) % 2 or not re.fullmatch(r"[a-fA-F0-9]+", value):
+        return None
+    try:
+        decoded = bytes.fromhex(value).decode("utf-8")
+    except (ValueError, UnicodeError):
+        return None
+    return decoded if decoded.isprintable() else None
+
+
 def _decoded_candidates(value: str) -> list[str]:
-    decoded = []
-    if len(value) >= 24 and len(value) % 4 == 0:
-        try:
-            text = base64.b64decode(value, validate=True).decode("utf-8")
-            if text.isprintable() and text not in decoded:
-                decoded.append(text)
-        except (ValueError, UnicodeError):
-            pass
-    if len(value) >= 40 and len(value) % 2 == 0 and re.fullmatch(r"[a-fA-F0-9]+", value):
-        try:
-            text = bytes.fromhex(value).decode("utf-8")
-            if text.isprintable() and text not in decoded:
-                decoded.append(text)
-        except (ValueError, UnicodeError):
-            pass
+    candidates = [_decode_base64(value), _decode_hex(value)]
     url_decoded = unquote(value)
-    if url_decoded != value and url_decoded.isprintable() and url_decoded not in decoded:
-        decoded.append(url_decoded)
-    return decoded
+    if url_decoded != value and url_decoded.isprintable():
+        candidates.append(url_decoded)
+    return list(dict.fromkeys(item for item in candidates if item))
+
+
+def _entropy_finding(candidate: str, config, label: str) -> tuple[str, str] | None:
+    if is_placeholder(candidate) or not config.entropy_enabled:
+        return None
+    if len(candidate) < config.entropy_min_length:
+        return None
+    if shannon_entropy(candidate) < config.entropy_threshold:
+        return None
+    return label, candidate
+
+
+def _encoded_findings(candidate: str, patterns, config) -> list[tuple[str, str]]:
+    findings = []
+    for decoded in _decoded_candidates(candidate):
+        for label, _matched in _matches(patterns, decoded):
+            findings.append((f"Encoded {label}", decoded))
+        entropy = _entropy_finding(
+            decoded, config, "Encoded high-entropy credential candidate"
+        )
+        if entropy:
+            findings.append(entropy)
+    return findings
 
 
 def detect_line_secrets(line, builtins, config) -> list[tuple[str, str]]:
     if secret_suppressed(line):
         return []
-    labelled_patterns = [(label, pattern) for label, pattern in builtins]
-    labelled_patterns.extend(
-        (item.name, item.compiled) for item in config.custom_patterns
-    )
-    found = _matches(labelled_patterns, line)
+    patterns = list(builtins)
+    patterns.extend((item.name, item.compiled) for item in config.custom_patterns)
+    found = _matches(patterns, line)
     for assignment in CREDENTIAL_ASSIGNMENT.finditer(line):
         candidate = assignment.group(1).rstrip(".,;")
-        if is_placeholder(candidate):
-            continue
-        if (
-            config.entropy_enabled
-            and len(candidate) >= config.entropy_min_length
-            and shannon_entropy(candidate) >= config.entropy_threshold
-        ):
-            found.append(("High-entropy credential candidate", candidate))
-        for decoded in _decoded_candidates(candidate):
-            for label, _matched in _matches(labelled_patterns, decoded):
-                found.append((f"Encoded {label}", decoded))
-            if (
-                config.entropy_enabled
-                and len(decoded) >= config.entropy_min_length
-                and shannon_entropy(decoded) >= config.entropy_threshold
-                and not is_placeholder(decoded)
-            ):
-                found.append(("Encoded high-entropy credential candidate", decoded))
+        entropy = _entropy_finding(
+            candidate, config, "High-entropy credential candidate"
+        )
+        if entropy:
+            found.append(entropy)
+        found.extend(_encoded_findings(candidate, patterns, config))
     return list(dict.fromkeys(found))
-
 
 def secret_issue(
     rule_id: str, path: str, line: int, label: str, value: str, commit: str = "", committed_at: str = ""
