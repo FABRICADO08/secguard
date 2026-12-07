@@ -385,7 +385,7 @@ def _install_registration_workflow(user, repository):
 
 def _start_initial_repository_scan(user, repository, workflow):
     """Dispatch the first scan only when the workflow can upload trusted results."""
-    required = ("daily_schedule", "manual_dispatch", "oidc_upload", "main_checkout")
+    required = ("daily_schedule", "manual_dispatch", "oidc_upload", "default_branch_checkout")
     if not all(workflow.get(flag) for flag in required):
         return False
     try:
