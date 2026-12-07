@@ -316,17 +316,26 @@ def _system_totals(system: dict[str, Any], dependencies: list[dict[str, Any]]) -
     }
 
 
-def _library_usage_totals(libraries: list[dict[str, Any]]) -> dict[str, int]:
+def _library_base_totals(libraries: list[dict[str, Any]]) -> dict[str, int]:
     return {
         "libraries": len(libraries),
         "usages": sum(len(library["usages"]) for library in libraries),
-        "vulnerable": sum(1 for library in libraries if library["advisories"]),
-        "major_behind": sum(1 for library in libraries if library["major_behind"]),
-        "license_risk": sum(1 for library in libraries if library["license_risk"]),
+        "vulnerable": sum(bool(library["advisories"]) for library in libraries),
+        "major_behind": sum(bool(library["major_behind"]) for library in libraries),
+        "license_risk": sum(bool(library["license_risk"]) for library in libraries),
+    }
+
+
+def _library_policy_totals(libraries: list[dict[str, Any]]) -> dict[str, int]:
+    return {
         "license_policy_violations": sum(library["license_policy_violations"] for library in libraries),
         "license_policy_reviews": sum(library["license_policy_reviews"] for library in libraries),
         "license_policy_exceptions": sum(library["license_policy_exceptions"] for library in libraries),
     }
+
+
+def _library_usage_totals(libraries: list[dict[str, Any]]) -> dict[str, int]:
+    return {**_library_base_totals(libraries), **_library_policy_totals(libraries)}
 
 
 def _advisory_license_totals(
