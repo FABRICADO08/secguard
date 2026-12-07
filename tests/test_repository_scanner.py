@@ -9,7 +9,7 @@ from backend import app as app_module
 from backend.repository import code_secrets, licenses, manifests
 from backend.repository.__main__ import main
 from backend.repository.health import benchmark, grade, health_summary
-from backend.repository.manifests import Dependency, discover_dependencies
+from backend.repository.manifests import Dependency, discover_dependencies, iter_files
 from backend.repository.quality import (
     analyse_quality,
     cognitive_complexity,
@@ -483,3 +483,33 @@ def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
     assert history["status"] == "partial"
     assert history["commit_limit"] == 1
     assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_repository_traversal_skips_symlinked_files_and_directories(tmp_path):
+    root = tmp_path / "repo"
+    external = tmp_path / "external"
+    root.mkdir()
+    external.mkdir()
+    (external / "secret.py").write_text("value = 1\n")
+    try:
+        (root / "linked.py").symlink_to(external / "secret.py")
+        (root / "vendor").symlink_to(external, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    assert list(iter_files(root)) == []
+
+
+def test_repository_directory_depth_limit_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_DEPTH", 1)
+    nested = tmp_path / "one" / "two"
+    nested.mkdir(parents=True)
+    (nested / "requirements.txt").write_text("flask==3.1.0\n")
+    with pytest.raises(manifests.RepositoryScanLimitError, match="maximum directory depth"):
+        scan_repository(
+            tmp_path,
+            {"name": "acme/deep", "provider": "github"},
+            fetch=fake_fetch,
+            post=fake_post,
+            today=TODAY,
+        )
