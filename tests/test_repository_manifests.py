@@ -390,8 +390,9 @@ def test_discover_dependencies_merges_manifest_with_lockfile(tmp_path):
     assert "ghost" not in by_name
 
 
-def test_discover_dependencies_skips_oversized_manifests(tmp_path, monkeypatch):
+def test_discover_dependencies_fails_on_oversized_manifests(tmp_path, monkeypatch):
     monkeypatch.setattr(manifests, "MAX_MANIFEST_BYTES", 4)
-    (tmp_path / "requirements.txt").write_text("django==4.2.11\n")
+    (tmp_path / "requirements.txt").write_text("django==4.2.11\\n")
 
-    assert discover_dependencies(tmp_path) == []
+    with pytest.raises(RepositoryScanLimitError, match="maximum size of 4 bytes"):
+        discover_dependencies(tmp_path)
