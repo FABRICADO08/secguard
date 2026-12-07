@@ -36,7 +36,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: main
+          ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
       - uses: FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7
         with:
@@ -94,7 +94,8 @@ def _status(content: str) -> dict:
         "daily_schedule": scheduled,
         "manual_dispatch": manual,
         "oidc_upload": oidc_upload,
-        "main_checkout": main_checkout,
+        "main_checkout": main_checkout,  # legacy capability for older installed workflows
+        "default_branch_checkout": default_branch_checkout,
         "immutable_actions": immutable_actions,
     }
 
