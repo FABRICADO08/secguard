@@ -287,7 +287,7 @@ function scanCoverageCard(scan) {
             <td>${Number(item.unresolved_dependencies || 0)}</td>
             <td>${escapeHtml(item.advisory_status || "unknown")}</td>
         </tr>
-    `).join("");
+    `);
     const limitationRows = limitations.length
         ? `<ul class="recommendation-list">${limitations.map(item => `
             <li><strong>${escapeHtml(item.platform || "Analysis")}</strong>
@@ -311,13 +311,7 @@ function scanCoverageCard(scan) {
                 <dt>Commit / ref</dt><dd class="mono">${escapeHtml(provenance.commit || "-")} · ${escapeHtml(provenance.ref || "-")}</dd>
             </dl>
             <h3>Coverage by ecosystem</h3>
-            ${table(["Ecosystem", "Dependencies", "Versioned", "Unresolved", "Advisories"], ecosystemRows ? ecosystems.map(item => [
-                escapeHtml(item.ecosystem || "Unknown"),
-                Number(item.dependencies || 0),
-                Number(item.versioned_dependencies || 0),
-                Number(item.unresolved_dependencies || 0),
-                escapeHtml(item.advisory_status || "unknown"),
-            ]) : [], "No supported dependency ecosystems were detected.")}
+            ${table(["Ecosystem", "Dependencies", "Versioned", "Unresolved", "Advisories"], ecosystemRows, "No supported dependency ecosystems were detected.")}
             ${limitationRows}
         </section>
     `;
