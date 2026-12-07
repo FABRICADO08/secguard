@@ -75,3 +75,53 @@ CI runs Gitleaks against repository history. A new verified secret is a release 
 - Re-run the full-history scan after remediation and check forks, tags, release artifacts and CI logs for copies.
 
 See [security response](response.md) for incident handling.
+
+## Repository secret scanning
+
+Repository scanning checks built-in credential families (including npm, PyPI, Twilio, OpenAI and Azure storage credentials), credential-like assignments with high Shannon entropy, and bounded Base64, hexadecimal and URL-decoded candidates. Candidate values are used only in memory. Findings and logs contain a redacted fingerprint and remediation guidance, never the full value. Candidate values are not sent to third-party verification services.
+
+### Configuration
+
+Create `.secguard/secrets.json` in the repository, or provide organisation-wide JSON through `SECGUARD_SECRET_CONFIG_JSON`. The repository document is bounded to 64 KiB; at most 50 custom patterns are accepted, each with a maximum 200-character expression. Example:
+
+```json
+{
+  "schema_version": 1,
+  "entropy": {
+    "enabled": true,
+    "threshold": 4.2,
+    "minimum_length": 24
+  },
+  "history": {
+    "enabled": false,
+    "max_commits": 1000,
+    "timeout_seconds": 120
+  },
+  "patterns": [
+    {
+      "id": "acme-deployment-token",
+      "name": "Acme deployment token",
+      "version": 1,
+      "regex": "ACME-[A-Z0-9]{20}"
+    }
+  ],
+  "suppressions": [
+    {
+      "id": "approved-test-fixture",
+      "rule_id": "REPO-SEC-005",
+      "path_glob": "tests/fixtures/**",
+      "fingerprint": "0123456789abcdef01234567",
+      "rationale": "Synthetic fixture value used by scanner tests",
+      "expires_at": "2099-12-31"
+    }
+  ]
+}
+```
+
+Custom patterns may omit `id` and `version`; SecGuard derives a stable id from the name and defaults the version to 1. Explicit ids and positive integer versions are recommended for long-lived organisation rules. Patterns use a restricted regular-expression subset: grouping, backreferences, lookarounds and unbounded quantifiers are rejected; bounded repetitions are limited to 512. Empty-string matches are rejected.
+
+Entropy defaults to enabled, threshold 4.2 bits per character and minimum candidate length 24. Positive and negative fixtures calibrate high-entropy detection and placeholder handling. CI also measures a 2,000-line benign configuration fixture with synthetic credential positives and a placeholder negative; the test requires completion within five seconds and exactly the expected findings.
+
+Git-history scanning is disabled by default. Enable it explicitly with `python -m backend.repository scan . --history` or set `history.enabled` to `true` in the configuration. `--no-history` explicitly disables it even when the configuration enables it. Scans are bounded by the configured commit and timeout limits, which cannot exceed 1,000 commits and 120 seconds. History scans include deleted-secret fixtures; evidence includes the commit, path and a truncated SHA-256 fingerprint only.
+
+A configured suppression must include at least one selector (`rule_id`, `path_glob` or `fingerprint`), a rationale of at least ten characters and an ISO-8601 expiry date. Expired suppressions are ignored and counted in scan coverage. Generic `nosec` and `secguard-ignore` comments never suppress secret findings. Inline secret suppression uses `secguard-secret-ignore expires=YYYY-MM-DD reason=...` and also requires a future date and a rationale of at least ten characters. Keep suppressions narrow, review them before expiry and never suppress a confirmed credential leak.
