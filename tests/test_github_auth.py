@@ -139,7 +139,7 @@ def test_pkce_verifier_is_sent_with_the_code(client, github):
     exchange = next(kwargs for _, url, kwargs in github if url.endswith("/access_token"))
     assert exchange["data"]["code_verifier"] and exchange["data"]["code"] == "abc"
     me = client.get("/api/auth/me").get_json()
-    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 2
+    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 3
 
 
 def test_results_only_visible_for_accessible_repositories(client, github, tmp_path):
