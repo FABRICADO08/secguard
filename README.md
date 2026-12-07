@@ -282,7 +282,7 @@ On pull requests the action also scans the base commit and runs `python -m backe
 - lowers the maintainability rating by more than `gate-max-rating-drop` stars (default `0.2`), or
 - misses an objective the base commit met (`objective-max-critical`, default `0`; `objective-max-high`, `objective-min-maintainability`, `objective-min-health`, off when empty).
 
-The optional `gate-fail-on-license-violations: true` action input also fails the gate when the report contains a deny outcome from the configured licence policy. It is off by default; review-required dependencies remain visible without failing the gate. The equivalent CLI switch is `--fail-on-license-violations`, or set `SECGUARD_FAIL_ON_LICENSE_VIOLATIONS=true`.
+The optional `gate-fail-on-license-violations: true` action input also fails the gate when the change introduces a new deny outcome from the configured licence policy. It is off by default; review-required dependencies remain visible without failing the gate. The equivalent CLI switch is `--fail-on-license-violations`, or set `SECGUARD_FAIL_ON_LICENSE_VIOLATIONS=true`.
 
 Problems that already exist on the base branch never fail a pull request. Set `gate: false` to switch the gate off. The gate needs the base commit, so check out with `fetch-depth: 0`. Results are written to the job summary.
 
