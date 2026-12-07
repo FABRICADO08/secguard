@@ -95,6 +95,7 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
         "dependency-locks.yml": {"compile": {"contents": "read"}},
         "release-sbom.yml": {"release-sbom": {"contents": "write"}},
         "restore-drill.yml": {"postgres-restore-drill": {"contents": "read"}},
+        "post-restore-smoke.yml": {"post-restore-smoke": {"contents": "read", "actions": "read"}},
     }
     for filename, jobs in expected.items():
         source = (WORKFLOWS / filename).read_text(encoding="utf-8")
@@ -245,8 +246,13 @@ def _assert_restore_workflow_triggers(restore: str) -> None:
 
 
 def _assert_push_restore_defaults(restore: str) -> None:
-    assert "BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261206T011954Z.dump.gpg' }}" in restore
-    assert "PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.json.gpg' || inputs.privacy_register_blob }}" in restore
+    assert "BACKUP_BLOB: ${{ inputs.backup_blob }}" in restore
+    assert "MANIFEST_BLOB: ${{ inputs.manifest_blob }}" in restore
+    assert "PRIVACY_REGISTER_BLOB: ${{ inputs.privacy_register_blob }}" in restore
+    assert "PRIVACY_MANIFEST_BLOB: ${{ inputs.privacy_manifest_blob }}" in restore
+    assert "Resolve backup and privacy inputs" in restore
+    assert "Backup manifest must match the encrypted backup timestamp." in restore
+    assert "Privacy manifest must match the encrypted register timestamp." in restore
     assert restore.count("if: env.PRIVACY_REGISTER_BLOB != ''") == 4
 
 
@@ -287,3 +293,36 @@ def test_real_restore_uses_latest_daily_backup_and_isolated_target_database():
     _assert_latest_restore_target(restore)
     _assert_restore_objective_gates(restore)
     _assert_restored_application_smoke_test(restore)
+
+
+def _assert_post_restore_workflow_trigger(workflow: str) -> None:
+    triggers = workflow.split("permissions:", 1)[0]
+    assert "workflow_run:" in triggers
+    assert "Restore encrypted Neon backup to isolated recovery database" in triggers
+    assert "types: [completed]" in triggers
+
+
+def _assert_post_restore_workflow_isolation(workflow: str) -> None:
+    assert "github.event.workflow_run.conclusion == 'success'" in workflow
+    assert "github.event.workflow_run.head_repository.full_name == github.repository" in workflow
+    assert "startsWith(github.event.workflow_run.head_branch, 'restore-drill/')" in workflow
+    assert "SECGUARD_RESTORE_POSTGRES_URL" in workflow
+    assert "SECGUARD_PRIVACY_EXPORT_API_TOKEN" in workflow
+    assert "secguard_restore_test" in workflow
+
+
+def _assert_post_restore_workflow_outputs(workflow: str) -> None:
+    assert "/auth/github/login" in workflow
+    assert "/api/discover" in workflow
+    assert "/report.pdf" in workflow
+    assert "interactive_oauth_callback" in workflow
+    assert "retention-days: 90" in workflow
+    assert "set +x" in workflow
+    assert "rm -rf" in workflow
+
+
+def test_post_restore_smoke_is_scoped_to_successful_isolated_restore():
+    workflow = (WORKFLOWS / "post-restore-smoke.yml").read_text(encoding="utf-8")
+    _assert_post_restore_workflow_trigger(workflow)
+    _assert_post_restore_workflow_isolation(workflow)
+    _assert_post_restore_workflow_outputs(workflow)

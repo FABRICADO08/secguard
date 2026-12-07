@@ -28,12 +28,6 @@ view.innerHTML = `
         <a class="button button--ghost" href="/applications.html">Manage applications</a>
     </header>
 
-    <nav class="workflow-steps" aria-label="Scan workflow">
-        <div class="workflow-step is-complete"><span class="workflow-step__number">1</span><div><strong>Register</strong><span>Connect a GitHub repository once.</span></div></div>
-        <div class="workflow-step is-current"><span class="workflow-step__number">2</span><div><strong>Scan</strong><span>Run the scan and monitor its progress.</span></div></div>
-        <div class="workflow-step"><span class="workflow-step__number">3</span><div><strong>Act</strong><span>Prioritise findings and track remediation.</span></div></div>
-    </nav>
-
     <section class="card">
         <div class="card__head">
             <h2>GitHub applications</h2>
@@ -48,22 +42,29 @@ view.innerHTML = `
 
         <div id="githubScan"><div class="muted">Loading applications…</div></div>
 
-        <div id="status" class="muted" style="margin-top:12px"></div>
+        <div id="status" class="muted" role="status" aria-live="polite" style="margin-top:12px"></div>
 
     </section>
 
     <section class="card">
         <div class="card__head"><h2>Analyze an OutSystems model</h2></div>
+        <p class="card__subtitle">
+            Export the model as JSON from your OutSystems environment, choose
+            the file, then analyze it.
+        </p>
         <div class="field">
             <label for="outsystemsModel">Model export (JSON)</label>
-            <input type="file" id="outsystemsModel" accept=".json">
+            <div class="file-picker">
+                <input type="file" id="outsystemsModel" accept=".json,application/json">
+                <label class="button button--ghost" for="outsystemsModel">Choose file</label>
+                <span class="file-picker__name muted" id="outsystemsFileName">No file chosen</span>
+            </div>
         </div>
-        <button class="button button--ghost" id="outsystemsButton"
-            type="button">
+        <button class="button" id="outsystemsButton" type="button" disabled>
             Analyze OutSystems model
         </button>
-        <div id="outsystemsStatus" class="muted"
-            style="margin-top:10px"></div>
+        <div id="outsystemsStatus" class="muted" role="status"
+            aria-live="polite" style="margin-top:10px"></div>
     </section>
 
     <section class="card hidden" id="results"></section>
@@ -102,7 +103,7 @@ let requestInFlight = false;
 function setBusy(busy) {
     requestInFlight = busy;
 
-    outsystemsButton.disabled = busy;
+    outsystemsButton.disabled = busy || !(outsystemsInput.files || []).length;
 }
 
 
@@ -484,6 +485,18 @@ async function analyzePlatformModel(platform, endpoint, input, box) {
         setBusy(false);
     }
 }
+
+
+outsystemsInput.addEventListener("change", () => {
+    const file = (outsystemsInput.files || [])[0];
+
+    document.getElementById("outsystemsFileName").textContent = file
+        ? `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`
+        : "No file chosen";
+
+    outsystemsButton.disabled = !file;
+    setStatus(outsystemsStatusBox, "");
+});
 
 
 outsystemsButton.addEventListener("click", () =>

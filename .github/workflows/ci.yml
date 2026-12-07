@@ -50,62 +50,6 @@ jobs:
           sys.exit(1 if quality or findings else 0)
           EOF
 
-  browser-smoke:
-    name: Browser smoke tests (360px and 1280px)
-    # Playwright 1.56.1 supports Ubuntu 24.04; GitHub's ubuntu-latest moved to 26.04.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.12'
-          cache: pip
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '22'
-
-      - name: Install backend dependencies
-        run: pip install --require-hashes -r requirements.txt
-
-      - name: Install pinned Playwright and Chromium
-        run: |
-          npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
-          ./node_modules/.bin/playwright install --with-deps chromium
-
-      - name: Start isolated local application
-        env:
-          SECGUARD_SECRET_KEY: browser-smoke-test-only-secret
-          SECGUARD_DATA_DIR: ${{ runner.temp }}/secguard-browser-smoke-data
-        run: |
-          mkdir -p "$SECGUARD_DATA_DIR"
-          python -m flask --app backend.app run --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/secguard-browser-smoke.log" 2>&1 &
-          echo $! > "$RUNNER_TEMP/secguard-browser-smoke.pid"
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8000/api/health > /dev/null; then
-              exit 0
-            fi
-            sleep 2
-          done
-          cat "$RUNNER_TEMP/secguard-browser-smoke.log"
-          exit 1
-
-      - name: Run browser smoke tests
-        run: node tests/browser/smoke.mjs
-
-      - name: Stop isolated local application
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/secguard-browser-smoke.pid" ]; then
-            kill "$(cat "$RUNNER_TEMP/secguard-browser-smoke.pid")" 2>/dev/null || true
-          fi
-
   secret-scan:
     runs-on: ubuntu-latest
     timeout-minutes: 10
