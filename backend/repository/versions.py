@@ -198,7 +198,7 @@ def _maven_range_match(spec: str, version: str) -> bool:
     value = spec.strip()
     if not value.startswith(("[", "(")):
         return compare(MAVEN, version, value) == 0
-    intervals = re.split(r"(?<=\])\s*,\s*(?=[\[(])", value)
+    intervals = re.split(r"(?<=[\]\)])\s*,\s*(?=[\[(])", value)
     for interval in intervals:
         match = re.fullmatch(r"([\[(])\s*([^,\])]*?)\s*(?:,\s*([^\])]*?)\s*)?([\])])", interval)
         if match is None:
