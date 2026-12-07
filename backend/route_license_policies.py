@@ -48,7 +48,9 @@ def _repository_policy_config(repository: dict) -> dict:
     if not local_policy:
         return dict(DEFAULT_POLICY)
     validated, _ = validate_policy(local_policy)
-    return validated or dict(DEFAULT_POLICY)
+    if validated is not None:
+        return validated
+    return {**DEFAULT_POLICY, "default": "review"}
 
 
 def _application_policy_context(application: dict, repository_info: dict) -> dict[str, str]:
