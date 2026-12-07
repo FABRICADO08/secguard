@@ -278,6 +278,7 @@ function scanCoverageCard(scan) {
     const coverage = scan.coverage || {};
     const provenance = scan.provenance || {};
     const ecosystems = coverage.ecosystem_coverage || [];
+    const history = coverage.secret_history || {};
     const limitations = scan.limitations || [];
     const ecosystemRows = ecosystems.map(item => `
         <tr>
@@ -307,6 +308,7 @@ function scanCoverageCard(scan) {
                 <dt>Versioned dependencies</dt><dd>${Number(coverage.versioned_dependencies || 0)}</dd>
                 <dt>Advisory source</dt><dd>${escapeHtml(coverage.advisory_source || "OSV")} · ${escapeHtml(coverage.advisory_status || "unknown")}</dd>
                 <dt>Unsupported manifests</dt><dd>${Number(coverage.unsupported_manifests || 0)}</dd>
+                <dt>Git-history secrets</dt><dd>${escapeHtml(history.status || "unknown")} · ${Number(history.commits_scanned || 0)} / ${Number(history.commit_limit || 0)} commits</dd>
                 <dt>Provider / trigger</dt><dd>${escapeHtml(provenance.provider || "-")} · ${escapeHtml(provenance.trigger || "-")}</dd>
                 <dt>Commit / ref</dt><dd class="mono">${escapeHtml(provenance.commit || "-")} · ${escapeHtml(provenance.ref || "-")}</dd>
             </dl>
