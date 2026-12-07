@@ -185,6 +185,7 @@ def portfolio_report(rows: list[dict[str, Any]], title: str = "Portfolio report"
             ("Licence policy violations", str(policy_violations)),
         ]
     )
+    document.paragraph(f"Licence policy violations: {policy_violations}", 9)
     document.heading("Applications")
     document.table(
         ["Application", "Health", "Maintainability", "Critical", "High", "Licence violations", "Objectives"],
