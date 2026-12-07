@@ -4,6 +4,7 @@ import subprocess
 from backend.repository.code_patterns import pattern_issues
 from backend.repository.code_python import python_issues
 from backend.repository.code_security import analyse_code_security
+from backend.repository.code_secrets import secret_suppressed
 from backend.repository.ingest import application_from_report
 from backend.repository.sarif import to_sarif
 from backend.repository.scanner import scan_repository
@@ -118,6 +119,20 @@ def test_entropy_detection_ignores_low_entropy_and_placeholders(tmp_path):
     )
 
     assert analyse_code_security(tmp_path, history=False) == []
+
+
+
+def test_secret_suppressions_require_rationale_and_unexpired_date():
+    assert secret_suppressed(
+        "TOKEN=value # secguard-secret-ignore expires=2099-12-31 reason=approved test credential"
+    )
+    assert not secret_suppressed(
+        "TOKEN=value # secguard-secret-ignore expires=2000-01-01 reason=approved test credential"
+    )
+    assert not secret_suppressed(
+        "TOKEN=value # secguard-secret-ignore expires=2099-12-31"
+    )
+    assert not secret_suppressed("TOKEN=value # nosec - reviewed")
 
 
 def _git(root, *arguments):
