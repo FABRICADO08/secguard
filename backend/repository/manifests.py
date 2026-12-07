@@ -11,11 +11,14 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import posixpath
 import re
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 from xml.etree import ElementTree
 
 from backend.repository.dependency import (
@@ -84,22 +87,147 @@ SKIPPED_DIRECTORIES = frozenset(
 )
 
 MAX_MANIFEST_BYTES = 10 * 1024 * 1024
+MAX_SOURCE_FILE_BYTES = 1024 * 1024
+MAX_REPOSITORY_FILES = 50_000
+MAX_REPOSITORY_BYTES = 2 * 1024 * 1024 * 1024
+SOURCE_FILE_SUFFIXES = frozenset({
+    ".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".java", ".kt", ".go",
+    ".rb", ".php", ".cs", ".scala", ".swift", ".rs", ".c", ".cpp", ".h",
+})
+UNSUPPORTED_MANIFESTS = {
+    "mix.exs": "Elixir / Mix",
+    "mix.lock": "Elixir / Mix",
+    "deno.json": "Deno",
+    "deno.jsonc": "Deno",
+    "deno.lock": "Deno",
+    "bun.lock": "Bun",
+    "bun.lockb": "Bun",
+    "pnpm-lock.yaml": "pnpm lockfile",
+    "yarn.lock": "Yarn lockfile",
+    "build.sbt": "Scala / sbt",
+    "Gemfile": "Ruby / Bundler manifest",
+    "Pipfile": "Python / Pipenv manifest",
+    "composer.json": "PHP / Composer manifest",
+}
 
-_REQUIREMENT = re.compile(
-    r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)"
+
+@dataclasses.dataclass
+class RepositoryInventory:
+    root: Path
+    files: tuple[Path, ...]
+    file_count: int
+    total_bytes: int
+    max_files: int
+    max_bytes: int
+    truncated: bool = False
+    limit_reason: str = ""
+    errors: list[str] = dataclasses.field(default_factory=list)
+    oversized_manifests: list[str] = dataclasses.field(default_factory=list)
+    oversized_sources: list[str] = dataclasses.field(default_factory=list)
+
+
+_ACTIVE_INVENTORY: ContextVar[RepositoryInventory | None] = ContextVar(
+    "secguard_repository_inventory", default=None
 )
 
 
-def iter_files(root: Path):
-    """Yield repository files while skipping configured generated directories."""
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root)
+def _positive_limit(name: str, default: int, maximum: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return min(max(value, 1), maximum)
 
-        if any(part in SKIPPED_DIRECTORIES for part in relative.parts[:-1]):
+
+def _walk_repository_files(root: Path, errors: list[str] | None = None) -> Iterator[Path]:
+    """Walk deterministically without following symlinks or generated directories."""
+    def record_error(error: OSError) -> None:
+        if errors is not None:
+            errors.append(str(getattr(error, "filename", "") or root))
+
+    for directory, directories, filenames in os.walk(root, topdown=True, onerror=record_error, followlinks=False):
+        current = Path(directory)
+        directories[:] = sorted(
+            name for name in directories
+            if name not in SKIPPED_DIRECTORIES and not (current / name).is_symlink()
+        )
+        for name in sorted(filenames):
+            path = current / name
+            if path.is_symlink():
+                continue
+            try:
+                if path.is_file():
+                    yield path
+            except OSError:
+                continue
+
+
+def _build_inventory(root: Path) -> RepositoryInventory:
+    resolved = root.resolve()
+    max_files = _positive_limit("SECGUARD_MAX_REPOSITORY_FILES", MAX_REPOSITORY_FILES, 100_000)
+    max_bytes = _positive_limit("SECGUARD_MAX_REPOSITORY_BYTES", MAX_REPOSITORY_BYTES, 8 * 1024 * 1024 * 1024)
+    files: list[Path] = []
+    total_bytes = 0
+    truncated = False
+    limit_reason = ""
+    errors: list[str] = []
+    oversized_manifests: list[str] = []
+    oversized_sources: list[str] = []
+    for path in _walk_repository_files(resolved, errors):
+        try:
+            size = path.stat().st_size
+        except OSError:
+            errors.append(path.relative_to(resolved).as_posix())
             continue
+        relative = path.relative_to(resolved).as_posix()
+        if size > MAX_MANIFEST_BYTES and any(pattern.search(relative) for pattern, _ in PARSERS):
+            oversized_manifests.append(relative)
+        if size > MAX_SOURCE_FILE_BYTES and path.suffix.lower() in SOURCE_FILE_SUFFIXES:
+            oversized_sources.append(relative)
+        if len(files) >= max_files:
+            truncated = True
+            limit_reason = "file_count"
+            break
+        if total_bytes + size > max_bytes:
+            truncated = True
+            limit_reason = "total_bytes"
+            break
+        files.append(path)
+        total_bytes += size
+    return RepositoryInventory(
+        root=resolved,
+        files=tuple(files),
+        file_count=len(files),
+        total_bytes=total_bytes,
+        max_files=max_files,
+        max_bytes=max_bytes,
+        truncated=truncated,
+        limit_reason=limit_reason,
+        errors=errors,
+        oversized_manifests=oversized_manifests,
+        oversized_sources=oversized_sources,
+    )
 
-        if path.is_file():
-            yield path
+
+@contextmanager
+def repository_scan_inventory(root: Path):
+    """Share one bounded, deterministic file inventory across all scan passes."""
+    inventory = _build_inventory(root)
+    token = _ACTIVE_INVENTORY.set(inventory)
+    try:
+        yield inventory
+    finally:
+        _ACTIVE_INVENTORY.reset(token)
+
+
+def iter_files(root: Path):
+    """Yield the scan's shared bounded inventory, or walk normally outside a scan."""
+    resolved = root.resolve()
+    active = _ACTIVE_INVENTORY.get()
+    if active is not None and active.root == resolved:
+        yield from active.files
+        return
+    yield from _walk_repository_files(resolved)
 
 
 def _read(path: Path) -> str:
