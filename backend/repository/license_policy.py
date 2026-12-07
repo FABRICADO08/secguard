@@ -141,9 +141,9 @@ def _rule_matches(rule: dict[str, Any], dependency: dict[str, Any], verdict, con
         )
         if not matched:
             return False
-    if rule["ecosystems"] and dependency.get("ecosystem", "").lower() not in {item.lower() for item in rule["ecosystems"]}:
+    if rule["ecosystems"] and str(dependency.get("ecosystem") or "").lower() not in {item.lower() for item in rule["ecosystems"]}:
         return False
-    if rule["packages"] and dependency.get("name", "").casefold() not in {item.casefold() for item in rule["packages"]}:
+    if rule["packages"] and str(dependency.get("name") or "").casefold() not in {item.casefold() for item in rule["packages"]}:
         return False
     return True
 
@@ -162,7 +162,7 @@ def _active_exception(exception: dict[str, str], dependency: dict[str, Any], ver
 
 def evaluate_dependency(dependency: dict[str, Any], policies: list[dict[str, Any]], context: dict[str, str], observed_at: datetime | None = None) -> dict[str, Any]:
     observed_at = observed_at or datetime.now(timezone.utc)
-    raw = str(dependency.get("license") or dependency.get("license_raw") or "").strip()
+    raw = str(dependency.get("license") or dependency.get("license_raw") or dependency.get("license_spdx") or "").strip()
     expression = str(dependency.get("license_expression") or raw)
     verdict = licenses.evaluate(expression)
     default = "allow"
