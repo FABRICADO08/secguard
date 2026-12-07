@@ -180,3 +180,20 @@ def test_policy_rejects_unknown_category_selectors():
     validated, error = validate_policy(document)
     assert validated is None
     assert "valid selectors" in error
+
+
+def test_broad_exception_cannot_override_a_more_specific_deny_rule():
+    exception = {
+        "scope": "portfolio", "target": "*", "ecosystem": "npm", "package": "demo",
+        "license_id": "GPL-3.0-only",
+        "reason": "Temporary portfolio exception for migration.",
+        "owner": "portfolio-legal", "expires": "2027-01-01",
+    }
+    package_rule = _rule("package", "npm:demo", "deny", categories=["strong-copyleft"])
+    result = evaluate_dependency(
+        _dependency(license_value="GPL-3.0-only"),
+        [_policy([package_rule], [exception])],
+        {"portfolio": "portfolio", "repository": "acme/demo"},
+        TODAY,
+    )
+    assert result["outcome"] == "deny"
