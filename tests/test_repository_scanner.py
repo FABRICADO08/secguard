@@ -189,7 +189,7 @@ def test_manifests_skip_vendored_directories(repo):
     ("ecosystem", "candidate", "expected"),
     [
         (CARGO, "tokioo", "tokio"),
-        (MAVEN, "org.apache.common:commons-lang3", "org.apache.commons:commons-lang3"),
+        (MAVEN, "com.fasterxml.jackson.cores:jackson-databind", "com.fasterxml.jackson.core:jackson-databind"),
         (NUGET, "newtonsoft.jso", "newtonsoft.json"),
         (PUB, "httpp", "http"),
         (RUBYGEMS, "nokogirii", "nokogiri"),
