@@ -23,6 +23,7 @@ from backend.repository.manifests import (
     DEVELOPMENT,
     Dependency,
     discover_dependencies,
+    iter_files,
     normalize_package,
     PARSERS,
     UNSUPPORTED_MANIFESTS,
