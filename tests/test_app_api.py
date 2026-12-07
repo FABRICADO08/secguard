@@ -456,7 +456,7 @@ def test_portfolio_license_policy_update_is_audited_and_reevaluates_systems(
 
 
 def test_portfolio_license_policy_rejects_unowned_exceptions(client, monkeypatch):
-    from backend.route import license_policies
+    import backend.route_license_policies as license_policies
 
     monkeypatch.setattr(license_policies, "_can_edit", lambda: True)
     response = client.put("/api/portfolio/license-policy", json={
