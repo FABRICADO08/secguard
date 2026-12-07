@@ -104,38 +104,52 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
 
         return self.findings
 
+    def _microflow_role_list(self, flow) -> list[str]:
+        roles = self._get(flow, "allowed_module_roles", []) or []
+        if isinstance(roles, str):
+            return [roles] if roles.strip() else []
+        return [str(role) for role in roles if str(role).strip()]
+
+    def _microflow_identity(self, flow) -> tuple[str, str]:
+        name = self._get(flow, "qualified_name") or self._get(flow, "name") or ""
+        if not name:
+            return "", ""
+        module = self._get(flow, "module") or self._module_from_entity(str(name))
+        return str(name), str(module)
+
+    def _unprotected_microflow_finding(self, flow) -> dict[str, Any] | None:
+        if self._get(flow, "apply_entity_access", True) is not False:
+            return None
+        if self._microflow_role_list(flow):
+            return None
+        name, module = self._microflow_identity(flow)
+        if not name:
+            return None
+        return {
+            "rule_id": "MXSEC-201",
+            "severity": "high",
+            "title": "Microflow bypasses entity access without a role restriction",
+            "microflow": name,
+            "module": module,
+            "roles": [],
+            "evidence": {
+                "apply_entity_access": False,
+                "allowed_module_roles": [],
+                "access_scope": "unrestricted_by_module_role_allow_list",
+            },
+            "recommendation": (
+                "Enable entity access where possible. If bypass is required, "
+                "restrict the microflow to the minimum module roles and enforce "
+                "authorization and object-level checks inside the flow."
+            ),
+        }
+
     def _check_unprotected_microflows(self) -> None:
-        """Flag server microflows that bypass entity access and have no role allow-list."""
+        """Flag server flows that bypass entity access without a role allow-list."""
         for flow in self._get(self.model, "microflows", []) or []:
-            if self._get(flow, "apply_entity_access", True) is not False:
-                continue
-            roles = self._get(flow, "allowed_module_roles", []) or []
-            if isinstance(roles, str):
-                roles = [roles] if roles.strip() else []
-            if roles:
-                continue
-            name = self._get(flow, "qualified_name") or self._get(flow, "name") or ""
-            if not name:
-                continue
-            module = self._get(flow, "module") or self._module_from_entity(str(name))
-            self.findings.append({
-                "rule_id": "MXSEC-201",
-                "severity": "high",
-                "title": "Microflow bypasses entity access without a role restriction",
-                "microflow": str(name),
-                "module": str(module),
-                "roles": [],
-                "evidence": {
-                    "apply_entity_access": False,
-                    "allowed_module_roles": [],
-                    "access_scope": "unrestricted_by_module_role_allow_list",
-                },
-                "recommendation": (
-                    "Enable entity access where possible. If bypass is required, "
-                    "restrict the microflow to the minimum module roles and enforce "
-                    "authorization and object-level checks inside the flow."
-                ),
-            })
+            finding = self._unprotected_microflow_finding(flow)
+            if finding:
+                self.findings.append(finding)
 
     # ------------------------------------------------------------------
     # GENERAL HELPERS
