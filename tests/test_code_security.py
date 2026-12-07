@@ -84,7 +84,7 @@ def test_secrets_in_tree_skip_placeholders_and_tests(tmp_path):
 
 def test_entropy_detection_finds_high_entropy_credentials_without_exposing_values(tmp_path):
     candidate = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
-    (tmp_path / "settings.env").write_text(f"service_token={candidate}\\n")
+    (tmp_path / "settings.env").write_text(f"service_token={candidate}\n")
 
     (issue,) = analyse_code_security(tmp_path, history=False)
 
@@ -103,7 +103,7 @@ def test_repository_custom_secret_patterns_are_loaded_and_redacted(tmp_path):
         ]
     }))
     token = "ACME-ABCDEFGHIJKLMNOPQRST"
-    (tmp_path / "settings.env").write_text(f"DEPLOYMENT_TOKEN={token}\\n")
+    (tmp_path / "settings.env").write_text(f"DEPLOYMENT_TOKEN={token}\n")
 
     (issue,) = analyse_code_security(tmp_path, history=False)
 
@@ -114,8 +114,8 @@ def test_repository_custom_secret_patterns_are_loaded_and_redacted(tmp_path):
 
 def test_entropy_detection_ignores_low_entropy_and_placeholders(tmp_path):
     (tmp_path / "settings.env").write_text(
-        "service_token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n"
-        "api_token=your_placeholder_token_value_123456\\n"
+        "service_token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+        "api_token=your_placeholder_token_value_123456\n"
     )
 
     assert analyse_code_security(tmp_path, history=False) == []
