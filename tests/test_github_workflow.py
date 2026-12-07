@@ -12,9 +12,10 @@ from backend.security.github_workflow import (
 )
 
 
-def _assert_scheduled_and_manual_triggers():
+def _assert_scheduled_manual_and_main_push_triggers():
     assert 'cron: "0 6 * * *"' in WORKFLOW_TEMPLATE
     assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
+    assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
 
 
 def _assert_oidc_upload_and_main_checkout():
@@ -25,11 +26,12 @@ def _assert_oidc_upload_and_main_checkout():
     assert "ref: main" in WORKFLOW_TEMPLATE
 
 
-def _assert_pull_request_and_push_scans_are_disabled():
+def _assert_pull_request_and_non_main_push_scans_are_disabled():
     assert "GITHUB_SHA=" not in WORKFLOW_TEMPLATE
     assert "GITHUB_REF=" not in WORKFLOW_TEMPLATE
     assert "pull_request:" not in WORKFLOW_TEMPLATE
-    assert "push:" not in WORKFLOW_TEMPLATE
+    assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
+    assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
 
 
 def _assert_workflow_status_reports_all_required_capabilities():
@@ -40,13 +42,16 @@ def _assert_workflow_status_reports_all_required_capabilities():
     assert status["manual_dispatch"] is True
     assert status["oidc_upload"] is True
     assert status["main_checkout"] is True
+    assert status["push_main"] is True
+    assert status["submodules"] is True
+    assert status["timeout_minutes"] == 60
     assert status["immutable_actions"] is True
 
 
-def test_installed_workflow_scans_main_on_schedule_and_manual_dispatch_only():
-    _assert_scheduled_and_manual_triggers()
+def test_installed_workflow_scans_main_on_schedule_manual_and_push():
+    _assert_scheduled_manual_and_main_push_triggers()
     _assert_oidc_upload_and_main_checkout()
-    _assert_pull_request_and_push_scans_are_disabled()
+    _assert_pull_request_and_non_main_push_scans_are_disabled()
     _assert_workflow_status_reports_all_required_capabilities()
 
 
