@@ -411,7 +411,7 @@ class RepositoryScanner:
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
             "repository": repository,
-            "statistics": self._statistics(records),
+            "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
             "vulnerabilities": advisories,
             "advisory_sources": {"osv": advisory_status},
@@ -431,7 +431,12 @@ class RepositoryScanner:
             report["mendix"] = mendix
         return report
 
-    def _statistics(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+    def _statistics(
+        self,
+        records: list[dict[str, Any]],
+        advisory_status: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        advisory_status = advisory_status or {}
         direct = sum(1 for record in records if record["direct"])
         return {
             "dependencies": len(records),
