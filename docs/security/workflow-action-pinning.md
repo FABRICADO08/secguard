@@ -8,8 +8,9 @@ When a repository is registered again, SecGuard reads the existing workflow. It 
 
 - `actions/checkout@v4` to the reviewed checkout commit SHA.
 - `FABRICADO08/secguard@main` to the reviewed SecGuard action commit SHA.
+- The generated checkout's exact `ref: main` line to `ref: ${{ github.event.repository.default_branch }}` so the workflow follows the repository's configured default branch.
 
-The update uses the file SHA returned by GitHub's contents API and commits only the changed workflow file. All other content is preserved byte-for-byte, including custom steps, comments, inputs, permissions and user-specific settings. Custom action references are not rewritten. SecGuard never replaces the complete workflow merely to pin these two defaults.
+The update uses the file SHA returned by GitHub's contents API and commits only the changed workflow file. All other content is preserved byte-for-byte, including custom steps, comments, inputs, permissions and user-specific settings. Custom action references and customer-owned checkout refs are not rewritten. SecGuard never replaces the complete workflow merely to pin these defaults.
 
 If GitHub does not return the current file SHA or refuses the targeted update, registration reports a controlled error and does not overwrite the workflow.
 
