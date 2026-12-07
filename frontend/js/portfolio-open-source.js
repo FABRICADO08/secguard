@@ -145,6 +145,9 @@ function systemRow(system) {
             <td data-label="Vulnerable">${Number(system.vulnerable)}</td>
             <td data-label="Major behind">${Number(system.major_behind)}</td>
             <td data-label="Licence risk">${Number(system.license_risk)}</td>
+            <td data-label="Policy violations">${Number(system.license_policy_violations || 0)}
+                <div class="row-meta">${Number(system.license_policy_reviews || 0)} review required</div>
+            </td>
             <td data-label="Libyears">
                 ${system.libyears === null || system.libyears === undefined
                     ? "-"
@@ -346,6 +349,8 @@ function render() {
             ${kpi("Vulnerable", totals.vulnerable, "libraries with advisories", "span-3")}
             ${kpi("Outdated", totals.major_behind, "major versions behind", "span-3")}
             ${kpi("Licence risk", totals.license_risk, "copyleft or non-commercial", "span-3")}
+            ${kpi("Policy violations", totals.license_policy_violations, "dependencies denied by policy", "span-3")}
+            ${kpi("Review required", totals.license_policy_reviews, "dependencies needing legal review", "span-3")}
             ${kpi("Advisory gaps", totals.advisory_incomplete, "systems with incomplete OSV coverage", "span-3")}
         </div>
 
