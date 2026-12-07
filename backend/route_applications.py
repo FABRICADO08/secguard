@@ -274,11 +274,15 @@ def _register_workflow_route(app):
                     "status": previous.get("status", ""),
                     "owner": previous.get("owner", ""),
                     "due_date": previous.get("due_date", ""),
+                    "reason": previous.get("reason", ""),
+                    "review_date": previous.get("review_date", ""),
                 },
                 "after": {
                     "status": updated.get("status", ""),
                     "owner": updated.get("owner", ""),
                     "due_date": updated.get("due_date", ""),
+                    "reason": updated.get("reason", ""),
+                    "review_date": updated.get("review_date", ""),
                 },
             })
             return updated, ""
