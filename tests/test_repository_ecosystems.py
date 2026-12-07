@@ -912,8 +912,6 @@ def test_every_prioritised_ecosystem_is_discovered_across_multiple_projects(tmp_
                 dependency_name = f"gradle-client-{project_number}"
             elif ecosystem == "go":
                 dependency_name = f"example.test/go-client-{project_number}"
-            elif ecosystem == "swift":
-                dependency_name = f"github.com/example/swift-package-{project_number}"
             elif ecosystem == "cocoapods":
                 dependency_name = f"PodClient{project_number}"
 
@@ -921,7 +919,8 @@ def test_every_prioritised_ecosystem_is_discovered_across_multiple_projects(tmp_
             file_path = tmp_path / file_name
             file_path.parent.mkdir(parents=True, exist_ok=True)
             file_path.write_text(render(dependency_name))
-            expected.add((expected_ecosystem, dependency_name, file_name))
+            expected_name = f"github.com/example/{dependency_name}" if ecosystem == "swift" else dependency_name
+            expected.add((expected_ecosystem, expected_name, file_name))
 
     found = discover_dependencies(tmp_path)
     actual = {(item.ecosystem, item.name, item.manifest) for item in found}
