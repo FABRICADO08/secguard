@@ -42,7 +42,13 @@ from backend.repository.registry import (
     repository_activity,
 )
 from backend.repository.sbom import purl
-from backend.repository.supply_chain import load_policy, suppression_for
+from backend.repository.supply_chain import (
+    load_policy,
+    registry_source,
+    suppression_for,
+    typosquat_finding,
+    unmaintained_finding,
+)
 from backend.repository.typosquat import typosquat_target
 from backend.repository.versions import compare, newest_satisfying, release_parts
 from backend.repository.vulnerabilities import (
@@ -54,27 +60,6 @@ from backend.risk.scoring import summarize
 
 SCHEMA = "secguard.repository-report/1"
 
-UNMAINTAINED_YEARS = 2.0
-ABANDONED_YEARS = 4.0
-NEW_PACKAGE_DAYS = 90
-LOW_ADOPTION_DOWNLOADS = 1000
-
-
-REGISTRY_SOURCES = {
-    "pypi": "https://pypi.org",
-    "npm": "https://registry.npmjs.org",
-    "go": "https://proxy.golang.org",
-    "rubygems": "https://rubygems.org",
-    "nuget": "https://api.nuget.org",
-    "cargo": "https://crates.io",
-    "pub": "https://pub.dev",
-}
-
-
-def _registry_source(ecosystem: str) -> str | None:
-    return REGISTRY_SOURCES.get(ecosystem.lower())
-
-
 def _license_fields(info: PackageInfo | None, verdict: Any) -> dict[str, Any]:
     if info is None:
         return {"license": "", "license_spdx": "", "license_category": "", "registry": None}
@@ -85,45 +70,6 @@ def _license_fields(info: PackageInfo | None, verdict: Any) -> dict[str, Any]:
         "license_category": verdict.category,
         "registry": info.to_dict(),
     }
-
-
-def _typosquat_finding(
-    name, squat, location, evidence, adoption,
-    new_package_days=NEW_PACKAGE_DAYS,
-    low_adoption_downloads=LOW_ADOPTION_DOWNLOADS,
-) -> dict[str, Any]:
-    age_days, downloads = adoption
-    suspicious_registry = (age_days is not None and age_days < new_package_days) or (
-        downloads is not None and downloads < low_adoption_downloads
-    )
-    published = f" It was first published {age_days} days ago." if age_days is not None else ""
-    adopted = f" It has {downloads} downloads in the last week." if downloads is not None else ""
-    return make_finding(
-        "REPO-SUP-001",
-        "critical" if suspicious_registry else "high",
-        f"`{name}` differs from the popular package `{squat.target}` by {squat.technique}." + published + adopted,
-        f"Confirm `{name}` is the package you intended. If you meant `{squat.target}`, replace it, "
-        "rotate any credentials available to builds that installed it, and review the install scripts it ran.",
-        location,
-        {**evidence, "lookalike_of": squat.target, "technique": squat.technique, "age_days": age_days, "weekly_downloads": downloads},
-        confidence=FIRM if suspicious_registry else TENTATIVE,
-    )
-
-
-def _unmaintained_finding(name, info, activity, idle_years, location, evidence) -> dict[str, Any]:
-    commits = activity.commits_last_year if activity else None
-    contributors = activity.contributors if activity else None
-    detail = f" and {commits} commits in the last year" if commits is not None else ""
-    detail += f"; {contributors} contributors" if contributors is not None else ""
-    return make_finding(
-        "REPO-DEP-003",
-        "medium" if idle_years >= ABANDONED_YEARS else "low",
-        f"{name} has had no release for {idle_years:.1f} years{detail}.",
-        f"Check whether {name} is still maintained; budget for a fork or replacement if not.",
-        location,
-        {**evidence, "latest_release": info.latest_release, "idle_years": round(idle_years, 1),
-         "commits_last_year": commits, "contributors": contributors},
-    )
 
 
 def _floats_unpinned(dependency: Dependency, resolved_counts: bool) -> bool:
@@ -595,10 +541,9 @@ class RepositoryScanner:
     ):
         squat = typosquat_target(dependency.ecosystem, dependency.name)
         if squat:
-            yield _typosquat_finding(
+            yield typosquat_finding(
                 dependency.name, squat, location, evidence, (age_days, downloads),
-                self.supply_chain_policy.new_package_days,
-                self.supply_chain_policy.low_adoption_weekly_downloads,
+                self.supply_chain_policy,
             )
         elif (
             age_days is not None and age_days < self.supply_chain_policy.new_package_days
@@ -657,54 +602,71 @@ class RepositoryScanner:
                 confidence=CONFIRMED,
             )
 
-    def _emit_maintenance_findings(
-        self, dependency, info, activity, location, evidence, runtime
-    ):
+    def _unmaintained_signal(self, dependency, info, activity, location, evidence):
+        if info.deprecated:
+            return None
         idle_years = _years_between(info.latest_release, self.today)
+        if idle_years is None or idle_years < self.supply_chain_policy.unmaintained_years:
+            return None
         commits = activity.commits_last_year if activity else None
-        if (
-            not info.deprecated
-            and idle_years is not None
-            and idle_years >= self.supply_chain_policy.unmaintained_years
-            and (commits is None or commits < self.supply_chain_policy.minimum_commits_per_year)
-        ):
-            yield _unmaintained_finding(dependency.name, info, activity, idle_years, location, evidence)
+        if commits is not None and commits >= self.supply_chain_policy.minimum_commits_per_year:
+            return None
+        return unmaintained_finding(
+            dependency.name, info, activity, idle_years, location, evidence
+        )
 
+    def _maintainer_concentration_signal(self, dependency, info, activity, location, evidence, runtime):
+        if not runtime:
+            return None
         maintainers = info.maintainers
         contributors = activity.contributors if activity else None
         observed_count = maintainers if maintainers is not None else contributors
+        if observed_count is None or observed_count > 2:
+            return None
         source = "registry" if maintainers is not None else "upstream repository"
-        if runtime and observed_count is not None and observed_count <= 2:
-            count_evidence = {
-                **evidence,
-                "registry_maintainers": maintainers,
-                "upstream_contributors": contributors,
-                "maintainer_count": observed_count,
-                "maintainer_count_source": source,
-                "maintainer_concentration_threshold": 2,
-            }
-            yield make_finding(
-                "REPO-DEP-007",
-                "informational",
-                f"{dependency.name} has only {observed_count} observed maintainer(s) in {source} metadata.",
-                "A maintainer base of two or fewer is an operational resilience and account-security signal, not evidence of malicious intent. Review release ownership, independent review and account recovery controls.",
-                location,
-                count_evidence,
-                confidence=CONFIRMED,
-            )
+        count_evidence = {
+            **evidence,
+            "registry_maintainers": maintainers,
+            "upstream_contributors": contributors,
+            "maintainer_count": observed_count,
+            "maintainer_count_source": source,
+            "maintainer_concentration_threshold": 2,
+        }
+        return make_finding(
+            "REPO-DEP-007",
+            "informational",
+            f"{dependency.name} has only {observed_count} observed maintainer(s) in {source} metadata.",
+            "A maintainer base of two or fewer is an operational resilience and account-security signal, not evidence of malicious intent. Review release ownership, independent review and account recovery controls.",
+            location,
+            count_evidence,
+            confidence=CONFIRMED,
+        )
 
-    def _package_findings(self, dependency, info, verdict, project_category, freshness, activity):
-        name = dependency.name
-        location = _location(dependency)
-        evidence = {
-            "package": name,
+    def _emit_maintenance_findings(self, dependency, info, activity, location, evidence, runtime):
+        unmaintained = self._unmaintained_signal(
+            dependency, info, activity, location, evidence
+        )
+        if unmaintained:
+            yield unmaintained
+        concentration = self._maintainer_concentration_signal(
+            dependency, info, activity, location, evidence, runtime
+        )
+        if concentration:
+            yield concentration
+
+    def _package_evidence(self, dependency, info, activity):
+        return {
+            "package": dependency.name,
             "ecosystem": dependency.ecosystem,
             "version": dependency.version,
             "scope": dependency.scope,
             "observed_at": self.today.isoformat(),
             "metadata_sources": {
-                "registry": _registry_source(dependency.ecosystem) if info is not None else None,
-                "upstream_repository": "https://api.github.com/repos/" + info.repository if info is not None and activity is not None else None,
+                "registry": registry_source(dependency.ecosystem) if info is not None else None,
+                "upstream_repository": (
+                    "https://api.github.com/repos/" + info.repository
+                    if info is not None and activity is not None else None
+                ),
             },
             "registry_metadata": {
                 "first_release": info.first_release,
@@ -714,44 +676,49 @@ class RepositoryScanner:
             } if info is not None else None,
             "upstream_activity": activity.__dict__ if activity is not None else None,
         }
-        runtime = dependency.scope != DEVELOPMENT
-        downloads = info.weekly_downloads if info else None
-        package_findings = list(self._lookalike_findings(
-            dependency, location, evidence, self._age_days(info), downloads
-        ))
-        if info is not None:
-            package_findings.extend(self._registry_status_findings(
-                dependency, info, freshness, activity, location, evidence
-            ))
-        for finding in package_findings:
-            rule_id = finding.get("rule_id", "")
+
+    def _apply_supply_chain_suppressions(self, dependency, findings):
+        for finding in findings:
             suppression = suppression_for(
                 self.supply_chain_policy,
                 dependency.ecosystem,
                 dependency.name,
-                rule_id,
+                finding.get("rule_id", ""),
                 self.today.date(),
             )
             if suppression:
                 self.suppressed_supply_chain_findings.append({
-                    "rule_id": rule_id,
+                    "rule_id": finding.get("rule_id", ""),
                     "package": dependency.name,
                     "ecosystem": dependency.ecosystem,
                     "reason": suppression["reason"],
                     "expires": suppression["expires"],
                     "observed_at": self.today.isoformat(),
                 })
-                continue
-            yield finding
+            else:
+                yield finding
 
+    def _package_findings(self, dependency, info, verdict, project_category, freshness, activity):
+        location = _location(dependency)
+        evidence = self._package_evidence(dependency, info, activity)
+        runtime = dependency.scope != DEVELOPMENT
+        downloads = info.weekly_downloads if info else None
+        findings = list(self._lookalike_findings(
+            dependency, location, evidence, self._age_days(info), downloads
+        ))
+        if info is not None:
+            findings.extend(self._registry_status_findings(
+                dependency, info, freshness, activity, location, evidence
+            ))
+        yield from self._apply_supply_chain_suppressions(dependency, findings)
         if _floats_unpinned(dependency, resolved_counts=info is not None):
             yield self._unpinned(dependency, location, evidence)
-
         if info is None:
             return
-
         if runtime:
-            yield from self._license_findings(dependency, info, verdict, project_category, location, evidence)
+            yield from self._license_findings(
+                dependency, info, verdict, project_category, location, evidence
+            )
 
     def _age_days(self, info: PackageInfo | None) -> int | None:
         first = parse_time(info.first_release) if info and info.first_release else None
