@@ -32,8 +32,13 @@ from backend.repository.suggestions import (
 )
 from backend.repository.typosquat import damerau_levenshtein, typosquat_target
 from backend.repository.versions import (
+    CARGO,
+    MAVEN,
     NPM,
+    NUGET,
+    PUB,
     PYPI,
+    RUBYGEMS,
     is_breaking_upgrade,
     newest_satisfying,
     satisfies,
@@ -178,6 +183,22 @@ def test_manifests_skip_vendored_directories(repo):
     assert {"jinja2", "flask", "lodash", "jest"} <= names
     assert all("node_modules" not in dependency.manifest for dependency in discover_dependencies(repo))
 
+
+
+@pytest.mark.parametrize(
+    ("ecosystem", "candidate", "expected"),
+    [
+        (CARGO, "tokioo", "tokio"),
+        (MAVEN, "org.apache.commons:commons-lang33", "org.apache.commons:commons-lang3"),
+        (NUGET, "newtonsoft.jso", "newtonsoft.json"),
+        (PUB, "dioo", "dio"),
+        (RUBYGEMS, "nokogirii", "nokogiri"),
+    ],
+)
+def test_typosquat_detection_covers_additional_ecosystems(ecosystem, candidate, expected):
+    signal = typosquat_target(ecosystem, candidate)
+    assert signal is not None
+    assert signal.target == expected
 
 def test_typosquatting():
     assert typosquat_target(PYPI, "reqeusts").target == "requests"
