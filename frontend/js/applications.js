@@ -236,6 +236,16 @@ function applicationRow(repository) {
     const health = scan && scan.health ? scan.health.overall || {} : {};
 
     const label = repository.display_name || systemName(repository.name);
+    const scanStatus = scan && scan.scan && scan.scan.status
+        ? String(scan.scan.status)
+        : scan ? "completed" : "";
+    const scanCoverage = scan && scan.scan && scan.scan.coverage
+        ? scan.scan.coverage
+        : {};
+    const scanMeta = scan
+        ? `<span class="pill ${scanStatus === "partial" ? "pill--missed" : "pill--met"}">${escapeHtml(scanStatus)}</span>
+           <span class="row-meta">${Number(scanCoverage.dependencies || 0)} dependencies · ${Number(scanCoverage.mendix_projects_analyzed || 0)}/${Number(scanCoverage.mendix_projects || 0)} Mendix projects analysed</span>`
+        : "";
 
     const title = scan
         ? `<a class="row-title" href="/application-health.html?application=${encodeURIComponent(scan.id)}">
@@ -256,6 +266,7 @@ function applicationRow(repository) {
                             ? ` · ${escapeHtml(repository.description)}`
                             : ""}
                     </div>
+                    ${scanMeta}
                 </div>
             </td>
 

@@ -128,11 +128,25 @@ def _check_mendix_findings(findings: list[dict[str, Any]], mendix: dict[str, Any
             raise InvalidReportError("Mendix findings must belong to an analysed Mendix project in the report.")
 
 
+def _validated_scan_status(report: dict[str, Any]) -> str:
+    """Only successful or explicitly partial reports may become stored scans."""
+    scan = report.get("scan") if isinstance(report.get("scan"), dict) else {}
+    status = str(scan.get("status") or "completed").lower()
+    if status in {"failed", "cancelled", "unsupported"}:
+        raise InvalidReportError(
+            f"A {status} repository scan cannot be ingested as a completed result."
+        )
+    if status not in {"completed", "partial"}:
+        raise InvalidReportError("The repository report has an unknown scan status.")
+    return status
+
+
 def application_from_report(report: Any) -> tuple[Application, list[dict[str, Any]]]:
     """Validate a scanner report and convert it to a stored application."""
     repository, name, findings, quality = _validated_report(report)
     mendix = _clean_mendix(report.get("mendix"))
     _check_mendix_findings(findings, mendix)
+    scan_status = _validated_scan_status(report)
     provider = "github" if repository.get("provider") == "github" else "repository"
 
     application = Application.create(
@@ -142,10 +156,7 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
     )
 
     application.platform = PLATFORM
-    # Older schema-1 reports remain compatible; known incomplete Mendix
-    # model analysis must not be presented as a clean completed scan.
-    application.status = "partial" if mendix and not mendix["analyzed"] else "analyzed"
-
+    application.status = "partial" if scan_status == "partial" or (mendix and not mendix["analyzed"]) else "analyzed"
     application.security = {
         **summarize(findings),
         "findings": findings,
@@ -158,14 +169,11 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
         key: report.get(key)
         for key in ("schema", "generated_at", "scan", "repository", "statistics", "dependencies", "vulnerabilities", "advisory_sources", "licenses", "freshness", "health", "maintainability")
     }
-
     application.repository["quality"] = {
         "metrics": quality.get("metrics") or {},
         "hotspots": quality.get("hotspots") or [],
         "findings": quality["findings"],
     }
-
     if mendix:
         application.repository["mendix"] = mendix
-
     return application, findings

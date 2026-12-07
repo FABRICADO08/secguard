@@ -415,7 +415,7 @@ class RepositoryScanner:
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
-            "scan": _scan_coverage(mendix),
+            "scan": _scan_coverage(mendix, advisory_status, records, repository),
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
@@ -707,26 +707,108 @@ class RepositoryScanner:
             detail,
         )
 
-def _scan_coverage(mendix: dict[str, Any] | None) -> dict[str, Any]:
-    projects = (mendix or {}).get("projects", [])
-    incomplete = [item for item in projects if not item.get("analyzed")]
+def _mendix_scan_limitations(projects: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [
+        {
+            "platform": "Mendix",
+            "path": item["path"],
+            "reason": item.get("reason", "Model analysis was not completed."),
+        }
+        for item in projects
+        if not item.get("analyzed")
+    ]
+
+
+def _dependency_scan_limitations(
+    records: list[dict[str, Any]], advisory_state: str
+) -> list[dict[str, str]]:
+    versioned = [item for item in records if item.get("version")]
+    unversioned = len(records) - len(versioned)
+    limitations = []
+    if versioned and advisory_state not in {"available", "not_applicable"}:
+        limitations.append({
+            "platform": "Dependencies",
+            "path": "",
+            "reason": f"Vulnerability advisory coverage is incomplete: {advisory_state}.",
+        })
+    if unversioned:
+        limitations.append({
+            "platform": "Dependencies",
+            "path": "",
+            "reason": (
+                f"{unversioned} discovered dependencies have no resolved version; "
+                "advisory matching for those packages is incomplete."
+            ),
+        })
+    return limitations
+
+
+def _scan_coverage_metrics(
+    records: list[dict[str, Any]],
+    projects: list[dict[str, Any]],
+    mendix_limitations: list[dict[str, str]],
+    advisory: dict[str, Any],
+    advisory_state: str,
+) -> dict[str, Any]:
+    versioned = [item for item in records if item.get("version")]
     return {
-        "status": "partial" if incomplete else "completed",
-        "coverage": {
-            "mendix_projects": len(projects),
-            "mendix_projects_analyzed": len(projects) - len(incomplete),
-            "mendix_projects_incomplete": len(incomplete),
-        },
-        "limitations": [
-            {
-                "platform": "Mendix",
-                "path": item["path"],
-                "reason": item.get("reason", "Model analysis was not completed."),
-            }
-            for item in incomplete
-        ],
+        "dependencies": len(records),
+        "versioned_dependencies": len(versioned),
+        "unresolved_dependencies": len(records) - len(versioned),
+        "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
+        "mendix_projects": len(projects),
+        "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
+        "mendix_projects_incomplete": len(mendix_limitations),
+        "advisory_source": advisory.get("source", "OSV"),
+        "advisory_status": advisory_state,
+        "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
     }
 
+
+def _scan_provenance(metadata: dict[str, Any]) -> dict[str, str]:
+    return {
+        "provider": metadata.get("provider", ""),
+        "commit": metadata.get("commit", ""),
+        "ref": metadata.get("ref", ""),
+        "trigger": metadata.get("trigger", ""),
+    }
+
+
+def _normalise_advisory_state(
+    advisory: dict[str, Any], records: list[dict[str, Any]]
+) -> str:
+    state = str(advisory.get("status") or "unknown")
+    has_versioned = any(item.get("version") for item in records)
+    if not has_versioned and state in {"disabled", "unknown"}:
+        return "not_applicable"
+    return state
+
+
+def _scan_result_status(limitations: list[dict[str, str]]) -> str:
+    return "partial" if limitations else "completed"
+
+def _scan_coverage(
+    mendix: dict[str, Any] | None,
+    advisory_status: dict[str, Any] | None = None,
+    dependencies: list[dict[str, Any]] | None = None,
+    repository: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Describe what this run actually analysed; incomplete coverage is never clean."""
+    projects = (mendix or {}).get("projects", [])
+    records = dependencies or []
+    advisory = advisory_status or {}
+    metadata = repository or {}
+    advisory_state = _normalise_advisory_state(advisory, records)
+    mendix_limitations = _mendix_scan_limitations(projects)
+    limitations = mendix_limitations + _dependency_scan_limitations(records, advisory_state)
+    return {
+        "status": _scan_result_status(limitations),
+        "coverage": _scan_coverage_metrics(
+            records, projects, mendix_limitations, advisory, advisory_state
+        ),
+        "provenance": _scan_provenance(metadata),
+        "limitations": limitations,
+    }
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)

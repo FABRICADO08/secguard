@@ -53,6 +53,8 @@ def _scan_summary(application: dict | None) -> dict | None:
         for key in (
             "id",
             "updated_at",
+            "status",
+            "scan",
             "health",
             "maintainability",
             "severity_counts",
