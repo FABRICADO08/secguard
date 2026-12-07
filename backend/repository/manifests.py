@@ -864,13 +864,76 @@ def _pubspec_limitations(text: str, manifest: str) -> list[dict[str, str]]:
 
 
 def _cargo_limitations(text: str, manifest: str) -> list[dict[str, str]]:
-    if not re.search(r"\b(git|path|registry|registry-index)\s*=", text):
+    unsupported = re.search(r"\\b(git|path|registry-index)\\s*=", text)
+    private_registry = re.search(r"""\\bregistry\\s*=\\s*["'](?!crates-io["'])""", text)
+    if not unsupported and not private_registry:
         return []
     return [{
         "platform": "Rust / Cargo",
         "path": manifest,
         "reason": "Git, path and private-registry Cargo dependencies are not resolved against the public crates.io advisory source.",
     }]
+
+
+def _go_mod_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    limitations = []
+    in_require = False
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if line.startswith("replace "):
+            limitations.append({
+                "platform": "Go modules",
+                "path": manifest,
+                "reason": f"Go replace directive at line {number} is not resolved by the advisory scanner.",
+            })
+        if line.startswith("require ("):
+            in_require = True
+            continue
+        if in_require and line == ")":
+            in_require = False
+            continue
+        if line.startswith("require "):
+            parts = line[len("require "):].split()
+            if len(parts) < 2:
+                limitations.append({
+                    "platform": "Go modules",
+                    "path": manifest,
+                    "reason": f"Malformed Go require directive at line {number}.",
+                })
+        elif in_require and line and not line.startswith("//") and len(line.split()) < 2:
+            limitations.append({
+                "platform": "Go modules",
+                "path": manifest,
+                "reason": f"Malformed Go require block entry at line {number}.",
+            })
+    return limitations
+
+
+def _gradle_catalog_limitations(root: Path, manifest: str, text: str) -> list[dict[str, str]]:
+    references = re.findall(
+        r"\\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|testRuntimeOnly|kapt|ksp|classpath)\\s*\\(?\\s*(libs\\.[\\w.]+)",
+        text,
+    )
+    if not references:
+        return []
+    parent = Path(manifest).parent
+    candidates = (root / "gradle" / "libs.versions.toml", root / parent / "gradle" / "libs.versions.toml")
+    catalog = next((path for path in candidates if path.is_file()), None)
+    aliases = set()
+    bundles = set()
+    if catalog is not None:
+        try:
+            document = tomllib.loads(_read(catalog))
+            aliases = {"libs." + re.sub(r"[-_.]", ".", name) for name in (document.get("libraries") or {})}
+            bundles = {"libs.bundles." + re.sub(r"[-_.]", ".", name) for name in (document.get("bundles") or {})}
+        except (ValueError, tomllib.TOMLDecodeError, OSError):
+            aliases = set()
+    missing = sorted(set(references) - aliases - bundles)
+    return [{
+        "platform": "Java / Gradle",
+        "path": manifest,
+        "reason": f"Gradle version-catalog reference {alias} has no matching library or bundle definition.",
+    } for alias in missing]
 
 
 def _parse_manifest_file(
@@ -896,6 +959,10 @@ def _parse_manifest_file(
         limitations.extend(_pubspec_limitations(text, relative))
     if filename == "cargo.toml":
         limitations.extend(_cargo_limitations(text, relative))
+    if filename == "go.mod":
+        limitations.extend(_go_mod_limitations(text, relative))
+    if filename in {"build.gradle", "build.gradle.kts"}:
+        limitations.extend(_gradle_catalog_limitations(path.parents[len(Path(relative).parts) - 1], relative, text))
     return parser(text, relative), limitations
 
 
