@@ -145,7 +145,7 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
     # Never label a report complete when a model, advisory source or manifest
     # was unsupported or only partially analysed.
     scan_status = str((report.get("scan") or {}).get("status") or "completed")
-    application.status = "analyzed" if scan_status == "completed" and not (mendix and not mendix["analyzed"]) else "partial"
+    application.status = scan_status if scan_status in {"partial", "unsupported", "failed", "cancelled"} else "analyzed"
 
     application.security = {
         **summarize(findings),
