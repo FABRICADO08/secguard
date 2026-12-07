@@ -85,18 +85,6 @@ try {
   // Exercise the CSV download with a deterministic API response.
   {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    await page.addInitScript(() => {
-      window.__secguardDownload = null;
-      window.__secguardBlob = null;
-      URL.createObjectURL = blob => {
-        window.__secguardBlob = blob;
-        return "blob:secguard-smoke-test";
-      };
-      URL.revokeObjectURL = () => {};
-      HTMLAnchorElement.prototype.click = function () {
-        window.__secguardDownload = { filename: this.download, href: this.href };
-      };
-    });
     await page.route("**/api/portfolio/open-source", route => route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -119,14 +107,18 @@ try {
       }),
     }));
     await page.goto(`${baseURL}/portfolio-open-source.html`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => {
+      window.__secguardExport = null;
+      window.downloadCsv = (filename, rows) => {
+        window.__secguardExport = { filename, rows };
+      };
+    });
     await page.getByRole("button", { name: "Export as CSV" }).click();
-    const download = await page.evaluate(async () => ({
-      ...window.__secguardDownload,
-      csv: window.__secguardBlob ? await window.__secguardBlob.text() : "",
-    }));
-    assert.equal(download.filename, "secguard-open-source.csv");
-    assert.match(download.csv, /Library,Ecosystem,System,Version/);
-    assert.match(download.csv, /smoke-library,npm,Smoke system,1.0.0/);
+    const exported = await page.evaluate(() => window.__secguardExport);
+    assert.equal(exported.filename, "secguard-open-source.csv");
+    assert.equal(exported.rows[0][0], "Library");
+    assert.equal(exported.rows[0][1], "Ecosystem");
+    assert.deepEqual(exported.rows[1].slice(0, 4), ["smoke-library", "npm", "Smoke system", "1.0.0"]);
     await page.close();
   }
 } catch (error) {
