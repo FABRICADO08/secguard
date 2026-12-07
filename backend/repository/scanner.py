@@ -542,7 +542,7 @@ class RepositoryScanner:
         squat = typosquat_target(dependency.ecosystem, dependency.name)
         if squat:
             yield typosquat_finding(
-                dependency.name, squat, location, evidence, (age_days, downloads),
+                dependency, squat, {**evidence, "age_days": age_days, "weekly_downloads": downloads},
                 self.supply_chain_policy,
             )
         elif (
@@ -602,7 +602,7 @@ class RepositoryScanner:
                 confidence=CONFIRMED,
             )
 
-    def _unmaintained_signal(self, dependency, info, activity, location, evidence):
+    def _unmaintained_signal(self, dependency, info, activity, evidence):
         if info.deprecated:
             return None
         idle_years = _years_between(info.latest_release, self.today)
@@ -612,10 +612,10 @@ class RepositoryScanner:
         if commits is not None and commits >= self.supply_chain_policy.minimum_commits_per_year:
             return None
         return unmaintained_finding(
-            dependency.name, info, activity, idle_years, location, evidence
+            dependency, info, activity, idle_years, evidence
         )
 
-    def _maintainer_concentration_signal(self, dependency, info, activity, location, evidence, runtime):
+    def _maintainer_concentration_signal(self, dependency, info, activity, evidence, runtime):
         if not runtime:
             return None
         maintainers = info.maintainers
@@ -637,19 +637,19 @@ class RepositoryScanner:
             "informational",
             f"{dependency.name} has only {observed_count} observed maintainer(s) in {source} metadata.",
             "A maintainer base of two or fewer is an operational resilience and account-security signal, not evidence of malicious intent. Review release ownership, independent review and account recovery controls.",
-            location,
+            _location(dependency),
             count_evidence,
             confidence=CONFIRMED,
         )
 
     def _emit_maintenance_findings(self, dependency, info, activity, location, evidence, runtime):
         unmaintained = self._unmaintained_signal(
-            dependency, info, activity, location, evidence
+            dependency, info, activity, evidence
         )
         if unmaintained:
             yield unmaintained
         concentration = self._maintainer_concentration_signal(
-            dependency, info, activity, location, evidence, runtime
+            dependency, info, activity, evidence, runtime
         )
         if concentration:
             yield concentration
