@@ -55,9 +55,17 @@ function advisoryMarkup(advisory) {
             <span class="chip-count ${escapeHtml(advisory.severity)}">
                 ${SEVERITY_INITIAL[advisory.severity] || ""}
             </span>
-            <span class="mono">${escapeHtml(advisory.id)}</span>
+            <a class="mono" href="${escapeHtml(advisory.source_url || "#")}"
+                target="_blank" rel="noopener">${escapeHtml(advisory.id)}</a>
+            <span class="pill">${escapeHtml(advisory.source || "source unknown")}</span>
             ${advisory.minimum_fix
                 ? `<span class="muted">fixed in ${escapeHtml(advisory.minimum_fix)}</span>`
+                : ""}
+            ${advisory.source_modified_at
+                ? `<div class="row-meta">Source updated ${escapeHtml(formatDateTime(advisory.source_modified_at))}</div>`
+                : ""}
+            ${advisory.aliases && advisory.aliases.length
+                ? `<div class="row-meta">Aliases: ${escapeHtml(advisory.aliases.join(", "))}</div>`
                 : ""}
         </div>
     `;
