@@ -686,12 +686,14 @@ def test_scan_report_preserves_license_provenance_and_policy_outcomes(repo):
     blocked = dependencies["oldlib"]
     unknown = dependencies["reqeusts"]
 
-    assert blocked["license_raw"] == "GPL-3.0-only"
-    assert blocked["license_spdx"] == "GPL-3.0-only"
-    assert blocked["license_provenance"]["source"] == "https://pypi.org"
-    assert blocked["license_provenance"]["observed_at"] == TODAY.isoformat()
-    assert blocked["license_policy"]["outcome"] == "deny"
-    assert unknown["license_policy"]["status"] == "review_required"
-    assert report["license_policy"]["violations"] >= 1
-    assert report["license_policy"]["review_required"] >= 1
-    assert any(item["rule_id"] == "REPO-LIC-007" for item in report["findings"])
+    assert all((
+        blocked["license_raw"] == "GPL-3.0-only",
+        blocked["license_spdx"] == "GPL-3.0-only",
+        blocked["license_provenance"]["source"] == "https://pypi.org",
+        blocked["license_provenance"]["observed_at"] == TODAY.isoformat(),
+        blocked["license_policy"]["outcome"] == "deny",
+        unknown["license_policy"]["status"] == "review_required",
+        report["license_policy"]["violations"] >= 1,
+        report["license_policy"]["review_required"] >= 1,
+        any(item["rule_id"] == "REPO-LIC-007" for item in report["findings"]),
+    ))
