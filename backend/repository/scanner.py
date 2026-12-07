@@ -381,39 +381,22 @@ class RepositoryScanner:
         )
         return found, fixes, status
 
-    def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
-        repository = dict(repository or {})
-        repository.setdefault("name", self.root.resolve().name)
-        repository["license"] = repository.get("license") or _project_license(self.root)
-
-        project_category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
-
-        dependencies = discover_dependencies(self.root)
-
-        for dependency in dependencies:
-            self._resolve_range(dependency)
-
-        vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
-
-        records, findings, advisories = self._collect_dependency_data(
-            dependencies, vulnerabilities, remediations, project_category
-        )
-
-        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
-        findings.extend(mendix_findings)
-        findings.extend(code_security_finding(issue) for issue in analyse_code_security(self.root, self.secret_history))
-
-        quality = analyse_quality(self.root)
+    def _build_report(
+        self,
+        repository: dict[str, Any],
+        project_category: str,
+        records: list[dict[str, Any]],
+        findings: list[dict[str, Any]],
+        advisories: list[dict[str, Any]],
+        advisory_status: dict[str, Any],
+        quality: Any,
+        mendix: dict[str, Any] | None,
+    ) -> dict[str, Any]:
         metrics = quality.metrics()
         quality_findings = [quality_finding(issue) for issue in quality.issues]
-
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
         quality_findings.sort(key=lambda item: -int(item["risk"]["score"]))
-
-        freshness_summary = self._freshness_summary(records)
-
-        license_counts = self._license_counts(records)
-
+        freshness = self._freshness_summary(records)
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
@@ -422,8 +405,12 @@ class RepositoryScanner:
             "dependencies": records,
             "vulnerabilities": advisories,
             "advisory_sources": {"osv": advisory_status},
-            "licenses": {"project": repository["license"], "project_category": project_category, "categories": license_counts},
-            "freshness": freshness_summary,
+            "licenses": {
+                "project": repository["license"],
+                "project_category": project_category,
+                "categories": self._license_counts(records),
+            },
+            "freshness": freshness,
             "quality": {
                 "metrics": metrics,
                 "hotspots": quality.hotspots(),
@@ -431,13 +418,33 @@ class RepositoryScanner:
             },
             "findings": findings,
             "summary": summarize(findings),
-            "health": health_summary(findings, freshness_summary, metrics),
+            "health": health_summary(findings, freshness, metrics),
             "maintainability": quality.maintainability(),
         }
         if mendix:
             report["mendix"] = mendix
         return report
 
+    def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
+        repository = dict(repository or {})
+        repository.setdefault("name", self.root.resolve().name)
+        repository["license"] = repository.get("license") or _project_license(self.root)
+        project_category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
+        dependencies = discover_dependencies(self.root)
+        for dependency in dependencies:
+            self._resolve_range(dependency)
+        vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
+        records, findings, advisories = self._collect_dependency_data(
+            dependencies, vulnerabilities, remediations, project_category
+        )
+        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
+        findings.extend(mendix_findings)
+        findings.extend(code_security_finding(issue) for issue in analyse_code_security(self.root, self.secret_history))
+        quality = analyse_quality(self.root)
+        return self._build_report(
+            repository, project_category, records, findings, advisories,
+            advisory_status, quality, mendix,
+        )
     def _statistics(
         self,
         records: list[dict[str, Any]],
