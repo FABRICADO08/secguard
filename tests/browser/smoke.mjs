@@ -107,8 +107,9 @@ try {
       }),
     }));
     await page.goto(`${baseURL}/portfolio-open-source.html`, { waitUntil: "domcontentloaded" });
+    const downloadReady = page.waitForEvent("download");
     await page.getByRole("button", { name: "Export as CSV" }).click();
-    const download = await page.waitForEvent("download");
+    const download = await downloadReady;
     assert.equal(download.suggestedFilename(), "secguard-open-source.csv");
     await page.close();
   }
