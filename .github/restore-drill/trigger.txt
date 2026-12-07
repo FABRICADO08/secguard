@@ -4,3 +4,5 @@ Purpose: restore the verified encrypted production backup and privacy deletion r
 This is not a production restore.
 
 Retry with the 2026-12-07 backup and privacy register; unique isolated target secguard_restore_test_20261207b.
+
+Retry using the verified privacy register object name; unique target secguard_restore_test_20261207c.
