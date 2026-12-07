@@ -11,6 +11,9 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from backend.repository.findings import FIRM, TENTATIVE, make_finding
+from backend.repository.registry import PackageInfo, RepositoryActivity
+
 
 @dataclass(frozen=True)
 class SupplyChainPolicy:
@@ -109,3 +112,56 @@ def suppression_for(policy: SupplyChainPolicy, ecosystem: str, package: str, rul
         if date.fromisoformat(item["expires"]) >= today:
             return item
     return None
+
+REGISTRY_SOURCES = {
+    "pypi": "https://pypi.org",
+    "npm": "https://registry.npmjs.org",
+    "go": "https://proxy.golang.org",
+    "rubygems": "https://rubygems.org",
+    "nuget": "https://api.nuget.org",
+    "cargo": "https://crates.io",
+    "pub": "https://pub.dev",
+}
+
+ABANDONED_YEARS = 4.0
+
+
+def registry_source(ecosystem: str) -> str | None:
+    return REGISTRY_SOURCES.get(ecosystem.lower())
+
+
+def typosquat_finding(name, squat, location, evidence, adoption, policy: SupplyChainPolicy):
+    age_days, downloads = adoption
+    suspicious_registry = (
+        age_days is not None and age_days < policy.new_package_days
+    ) or (
+        downloads is not None and downloads < policy.low_adoption_weekly_downloads
+    )
+    published = f" It was first published {age_days} days ago." if age_days is not None else ""
+    adopted = f" It has {downloads} downloads in the last week." if downloads is not None else ""
+    return make_finding(
+        "REPO-SUP-001",
+        "critical" if suspicious_registry else "high",
+        f"`{name}` differs from the popular package `{squat.target}` by {squat.technique}." + published + adopted,
+        f"Confirm `{name}` is the package you intended. If you meant `{squat.target}`, replace it, "
+        "rotate any credentials available to builds that installed it, and review the install scripts it ran.",
+        location,
+        {**evidence, "lookalike_of": squat.target, "technique": squat.technique, "age_days": age_days, "weekly_downloads": downloads},
+        confidence=FIRM if suspicious_registry else TENTATIVE,
+    )
+
+
+def unmaintained_finding(name, info: PackageInfo, activity: RepositoryActivity | None, idle_years: float, location, evidence):
+    commits = activity.commits_last_year if activity else None
+    contributors = activity.contributors if activity else None
+    detail = f" and {commits} commits in the last year" if commits is not None else ""
+    detail += f"; {contributors} contributors" if contributors is not None else ""
+    return make_finding(
+        "REPO-DEP-003",
+        "medium" if idle_years >= ABANDONED_YEARS else "low",
+        f"{name} has had no release for {idle_years:.1f} years{detail}.",
+        f"Check whether {name} is still maintained; budget for a fork or replacement if not.",
+        location,
+        {**evidence, "latest_release": info.latest_release, "idle_years": round(idle_years, 1),
+         "commits_last_year": commits, "contributors": contributors},
+    )
