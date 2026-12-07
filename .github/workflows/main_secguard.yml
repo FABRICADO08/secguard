@@ -199,7 +199,7 @@ jobs:
           exclusions = validation.setdefault("excludedPaths", [])
           if not isinstance(exclusions, list):
               raise SystemExit("App Service excludedPaths setting is malformed.")
-          # These paths bypass Azure Easy Auth only. Flask still owns GitHub OAuth: the callback consumes one-time server-side state and validates the PKCE verifier. The privacy export remains protected by require_api_token and SECGUARD_API_TOKEN.
+          # These paths bypass Azure Easy Auth only. Flask still owns GitHub OAuth: the callback consumes one-time server-side state and validates the PKCE verifier. The privacy export remains protected by Flask require_api_token and SECGUARD_API_TOKEN.
           for path in (
               "/api/health",
               "/api/health/ready",
