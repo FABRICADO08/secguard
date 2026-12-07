@@ -334,6 +334,23 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/supply-chain:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: Get supply-chain heuristic findings and dependency evidence for an application
+      description: Returns policy thresholds, applied suppressions, heuristic risk findings and dependencies. Optional filters narrow results by ecosystem and supported supply-chain rule ID. Heuristic findings are not confirmed vulnerabilities.
+      parameters:
+        - in: query
+          name: ecosystem
+          schema: { type: string }
+        - in: query
+          name: rule_id
+          schema: { type: string, pattern: "^(REPO-SUP-[0-9]{3}|REPO-DEP-00[2-7])$" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/applications/{application_id}/quality:
     parameters:
       - $ref: "#/components/parameters/ApplicationId"
