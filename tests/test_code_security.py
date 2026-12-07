@@ -150,7 +150,7 @@ def _repository_with_removed_secret(root, path):
     _git(root, "config", "user.name", "Dev")
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(f"AWS={AWS_KEY}\n")
+    target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(root, "add", path)
     _git(root, "commit", "-qm", "add config")
     return target
@@ -176,7 +176,7 @@ def test_secret_in_an_oversized_file_is_not_reported_as_removed(tmp_path, monkey
 
 def test_git_history_secret_values_never_enter_scan_report(tmp_path):
     target = _repository_with_removed_secret(tmp_path, "settings.env")
-    target.write_text("AWS=\${AWS_ACCESS_KEY_ID}\\n")
+    target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(tmp_path, "commit", "-qam", "replace secret with environment variable")
 
     report = scan_repository(tmp_path, {"name": "acme/portal"})
