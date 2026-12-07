@@ -144,7 +144,15 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
     application.platform = PLATFORM
     # Older schema-1 reports remain compatible; known incomplete Mendix
     # model analysis must not be presented as a clean completed scan.
-    application.status = "partial" if mendix and not mendix["analyzed"] else "analyzed"
+    scan = report.get("scan") if isinstance(report.get("scan"), dict) else {}
+    scan_status = str(scan.get("status") or "completed").lower()
+    if scan_status in {"failed", "cancelled", "unsupported"}:
+        raise InvalidReportError(
+            f"A {scan_status} repository scan cannot be ingested as a completed result."
+        )
+    if scan_status not in {"completed", "partial"}:
+        raise InvalidReportError("The repository report has an unknown scan status.")
+    application.status = "partial" if scan_status == "partial" or (mendix and not mendix["analyzed"]) else "analyzed"
 
     application.security = {
         **summarize(findings),
