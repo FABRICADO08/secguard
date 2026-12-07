@@ -40,7 +40,7 @@ def test_successful_build_reports_completed(monkeypatch):
         arguments=("project.mpr",),
         supported_versions=("10.24.1",),
     )
-    assert result.status == "analysis_completed"
+    assert result.status == "build_succeeded"
     assert result.exit_code == 0
     assert result.log_excerpt == "Build succeeded"
 
