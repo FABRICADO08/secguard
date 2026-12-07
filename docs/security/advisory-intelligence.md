@@ -29,7 +29,7 @@ OSV is queried live for each scan; there is no stale local advisory cache. Every
 
 A failed OSV batch or detail fetch is not represented as a clean advisory result. The scan retains any successfully retrieved findings and marks coverage partial or unavailable; statistics.advisory_coverage_complete is false in those cases. Disabled means the scanner was explicitly configured not to query the source, while not_applicable means no dependency had a resolvable version.
 
-The OSV service is queried at scan time, so the effective refresh cadence is every repository scan. The upstream modified timestamp and local checked_at are both retained to distinguish source freshness from the last successful check.
+The OSV service is queried at scan time, so the effective refresh cadence is every repository scan. The upstream modified timestamp and local checked_at are both retained to distinguish source freshness from the last successful check. Application Health and the portfolio open-source view display source identity, aliases, upstream modification time and incomplete-coverage status.
 
 The curated component advisory and EOL datasets are reviewed quarterly. Each record carries a source URL and last_reviewed date; CI rejects a curated record whose review date is more than 120 days old. Changes to the affected/fixed boundary, severity, lifecycle state or source URL must update the record and its positive/negative fixtures in the same change.
 
