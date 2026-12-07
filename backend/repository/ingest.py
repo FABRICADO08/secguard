@@ -142,9 +142,10 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
     )
 
     application.platform = PLATFORM
-    # Older schema-1 reports remain compatible; known incomplete Mendix
-    # model analysis must not be presented as a clean completed scan.
-    application.status = "partial" if mendix and not mendix["analyzed"] else "analyzed"
+    # Never label a report complete when a model, advisory source or manifest
+    # was unsupported or only partially analysed.
+    scan_status = str((report.get("scan") or {}).get("status") or "completed")
+    application.status = "analyzed" if scan_status == "completed" and not (mendix and not mendix["analyzed"]) else "partial"
 
     application.security = {
         **summarize(findings),
