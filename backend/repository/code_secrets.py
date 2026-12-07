@@ -27,7 +27,7 @@ MAX_CUSTOM_PATTERNS = 50
 MAX_CUSTOM_PATTERN_LENGTH = 200
 ENTROPY_THRESHOLD = 4.2
 ENTROPY_MIN_LENGTH = 24
-ENTROPY_VALUE = re.compile(r"""(?:key|token|secret|password|credential|auth)[\w-]*\s*[:=]\\s*["']?([A-Za-z0-9+/=_-]{24,})""", re.IGNORECASE)
+ENTROPY_VALUE = re.compile(r"""(?:key|token|secret|password|credential|auth)[\w-]*\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{24,})""", re.IGNORECASE)
 
 
 def _shannon_entropy(value: str) -> float:
