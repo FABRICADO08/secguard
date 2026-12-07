@@ -278,7 +278,7 @@ function scanCoverageCard(scan) {
     const coverage = scan.coverage || {};
     const provenance = scan.provenance || {};
     const ecosystems = coverage.ecosystem_coverage || [];
-    const history = coverage.secret_history || {};
+    const history = coverage.git_history || {};
     const limitations = scan.limitations || [];
     const ecosystemRows = ecosystems.map(item => `
         <tr>
