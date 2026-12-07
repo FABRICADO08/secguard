@@ -18,7 +18,16 @@ def _dependency(name, version, **extra):
     }
 
 
-LODASH_ADVISORY = {"id": "GHSA-lodash", "severity": "CRITICAL", "summary": "Prototype pollution", "minimum_fix": "4.17.19"}
+LODASH_ADVISORY = {
+    "id": "GHSA-lodash",
+    "severity": "CRITICAL",
+    "summary": "Prototype pollution",
+    "minimum_fix": "4.17.19",
+    "source": "OSV",
+    "url": "https://osv.dev/vulnerability/GHSA-lodash",
+    "source_modified_at": "2026-12-01T00:00:00Z",
+    "aliases": ["CVE-2020-8203"],
+}
 
 
 def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available"):
@@ -63,6 +72,9 @@ def _assert_libraries(listed, api, web):
     assert listed[0]["name"] == "lodash"
     assert lodash["systems"] == 2 and lodash["versions"] == ["4.17.15", "4.17.21"]
     assert lodash["severity"] == "critical" and lodash["advisories"][0]["summary"] == "Prototype pollution"
+    assert lodash["advisories"][0]["source"] == "OSV"
+    assert lodash["advisories"][0]["source_url"] == "https://osv.dev/vulnerability/GHSA-lodash"
+    assert lodash["advisories"][0]["aliases"] == ["CVE-2020-8203"]
     assert {usage["system_id"]: usage["advisories"] for usage in lodash["usages"]} == {api: ["GHSA-lodash"], web: []}
     _assert_copyleft(libraries["gpl-lib"])
 
