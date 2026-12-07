@@ -146,7 +146,10 @@ def history_secrets(
 
     def terminate() -> None:
         timed_out.set()
-        process.kill()
+        try:
+            process.kill()
+        except OSError:
+            pass
 
     timer = threading.Timer(HISTORY_SECONDS, terminate)
     timer.start()
