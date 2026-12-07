@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -42,6 +42,7 @@ from backend.repository.registry import (
     repository_activity,
 )
 from backend.repository.sbom import purl
+from backend.repository.supply_chain import load_policy, suppression_for
 from backend.repository.typosquat import typosquat_target
 from backend.repository.versions import compare, newest_satisfying, release_parts
 from backend.repository.vulnerabilities import (
@@ -260,6 +261,8 @@ class RepositoryScanner:
         self.post = post
         self.github_fetch = github_fetch
         self.today = today or datetime.now(timezone.utc)
+        self.supply_chain_policy = load_policy(self.root)
+        self.suppressed_supply_chain_findings: list[dict[str, Any]] = []
         self.reachability = ReachabilityIndex(root)
         self._info: dict[tuple[str, str], PackageInfo | None] = {}
         self._activity: dict[str, RepositoryActivity | None] = {}
@@ -431,6 +434,15 @@ class RepositoryScanner:
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
+            "supply_chain": {
+                "policy": {
+                    "new_package_days": self.supply_chain_policy.new_package_days,
+                    "low_adoption_weekly_downloads": self.supply_chain_policy.low_adoption_weekly_downloads,
+                    "unmaintained_years": self.supply_chain_policy.unmaintained_years,
+                    "minimum_commits_per_year": self.supply_chain_policy.minimum_commits_per_year,
+                },
+                "suppressed_findings": self.suppressed_supply_chain_findings,
+            },
             "scan": scan,
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
@@ -572,7 +584,11 @@ class RepositoryScanner:
         squat = typosquat_target(dependency.ecosystem, dependency.name)
         if squat:
             yield _typosquat_finding(dependency.name, squat, location, evidence, (age_days, downloads))
-        elif _new_and_unadopted(age_days, downloads):
+        elif (
+            age_days is not None and age_days < self.supply_chain_policy.new_package_days
+            and downloads is not None
+            and downloads < self.supply_chain_policy.low_adoption_weekly_downloads
+        ):
             yield make_finding(
                 "REPO-SUP-002",
                 "low",
@@ -633,8 +649,8 @@ class RepositoryScanner:
         if (
             not info.deprecated
             and idle_years is not None
-            and idle_years >= UNMAINTAINED_YEARS
-            and (commits is None or commits < 5)
+            and idle_years >= self.supply_chain_policy.unmaintained_years
+            and (commits is None or commits < self.supply_chain_policy.minimum_commits_per_year)
         ):
             yield _unmaintained_finding(dependency.name, info, activity, idle_years, location, evidence)
 
@@ -652,16 +668,46 @@ class RepositoryScanner:
     def _package_findings(self, dependency, info, verdict, project_category, freshness, activity):
         name = dependency.name
         location = _location(dependency)
-        evidence = {"package": name, "ecosystem": dependency.ecosystem, "version": dependency.version, "scope": dependency.scope}
+        evidence = {
+            "package": name,
+            "ecosystem": dependency.ecosystem,
+            "version": dependency.version,
+            "scope": dependency.scope,
+            "observed_at": self.today.isoformat(),
+            "metadata_sources": {
+                "registry": dependency.ecosystem if info is not None else None,
+                "upstream_repository": "GitHub API" if activity is not None else None,
+            },
+        }
         runtime = dependency.scope != DEVELOPMENT
         downloads = info.weekly_downloads if info else None
-        yield from self._lookalike_findings(
+        package_findings = list(self._lookalike_findings(
             dependency, location, evidence, self._age_days(info), downloads
-        )
+        ))
         if info is not None:
-            yield from self._registry_status_findings(
+            package_findings.extend(self._registry_status_findings(
                 dependency, info, freshness, activity, location, evidence
+            ))
+        for finding in package_findings:
+            rule_id = finding.get("rule_id", "")
+            suppression = suppression_for(
+                self.supply_chain_policy,
+                dependency.ecosystem,
+                dependency.name,
+                rule_id,
+                self.today.date(),
             )
+            if suppression:
+                self.suppressed_supply_chain_findings.append({
+                    "rule_id": rule_id,
+                    "package": dependency.name,
+                    "ecosystem": dependency.ecosystem,
+                    "reason": suppression["reason"],
+                    "expires": suppression["expires"],
+                    "observed_at": self.today.isoformat(),
+                })
+                continue
+            yield finding
 
         if _floats_unpinned(dependency, resolved_counts=info is not None):
             yield self._unpinned(dependency, location, evidence)
