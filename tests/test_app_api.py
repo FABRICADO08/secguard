@@ -408,7 +408,7 @@ def test_supply_chain_api_rejects_non_supply_chain_rule_filter(client, stored_ap
 def test_portfolio_license_policy_update_is_audited_and_reevaluates_systems(
     client, stored_application, monkeypatch
 ):
-    from backend.route import license_policies
+    import backend.route_license_policies as license_policies
     from backend.storage import scans as scan_store
 
     monkeypatch.setattr(license_policies, "_can_edit", lambda: True)
