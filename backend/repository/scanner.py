@@ -758,9 +758,8 @@ def _scan_coverage(
     advisory_state = str(advisory.get("status") or "unknown")
     if not versioned and advisory_state in {"disabled", "unknown"}:
         advisory_state = "not_applicable"
-    limitations = _mendix_scan_limitations(projects)
-    limitations.extend(_dependency_scan_limitations(records, advisory_state))
-    incomplete_projects = len(projects) - len(limitations[:len(_mendix_scan_limitations(projects))])
+    mendix_limitations = _mendix_scan_limitations(projects)
+    limitations = mendix_limitations + _dependency_scan_limitations(records, advisory_state)
     return {
         "status": "partial" if limitations else "completed",
         "coverage": {
@@ -769,8 +768,8 @@ def _scan_coverage(
             "unresolved_dependencies": len(records) - len(versioned),
             "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
             "mendix_projects": len(projects),
-            "mendix_projects_analyzed": len(projects) - len(_mendix_scan_limitations(projects)),
-            "mendix_projects_incomplete": len(_mendix_scan_limitations(projects)),
+            "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
+            "mendix_projects_incomplete": len(mendix_limitations),
             "advisory_source": advisory.get("source", "OSV"),
             "advisory_status": advisory_state,
             "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
