@@ -131,11 +131,15 @@ def _read_sources(root: Path) -> tuple[list[tuple[str, dict[str, Any]]], list[st
 def _pattern_metadata(record: Any):
     if not isinstance(record, dict):
         return None, "Custom secret pattern must be an object."
-    pattern_id, name, version = record.get("id"), record.get("name"), record.get("version")
+    name = record.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 80:
+        return None, "Custom secret pattern has an invalid name."
+    pattern_id = record.get("id")
+    if pattern_id is None:
+        pattern_id = re.sub(r"[^a-z0-9._-]+", "-", name.strip().lower()).strip("-")
     if not isinstance(pattern_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,63}", pattern_id):
         return None, "Custom secret pattern has an invalid id."
-    if not isinstance(name, str) or not name.strip() or len(name) > 80:
-        return None, f"Custom secret pattern {pattern_id} has an invalid name."
+    version = record.get("version", 1)
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         return None, f"Custom secret pattern {pattern_id} needs a positive integer version."
     if record.get("enabled", True) is not True:
