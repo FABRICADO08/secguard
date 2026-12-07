@@ -41,7 +41,7 @@ The following ecosystems have deterministic manifest/lockfile fixtures in `test_
 | Postgres storage | `test_storage_db.py`, `test_shared_rate_limit.py` | Fake-connection storage contract, migrations, transactions, sessions, triage, shared counters and outage policy |
 | Authentication and API keys | `test_security.py`, `test_access_control.py`, `test_api_keys.py`, `test_github_auth.py` | Loopback, API token, scoped keys, GitHub identity and allowed/denied access |
 | GitHub OIDC and report upload | `test_github_oidc.py`, `test_repository_scanner.py` | Required claims, issuer/audience/algorithm, trusted repository/main workflow, denied tokens, report schema and upload path |
-| Installed GitHub workflow | `test_github_workflow.py`, `test_github_auth.py` | Scheduled/manual triggers, OIDC permissions, main checkout, safe installation and existing workflow handling |
+| Installed GitHub workflow | `test_github_workflow.py`, `test_github_auth.py` | Scheduled/manual/main-push triggers, OIDC permissions, full-history recursive checkout, bounded job timeout, safe installation and existing workflow handling |
 | Health, logging and production configuration | `test_production_readiness.py`, `test_observability.py` | Startup validation, readiness, database outage, secret-safe logs and request IDs |
 | API contracts and reporting | `test_app_api.py`, `test_reports.py`, `test_portfolio_summary.py`, `test_portfolio_open_source.py` | API response contracts, exports, portfolio rollups, per-system advisory-source status and open-source summaries |
 
