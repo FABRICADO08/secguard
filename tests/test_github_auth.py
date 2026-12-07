@@ -49,6 +49,23 @@ def github(monkeypatch):
             return FakeResponse(payload=REPOS)
         if url.endswith("/dispatches"):
             return FakeResponse(204)
+        if url.endswith("/actions/workflows/secguard.yml/runs"):
+            return FakeResponse(payload={"workflow_runs": [{
+                "id": 42, "name": "SecGuard", "status": "in_progress",
+                "conclusion": None, "event": "workflow_dispatch",
+                "head_branch": "main", "head_sha": "abc123",
+                "created_at": "2026-12-07T08:00:00Z",
+                "updated_at": "2026-12-07T08:01:00Z",
+                "html_url": "https://github.com/acme/api/actions/runs/42",
+            }]})
+        if url.endswith("/actions/runs/42/jobs"):
+            return FakeResponse(payload={"jobs": [{
+                "name": "scan", "status": "in_progress", "conclusion": None,
+                "steps": [
+                    {"name": "Checkout", "status": "completed", "conclusion": "success"},
+                    {"name": "Scan", "status": "in_progress", "conclusion": None},
+                ],
+            }]})
         if "/contents/.github/workflows/secguard.yml" in url and method == "GET":
             return FakeResponse(404)
         if "/contents/.github/workflows/secguard.yml" in url and method == "PUT":
@@ -234,6 +251,22 @@ def _assert_registered_repository_can_be_scanned(client, github):
     assert method == "POST"
     assert url.endswith("/repos/acme/api/actions/workflows/secguard.yml/dispatches")
     assert kwargs["json"] == {"ref": "main"}
+
+
+def test_scan_status_exposes_live_workflow_progress(client, github):
+    assert client.get("/api/repositories/acme/api/scan-status").status_code == 401
+    sign_in(client)
+    response = client.get("/api/repositories/acme/api/scan-status")
+    assert response.status_code == 200
+    run = response.get_json()["run"]
+    assert run["status"] == "in_progress"
+    assert run["event"] == "workflow_dispatch"
+    assert run["head_branch"] == "main"
+    assert run["completed_steps"] == 1
+    assert run["total_steps"] == 2
+    assert run["progress_percent"] == 50
+    assert run["failed_steps"] == []
+    assert run["html_url"].endswith("/42")
 
 
 def test_manual_scan_dispatches_the_workflow(client, github):
