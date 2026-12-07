@@ -20,7 +20,8 @@ The scanner uses deterministic traversal and does not follow symlinks. The curre
 | Repository files visited | 50,000 | Scan fails with a resource-limit error |
 | Directory depth | 40 levels | Scan fails with a resource-limit error |
 | Individual dependency manifest | 10 MiB | Scan fails with a resource-limit error |
-| GitHub Actions scan job | 60 minutes | GitHub Actions marks the run timed out |\n| Git-history secret scan | 1,000 commits / 120 seconds | Report is marked partial when history is shallow, capped or times out |
+| GitHub Actions scan job | 60 minutes | GitHub Actions marks the run timed out |
+| Git-history secret scan | 1,000 commits / 120 seconds | Report is marked partial when history is shallow, capped or times out |
 
 A limit failure returns a non-zero scanner exit code. The composite action skips SARIF publication, PR review and baseline gating for a failed scan, and the workflow run is reported as failed. A failed scan is never ingested as a clean result.
 
