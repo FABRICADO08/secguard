@@ -165,31 +165,50 @@ def _total(rows: list[dict[str, Any]], severity: str) -> int:
     return sum((row["scan"]["severity_counts"] or {}).get(severity, 0) for row in rows)
 
 
-def portfolio_report(rows: list[dict[str, Any]], title: str = "Portfolio report") -> bytes:
-    """``rows`` holds name, scan (an objective scan summary or None) and objectives status."""
+def _portfolio_report_sets(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     scanned = [row for row in rows if row["scan"] is not None]
     measured = [row for row in scanned if row["objectives"]["met"] is not None]
     meeting = [row for row in measured if row["objectives"]["met"]]
+    return scanned, measured, meeting
 
-    document = Document(f"SecGuard {title[:1].lower()}{title[1:]}")
-    document.heading(title, 20)
-    document.paragraph(f"Generated {_now()} · {len(scanned)} of {len(rows)} applications scanned", 9)
+
+def _portfolio_policy_violations(scanned: list[dict[str, Any]]) -> int:
+    return sum((row["scan"].get("license_policy") or {}).get("violations", 0) for row in scanned)
+
+
+def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> None:
+    policy_violations = _portfolio_policy_violations(scanned)
     document.heading("Summary")
-    policy_violations = sum((row["scan"].get("license_policy") or {}).get("violations", 0) for row in scanned)
-    document.tiles(
-        [
-            ("Applications", str(len(rows))),
-            ("Meeting objectives", f"{len(meeting)} of {len(measured)}"),
-            ("Critical findings", str(_total(scanned, "critical"))),
-            ("High findings", str(_total(scanned, "high"))),
-            ("Licence policy violations", str(policy_violations)),
-        ]
-    )
+    document.tiles([
+        ("Applications", str(len(rows))),
+        ("Meeting objectives", f"{len(meeting)} of {len(measured)}"),
+        ("Critical findings", str(_total(scanned, "critical"))),
+        ("High findings", str(_total(scanned, "high"))),
+        ("Licence policy violations", str(policy_violations)),
+    ])
     document.paragraph(f"Licence policy violations: {policy_violations}", 9)
+
+
+def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]) -> None:
+    report_rows = [
+        _portfolio_row(row) if row["scan"] is not None
+        else [row["name"], "Not scanned", "-", "-", "-", "-", "-"]
+        for row in rows
+    ]
     document.heading("Applications")
     document.table(
         ["Application", "Health", "Maintainability", "Critical", "High", "Licence violations", "Objectives"],
-        [_portfolio_row(row) if row["scan"] is not None else [row["name"], "Not scanned", "-", "-", "-", "-", "-"] for row in rows],
+        report_rows,
         [0.27, 0.12, 0.15, 0.09, 0.08, 0.13, 0.16],
     )
+
+
+def portfolio_report(rows: list[dict[str, Any]], title: str = "Portfolio report") -> bytes:
+    """Render the portfolio summary and per-application compliance table."""
+    scanned, measured, meeting = _portfolio_report_sets(rows)
+    document = Document(f"SecGuard {title[:1].lower()}{title[1:]}")
+    document.heading(title, 20)
+    document.paragraph(f"Generated {_now()} · {len(scanned)} of {len(rows)} applications scanned", 9)
+    _portfolio_summary(document, rows, scanned, measured, meeting)
+    _portfolio_applications_table(document, rows)
     return document.render()
