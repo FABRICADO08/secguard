@@ -87,6 +87,11 @@ SKIPPED_DIRECTORIES = frozenset(
 )
 
 MAX_MANIFEST_BYTES = 10 * 1024 * 1024
+MAX_SOURCE_FILE_BYTES = 1024 * 1024
+SOURCE_FILE_SUFFIXES = frozenset({
+    ".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".java", ".kt", ".go",
+    ".rb", ".php", ".cs", ".scala", ".swift", ".rs", ".c", ".cpp", ".h",
+})
 
 _REQUIREMENT = re.compile(
     r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)"
@@ -108,6 +113,8 @@ class RepositoryInventory:
     truncated: bool = False
     limit_reason: str = ""
     errors: list[str] = dataclasses.field(default_factory=list)
+    oversized_manifests: list[str] = dataclasses.field(default_factory=list)
+    oversized_sources: list[str] = dataclasses.field(default_factory=list)
 
 
 _ACTIVE_INVENTORY: ContextVar[RepositoryInventory | None] = ContextVar(
@@ -155,12 +162,19 @@ def _build_inventory(root: Path) -> RepositoryInventory:
     truncated = False
     limit_reason = ""
     errors: list[str] = []
+    oversized_manifests: list[str] = []
+    oversized_sources: list[str] = []
     for path in _walk_repository_files(resolved, errors):
         try:
             size = path.stat().st_size
         except OSError:
             errors.append(path.relative_to(resolved).as_posix())
             continue
+        relative = path.relative_to(resolved).as_posix()
+        if size > MAX_MANIFEST_BYTES and any(pattern.search(relative) for pattern, _ in PARSERS):
+            oversized_manifests.append(relative)
+        if size > MAX_SOURCE_FILE_BYTES and path.suffix.lower() in SOURCE_FILE_SUFFIXES:
+            oversized_sources.append(relative)
         if len(files) >= max_files:
             truncated = True
             limit_reason = "file_count"
@@ -181,6 +195,8 @@ def _build_inventory(root: Path) -> RepositoryInventory:
         truncated=truncated,
         limit_reason=limit_reason,
         errors=errors,
+        oversized_manifests=oversized_manifests,
+        oversized_sources=oversized_sources,
     )
 
 
