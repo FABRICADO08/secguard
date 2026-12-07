@@ -446,6 +446,53 @@ def _query_vulnerability_ids(
         _store_batch_ids(chunk, results, identifiers, source_status)
     return identifiers
 
+def _load_osv_record(
+    identifier: str,
+    records: dict[str, dict[str, Any]],
+    fetch: Fetcher,
+    source_status: dict[str, Any],
+) -> dict[str, Any]:
+    if identifier in records:
+        return records[identifier]
+    try:
+        record = fetch(OSV_VULN + identifier)
+    except Exception:
+        record = None
+    if not isinstance(record, dict) or not record.get("id"):
+        source_status["failed_records"] += 1
+        records[identifier] = {}
+        return {}
+    records[identifier] = record
+    source_status["fetched_records"] += 1
+    modified = str(record.get("modified") or record.get("published") or "")
+    latest = str(source_status.get("latest_record_modified_at") or "")
+    if modified > latest:
+        source_status["latest_record_modified_at"] = modified
+    return record
+
+
+def _append_unique_advisory(
+    record: dict[str, Any],
+    dependency: Dependency,
+    seen: set[str],
+    parsed: list[Vulnerability],
+    ranges: dict[str, list[list[dict[str, str]]]],
+    source_status: dict[str, Any],
+) -> None:
+    vulnerability = _parse(record, dependency)
+    if vulnerability is None:
+        return
+    names = {vulnerability.id, *vulnerability.aliases}
+    if names & seen:
+        seen.update(names)
+        return
+    seen.update(names)
+    parsed.append(vulnerability)
+    ranges[vulnerability.id] = _ranges_for(record, dependency)
+    if vulnerability.unsupported_range_types:
+        source_status["unsupported_range_records"] += 1
+
+
 def _resolve_dependency_vulnerabilities(
     dependency: Dependency,
     identifiers: list[str],
@@ -453,45 +500,19 @@ def _resolve_dependency_vulnerabilities(
     fetch: Fetcher,
     source_status: dict[str, Any],
 ) -> tuple[list[Vulnerability], Remediation | None]:
-    parsed = []
-    ranges = {}
+    parsed: list[Vulnerability] = []
+    ranges: dict[str, list[list[dict[str, str]]]] = {}
     seen: set[str] = set()
-    # Prefer reviewed GitHub advisories over their PYSEC/CVE aliases.
     ordered = sorted(identifiers, key=lambda value: (not value.startswith("GHSA-"), value))
     for identifier in ordered:
         if identifier in seen:
             continue
-        if identifier not in records:
-            try:
-                record = fetch(OSV_VULN + identifier)
-            except Exception:
-                record = None
-            if not isinstance(record, dict) or not record.get("id"):
-                source_status["failed_records"] += 1
-                records[identifier] = {}
-            else:
-                records[identifier] = record
-                source_status["fetched_records"] += 1
-                modified = str(record.get("modified") or record.get("published") or "")
-                if modified > str(source_status.get("latest_record_modified_at") or ""):
-                    source_status["latest_record_modified_at"] = modified
-        record = records[identifier]
-        if not record:
-            continue
-        vulnerability = _parse(record, dependency)
-        if vulnerability is None:
-            continue
-        names = {vulnerability.id, *vulnerability.aliases}
-        if names & seen:
-            seen.update(names)
-            continue
-        seen.update(names)
-        parsed.append(vulnerability)
-        ranges[vulnerability.id] = _ranges_for(record, dependency)
-        if vulnerability.unsupported_range_types:
-            source_status["unsupported_range_records"] += 1
+        record = _load_osv_record(identifier, records, fetch, source_status)
+        if record:
+            _append_unique_advisory(record, dependency, seen, parsed, ranges, source_status)
     source_status["matched_advisories"] += len(parsed)
-    return parsed, remediation(dependency, parsed, ranges) if parsed else None
+    fix = remediation(dependency, parsed, ranges) if parsed else None
+    return parsed, fix
 
 def find_vulnerabilities(
     dependencies: list[Dependency],
