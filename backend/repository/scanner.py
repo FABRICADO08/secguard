@@ -743,6 +743,37 @@ def _dependency_scan_limitations(
     return limitations
 
 
+def _scan_coverage_metrics(
+    records: list[dict[str, Any]],
+    projects: list[dict[str, Any]],
+    mendix_limitations: list[dict[str, str]],
+    advisory: dict[str, Any],
+    advisory_state: str,
+) -> dict[str, Any]:
+    versioned = [item for item in records if item.get("version")]
+    return {
+        "dependencies": len(records),
+        "versioned_dependencies": len(versioned),
+        "unresolved_dependencies": len(records) - len(versioned),
+        "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
+        "mendix_projects": len(projects),
+        "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
+        "mendix_projects_incomplete": len(mendix_limitations),
+        "advisory_source": advisory.get("source", "OSV"),
+        "advisory_status": advisory_state,
+        "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
+    }
+
+
+def _scan_provenance(metadata: dict[str, Any]) -> dict[str, str]:
+    return {
+        "provider": metadata.get("provider", ""),
+        "commit": metadata.get("commit", ""),
+        "ref": metadata.get("ref", ""),
+        "trigger": metadata.get("trigger", ""),
+    }
+
+
 def _scan_coverage(
     mendix: dict[str, Any] | None,
     advisory_status: dict[str, Any] | None = None,
@@ -752,8 +783,8 @@ def _scan_coverage(
     """Describe what this run actually analysed; incomplete coverage is never clean."""
     projects = (mendix or {}).get("projects", [])
     records = dependencies or []
-    metadata = repository or {}
     advisory = advisory_status or {}
+    metadata = repository or {}
     versioned = [item for item in records if item.get("version")]
     advisory_state = str(advisory.get("status") or "unknown")
     if not versioned and advisory_state in {"disabled", "unknown"}:
@@ -762,24 +793,10 @@ def _scan_coverage(
     limitations = mendix_limitations + _dependency_scan_limitations(records, advisory_state)
     return {
         "status": "partial" if limitations else "completed",
-        "coverage": {
-            "dependencies": len(records),
-            "versioned_dependencies": len(versioned),
-            "unresolved_dependencies": len(records) - len(versioned),
-            "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
-            "mendix_projects": len(projects),
-            "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
-            "mendix_projects_incomplete": len(mendix_limitations),
-            "advisory_source": advisory.get("source", "OSV"),
-            "advisory_status": advisory_state,
-            "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
-        },
-        "provenance": {
-            "provider": metadata.get("provider", ""),
-            "commit": metadata.get("commit", ""),
-            "ref": metadata.get("ref", ""),
-            "trigger": metadata.get("trigger", ""),
-        },
+        "coverage": _scan_coverage_metrics(
+            records, projects, mendix_limitations, advisory, advisory_state
+        ),
+        "provenance": _scan_provenance(metadata),
         "limitations": limitations,
     }
 
