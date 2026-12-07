@@ -53,7 +53,11 @@ def _reevaluate_application(application: dict, portfolio_policy: dict, observed_
     repository_info = repository.get("repository") if isinstance(repository.get("repository"), dict) else {}
     repository_name = str(repository_info.get("name") or application.get("name") or "")
     local_policy = repository.get("license_policy_config")
-    local_policy, _ = validate_policy(local_policy) if local_policy else (dict(DEFAULT_POLICY), "")
+    if local_policy:
+        validated_local_policy, _ = validate_policy(local_policy)
+        local_policy = validated_local_policy or dict(DEFAULT_POLICY)
+    else:
+        local_policy = dict(DEFAULT_POLICY)
     context = {
         "portfolio": "portfolio",
         "system_id": str(application.get("id") or ""),
