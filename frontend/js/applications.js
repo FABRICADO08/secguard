@@ -553,6 +553,7 @@ function render(data, settings) {
                                 ? "The first scan was cancelled."
                                 : "The first scan failed.";
                             const target = document.getElementById("addRepositoryNotice");
+                            button.disabled = false;
                             if (target) target.innerHTML = `
                                 <div class="notice notice--error" role="alert">
                                     <strong>${escapeHtml(message)}</strong>
@@ -571,6 +572,7 @@ function render(data, settings) {
                                 window.location.reload();
                                 return;
                             }
+                            button.disabled = false;
                             const target = document.getElementById("addRepositoryNotice");
                             if (target) target.innerHTML = `
                                 <div class="notice notice--warning" role="status">
@@ -590,6 +592,7 @@ function render(data, settings) {
                         if (progress) progress.textContent = `Waiting for scan status… (${attempt + 1}/40)`;
                     }
                 }
+                button.disabled = false;
                 const progress = document.getElementById("firstScanProgress");
                 if (progress) progress.textContent = "No workflow result has arrived yet. Open the workflow to inspect its status.";
             }
