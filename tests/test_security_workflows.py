@@ -76,6 +76,8 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
     expected = {
         "ci.yml": {
             "test": {"contents": "read"},
+            "browser-smoke-integration": {"contents": "read"},
+            "browser-smoke": {"contents": "read"},
             "secret-scan": {"contents": "read", "pull-requests": "read"},
             "sbom": {"contents": "read"},
         },
