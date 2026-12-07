@@ -43,13 +43,13 @@ def _stored_policy() -> dict:
     return policy if policy is not None else dict(DEFAULT_POLICY)
 
 
-def _reevaluate_application(application: dict, portfolio_policy: dict, observed_at: str) -> None:
+def _reevaluate_application(application: dict, portfolio_policy: dict, observed_at: str) -> bool:
     repository = application.get("repository")
     if not isinstance(repository, dict):
-        return
+        return False
     dependencies = repository.get("dependencies")
     if not isinstance(dependencies, list):
-        return
+        return False
     repository_info = repository.get("repository") if isinstance(repository.get("repository"), dict) else {}
     repository_name = str(repository_info.get("name") or application.get("name") or "")
     local_policy = repository.get("license_policy_config")
@@ -88,8 +88,7 @@ def _reevaluate_application(application: dict, portfolio_policy: dict, observed_
         "rules_evaluated": security.get("rules_evaluated", 0),
         "rule_errors": security.get("rule_errors", []),
     }
-    scans.save_application(application)
-    save_findings(str(application.get("id")), findings)
+    return True
 
 
 def _reevaluate_portfolio(policy: dict) -> int:
@@ -102,8 +101,10 @@ def _reevaluate_portfolio(policy: dict) -> int:
         application = scans.load_application(application_id)
         if application.get("platform") != "Repository":
             continue
-        _reevaluate_application(application, policy, observed_at)
-        count += 1
+        if _reevaluate_application(application, policy, observed_at):
+            scans.save_application(application)
+            save_findings(application_id, application.get("security", {}).get("findings", []))
+            count += 1
     return count
 
 
