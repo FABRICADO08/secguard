@@ -182,6 +182,9 @@ def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict
     freshness = report.get("freshness") if isinstance(report.get("freshness"), dict) else {}
     health = report.get("health") if isinstance(report.get("health"), dict) else {}
     aspect = health.get("open_source") if isinstance(health.get("open_source"), dict) else {}
+    sources = report.get("advisory_sources") if isinstance(report.get("advisory_sources"), dict) else {}
+    osv = sources.get("osv") if isinstance(sources.get("osv"), dict) else {}
+    status = _text(osv.get("status")) or _text((report.get("statistics") or {}).get("advisory_lookup_status")) or "unknown"
     return {
         "id": str(summary.get("id") or ""),
         "name": str(summary.get("name") or summary.get("repository") or ""),
@@ -189,6 +192,10 @@ def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict
         "rating": aspect.get("stars"),
         "libyears": freshness.get("libyears"),
         "freshness_index": freshness.get("freshness_index"),
+        "advisory_status": status,
+        "advisory_checked_at": _text(osv.get("checked_at")),
+        "advisory_latest_record_modified_at": _text(osv.get("latest_record_modified_at")),
+        "advisory_coverage_complete": status in {"available", "not_applicable"},
     }
 
 
@@ -268,6 +275,10 @@ def _totals(systems: list[dict[str, Any]], libraries: list[dict[str, Any]]) -> d
         "vulnerable": sum(1 for library in libraries if library["advisories"]),
         "major_behind": sum(1 for library in libraries if library["major_behind"]),
         "license_risk": sum(1 for library in libraries if library["license_risk"]),
+        "advisory_incomplete": sum(
+            1 for system in systems
+            if system.get("advisory_status") not in {"available", "not_applicable"}
+        ),
         "advisories": advisories,
         "license_categories": dict(sorted(licences.items())),
     }
