@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from backend.repository import licenses as licensing
-from backend.repository.findings import CONFIRMED, make_finding
+from backend.repository.findings import CONFIRMED, TENTATIVE, make_finding
 from backend.repository.manifests import DEVELOPMENT, Dependency
 from backend.repository.registry import (
     PackageInfo,
