@@ -742,8 +742,6 @@ dependencies:
         return advisories.get(advisory_id)
 
     report = scan_repository(tmp_path, fetch=fetch, post=post)
-    rendered = json.dumps(report["findings"])
-
     for (ecosystem, package), (manifest, version) in targets.items():
         advisory_id = advisory_ids[(ecosystem, package)]
         finding = next(item for item in report["findings"] if advisory_id in json.dumps(item))
