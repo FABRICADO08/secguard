@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from backend.portfolio import triage
-from backend.portfolio.summary import finding_key, lineage_key
+from backend.portfolio.summary import finding_key
 from backend.storage import triage as triage_store
 from backend.storage.findings import load_findings
 from backend.storage.scans import application_exists, list_applications, load_application
@@ -30,10 +30,10 @@ def _event(history: list[dict[str, Any]], moment: str, event: str, **details: An
     return (history + [{"at": moment, "event": event, **details}])[-MAX_LIFECYCLE_HISTORY:]
 
 
-def _previous_scan_findings(application_id: str, lineage: str) -> list[dict[str, Any]]:
+def _previous_scan_findings(application_id: str, system: str) -> list[dict[str, Any]]:
     previous = [
         item for item in list_applications()
-        if str(item.get("id") or "") != application_id and lineage_key(item) == lineage
+        if str(item.get("id") or "") != application_id and triage.system_key(item) == system
     ]
     previous.sort(key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""))
     return load_findings(str(previous[-1]["id"])) if previous else []
@@ -127,7 +127,7 @@ def record_scan(application_id: str, findings: list[dict[str, Any]]) -> None:
     application = load_application(application_id)
     system = triage.system_key(application)
     moment = _moment(application)
-    previous_findings = _previous_scan_findings(application_id, lineage_key(application))
+    previous_findings = _previous_scan_findings(application_id, system)
     previous_keys = {finding_key(item) for item in previous_findings}
     current_keys = {finding_key(item) for item in findings}
     records = triage_store.load_system(system)
