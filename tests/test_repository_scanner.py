@@ -509,3 +509,29 @@ def test_oversized_source_file_is_reported_as_partial(tmp_path, monkeypatch):
     assert report["scan"]["status"] == "partial"
     assert report["scan"]["coverage"]["oversized_source_files"] == 1
     assert any("1 MiB analysis limit" in item["reason"] for item in report["scan"]["limitations"])
+
+
+def test_manual_scheduled_and_ci_scans_share_stable_finding_identity(repo):
+    fingerprints = []
+    for trigger in ("workflow_dispatch", "schedule", "push"):
+        report = scan_repository(
+            repo,
+            {
+                "name": "acme/demo",
+                "provider": "github",
+                "commit": "same-commit",
+                "ref": "refs/heads/main",
+                "trigger": trigger,
+            },
+            fetch=fake_fetch,
+            post=fake_post,
+        )
+        sarif = to_sarif(report)
+        fingerprints.append([
+            result["partialFingerprints"]["secguardFinding/v1"]
+            for run in sarif["runs"]
+            for result in run["results"]
+        ])
+
+    assert fingerprints[0]
+    assert fingerprints[0] == fingerprints[1] == fingerprints[2]
