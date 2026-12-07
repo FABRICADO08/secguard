@@ -95,6 +95,9 @@ def _assert_totals(totals):
         "advisories": {"critical": 1, "high": 0, "medium": 0, "low": 0, "informational": 0},
         "advisory_incomplete": 0,
         "license_categories": {"permissive": 2, "strong-copyleft": 1},
+        "license_policy_violations": 0,
+        "license_policy_reviews": 0,
+        "license_policy_exceptions": 0,
     }
 
 
@@ -178,3 +181,31 @@ def test_open_source_portfolio_surfaces_incomplete_advisory_coverage(client, tmp
     assert system["advisory_coverage_complete"] is False
     assert system["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
     assert payload["totals"]["advisory_incomplete"] == 1
+
+
+def test_open_source_portfolio_aggregates_license_policy_outcomes(client, tmp_path):
+    _ingest(
+        client,
+        tmp_path,
+        "acme/policy",
+        [
+            _dependency("blocked-lib", "1.0.0", license_policy={
+                "outcome": "deny", "status": "violation",
+                "reason": "Strong copyleft denied.", "observed_at": "2026-12-07T00:00:00Z",
+            }),
+            _dependency("unknown-lib", "1.0.0", license_policy={
+                "outcome": "review", "status": "review_required",
+                "reason": "Unknown licence.", "observed_at": "2026-12-07T00:00:00Z",
+            }),
+        ],
+    )
+    payload = client.get("/api/portfolio/open-source").get_json()
+    system = payload["systems"][0]
+    blocked = next(item for item in payload["libraries"] if item["name"] == "blocked-lib")
+
+    assert system["license_policy_violations"] == 1
+    assert system["license_policy_reviews"] == 1
+    assert blocked["license_policy_status"] == "violation"
+    assert blocked["license_policy_violations"] == 1
+    assert payload["totals"]["license_policy_violations"] == 1
+    assert payload["totals"]["license_policy_reviews"] == 1
