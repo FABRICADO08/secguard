@@ -99,7 +99,7 @@ def test_builtin_provider_credential_families_are_detected(tmp_path):
         f"azure_key=AccountKey={'A' * 40}",
         "-----BEGIN PRIVATE KEY-----",
     ]
-    (tmp_path / "settings.env").write_text("\\n".join(lines))
+    (tmp_path / "settings.env").write_text("\n".join(lines))
 
     findings = analyse_code_security(tmp_path, history=False)
     kinds = {item.details["kind"] for item in findings}
