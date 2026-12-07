@@ -16,6 +16,8 @@ from typing import Any
 from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from backend.repository.versions import (
     CARGO,
@@ -36,12 +38,32 @@ TIMEOUT = 10
 USER_AGENT = "SecGuard-repository-scanner/1.0"
 
 
+def retrying_session(headers: dict[str, str] | None = None) -> requests.Session:
+    """Use bounded retries for transient package-registry and advisory API failures."""
+    session = requests.Session()
+    session.headers.update({"User-Agent": USER_AGENT, **(headers or {})})
+    retry = Retry(
+        total=2,
+        connect=2,
+        read=2,
+        status=2,
+        backoff_factor=0.25,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset({"GET", "POST"}),
+        respect_retry_after_header=True,
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry, pool_connections=10, pool_maxsize=10)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
 class HttpFetcher:
     """GET a JSON document, returning None on any failure. Cached."""
 
     def __init__(self, headers: dict[str, str] | None = None) -> None:
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": USER_AGENT, **(headers or {})})
+        self.session = retrying_session(headers)
         self.cache: dict[str, Any] = {}
 
     def __call__(self, url: str) -> Any:
