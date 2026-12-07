@@ -53,6 +53,17 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
         "cwe": "CWE-200",
         "owasp": "A01:2021 Broken Access Control",
     },
+    "MXSEC-201": {
+        "title": "Microflow bypasses entity access without a role restriction",
+        "severity": "high",
+        "description": "A server microflow disables entity access and has no module-role allow-list. Operations in the flow may therefore bypass entity-level authorization unless equivalent checks are enforced explicitly.",
+        "recommendation": "Enable entity access where possible. Otherwise restrict the flow to least-privilege module roles and enforce authorization and object-level checks within the flow.",
+        "evidence": "Microflow identity, apply-entity-access setting and allowed module roles.",
+        "category": AUTHORIZATION,
+        "confidence": FIRM,
+        "cwe": "CWE-862",
+        "owasp": "A01:2021 Broken Access Control",
+    },
     "MXSEC-401": {
         "title": "Association has cascading delete behaviour",
         "severity": "medium",
@@ -79,6 +90,8 @@ DEFAULT_METADATA: dict[str, str] = {
 def _location(raw: dict[str, Any]) -> str:
     return str(
         raw.get("entity")
+        or raw.get("microflow")
+        or raw.get("page")
         or raw.get("association")
         or raw.get("module")
         or ""
@@ -90,6 +103,8 @@ def _evidence(raw: dict[str, Any]) -> dict[str, Any]:
 
     for key in (
         "module",
+        "microflow",
+        "page",
         "roles",
         "access",
         "xpath",
