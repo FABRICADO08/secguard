@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-from typing import Any
+from datetime import datetime
 
 from backend.repository import licenses as licensing
-from backend.repository.findings import CONFIRMED, FIRM, TENTATIVE, make_finding
+from backend.repository.findings import CONFIRMED, make_finding
 from backend.repository.manifests import DEVELOPMENT, Dependency
 from backend.repository.registry import (
-    Fetcher,
     PackageInfo,
     RepositoryActivity,
     package_info,
@@ -17,7 +15,6 @@ from backend.repository.registry import (
     repository_activity,
 )
 from backend.repository.supply_chain import (
-    SupplyChainPolicy,
     registry_source,
     suppression_for,
     typosquat_finding,
@@ -29,7 +26,7 @@ from backend.repository.versions import newest_satisfying
 UNMAINTAINED_YEARS = 2.0
 
 
-def _dependency_location(dependency: Dependency) -> str:
+def _dependency_dependency_location(dependency: Dependency) -> str:
     return f"{dependency.manifest}:{dependency.line}" if dependency.line else dependency.manifest
 
 
