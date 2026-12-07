@@ -275,7 +275,7 @@ function render(application, access) {
     const statistics = report.statistics || {};
     const advisorySource = (report.advisory_sources || {}).osv || {};
     const advisoryStatus = advisorySource.status || statistics.advisory_lookup_status || "unknown";
-    const advisoryWarning = ["partial", "unavailable", "disabled"].includes(advisoryStatus);
+    const advisoryWarning = ["partial", "unavailable", "disabled", "unknown"].includes(advisoryStatus);
     const freshness = report.freshness || {};
     const licenses = report.licenses || {};
     const quality = report.quality || {};
@@ -426,7 +426,9 @@ function render(application, access) {
                         ? "Advisory coverage is incomplete. A missing advisory result must not be treated as a clean dependency scan."
                         : advisoryStatus === "not_applicable"
                             ? "No versioned dependencies required an OSV lookup."
-                            : "OSV lookup completed for this scan."}
+                            : advisoryStatus === "available"
+                            ? "OSV lookup completed for this scan."
+                            : "Advisory source status is not recorded for this scan."}
                 </div>
             </section>
             <section class="card">
