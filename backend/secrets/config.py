@@ -128,11 +128,10 @@ def _read_sources(root: Path) -> tuple[list[tuple[str, dict[str, Any]]], list[st
     return documents, errors
 
 
-def _compile_pattern(record: Any) -> tuple[CustomPattern | None, str | None]:
+def _pattern_metadata(record: Any):
     if not isinstance(record, dict):
         return None, "Custom secret pattern must be an object."
-    pattern_id, name = record.get("id"), record.get("name")
-    source, version = record.get("regex"), record.get("version")
+    pattern_id, name, version = record.get("id"), record.get("name"), record.get("version")
     if not isinstance(pattern_id, str) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]{1,63}", pattern_id):
         return None, "Custom secret pattern has an invalid id."
     if not isinstance(name, str) or not name.strip() or len(name) > 80:
@@ -140,14 +139,19 @@ def _compile_pattern(record: Any) -> tuple[CustomPattern | None, str | None]:
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
         return None, f"Custom secret pattern {pattern_id} needs a positive integer version."
     if record.get("enabled", True) is not True:
-        return None, None
+        return False, None
+    return (pattern_id, name.strip(), version, record.get("regex")), None
+
+
+def _safe_pattern_source(pattern_id: str, source: Any):
     if not isinstance(source, str) or not source or len(source) > MAX_PATTERN_LENGTH:
         return None, f"Custom secret pattern {pattern_id} has an invalid regex."
-    if any(token in source for token in ("(", ")", "*", "+", "?")):
+    unsafe = any(token in source for token in ("(", ")", "*", "+", "?"))
+    unsafe = unsafe or bool(re.search(r"\\\\[1-9]", source)) or "(?" in source
+    unsafe = unsafe or source.count("{") > 3
+    if unsafe:
         return None, f"Custom secret pattern {pattern_id} is outside the safe regex subset."
-    if re.search(r"\\[1-9]", source) or "(?" in source or source.count("{") > 3:
-        return None, f"Custom secret pattern {pattern_id} is outside the safe regex subset."
-    bounds = [int(value) for value in re.findall(r"\d+", source)]
+    bounds = (int(value) for value in re.findall(r"\\d+", source))
     if any(value > 512 for value in bounds):
         return None, f"Custom secret pattern {pattern_id} exceeds the bounded repetition limit."
     try:
@@ -156,8 +160,18 @@ def _compile_pattern(record: Any) -> tuple[CustomPattern | None, str | None]:
         return None, f"Custom secret pattern {pattern_id} is not a valid regex."
     if compiled.search(""):
         return None, f"Custom secret pattern {pattern_id} must not match an empty string."
-    return CustomPattern(pattern_id, name.strip(), version, compiled), None
+    return compiled, None
 
+
+def _compile_pattern(record: Any) -> tuple[CustomPattern | None, str | None]:
+    metadata, error = _pattern_metadata(record)
+    if error or metadata is False:
+        return None, error
+    pattern_id, name, version, source = metadata
+    compiled, error = _safe_pattern_source(pattern_id, source)
+    if error:
+        return None, error
+    return CustomPattern(pattern_id, name, version, compiled), None
 
 def _custom_patterns(documents, errors) -> tuple[CustomPattern, ...]:
     patterns: dict[str, CustomPattern] = {}
@@ -226,33 +240,39 @@ def _history_settings(documents, errors) -> tuple[bool, int, int]:
     return enabled, commits, timeout
 
 
+def _suppression_selectors(record: dict[str, Any], suppression_id: str):
+    rationale = record.get("rationale")
+    selectors = tuple(record.get(key, "") for key in ("rule_id", "path_glob", "fingerprint"))
+    if not isinstance(rationale, str) or len(rationale.strip()) < 10:
+        return None, f"Secret suppression {suppression_id} requires a rationale of at least ten characters."
+    if not any(isinstance(item, str) and item.strip() for item in selectors):
+        return None, f"Secret suppression {suppression_id} needs a rule, path or fingerprint selector."
+    if any(not isinstance(item, str) for item in selectors):
+        return None, f"Secret suppression {suppression_id} has an invalid selector."
+    rule_id, path_glob, fingerprint = selectors
+    if fingerprint and not re.fullmatch(r"[a-f0-9]{16,64}", fingerprint):
+        return None, f"Secret suppression {suppression_id} has an invalid fingerprint."
+    if (rule_id and len(rule_id) > 80) or (path_glob and len(path_glob) > 240):
+        return None, f"Secret suppression {suppression_id} has an oversized selector."
+    return (rule_id, path_glob, fingerprint, rationale.strip()), None
+
+
 def _suppression(record: Any) -> tuple[SecretSuppression | None, bool, str | None]:
     if not isinstance(record, dict):
         return None, False, "Secret suppression must be an object."
-    suppression_id, rationale = record.get("id"), record.get("rationale")
-    expiry_text = record.get("expires_at")
-    rule_id, path_glob, fingerprint = (
-        record.get("rule_id", ""), record.get("path_glob", ""), record.get("fingerprint", "")
-    )
+    suppression_id = record.get("id")
     if not isinstance(suppression_id, str) or not re.fullmatch(r"[a-zA-Z0-9._-]{2,64}", suppression_id):
         return None, False, "Secret suppression has an invalid id."
-    if not isinstance(rationale, str) or len(rationale.strip()) < 10:
-        return None, False, f"Secret suppression {suppression_id} requires a rationale of at least ten characters."
-    if not any(isinstance(item, str) and item.strip() for item in (rule_id, path_glob, fingerprint)):
-        return None, False, f"Secret suppression {suppression_id} needs a rule, path or fingerprint selector."
+    selectors, error = _suppression_selectors(record, suppression_id)
+    if error:
+        return None, False, error
     try:
-        expiry = date.fromisoformat(expiry_text)
+        expiry = date.fromisoformat(record.get("expires_at"))
     except (TypeError, ValueError):
         return None, False, f"Secret suppression {suppression_id} needs an ISO expiry date."
-    if any(not isinstance(item, str) for item in (rule_id, path_glob, fingerprint)):
-        return None, False, f"Secret suppression {suppression_id} has an invalid selector."
-    if fingerprint and not re.fullmatch(r"[a-f0-9]{16,64}", fingerprint):
-        return None, False, f"Secret suppression {suppression_id} has an invalid fingerprint."
-    if (rule_id and len(rule_id) > 80) or (path_glob and len(path_glob) > 240):
-        return None, False, f"Secret suppression {suppression_id} has an oversized selector."
-    item = SecretSuppression(suppression_id, rule_id, path_glob, fingerprint, rationale.strip(), expiry)
+    rule_id, path_glob, fingerprint, rationale = selectors
+    item = SecretSuppression(suppression_id, rule_id, path_glob, fingerprint, rationale, expiry)
     return (None, True, None) if expiry < date.today() else (item, False, None)
-
 
 def _suppressions(documents, errors) -> tuple[tuple[SecretSuppression, ...], int]:
     suppressions = []
@@ -280,7 +300,7 @@ def load_secret_config(root: Path) -> SecretScanConfig:
     documents, errors = _read_sources(Path(root))
     valid_documents = []
     for source, document in documents:
-        if document.get("schema_version") == SCHEMA_VERSION:
+        if document.get("schema_version", SCHEMA_VERSION) == SCHEMA_VERSION:
             valid_documents.append((source, document))
         else:
             errors.append(f"Secret configuration {source} has an unsupported schema_version.")
