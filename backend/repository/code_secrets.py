@@ -74,16 +74,89 @@ def _history_issue(state: dict[str, str], label: str, value: str) -> SecurityIss
     )
 
 
-def history_secrets(root: Path, current: set[str], eligible: Callable[[str], bool]) -> list[SecurityIssue]:
-    """Secrets added in past commits under ``root`` that are no longer in the working tree.
+def _git_history_info(root: Path) -> dict[str, Any] | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        inside = subprocess.run(
+            [git, "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return None
+        shallow = subprocess.run(
+            [git, "-C", str(root), "rev-parse", "--is-shallow-repository"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        count = subprocess.run(
+            [git, "-C", str(root), "rev-list", "--count", f"--max-count={HISTORY_COMMITS + 1}", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if shallow.returncode != 0 or count.returncode != 0:
+            return {"status": "unavailable", "shallow": False, "commit_count": 0}
+        return {
+            "status": "available",
+            "shallow": shallow.stdout.strip().lower() == "true",
+            "commit_count": int(count.stdout.strip() or "0"),
+        }
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"status": "unavailable", "shallow": False, "commit_count": 0}
 
-    ``eligible`` limits history to paths whose working-tree copy was searched, so a secret
-    in a file that was skipped is never reported as removed.
-    """
+
+def history_secrets(
+    root: Path,
+    current: set[str],
+    eligible: Callable[[str], bool],
+    status: dict[str, Any] | None = None,
+) -> list[SecurityIssue]:
+    """Find secrets in recent Git history and report whether history coverage completed."""
+    coverage = status if status is not None else {}
+    info = _git_history_info(root)
+    if info is None:
+        coverage.update({
+            "status": "not_applicable",
+            "commits_scanned": 0,
+            "commit_limit": HISTORY_COMMITS,
+            "timed_out": False,
+            "shallow_repository": False,
+        })
+        return []
+    if info.get("status") != "available":
+        coverage.update({
+            "status": "unavailable",
+            "commits_scanned": 0,
+            "commit_limit": HISTORY_COMMITS,
+            "timed_out": False,
+            "shallow_repository": bool(info.get("shallow")),
+        })
+        return []
     process = _git_log(root)
     if process is None or process.stdout is None:
+        coverage.update({
+            "status": "unavailable",
+            "commits_scanned": 0,
+            "commit_limit": HISTORY_COMMITS,
+            "timed_out": False,
+            "shallow_repository": bool(info.get("shallow")),
+        })
         return []
-    timer = threading.Timer(HISTORY_SECONDS, process.kill)
+    timed_out = threading.Event()
+
+    def terminate() -> None:
+        timed_out.set()
+        process.kill()
+
+    timer = threading.Timer(HISTORY_SECONDS, terminate)
     timer.start()
     issues: dict[str, SecurityIssue] = {}
     state = {"commit": "", "date": "", "path": ""}
@@ -92,8 +165,22 @@ def history_secrets(root: Path, current: set[str], eligible: Callable[[str], boo
             _history_line(raw.rstrip("\n"), state, issues, current, eligible)
     finally:
         timer.cancel()
-        process.kill()
-        process.wait()
+        if process.poll() is None:
+            process.kill()
+        return_code = process.wait()
+    incomplete = (
+        timed_out.is_set()
+        or bool(info.get("shallow"))
+        or int(info.get("commit_count") or 0) > HISTORY_COMMITS
+        or return_code != 0
+    )
+    coverage.update({
+        "status": "partial" if incomplete else "completed",
+        "commits_scanned": min(int(info.get("commit_count") or 0), HISTORY_COMMITS),
+        "commit_limit": HISTORY_COMMITS,
+        "timed_out": timed_out.is_set(),
+        "shallow_repository": bool(info.get("shallow")),
+    })
     return list(issues.values())
 
 
