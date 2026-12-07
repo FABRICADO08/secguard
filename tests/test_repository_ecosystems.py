@@ -649,8 +649,8 @@ def test_malformed_pubspec_yaml_is_reported(tmp_path):
 
 
 
-def test_vulnerability_findings_keep_ecosystem_package_version_and_source_evidence(tmp_path):
-    files = {
+def _ecosystem_evidence_files_primary():
+    return {
         "dotnet/Api.csproj": '<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="12.0.1" /></ItemGroup></Project>',
         "java/pom.xml": """<project>
   <dependencies>
@@ -675,6 +675,11 @@ name = "serde"
 version = "1.0.200"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 """,
+    }
+
+
+def _ecosystem_evidence_files_secondary():
+    return {
         "php/composer.json": json.dumps({"require": {"monolog/monolog": "2.9.1"}}),
         "php/composer.lock": json.dumps({"packages": [{"name": "monolog/monolog", "version": "2.9.1"}]}),
         "ruby/Gemfile": 'gem "rails", "7.1.2"\n',
@@ -696,12 +701,18 @@ dependencies:
         "ios/Podfile": "pod 'Alamofire', '5.9.0'\n",
         "ios/Podfile.lock": "PODS:\n  - Alamofire (5.9.0)\n",
     }
-    for name, content in files.items():
-        path = tmp_path / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
 
-    targets = {
+
+def _write_ecosystem_evidence_files(root):
+    for files in (_ecosystem_evidence_files_primary(), _ecosystem_evidence_files_secondary()):
+        for name, content in files.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content)
+
+
+def _ecosystem_evidence_targets():
+    return {
         ("NuGet", "Newtonsoft.Json"): ("dotnet/Api.csproj", "12.0.1"),
         ("Maven", "org.example:java-client"): ("java/pom.xml", "1.0.0"),
         ("Maven", "org.example:gradle-client"): ("gradle/build.gradle", "1.2.3"),
@@ -713,9 +724,9 @@ dependencies:
         ("SwiftURL", "github.com/apple/swift-nio"): ("swift/Package.swift", "2.65.0"),
         ("CocoaPods", "Alamofire"): ("ios/Podfile", "5.9.0"),
     }
-    advisory_ids = {
-        key: f"GHSA-fixture-{index:04d}" for index, key in enumerate(targets, start=1)
-    }
+
+
+def _ecosystem_evidence_callbacks(targets, advisory_ids):
     advisories = {
         advisory_id: {
             "id": advisory_id,
@@ -738,10 +749,20 @@ dependencies:
         return {"results": results}
 
     def fetch(url):
-        advisory_id = url.rsplit("/", 1)[-1]
-        return advisories.get(advisory_id)
+        return advisories.get(url.rsplit("/", 1)[-1])
 
+    return fetch, post
+
+
+def test_vulnerability_findings_keep_ecosystem_package_version_and_source_evidence(tmp_path):
+    targets = _ecosystem_evidence_targets()
+    _write_ecosystem_evidence_files(tmp_path)
+    advisory_ids = {
+        key: f"GHSA-fixture-{index:04d}" for index, key in enumerate(targets, start=1)
+    }
+    fetch, post = _ecosystem_evidence_callbacks(targets, advisory_ids)
     report = scan_repository(tmp_path, fetch=fetch, post=post)
+
     for (ecosystem, package), (manifest, version) in targets.items():
         advisory_id = advisory_ids[(ecosystem, package)]
         finding = next(item for item in report["findings"] if advisory_id in json.dumps(item))
