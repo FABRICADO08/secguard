@@ -618,3 +618,9 @@ def test_repository_supply_chain_suppression_is_expiring_and_reported(tmp_path):
     suppressed = report["supply_chain"]["suppressed_findings"]
     assert suppressed[0]["rule_id"] == "REPO-SUP-001"
     assert suppressed[0]["expires"] == "2026-12-31"
+
+
+def test_benign_related_package_names_are_not_typosquat_findings():
+    assert typosquat_target(PYPI, "requests-toolbelt") is None
+    assert typosquat_target(NPM, "expressive") is None
+    assert typosquat_target(NPM, "@types/react") is None
