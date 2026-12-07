@@ -228,6 +228,70 @@ jobs:
           APP_NAME: SecGuard
         run: |
           set -Eeuo pipefail
+          set +x
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          host="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query defaultHostName -o tsv)"
+          resource_id="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query id -o tsv)"
+          if [[ -z "$host" || "$host" == "None" ]]; then
+            echo "::error::Could not resolve the production App Service hostname."
+            exit 1
+          fi
+          auth_url="https://management.azure.com${resource_id}/config/authsettingsV2?api-version=2022-03-01"
+          az rest --method get --url "$auth_url" --output json > "$RUNNER_TEMP/secguard-authsettings-diagnostic.json"
+          python3 - "$RUNNER_TEMP/secguard-authsettings-diagnostic.json" <<'PY'
+          import json, sys
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          validation = (payload.get("properties") or {}).get("globalValidation") or {}
+          print("Production Easy Auth requireAuthentication:", validation.get("requireAuthentication"))
+          print("Production Easy Auth excludedPaths:", json.dumps(validation.get("excludedPaths") or []))
+          PY
+          readiness="$RUNNER_TEMP/secguard-readiness.json"
+          readiness_status=""
+          for path in "/api/health/ready" "/api/health" "/applications.html" "/" "/auth/github/login?next=%2Fapplications.html"; do
+            headers="$RUNNER_TEMP/secguard-route-headers"
+            body="$RUNNER_TEMP/secguard-route-body"
+            status="$(curl --silent --show-error --max-redirs 0 --connect-timeout 10 --max-time 20 \
+              --dump-header "$headers" --output "$body" --write-out '%{http_code}' "https://$host$path" || true)"
+            if [[ "$path" == "/api/health/ready" ]]; then
+              readiness_status="$status"
+              cp "$body" "$readiness"
+            fi
+            python3 - "$path" "$status" "$headers" "$body" <<'PY'
+          import pathlib, sys
+          from urllib.parse import urlsplit
+          path, status, headers_path, body_path = sys.argv[1:]
+          headers = pathlib.Path(headers_path).read_text(encoding="utf-8", errors="replace").lower()
+          locations = [line.split(":", 1)[1].strip() for line in headers.splitlines() if line.lower().startswith("location:")]
+          location = urlsplit(locations[-1]) if locations else None
+          content_types = [line.split(":", 1)[1].strip() for line in headers.splitlines() if line.lower().startswith("content-type:")]
+          body = pathlib.Path(body_path).read_bytes()[:180].decode("utf-8", errors="replace")
+          preview = "<omitted for OAuth route>" if path.startswith("/auth/") else body
+          print(json.dumps({
+              "path": path.split("?", 1)[0],
+              "http_status": status,
+              "content_type": content_types[-1] if content_types else None,
+              "redirect_host": location.hostname if location else None,
+              "redirect_path": location.path if location else None,
+              "body_preview": preview,
+          }, sort_keys=True))
+          PY
+          done
+          if [[ "$readiness_status" != "200" ]]; then
+            echo "::error::Production readiness route returned HTTP $readiness_status. Route diagnostics are printed above."
+            exit 1
+          fi
+          python3 - "$readiness" <<'PY'
+          import json, sys
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          if payload.get("status") != "ready" or (payload.get("checks") or {}).get("storage") != "ok":
+              raise SystemExit("Production readiness endpoint did not confirm healthy storage.")
+          print("Production /api/health/ready returned HTTP 200 with Postgres storage=ok.")
+          PY
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -Eeuo pipefail
           resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
           host="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query defaultHostName -o tsv)"
           if [[ -z "$host" || "$host" == "None" ]]; then
