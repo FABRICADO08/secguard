@@ -27,7 +27,7 @@ MAX_CUSTOM_PATTERNS = 50
 MAX_CUSTOM_PATTERN_LENGTH = 200
 ENTROPY_THRESHOLD = 4.2
 ENTROPY_MIN_LENGTH = 24
-ENTROPY_VALUE = re.compile(r"""(?:key|token|secret|password|credential|auth)[\\w-]*\\s*[:=]\\s*["']?([A-Za-z0-9+/=_-]{24,})""", re.IGNORECASE)
+ENTROPY_VALUE = re.compile(r"""(?:key|token|secret|password|credential|auth)[\w-]*\s*[:=]\\s*["']?([A-Za-z0-9+/=_-]{24,})""", re.IGNORECASE)
 
 
 def _shannon_entropy(value: str) -> float:
@@ -59,7 +59,7 @@ def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
             continue
         # Deliberately reject backtracking-heavy constructs; custom expressions
         # are not allowed to use groups, lookarounds, backreferences or nested repeats.
-        if re.search(r"\\(\\?|\\\\[1-9]|\\([^)]*[+*{][^)]*\\)[+*{]|(?:[+*?]|\\{\\d+(?:,\\d*)?\\}){2}", source):
+        if re.search(r"\(\?|\[1-9]|\\([^)]*[+*{][^)]*\\)[+*{]|(?:[+*?]|\{\d+(?:,\d*)?\}){2}", source):
             continue
         try:
             compiled.append((name.strip(), re.compile(source)))
@@ -215,10 +215,11 @@ def history_secrets(
     current: set[str],
     eligible: Callable[[str], bool],
     status: dict[str, Any] | None = None,
+    custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] | None = None,
 ) -> list[SecurityIssue]:
     """Find secrets in recent Git history and report whether history coverage completed."""
     coverage = status if status is not None else {}
-    custom_patterns = _custom_patterns(root)
+    custom_patterns = custom_patterns if custom_patterns is not None else _custom_patterns(root)
     info = _git_history_info(root)
     if info is None:
         coverage.update(_history_coverage("not_applicable"))
