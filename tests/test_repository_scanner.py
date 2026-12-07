@@ -259,7 +259,19 @@ def test_supply_chain_and_license_findings(report):
     _assert_typosquat_findings(report)
     _assert_license_findings(report)
     _assert_deprecated_package_finding(report)
+    _assert_maintainer_concentration_findings(report)
     assert report["licenses"]["project"] == "MIT"
+
+
+def _assert_maintainer_concentration_findings(report):
+    finding = next(
+        item for item in report["findings"]
+        if item["rule_id"] == "REPO-DEP-007" and item["evidence"]["package"] == "lodash"
+    )
+    assert finding["evidence"]["maintainer_count"] == 2
+    assert finding["evidence"]["maintainer_count_source"] == "registry"
+    assert finding["evidence"]["maintainer_concentration_threshold"] == 2
+    assert finding["severity"] == "informational"
 
 
 def _assert_typosquat_findings(report):
