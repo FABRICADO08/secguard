@@ -627,12 +627,12 @@ def _gemfile_limitations(text: str, manifest: str) -> list[dict[str, str]]:
     unsupported = []
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        gem_declaration = re.match(r"^gem\\s+", line)
+        gem_declaration = re.match(r"^gem\s+", line)
         parsed_declaration = _GEM_DECLARATION.match(raw)
         unsupported_source = re.search(
-            r"\\b(git|github|path|branch|ref|source|platforms?)\\s*:", line
+            r"\b(git|github|path|branch|ref|source|platforms?)\s*:", line
         )
-        if re.match(r"^gemspec\\b", line) or (
+        if re.match(r"^gemspec\b", line) or (
             gem_declaration and (not parsed_declaration or unsupported_source)
         ):
             unsupported.append({
@@ -872,6 +872,7 @@ def discover_dependencies_with_limitations(
                 limitations.extend(gaps)
                 break
     return _merge(found), limitations
+
 
 def discover_dependencies(root: Path) -> list[Dependency]:
     """Backward-compatible dependency-only discovery interface."""
