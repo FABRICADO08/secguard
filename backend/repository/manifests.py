@@ -131,7 +131,9 @@ def iter_files(root: Path):
 
 def _read(path: Path) -> str:
     if path.stat().st_size > MAX_MANIFEST_BYTES:
-        return ""
+        raise RepositoryScanLimitError(
+            f"Manifest {path.name} exceeds the maximum size of {MAX_MANIFEST_BYTES} bytes."
+        )
 
     return path.read_text(encoding="utf-8", errors="replace")
 
