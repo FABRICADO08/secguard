@@ -43,41 +43,30 @@ def _stored_policy() -> dict:
     return policy if policy is not None else dict(DEFAULT_POLICY)
 
 
-def _reevaluate_application(application: dict, portfolio_policy: dict, observed_at: str) -> bool:
-    repository = application.get("repository")
-    if not isinstance(repository, dict):
-        return False
-    dependencies = repository.get("dependencies")
-    if not isinstance(dependencies, list):
-        return False
-    repository_info = repository.get("repository") if isinstance(repository.get("repository"), dict) else {}
-    repository_name = str(repository_info.get("name") or application.get("name") or "")
+def _repository_policy_config(repository: dict) -> dict:
     local_policy = repository.get("license_policy_config")
-    if local_policy:
-        validated_local_policy, _ = validate_policy(local_policy)
-        local_policy = validated_local_policy or dict(DEFAULT_POLICY)
-    else:
-        local_policy = dict(DEFAULT_POLICY)
-    context = {
+    if not local_policy:
+        return dict(DEFAULT_POLICY)
+    validated, _ = validate_policy(local_policy)
+    return validated or dict(DEFAULT_POLICY)
+
+
+def _application_policy_context(application: dict, repository_info: dict) -> dict[str, str]:
+    return {
         "portfolio": "portfolio",
         "system_id": str(application.get("id") or ""),
         "system_name": str(application.get("name") or ""),
-        "repository": repository_name,
+        "repository": str(repository_info.get("name") or application.get("name") or ""),
     }
-    evaluated, policy_findings = evaluate_dependencies(
-        dependencies, [local_policy, portfolio_policy], context,
-        datetime.fromisoformat(observed_at),
-    )
-    repository["dependencies"] = evaluated
-    combined_hash = policy_digest({"repository": local_policy, "portfolio": portfolio_policy})
-    summary = summarize_policy_results(evaluated, combined_hash, observed_at)
-    repository["license_policy"] = {**summary, "scopes": ["portfolio", "system", "repository", "package"]}
-    licenses = repository.get("licenses")
-    if isinstance(licenses, dict):
-        licenses["policy"] = repository["license_policy"]
-    security = application.get("security") if isinstance(application.get("security"), dict) else {}
+
+
+def _update_application_findings(application: dict, policy_findings: list[dict]) -> None:
+    security = application.get("security")
+    security = security if isinstance(security, dict) else {}
+    existing = security.get("findings")
+    existing = existing if isinstance(existing, list) else []
     findings = [
-        item for item in security.get("findings", [])
+        item for item in existing
         if item.get("rule_id") not in {"REPO-LIC-007", "REPO-LIC-008"}
     ]
     findings.extend(policy_findings)
@@ -88,6 +77,36 @@ def _reevaluate_application(application: dict, portfolio_policy: dict, observed_
         "rules_evaluated": security.get("rules_evaluated", 0),
         "rule_errors": security.get("rule_errors", []),
     }
+
+
+def _reevaluate_application(application: dict, portfolio_policy: dict, observed_at: str) -> bool:
+    repository = application.get("repository")
+    if not isinstance(repository, dict):
+        return False
+    dependencies = repository.get("dependencies")
+    if not isinstance(dependencies, list):
+        return False
+    repository_info = repository.get("repository")
+    repository_info = repository_info if isinstance(repository_info, dict) else {}
+    local_policy = _repository_policy_config(repository)
+    context = _application_policy_context(application, repository_info)
+    evaluated, policy_findings = evaluate_dependencies(
+        dependencies,
+        [local_policy, portfolio_policy],
+        context,
+        datetime.fromisoformat(observed_at),
+    )
+    repository["dependencies"] = evaluated
+    combined_hash = policy_digest({"repository": local_policy, "portfolio": portfolio_policy})
+    summary = summarize_policy_results(evaluated, combined_hash, observed_at)
+    repository["license_policy"] = {
+        **summary,
+        "scopes": ["portfolio", "system", "repository", "package"],
+    }
+    license_summary = repository.get("licenses")
+    if isinstance(license_summary, dict):
+        license_summary["policy"] = repository["license_policy"]
+    _update_application_findings(application, policy_findings)
     return True
 
 
