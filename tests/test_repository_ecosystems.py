@@ -189,7 +189,7 @@ def test_swift_and_cocoapods(tmp_path):
 
     assert found[("SwiftURL", "github.com/apple/swift-nio")].version == "2.29.0"
     assert found[("SwiftURL", "github.com/vapor/vapor")].version == "4.50.0"
-    assert ("SwiftURL", "github.com/acme/edge") not in found
+    assert found[("SwiftURL", "github.com/acme/edge")].version == ""
     assert found[("CocoaPods", "Alamofire")].version == "5.4.3"
     assert found[("CocoaPods", "Firebase")].version == "8.0.0"
 
