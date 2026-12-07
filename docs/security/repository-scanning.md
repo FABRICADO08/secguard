@@ -63,3 +63,35 @@ A reviewed secret line may use `secguard-secret-ignore expires=YYYY-MM-DD reason
 - `cancelled`: GitHub Actions cancelled a superseded or manually cancelled run.
 
 The Applications page and scan-status API expose workflow progress, commit/ref/event provenance, coverage by ecosystem (including resolved/unresolved dependencies and advisory state), Git-history coverage, failed steps and a direct GitHub Actions run link. A successful workflow may still produce a `partial` repository report; workflow success and analysis completeness are separate states.
+
+
+## Supply-chain risk signals and repository policy
+
+Supply-chain indicators are heuristics, not proof that a package is malicious. A typo-similarity match is based on an explainable edit/look-alike technique against an ecosystem-specific set of widely used package names; package owners and ecosystem naming rules are considered to avoid obvious namespace collisions. Similar names outside that reference set are not classified as typosquats. Newly published/low-adoption, stale-release, archived-upstream and single-maintainer signals describe observable risk factors only. Popularity and maintainer count must never be interpreted as a verdict about intent.
+
+Where registry metadata is available, findings include the ecosystem registry as their source and the scan's `observed_at` timestamp. Upstream activity evidence identifies the GitHub API as its source. Missing registry or upstream metadata remains unknown; it is not converted into a negative finding. Heuristic findings retain tentative/firm confidence and remain distinct from OSV-confirmed vulnerability records.
+
+Repositories may tune thresholds in `.secguard/supply-chain.json`:
+
+```json
+{
+  "version": 1,
+  "thresholds": {
+    "new_package_days": 90,
+    "low_adoption_weekly_downloads": 1000,
+    "unmaintained_years": 2,
+    "minimum_commits_per_year": 5
+  },
+  "suppressions": [
+    {
+      "ecosystem": "pypi",
+      "package": "example-lib",
+      "rules": ["REPO-SUP-002"],
+      "reason": "Approved internal package; owner reviewed metadata.",
+      "expires": "2027-01-01"
+    }
+  ]
+}
+```
+
+Thresholds are bounded and invalid values fall back to defaults. Suppressions require an ecosystem, exact package, supported supply-chain rule IDs, a rationale of at least ten characters and an ISO date expiry. Expired entries are ignored. Applied suppressions are included in the scan report with their rationale and expiry. Keep this file in version control: its commit history is the review/audit trail for policy changes. A suppression affects only the listed heuristic rule/package pair; it does not suppress OSV advisories or confirmed vulnerability findings.
