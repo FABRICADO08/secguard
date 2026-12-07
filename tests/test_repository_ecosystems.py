@@ -486,7 +486,10 @@ def test_swift_branch_dependencies_are_retained_as_unresolved(tmp_path):
 
 def test_go_and_maven_manifests_are_discovered_in_multi_project_layout(tmp_path):
     found = _discover(tmp_path, {
-        "services/catalog/go.mod": "module example.com/catalog\\ngo 1.22\\nrequire github.com/google/uuid v1.6.0\\n",
+        "services/catalog/go.mod": """module example.com/catalog
+go 1.22
+require github.com/google/uuid v1.6.0
+""",
         "services/billing/pom.xml": """<project>
   <dependencies>
     <dependency><groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId><version>3.14.0</version></dependency>
