@@ -16,7 +16,6 @@ from backend.secrets.detection import (
     detect_line_secrets,
     secret_fingerprint,
     secret_issue,
-    secret_suppressed,
 )
 
 CONFIG_SUFFIXES = frozenset(
@@ -38,44 +37,19 @@ def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> 
     return suffix in source_suffixes or suffix in CONFIG_SUFFIXES or name.startswith(".env")
 
 
-def secret_suppressed(line: str, today: date | None = None) -> bool:
-    """Only honour secret suppressions with a reason and a future expiry date."""
-    match = re.search(
-        r"secguard-secret-ignore\s+expires=(\d{4}-\d{2}-\d{2})\s+reason=(.{10,})$",
-        line,
-        re.IGNORECASE,
-    )
-    if not match:
-        return False
-    try:
-        expiry = date.fromisoformat(match.group(1))
-    except ValueError:
-        return False
-    return expiry >= (today or date.today())
-
-
-def line_secrets(line: str, custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] = ()) -> list[tuple[str, str]]:
-    if secret_suppressed(line):
-        return []
-    found = []
-    for label, pattern in (*SECRET_PATTERNS, *custom_patterns):
-        for match in pattern.finditer(line):
-            if not is_placeholder(match.group(0)):
-                found.append((label, match.group(0)))
-    found.extend(_entropy_candidates(line))
-    return found
-
-
-def tree_secrets(path: str, text: str, custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] = ()) -> tuple[list[SecurityIssue], set[str]]:
+def tree_secrets(
+    path: str, text: str, config: SecretScanConfig | None = None
+) -> tuple[list[SecurityIssue], set[str]]:
+    active = config or load_secret_config(Path.cwd())
     issues: list[SecurityIssue] = []
     values: set[str] = set()
     for number, line in enumerate(text.splitlines(), start=1):
-        for label, value in line_secrets(line, custom_patterns):
+        for label, value in line_secrets(line, active):
+            fingerprint = secret_fingerprint(value)
+            if active.is_suppressed("REPO-SEC-005", path, fingerprint):
+                continue
             values.add(value)
-            issues.append(
-                SecurityIssue("REPO-SEC-005", path, number, f"{label} is written into the source.",
-                              details={"kind": label})
-            )
+            issues.append(secret_issue("REPO-SEC-005", path, number, label, value))
     return issues, values
 
 
