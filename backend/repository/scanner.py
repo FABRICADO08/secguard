@@ -774,6 +774,19 @@ def _scan_provenance(metadata: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _normalise_advisory_state(
+    advisory: dict[str, Any], records: list[dict[str, Any]]
+) -> str:
+    state = str(advisory.get("status") or "unknown")
+    has_versioned = any(item.get("version") for item in records)
+    if not has_versioned and state in {"disabled", "unknown"}:
+        return "not_applicable"
+    return state
+
+
+def _scan_result_status(limitations: list[dict[str, str]]) -> str:
+    return "partial" if limitations else "completed"
+
 def _scan_coverage(
     mendix: dict[str, Any] | None,
     advisory_status: dict[str, Any] | None = None,
@@ -785,14 +798,11 @@ def _scan_coverage(
     records = dependencies or []
     advisory = advisory_status or {}
     metadata = repository or {}
-    versioned = [item for item in records if item.get("version")]
-    advisory_state = str(advisory.get("status") or "unknown")
-    if not versioned and advisory_state in {"disabled", "unknown"}:
-        advisory_state = "not_applicable"
+    advisory_state = _normalise_advisory_state(advisory, records)
     mendix_limitations = _mendix_scan_limitations(projects)
     limitations = mendix_limitations + _dependency_scan_limitations(records, advisory_state)
     return {
-        "status": "partial" if limitations else "completed",
+        "status": _scan_result_status(limitations),
         "coverage": _scan_coverage_metrics(
             records, projects, mendix_limitations, advisory, advisory_state
         ),
