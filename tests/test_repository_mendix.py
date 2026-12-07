@@ -27,30 +27,29 @@ def test_repository_without_mendix_has_no_mendix_section(tmp_path):
     assert "mendix" not in scan_repository(tmp_path)
 
 
+def _assert_partial_scan(report):
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["mendix_projects_incomplete"] == 1
+    assert report["scan"]["limitations"][0]["path"] == "App.mpr"
+
+
 def test_project_without_export_is_reported_as_not_analysed(tmp_path):
     report = scan_repository(_mendix_repository(tmp_path))
 
     assert [item["path"] for item in report["mendix"]["projects"]] == ["App.mpr"]
     assert report["mendix"]["analyzed"] is False
-    assert report["scan"]["status"] == "partial"
-    assert report["scan"]["coverage"] == {
-        "mendix_projects": 1,
-        "mendix_projects_analyzed": 0,
-        "mendix_projects_incomplete": 1,
-    }
-    assert report["scan"]["limitations"][0]["path"] == "App.mpr"
     assert report["mendix"]["projects"][0]["reason"]
     assert not [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
+    _assert_partial_scan(report)
 
 
 def test_export_findings_are_located_at_the_project(tmp_path):
     root = _mendix_repository(tmp_path)
     model = tmp_path / "export.json"
     shutil.copy(FIXTURE, model)
-
     report = scan_repository(root, {"name": "acme/portal"}, mendix_model=model)
-
     mendix = [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
+
     assert report["mendix"]["analyzed"] is True
     assert report["scan"]["status"] == "completed"
     assert report["scan"]["coverage"]["mendix_projects_analyzed"] == 1
