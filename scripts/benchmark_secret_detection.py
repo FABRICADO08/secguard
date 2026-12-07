@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import secrets
 import json
 import shutil
 import sys
@@ -23,9 +23,6 @@ from backend.secrets.detection import secret_fingerprint
 
 FIXTURES = ROOT / "tests" / "fixtures" / "repositories"
 REPOSITORIES = ("python-flask", "node-api", "monorepo", "offline-python")
-# Derive a deterministic test credential at runtime so the benchmark source
-# itself never contains a credential-shaped high-entropy literal.
-SYNTHETIC_SECRET = hashlib.sha256(b"secguard synthetic benchmark credential v1").hexdigest()
 PLACEHOLDER = "your_placeholder_token_value_123456"
 MAX_SECONDS_PER_REPOSITORY = 10.0
 
@@ -76,7 +73,7 @@ def _benchmark_repository(name: str, workspace: Path) -> dict[str, Any]:
     findings = _secret_findings(root)
     elapsed = time.perf_counter() - started
 
-    expected = secret_fingerprint(SYNTHETIC_SECRET)
+    expected = secret_fingerprint(synthetic_candidate)
     fingerprints = {str(item.details.get("fingerprint") or "") for item in findings}
     true_positive = int(expected in fingerprints)
     false_positives = len(fingerprints - {expected})
