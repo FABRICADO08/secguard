@@ -113,6 +113,7 @@ jobs:
                 for key, value in values.items():
                     stream.write(key.upper() + "=" + value + "\n")
             print("Validated non-secret restore trigger metadata.")
+          PY
           else:
             for name in BACKUP_BLOB MANIFEST_BLOB PRIVACY_REGISTER_BLOB PRIVACY_MANIFEST_BLOB; do
               if [[ -z "${!name:-}" ]]; then
