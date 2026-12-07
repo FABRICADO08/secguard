@@ -303,3 +303,37 @@ def test_unexpected_analysis_failure_hides_exception_details(client, monkeypatch
 
     assert response.status_code == 500
     assert "secret internal detail" not in response.get_data(as_text=True)
+
+
+def test_unrestricted_microflow_bypassing_entity_access_is_reported(
+    client, model_document
+):
+    response = analyze(client, model_document)
+    findings = response.get_json()["application"]["security"]["findings"]
+
+    finding = next(
+        item for item in findings if item["rule_id"] == "MXSEC-201"
+    )
+    assert response.status_code == 200
+    assert finding["location"] == "Sales.IMP_Customer"
+    assert finding["evidence"]["apply_entity_access"] is False
+    assert finding["evidence"]["allowed_module_roles"] == []
+    assert finding["risk"]["score"] > 0
+
+
+def test_role_restricted_microflow_bypass_is_not_reported_as_unrestricted():
+    from backend.platforms.mendix.model import MendixModel, Microflow
+    from backend.platforms.mendix.analyzer import MendixSecurityAnalyzer
+
+    model = MendixModel(microflows=[Microflow(
+        name="RestrictedImport",
+        qualified_name="Sales.RestrictedImport",
+        module="Sales",
+        apply_entity_access=False,
+        allowed_module_roles=["Sales.Administrator"],
+    )])
+
+    assert not any(
+        item["rule_id"] == "MXSEC-201"
+        for item in MendixSecurityAnalyzer(model).analyze()
+    )
