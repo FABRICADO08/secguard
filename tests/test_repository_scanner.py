@@ -453,7 +453,7 @@ def test_manual_scheduled_and_ci_scans_share_stable_finding_identity(repo):
     assert fingerprints[0] == fingerprints[1] == fingerprints[2]
 
 
-def test_disabling_git_history_secret_scan_keeps_report_complete(repo):
+def test_disabling_git_history_secret_scan_does_not_add_history_limitation(repo):
     report = scan_repository(
         repo,
         {"name": "acme/demo", "provider": "github"},
@@ -462,7 +462,7 @@ def test_disabling_git_history_secret_scan_keeps_report_complete(repo):
         today=TODAY,
         secret_history=False,
     )
-    assert report["scan"]["status"] == "completed"
+    assert report["scan"]["status"] == "partial"  # unresolved dependency coverage is still incomplete
     assert report["scan"]["coverage"]["git_history"]["status"] == "disabled"
     assert not any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
 
