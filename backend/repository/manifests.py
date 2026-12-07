@@ -627,9 +627,13 @@ def _gemfile_limitations(text: str, manifest: str) -> list[dict[str, str]]:
     unsupported = []
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if re.match(r"^gemspec\b", line) or (
-            re.match(r"^gem\s+", line)
-            and re.search(r"\b(git|github|path|branch|ref|source|platforms?)\s*:", line)
+        gem_declaration = re.match(r"^gem\\s+", line)
+        parsed_declaration = _GEM_DECLARATION.match(raw)
+        unsupported_source = re.search(
+            r"\\b(git|github|path|branch|ref|source|platforms?)\\s*:", line
+        )
+        if re.match(r"^gemspec\\b", line) or (
+            gem_declaration and (not parsed_declaration or unsupported_source)
         ):
             unsupported.append({
                 "platform": "Ruby / Bundler",
