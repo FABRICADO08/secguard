@@ -60,7 +60,7 @@ def _history_eligible(root: Path, relative: str, searched: set[str]) -> bool:
 
 def analyse_code_security(
     root: Path,
-    history: bool = True,
+    history: bool | None = None,
     history_coverage: dict[str, Any] | None = None,
 ) -> list[SecurityIssue]:
     current: set[str] = set()
@@ -75,7 +75,8 @@ def analyse_code_security(
             searched,
             secret_config,
         )
-    if history:
+    history_enabled = secret_config.history_enabled if history is None else history
+    if history_enabled:
         issues += history_secrets(
             root,
             current,
