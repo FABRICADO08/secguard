@@ -440,9 +440,33 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, additionalProperties: true }
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum: [open, in_progress, false_positive, accepted_risk]
+                owner:
+                  type: string
+                  maxLength: 100
+                due_date:
+                  type: string
+                  format: date
+                reason:
+                  type: string
+                  maxLength: 500
+                  description: Required for false_positive and accepted_risk dispositions.
+                review_date:
+                  type: string
+                  format: date
+                  description: Accepted-risk review deadline; defaults to 90 days after acceptance.
       responses:
-        "200": { $ref: "#/components/responses/Success" }
+        "200":
+          description: Updated disposition, audit history, scan lifecycle, first/last-seen dates and ticket reference.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Success" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
