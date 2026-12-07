@@ -672,18 +672,22 @@ class RepositoryScanner:
 
         maintainers = info.maintainers
         contributors = activity.contributors if activity else None
-        if runtime and (maintainers == 1 or contributors == 1):
-            source = "registry" if maintainers == 1 else "upstream repository"
+        observed_count = maintainers if maintainers is not None else contributors
+        source = "registry" if maintainers is not None else "upstream repository"
+        if runtime and observed_count is not None and observed_count <= 2:
             count_evidence = {
                 **evidence,
                 "registry_maintainers": maintainers,
                 "upstream_contributors": contributors,
+                "maintainer_count": observed_count,
+                "maintainer_count_source": source,
+                "maintainer_concentration_threshold": 2,
             }
             yield make_finding(
                 "REPO-DEP-007",
                 "informational",
-                f"{dependency.name} has one observed maintainer in {source} metadata.",
-                "A concentrated maintainer base is an operational resilience and account-security signal, not evidence of malicious intent. Review release ownership and recovery controls.",
+                f"{dependency.name} has only {observed_count} observed maintainer(s) in {source} metadata.",
+                "A maintainer base of two or fewer is an operational resilience and account-security signal, not evidence of malicious intent. Review release ownership, independent review and account recovery controls.",
                 location,
                 count_evidence,
                 confidence=CONFIRMED,
