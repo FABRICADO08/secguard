@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Sequence
 
 
-_VERSION = re.compile(r"(?<!\d)(\d+\\.\d+(?:\\.\d+){0,2})(?!\d)")
+_VERSION = re.compile(r"(?<!\d)(\d+\.\d+(?:\.\d+){0,2})(?!\d)")
 _ALLOWED_STATUSES = {
     "tool_unavailable",
     "unsupported_version",
