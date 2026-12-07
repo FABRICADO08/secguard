@@ -368,6 +368,19 @@ class RepositoryScanner:
         )
         return record, (vulnerability_findings, package_findings)
 
+    def _lookup_vulnerabilities(
+        self,
+        dependencies: list[Dependency],
+    ) -> tuple[dict[int, list[Vulnerability]], dict[int, Any], dict[str, Any]]:
+        status: dict[str, Any] = {}
+        found, fixes = find_vulnerabilities(
+            dependencies,
+            post=self.post,
+            fetch=self.fetch if self.post is not None else None,
+            source_status=status,
+        )
+        return found, fixes, status
+
     def _prepare_repository(self, repository):
         repository = dict(repository or {})
         repository.setdefault("name", self.root.resolve().name)
@@ -376,15 +389,11 @@ class RepositoryScanner:
         dependencies = discover_dependencies(self.root)
         for dependency in dependencies:
             self._resolve_range(dependency)
-        vulnerabilities, remediations = find_vulnerabilities(
-            dependencies,
-            post=self.post,
-            fetch=self.fetch if self.post is not None else None,
-        )
+        vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
         records, findings, advisories = self._collect_dependency_data(
             dependencies, vulnerabilities, remediations, category
         )
-        return repository, category, records, findings, advisories
+        return repository, category, records, findings, advisories, advisory_status
 
     def _analyse_repository(self, findings):
         mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
@@ -400,7 +409,7 @@ class RepositoryScanner:
         return mendix, quality, quality_findings
 
     def _build_report(self, prepared, analysis):
-        repository, category, records, findings, advisories = prepared
+        repository, category, records, findings, advisories, advisory_status = prepared
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
         report = {
@@ -408,9 +417,10 @@ class RepositoryScanner:
             "generated_at": self.today.isoformat(),
             "scan": _scan_coverage(mendix),
             "repository": repository,
-            "statistics": self._statistics(records),
+            "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
             "vulnerabilities": advisories,
+            "advisory_sources": {"osv": advisory_status},
             "licenses": {
                 "project": repository["license"],
                 "project_category": category,
@@ -436,7 +446,12 @@ class RepositoryScanner:
         analysis = self._analyse_repository(prepared[3])
         return self._build_report(prepared, analysis)
 
-    def _statistics(self, records: list[dict[str, Any]]) -> dict[str, Any]:
+    def _statistics(
+        self,
+        records: list[dict[str, Any]],
+        advisory_status: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        advisory_status = advisory_status or {}
         direct = sum(1 for record in records if record["direct"])
         return {
             "dependencies": len(records),
@@ -446,6 +461,8 @@ class RepositoryScanner:
             "ecosystems": sorted({record["ecosystem"] for record in records}),
             "registry_lookups": self.fetch is not offline_fetcher,
             "advisory_lookups": self.post is not None,
+            "advisory_lookup_status": advisory_status.get("status", "unknown"),
+            "advisory_coverage_complete": advisory_status.get("status") in {"available", "not_applicable"},
         }
 
     @staticmethod
