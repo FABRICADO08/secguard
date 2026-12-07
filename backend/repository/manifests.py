@@ -88,6 +88,25 @@ MAX_MANIFEST_BYTES = 10 * 1024 * 1024
 MAX_REPOSITORY_FILES = 50_000
 MAX_REPOSITORY_DEPTH = 40
 
+# Common ecosystem manifests that are not parsed yet. Never treat an unknown
+# package-manager manifest as a successful empty dependency scan.
+UNSUPPORTED_MANIFESTS = {
+    "mix.exs": "Elixir / Mix",
+    "mix.lock": "Elixir / Mix",
+    "deno.json": "Deno",
+    "deno.jsonc": "Deno",
+    "deno.lock": "Deno",
+    "bun.lock": "Bun",
+    "bun.lockb": "Bun",
+    "pnpm-lock.yaml": "pnpm lockfile",
+    "yarn.lock": "Yarn lockfile",
+    "build.sbt": "Scala / sbt",
+    "Paket.lock": ".NET / Paket",
+    "Gemfile": "Ruby / Bundler manifest",
+    "Pipfile": "Python / Pipenv manifest",
+    "composer.json": "PHP / Composer manifest",
+}
+
 
 class RepositoryScanLimitError(RuntimeError):
     """The repository exceeded a documented traversal or input safety limit."""

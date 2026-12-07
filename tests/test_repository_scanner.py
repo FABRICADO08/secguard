@@ -1,14 +1,16 @@
 import ast
 import json
+import subprocess
+import time
 from datetime import datetime, timezone
 
 import pytest
 
 from backend import app as app_module
-from backend.repository import licenses, manifests
+from backend.repository import code_secrets, licenses, manifests
 from backend.repository.__main__ import main
 from backend.repository.health import benchmark, grade, health_summary
-from backend.repository.manifests import Dependency, discover_dependencies
+from backend.repository.manifests import Dependency, discover_dependencies, iter_files
 from backend.repository.quality import (
     analyse_quality,
     cognitive_complexity,
@@ -357,6 +359,12 @@ def test_ingest_and_serve_repository_scan(client, report):
     _assert_repository_findings(client, application_id)
     _assert_repository_sbom(client, application_id)
     _assert_repository_quality(client, application_id)
+    details = client.get(f"/api/applications/{application_id}").get_json()["application"]
+    scan = details["repository"]["scan"]
+    assert scan["status"] == "partial"
+    assert any("no resolved version" in item["reason"] for item in scan["limitations"])
+    assert scan["coverage"]["ecosystem_coverage"]
+    assert scan["provenance"]["provider"] == "github"
 
 
 def _ingest_repository_scan(client, report):
@@ -417,3 +425,150 @@ def test_cli_records_application_name(repo, tmp_path, monkeypatch):
     assert json.loads(output.read_text())["repository"]["application_name"] == "Billing"
     with pytest.raises(SystemExit):
         main(["scan", str(repo), "--offline", "--output", str(output), "--application-name", "x" * 81])
+
+
+def test_manual_scheduled_and_ci_scans_share_stable_finding_identity(repo):
+    fingerprints = []
+    for trigger in ("workflow_dispatch", "schedule", "push"):
+        report = scan_repository(
+            repo,
+            {
+                "name": "acme/demo",
+                "provider": "github",
+                "commit": "same-commit",
+                "ref": "refs/heads/main",
+                "trigger": trigger,
+            },
+            fetch=fake_fetch,
+            post=fake_post,
+            today=TODAY,
+        )
+        sarif = to_sarif(report)
+        fingerprints.append([
+            item["partialFingerprints"]["secguardFinding/v1"]
+            for run in sarif["runs"]
+            for item in run["results"]
+        ])
+    assert fingerprints[0]
+    assert fingerprints[0] == fingerprints[1] == fingerprints[2]
+
+
+def test_disabling_git_history_secret_scan_marks_report_partial(repo):
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        secret_history=False,
+    )
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["git_history"]["status"] == "disabled"
+    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "test@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "SecGuard Test"], check=True)
+    source = tmp_path / "app.py"
+    source.write_text("value = 1\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "app.py"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "first"], check=True)
+    source.write_text("value = 2\n")
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qam", "second"], check=True)
+    monkeypatch.setattr(code_secrets, "HISTORY_COMMITS", 1)
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/history", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    history = report["scan"]["coverage"]["git_history"]
+    assert history["status"] == "partial"
+    assert history["commit_limit"] == 1
+    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_repository_traversal_skips_symlinked_files_and_directories(tmp_path):
+    root = tmp_path / "repo"
+    external = tmp_path / "external"
+    root.mkdir()
+    external.mkdir()
+    (external / "secret.py").write_text("value = 1\n")
+    try:
+        (root / "linked.py").symlink_to(external / "secret.py")
+        (root / "vendor").symlink_to(external, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    assert list(iter_files(root)) == []
+
+
+def test_repository_directory_depth_limit_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_DEPTH", 1)
+    nested = tmp_path / "one" / "two"
+    nested.mkdir(parents=True)
+    (nested / "requirements.txt").write_text("flask==3.1.0\n")
+    with pytest.raises(manifests.RepositoryScanLimitError, match="maximum directory depth"):
+        scan_repository(
+            tmp_path,
+            {"name": "acme/deep", "provider": "github"},
+            fetch=fake_fetch,
+            post=fake_post,
+            today=TODAY,
+        )
+
+
+def test_git_history_timeout_marks_scan_partial(repo, monkeypatch):
+    class SlowProcess:
+        def __init__(self):
+            self.killed = False
+            self.stdout = self._lines()
+
+        def _lines(self):
+            time.sleep(0.03)
+            yield ""
+
+        def kill(self):
+            self.killed = True
+
+        def poll(self):
+            return -9 if self.killed else None
+
+        def wait(self):
+            return -9 if self.killed else 0
+
+    process = SlowProcess()
+    monkeypatch.setattr(
+        code_secrets,
+        "_git_history_info",
+        lambda _root: {"status": "available", "shallow": False, "commit_count": 1},
+    )
+    monkeypatch.setattr(code_secrets, "_git_log", lambda _root: process)
+    monkeypatch.setattr(code_secrets, "HISTORY_SECONDS", 0.001)
+
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    history = report["scan"]["coverage"]["git_history"]
+    assert history["status"] == "partial"
+    assert history["timed_out"] is True
+    assert report["scan"]["status"] == "partial"
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "unsupported"])
+def test_failed_cancelled_and_unsupported_reports_are_rejected(client, report, status):
+    invalid = {**report, "scan": {**report["scan"], "status": status}}
+    response = client.post("/api/repository/scans", json=invalid)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        "The upload is not a valid SecGuard repository report. "
+        "Generate it with 'python -m backend.repository scan'."
+    )

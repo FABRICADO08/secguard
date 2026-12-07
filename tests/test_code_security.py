@@ -1,3 +1,4 @@
+import json
 import subprocess
 
 from backend.repository.code_patterns import pattern_issues
@@ -75,6 +76,8 @@ def test_secrets_in_tree_skip_placeholders_and_tests(tmp_path):
 
     assert rules(issues) == [("REPO-SEC-005", 1)]
     assert AWS_KEY not in str(issues[0].to_dict())
+    assert AWS_KEY[:4] not in str(issues[0].to_dict())
+    assert "secret" not in issues[0].details
 
 
 def _git(root, *arguments):
@@ -96,6 +99,7 @@ def test_removed_secret_is_found_in_history(tmp_path):
 
     assert (issue.rule_id, issue.path, issue.line) == ("REPO-SEC-006", "settings.env", 0)
     assert len(issue.details["commit"]) == 40
+    assert "secret" not in issue.details
     assert analyse_code_security(tmp_path, history=False) == []
 
 
@@ -167,3 +171,17 @@ def test_secret_in_an_oversized_file_is_not_reported_as_removed(tmp_path, monkey
     _repository_with_removed_secret(tmp_path, "settings.env")
 
     assert analyse_code_security(tmp_path) == []
+
+
+
+def test_git_history_secret_values_never_enter_scan_report(tmp_path):
+    target = _repository_with_removed_secret(tmp_path, "settings.env")
+    target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
+    _git(tmp_path, "commit", "-qam", "replace secret with environment variable")
+
+    report = scan_repository(tmp_path, {"name": "acme/portal"})
+    serialized = json.dumps(report)
+
+    assert any(item["rule_id"] == "REPO-SEC-006" for item in report["findings"])
+    assert AWS_KEY not in serialized
+    assert AWS_KEY[:8] not in serialized

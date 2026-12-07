@@ -19,14 +19,18 @@ from backend.repository.findings import (
     quality_finding,
 )
 from backend.repository.health import health_summary
+from backend.repository.iac import is_infrastructure_file
 from backend.repository.manifests import (
     DEVELOPMENT,
     Dependency,
     discover_dependencies_with_limitations,
+    iter_files,
     normalize_package,
+    PARSERS,
+    UNSUPPORTED_MANIFESTS,
 )
 from backend.repository.mendix import analyse_mendix
-from backend.repository.quality import analyse_quality
+from backend.repository.quality import SOURCE_SUFFIXES, analyse_quality
 from backend.repository.reachability import IMPORTED, NOT_IMPORTED, ReachabilityIndex
 from backend.repository.registry import (
     Fetcher,
@@ -250,6 +254,7 @@ class RepositoryScanner:
     ) -> None:
         self.root = Path(root).resolve()
         self.secret_history = True
+        self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
         self.fetch = fetch
         self.post = post
@@ -398,10 +403,12 @@ class RepositoryScanner:
     def _analyse_repository(self, findings):
         mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
         findings.extend(mendix_findings)
+        history_status: dict[str, Any] = {}
         findings.extend(
             code_security_finding(issue)
-            for issue in analyse_code_security(self.root, self.secret_history)
+            for issue in analyse_code_security(self.root, self.secret_history, history_status)
         )
+        self.git_history_coverage = history_status
         quality = analyse_quality(self.root)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
@@ -412,10 +419,19 @@ class RepositoryScanner:
         repository, category, records, findings, advisories, advisory_status, manifest_limitations = prepared
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
+        scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
+        _apply_history_coverage(scan, self.git_history_coverage)
+        unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
+        _apply_manifest_coverage(scan, unsupported, has_supported_analysis, mendix, records)
+        return self._report_payload(prepared, analysis, freshness, scan)
+
+    def _report_payload(self, prepared, analysis, freshness, scan):
+        repository, category, records, findings, advisories, advisory_status, _ = prepared
+        mendix, quality, quality_findings = analysis
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
-            "scan": _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations),
+            "scan": scan,
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
@@ -743,6 +759,104 @@ def _dependency_scan_limitations(
     return limitations
 
 
+def _ecosystem_record(ecosystem: str, items: list[dict[str, Any]], advisory_state: str) -> dict[str, Any]:
+    versioned = [item for item in items if item.get("version")]
+    return {
+        "ecosystem": ecosystem,
+        "dependencies": len(items),
+        "versioned_dependencies": len(versioned),
+        "unresolved_dependencies": len(items) - len(versioned),
+        "advisory_status": advisory_state if versioned else "not_applicable",
+        "manifests": sorted({str(item.get("manifest") or "") for item in items if item.get("manifest")}),
+    }
+
+
+def _ecosystem_coverage(records: list[dict[str, Any]], advisory_state: str) -> list[dict[str, Any]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        ecosystem = str(record.get("ecosystem") or "unknown")
+        groups.setdefault(ecosystem, []).append(record)
+    return [
+        _ecosystem_record(ecosystem, items, advisory_state)
+        for ecosystem, items in sorted(groups.items())
+    ]
+
+
+def _unsupported_manifest_entries(root: Path, files: list[Path]) -> list[dict[str, str]]:
+    relative_paths = {path.relative_to(root).as_posix() for path in files}
+    counterpart = {"Gemfile": "Gemfile.lock", "Pipfile": "Pipfile.lock", "composer.json": "composer.lock"}
+    limitations = []
+    for path in files:
+        platform = UNSUPPORTED_MANIFESTS.get(path.name)
+        lock_name = counterpart.get(path.name)
+        lock_path = (path.parent / lock_name).relative_to(root).as_posix() if lock_name else ""
+        if platform and not (lock_path and lock_path in relative_paths):
+            limitations.append({
+                "platform": platform,
+                "path": path.relative_to(root).as_posix(),
+                "reason": f"{platform} dependency metadata is not analysed by this scanner version.",
+            })
+    return limitations
+
+
+def _has_supported_analysis(root: Path, files: list[Path]) -> bool:
+    for path in files:
+        relative = path.relative_to(root).as_posix()
+        if path.suffix.lower() in SOURCE_SUFFIXES or is_infrastructure_file(relative):
+            return True
+        if any(pattern.search(relative) for pattern, _parser in PARSERS):
+            return True
+    return False
+
+
+def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]], bool]:
+    files = list(iter_files(root))
+    return _unsupported_manifest_entries(root, files), _has_supported_analysis(root, files)
+
+
+def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None) -> None:
+    history = history or {"status": "not_applicable"}
+    scan["coverage"]["git_history"] = history
+    state = str(history.get("status") or "unknown")
+    if state in {"completed", "not_applicable"}:
+        return
+    if history.get("timed_out"):
+        reason = "Git-history secret scanning exceeded its time limit before all selected commits were analysed."
+    elif history.get("shallow_repository"):
+        reason = "The checkout is shallow; earlier Git history was not available for secret scanning."
+    elif state == "partial":
+        reason = f"Git-history secret scanning was limited to {history.get('commit_limit', 0)} commits."
+    elif state == "disabled":
+        reason = "Git-history secret scanning was disabled; deleted-secret coverage is incomplete."
+    else:
+        reason = "Git-history secret scanning could not complete."
+    scan["limitations"].append({"platform": "Secret history", "path": "", "reason": reason})
+    scan["status"] = "partial"
+
+
+def _apply_manifest_coverage(
+    scan: dict[str, Any],
+    unsupported: list[dict[str, str]],
+    has_supported_analysis: bool,
+    mendix: dict[str, Any] | None,
+    records: list[dict[str, Any]],
+) -> None:
+    if unsupported:
+        scan["limitations"].extend(unsupported)
+    supported = has_supported_analysis or bool(mendix and mendix.get("analyzed"))
+    if not supported and not records:
+        scan["limitations"].append({
+            "platform": "Repository",
+            "path": "",
+            "reason": "No supported source files, infrastructure files, dependency manifests, or analysed models were found.",
+        })
+        if scan["status"] != "partial":
+            scan["status"] = "unsupported"
+    elif unsupported:
+        scan["status"] = "partial"
+    scan["coverage"]["unsupported_manifests"] = len(unsupported)
+
+
 def _scan_coverage_metrics(
     records: list[dict[str, Any]],
     projects: list[dict[str, Any]],
@@ -756,6 +870,7 @@ def _scan_coverage_metrics(
         "versioned_dependencies": len(versioned),
         "unresolved_dependencies": len(records) - len(versioned),
         "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
+        "ecosystem_coverage": _ecosystem_coverage(records, advisory_state),
         "mendix_projects": len(projects),
         "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
         "mendix_projects_incomplete": len(mendix_limitations),
@@ -813,6 +928,7 @@ def _scan_coverage(
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)
+    root = Path(root).resolve()
     scanner = RepositoryScanner(root, **options)
     scanner.secret_history = secret_history
     return scanner.run(repository)

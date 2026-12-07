@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from backend.repository.manifests import Dependency, normalize_package
 from backend.repository.versions import compare, is_breaking_upgrade
@@ -26,9 +28,25 @@ Poster = Callable[[str, dict[str, Any]], Any]
 Fetcher = Callable[[str], Any]
 
 
+_OSV_SESSION = requests.Session()
+_OSV_RETRY = Retry(
+    total=3,
+    connect=3,
+    read=3,
+    status=3,
+    backoff_factor=0.5,
+    status_forcelist=(429, 500, 502, 503, 504),
+    allowed_methods=frozenset({"GET", "POST"}),
+    respect_retry_after_header=True,
+)
+_OSV_ADAPTER = HTTPAdapter(max_retries=_OSV_RETRY)
+_OSV_SESSION.mount("https://", _OSV_ADAPTER)
+_OSV_SESSION.mount("http://", _OSV_ADAPTER)
+
+
 def http_poster(url: str, payload: dict[str, Any]) -> Any:
     try:
-        response = requests.post(url, json=payload, timeout=30)
+        response = _OSV_SESSION.post(url, json=payload, timeout=30)
         return response.json() if response.status_code == 200 else None
     except (requests.RequestException, ValueError):
         return None

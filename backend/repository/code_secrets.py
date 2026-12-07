@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess  # nosec B404 - runs the local git binary with fixed arguments
 import threading
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from backend.repository.code_issues import SecurityIssue, is_test_path, suppressed
 from backend.rules.generic.clientside import SECRET_PATTERNS, is_placeholder
@@ -25,10 +27,6 @@ def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> 
         return False
     suffix = PurePosixPath(name).suffix
     return suffix in source_suffixes or suffix in CONFIG_SUFFIXES or name.startswith(".env")
-
-
-def mask(value: str) -> str:
-    return f"{value[:4]}…({len(value)} chars)"
 
 
 def line_secrets(line: str) -> list[tuple[str, str]]:
@@ -50,7 +48,7 @@ def tree_secrets(path: str, text: str) -> tuple[list[SecurityIssue], set[str]]:
             values.add(value)
             issues.append(
                 SecurityIssue("REPO-SEC-005", path, number, f"{label} is written into the source.",
-                              details={"kind": label, "secret": mask(value)})
+                              details={"kind": label})
             )
     return issues, values
 
@@ -66,36 +64,123 @@ def _git_log(root: Path) -> subprocess.Popen[str] | None:
     )
 
 
-def _history_issue(state: dict[str, str], label: str, value: str) -> SecurityIssue:
+def _history_issue(state: dict[str, str], label: str) -> SecurityIssue:
     return SecurityIssue(
         "REPO-SEC-006", state["path"], 0,
         f"{label} was committed in {state['commit'][:12]} and is still in the git history.",
-        details={"kind": label, "secret": mask(value), "commit": state["commit"], "committed_at": state["date"]},
+        details={"kind": label, "commit": state["commit"], "committed_at": state["date"]},
     )
 
 
-def history_secrets(root: Path, current: set[str], eligible: Callable[[str], bool]) -> list[SecurityIssue]:
-    """Secrets added in past commits under ``root`` that are no longer in the working tree.
+def _git_history_info(root: Path) -> dict[str, Any] | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        inside = subprocess.run(
+            [git, "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return None
+        shallow = subprocess.run(
+            [git, "-C", str(root), "rev-parse", "--is-shallow-repository"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        count = subprocess.run(
+            [git, "-C", str(root), "rev-list", "--count", f"--max-count={HISTORY_COMMITS + 1}", "HEAD"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        if shallow.returncode != 0 or count.returncode != 0:
+            return {"status": "unavailable", "shallow": False, "commit_count": 0}
+        return {
+            "status": "available",
+            "shallow": shallow.stdout.strip().lower() == "true",
+            "commit_count": int(count.stdout.strip() or "0"),
+        }
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"status": "unavailable", "shallow": False, "commit_count": 0}
 
-    ``eligible`` limits history to paths whose working-tree copy was searched, so a secret
-    in a file that was skipped is never reported as removed.
-    """
-    process = _git_log(root)
-    if process is None or process.stdout is None:
-        return []
-    timer = threading.Timer(HISTORY_SECONDS, process.kill)
+
+def _history_coverage(status: str, shallow: bool = False) -> dict[str, Any]:
+    return {
+        "status": status,
+        "commits_scanned": 0,
+        "commit_limit": HISTORY_COMMITS,
+        "timed_out": False,
+        "shallow_repository": shallow,
+    }
+
+
+def _scan_history_process(
+    process: subprocess.Popen[str],
+    info: dict[str, Any],
+    current: set[str],
+    eligible: Callable[[str], bool],
+) -> tuple[list[SecurityIssue], bool, bool]:
+    timed_out = threading.Event()
+
+    def terminate() -> None:
+        timed_out.set()
+        try:
+            process.kill()
+        except OSError:
+            pass
+
+    timer = threading.Timer(HISTORY_SECONDS, terminate)
     timer.start()
     issues: dict[str, SecurityIssue] = {}
     state = {"commit": "", "date": "", "path": ""}
     try:
-        for raw in process.stdout:
-            _history_line(raw.rstrip("\n"), state, issues, current, eligible)
+        if process.stdout is not None:
+            for raw in process.stdout:
+                _history_line(raw.rstrip("\r\n"), state, issues, current, eligible)
     finally:
         timer.cancel()
-        process.kill()
-        process.wait()
-    return list(issues.values())
+        if process.poll() is None:
+            try:
+                process.kill()
+            except OSError:
+                pass
+        return_code = process.wait()
+    incomplete = (
+        timed_out.is_set()
+        or bool(info.get("shallow"))
+        or int(info.get("commit_count") or 0) > HISTORY_COMMITS
+        or return_code != 0
+    )
+    return list(issues.values()), incomplete, timed_out.is_set()
 
+
+def history_secrets(
+    root: Path,
+    current: set[str],
+    eligible: Callable[[str], bool],
+    status: dict[str, Any] | None = None,
+) -> list[SecurityIssue]:
+    """Find secrets in recent Git history and report whether history coverage completed."""
+    coverage = status if status is not None else {}
+    info = _git_history_info(root)
+    if info is None:
+        coverage.update(_history_coverage("not_applicable"))
+        return []
+    shallow = bool(info.get("shallow"))
+    if info.get("status") != "available":
+        coverage.update(_history_coverage("unavailable", shallow))
+        return []
+    process = _git_log(root)
+    if process is None or process.stdout is None:
+        coverage.update(_history_coverage("unavailable", shallow))
+        return []
+    issues, incomplete, timed_out = _scan_history_process(process, info, current, eligible)
+    coverage.update({
+        "status": "partial" if incomplete else "completed",
+        "commits_scanned": min(int(info.get("commit_count") or 0), HISTORY_COMMITS),
+        "commit_limit": HISTORY_COMMITS,
+        "timed_out": timed_out,
+        "shallow_repository": shallow,
+    })
+    return issues
 
 def _history_line(line, state, issues, current, eligible) -> None:
     if line.startswith("\x00"):
@@ -105,5 +190,6 @@ def _history_line(line, state, issues, current, eligible) -> None:
         state["path"] = target[2:] if target.startswith("b/") and eligible(target[2:]) else ""
     elif line.startswith("+") and state["path"]:
         for label, value in line_secrets(line[1:]):
-            if value not in current and value not in issues:
-                issues[value] = _history_issue(state, label, value)
+            fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
+            if value not in current and fingerprint not in issues:
+                issues[fingerprint] = _history_issue(state, label)

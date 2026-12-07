@@ -273,6 +273,53 @@ function mendixCard(mendix) {
 }
 
 
+function scanCoverageCard(scan) {
+    if (!scan || typeof scan !== "object") return "";
+    const coverage = scan.coverage || {};
+    const provenance = scan.provenance || {};
+    const ecosystems = coverage.ecosystem_coverage || [];
+    const history = coverage.git_history || {};
+    const limitations = scan.limitations || [];
+    const ecosystemRows = ecosystems.map(item => `
+        <tr>
+            <td>${escapeHtml(item.ecosystem || "Unknown")}</td>
+            <td>${Number(item.dependencies || 0)}</td>
+            <td>${Number(item.versioned_dependencies || 0)}</td>
+            <td>${Number(item.unresolved_dependencies || 0)}</td>
+            <td>${escapeHtml(item.advisory_status || "unknown")}</td>
+        </tr>
+    `);
+    const limitationRows = limitations.length
+        ? `<ul class="recommendation-list">${limitations.map(item => `
+            <li><strong>${escapeHtml(item.platform || "Analysis")}</strong>
+                ${item.path ? `<span class="mono">${escapeHtml(item.path)}</span> · ` : ""}
+                ${escapeHtml(item.reason || "Coverage limitation")}
+            </li>
+        `).join("")}</ul>`
+        : '<p class="muted">No coverage limitations were reported for this scan.</p>';
+    return `
+        <section class="card" id="scan-coverage">
+            <div class="card__head">
+                <h2>Scan coverage</h2>
+                <span class="pill ${scan.status === "partial" ? "pill--missed" : "pill--met"}">${escapeHtml(scan.status || "unknown")}</span>
+            </div>
+            <dl class="pairs">
+                <dt>Dependencies discovered</dt><dd>${Number(coverage.dependencies || 0)}</dd>
+                <dt>Versioned dependencies</dt><dd>${Number(coverage.versioned_dependencies || 0)}</dd>
+                <dt>Advisory source</dt><dd>${escapeHtml(coverage.advisory_source || "OSV")} · ${escapeHtml(coverage.advisory_status || "unknown")}</dd>
+                <dt>Unsupported manifests</dt><dd>${Number(coverage.unsupported_manifests || 0)}</dd>
+                <dt>Git-history secrets</dt><dd>${escapeHtml(history.status || "unknown")} · ${Number(history.commits_scanned || 0)} / ${Number(history.commit_limit || 0)} commits</dd>
+                <dt>Provider / trigger</dt><dd>${escapeHtml(provenance.provider || "-")} · ${escapeHtml(provenance.trigger || "-")}</dd>
+                <dt>Commit / ref</dt><dd class="mono">${escapeHtml(provenance.commit || "-")} · ${escapeHtml(provenance.ref || "-")}</dd>
+            </dl>
+            <h3>Coverage by ecosystem</h3>
+            ${table(["Ecosystem", "Dependencies", "Versioned", "Unresolved", "Advisories"], ecosystemRows, "No supported dependency ecosystems were detected.")}
+            ${limitationRows}
+        </section>
+    `;
+}
+
+
 function render(application, access) {
     const report = application.repository || {};
     const meta = report.repository || {};
@@ -307,6 +354,7 @@ function render(application, access) {
         <nav class="system-tabs" aria-label="Application analysis sections">
             <a href="/application.html?application=${encodeURIComponent(applicationId)}">Overview</a>
             <a href="/system-security.html?application=${encodeURIComponent(applicationId)}">Security</a>
+            <a href="#scan-coverage">Scan coverage</a>
             <a href="#open-source">Open Source</a>
             <a href="#maintainability">Maintainability</a>
             <a href="#dependencies">Dependencies &amp; Licences</a>
@@ -396,6 +444,8 @@ function render(application, access) {
                 "No known vulnerable dependency."
             )}
         </section>
+
+        ${scanCoverageCard(report.scan)}
 
         <div class="grid-two" id="open-source">
             <section class="card">
