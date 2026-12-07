@@ -865,15 +865,26 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
                 "path": relative,
                 "reason": f"The source file exceeded the {MAX_SOURCE_FILE_BYTES // (1024 * 1024)} MiB analysis limit and was skipped.",
             })
-        unsupported = [
-            {
-                "platform": UNSUPPORTED_MANIFESTS[path.name],
+        inventory_paths = {path.relative_to(root).as_posix() for path in inventory.files}
+        lockfile_counterparts = {
+            "Gemfile": "Gemfile.lock",
+            "Pipfile": "Pipfile.lock",
+            "composer.json": "composer.lock",
+        }
+        unsupported = []
+        for path in inventory.files:
+            platform = UNSUPPORTED_MANIFESTS.get(path.name)
+            if not platform:
+                continue
+            counterpart = lockfile_counterparts.get(path.name)
+            counterpart_path = (path.parent / counterpart).relative_to(root).as_posix() if counterpart else ""
+            if counterpart_path and counterpart_path in inventory_paths:
+                continue
+            unsupported.append({
+                "platform": platform,
                 "path": path.relative_to(root).as_posix(),
-                "reason": f"{UNSUPPORTED_MANIFESTS[path.name]} dependency metadata is not analysed by this scanner version.",
-            }
-            for path in inventory.files
-            if path.name in UNSUPPORTED_MANIFESTS
-        ]
+                "reason": f"{platform} dependency metadata is not analysed by this scanner version.",
+            })
         scan["limitations"].extend(unsupported)
         coverage["unsupported_manifests"] = len(unsupported)
         if inventory.truncated:
