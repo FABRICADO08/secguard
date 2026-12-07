@@ -514,15 +514,8 @@ def _resolve_dependency_vulnerabilities(
     fix = remediation(dependency, parsed, ranges) if parsed else None
     return parsed, fix
 
-def find_vulnerabilities(
-    dependencies: list[Dependency],
-    post: Poster | None = http_poster,
-    fetch: Fetcher | None = None,
-    source_status: dict[str, Any] | None = None,
-) -> tuple[dict[int, list[Vulnerability]], dict[int, Remediation]]:
-    """Return advisories and fixes while exposing source availability metadata."""
-    status = source_status if source_status is not None else {}
-    status.update({
+def _new_source_status() -> dict[str, Any]:
+    return {
         "source": "OSV",
         "status": "not_applicable",
         "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -536,30 +529,60 @@ def find_vulnerabilities(
         "matched_advisories": 0,
         "unsupported_range_records": 0,
         "latest_record_modified_at": "",
-    })
-    if post is None:
-        status["status"] = "disabled"
-        return {}, {}
-    fetch = fetch or (lambda url: _get(url))
-    checkable = [dependency for dependency in dependencies if dependency.version]
-    if not checkable:
-        return {}, {}
-    identifiers = _query_vulnerability_ids(dependencies, post, status)
+    }
+
+
+def _resolve_all_dependencies(
+    dependencies: list[Dependency],
+    identifiers: dict[int, list[str]],
+    fetch: Fetcher,
+    source_status: dict[str, Any],
+) -> tuple[dict[int, list[Vulnerability]], dict[int, Remediation]]:
     records: dict[str, dict[str, Any]] = {}
     found: dict[int, list[Vulnerability]] = {}
     remediations: dict[int, Remediation] = {}
     for index, ids in identifiers.items():
         parsed, fix = _resolve_dependency_vulnerabilities(
-            dependencies[index], ids, records, fetch, status
+            dependencies[index], ids, records, fetch, source_status
         )
         if parsed and fix is not None:
             found[index] = parsed
             remediations[index] = fix
+    return found, remediations
 
-    if status["failed_batches"] or status["failed_records"] or status["unsupported_range_records"]:
-        status["status"] = "partial" if status["successful_batches"] or status["fetched_records"] else "unavailable"
-    else:
-        status["status"] = "available"
+
+def _coverage_status(source_status: dict[str, Any]) -> str:
+    incomplete = (
+        source_status["failed_batches"]
+        or source_status["failed_records"]
+        or source_status["unsupported_range_records"]
+    )
+    if not incomplete:
+        return "available"
+    if source_status["successful_batches"] or source_status["fetched_records"]:
+        return "partial"
+    return "unavailable"
+
+
+def find_vulnerabilities(
+    dependencies: list[Dependency],
+    post: Poster | None = http_poster,
+    fetch: Fetcher | None = None,
+    source_status: dict[str, Any] | None = None,
+) -> tuple[dict[int, list[Vulnerability]], dict[int, Remediation]]:
+    """Return advisories and fixes while exposing source availability metadata."""
+    status = source_status if source_status is not None else {}
+    status.update(_new_source_status())
+    if post is None:
+        status["status"] = "disabled"
+        return {}, {}
+    checkable = any(dependency.version for dependency in dependencies)
+    if not checkable:
+        return {}, {}
+    fetcher = fetch or (lambda url: _get(url))
+    identifiers = _query_vulnerability_ids(dependencies, post, status)
+    found, remediations = _resolve_all_dependencies(dependencies, identifiers, fetcher, status)
+    status["status"] = _coverage_status(status)
     return found, remediations
 
 def _get(url: str) -> Any:
