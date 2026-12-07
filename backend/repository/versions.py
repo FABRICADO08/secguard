@@ -197,6 +197,24 @@ def _maven_intervals(spec: str) -> list[str]:
     return re.split(r"(?<=[\]\)])\s*,\s*(?=[\[(])", spec)
 
 
+def _maven_exact_match(opening: str, lower: str, closing: str, version: str) -> bool:
+    return opening == "[" and closing == "]" and compare(MAVEN, version, lower.strip()) == 0
+
+
+def _maven_lower_matches(opening: str, lower: str, version: str) -> bool:
+    if not lower.strip():
+        return True
+    order = compare(MAVEN, version, lower.strip())
+    return order > 0 or (opening == "[" and order == 0)
+
+
+def _maven_upper_matches(closing: str, upper: str, version: str) -> bool:
+    if not upper.strip():
+        return True
+    order = compare(MAVEN, version, upper.strip())
+    return order < 0 or (closing == "]" and order == 0)
+
+
 def _maven_interval_bounds(
     opening: str,
     lower: str,
@@ -205,17 +223,10 @@ def _maven_interval_bounds(
     version: str,
 ) -> bool:
     if upper is None:
-        return opening == "[" and closing == "]" and compare(MAVEN, version, lower.strip()) == 0
-    lower = lower.strip()
-    upper = upper.strip()
-    lower_ok = not lower or compare(MAVEN, version, lower) > 0 or (
-        opening == "[" and compare(MAVEN, version, lower) == 0
+        return _maven_exact_match(opening, lower, closing, version)
+    return _maven_lower_matches(opening, lower, version) and _maven_upper_matches(
+        closing, upper, version
     )
-    upper_ok = not upper or compare(MAVEN, version, upper) < 0 or (
-        closing == "]" and compare(MAVEN, version, upper) == 0
-    )
-    return lower_ok and upper_ok
-
 
 def _maven_interval_matches(interval: str, version: str) -> bool:
     pattern = r"([\[(])\s*([^,\])]*?)\s*(?:,\s*([^\])]*?)\s*)?([\])])"
