@@ -972,4 +972,3 @@ function workflowChip(finding) {
 
     return `<span class="pill">${escapeHtml(label)}</span>${overdue}`;
 }
-}
