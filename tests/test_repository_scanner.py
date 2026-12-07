@@ -555,3 +555,11 @@ def test_git_history_timeout_marks_scan_partial(repo, monkeypatch):
     assert history["status"] == "partial"
     assert history["timed_out"] is True
     assert report["scan"]["status"] == "partial"
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "unsupported"])
+def test_failed_cancelled_and_unsupported_reports_are_rejected(client, report, status):
+    invalid = {**report, "scan": {**report["scan"], "status": status}}
+    response = client.post("/api/repository/scans", json=invalid)
+    assert response.status_code == 400
+    assert f"{status} repository scan cannot be ingested" in response.get_json()["error"]
