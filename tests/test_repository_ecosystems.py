@@ -397,7 +397,7 @@ def test_dynamic_gemfile_sources_are_reported_as_coverage_gaps(tmp_path):
         'gem "private-gem", git: "https://example.invalid/private-gem"\\n'
     )
     dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
-    assert dependencies
+    assert dependencies == []
     assert limitations
     assert limitations[0]["platform"] == "Ruby / Bundler"
     assert "not resolved" in limitations[0]["reason"]
