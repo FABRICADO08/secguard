@@ -1,0 +1,1 @@
+Read-only diagnostics for production App Service route registration, Azure Easy Auth exclusions and runtime configuration.
