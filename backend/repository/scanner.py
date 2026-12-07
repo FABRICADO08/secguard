@@ -406,7 +406,7 @@ class RepositoryScanner:
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
-            "scan": _scan_coverage(mendix),
+            "scan": _scan_coverage(self.root, mendix, advisory_status, len(records)),
             "repository": repository,
             "statistics": self._statistics(records),
             "dependencies": records,
@@ -690,24 +690,80 @@ class RepositoryScanner:
             detail,
         )
 
-def _scan_coverage(mendix: dict[str, Any] | None) -> dict[str, Any]:
+UNSUPPORTED_MANIFESTS = {
+    "mix.exs": "Elixir / Mix",
+    "mix.lock": "Elixir / Mix",
+    "deno.json": "Deno",
+    "deno.jsonc": "Deno",
+    "deno.lock": "Deno",
+    "bun.lock": "Bun",
+    "bun.lockb": "Bun",
+    "pnpm-lock.yaml": "pnpm lockfile",
+    "yarn.lock": "Yarn lockfile",
+    "build.sbt": "Scala / sbt",
+    "Gemfile": "Ruby / Bundler manifest",
+    "Pipfile": "Python / Pipenv manifest",
+    "composer.json": "PHP / Composer manifest",
+}
+
+
+def _scan_coverage(
+    root: Path,
+    mendix: dict[str, Any] | None,
+    advisory_status: dict[str, Any],
+    dependency_count: int,
+) -> dict[str, Any]:
     projects = (mendix or {}).get("projects", [])
     incomplete = [item for item in projects if not item.get("analyzed")]
+    unsupported = [
+        {
+            "platform": UNSUPPORTED_MANIFESTS[path.name],
+            "path": path.relative_to(root).as_posix(),
+            "reason": f"{UNSUPPORTED_MANIFESTS[path.name]} dependency metadata is not analysed by this scanner version.",
+        }
+        for path in iter_files(root)
+        if path.name in UNSUPPORTED_MANIFESTS
+    ]
+    limitations = [
+        {
+            "platform": "Mendix",
+            "path": item["path"],
+            "reason": item.get("reason", "Model analysis was not completed."),
+        }
+        for item in incomplete
+    ]
+    source_status = str(advisory_status.get("status") or "unknown")
+    if source_status not in {"available", "not_applicable"}:
+        if source_status == "disabled":
+            reason = "OSV vulnerability lookups were disabled; dependency vulnerability coverage is incomplete."
+        elif source_status == "unavailable":
+            reason = "OSV could not be reached; dependency vulnerability coverage is unavailable."
+        else:
+            reason = "Some OSV advisory batches or records could not be processed; dependency vulnerability coverage is partial."
+        limitations.append({"platform": "OSV", "path": "", "reason": reason})
+    limitations.extend(unsupported)
+    if unsupported and dependency_count == 0:
+        status = "unsupported"
+    elif limitations:
+        status = "partial"
+    else:
+        status = "completed"
     return {
-        "status": "partial" if incomplete else "completed",
+        "status": status,
         "coverage": {
             "mendix_projects": len(projects),
             "mendix_projects_analyzed": len(projects) - len(incomplete),
             "mendix_projects_incomplete": len(incomplete),
+            "dependencies": dependency_count,
+            "advisory_source": "OSV",
+            "advisory_status": source_status,
+            "advisory_queries": int(advisory_status.get("query_count") or 0),
+            "advisory_failed_batches": int(advisory_status.get("failed_batches") or 0),
+            "advisory_failed_records": int(advisory_status.get("failed_records") or 0),
+            "advisory_unsupported_ranges": int(advisory_status.get("unsupported_range_records") or 0),
+            "unsupported_manifests": len(unsupported),
         },
-        "limitations": [
-            {
-                "platform": "Mendix",
-                "path": item["path"],
-                "reason": item.get("reason", "Model analysis was not completed."),
-            }
-            for item in incomplete
-        ],
+        "limitations": limitations,
     }
 
 
