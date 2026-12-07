@@ -719,3 +719,22 @@ def test_public_repository_with_write_access_can_be_registered(client, github):
     )
     assert response.status_code == 201
     assert response.get_json()["first_scan_started"] is True
+
+
+def test_scan_status_supports_scheduled_and_push_events(client, github, monkeypatch):
+    sign_in(client)
+    requested = []
+
+    def api(method, path, token, **kwargs):
+        requested.append(path)
+        return FakeResponse(payload={"workflow_runs": []})
+
+    monkeypatch.setattr(github_auth, "_api", api)
+    for event in ("schedule", "push"):
+        response = client.get(
+            "/api/repositories/acme/api/scan/status",
+            query_string={"event": event},
+        )
+        assert response.status_code == 200
+    assert any("event=schedule" in path for path in requested)
+    assert any("event=push" in path for path in requested)
