@@ -574,3 +574,70 @@ def test_registration_supports_non_main_default_branch_and_dispatches_that_ref(c
     assert result["first_scan_started"] is True
     dispatch = next(kwargs for method, url, kwargs in github if url.endswith("/dispatches"))
     assert dispatch["json"]["ref"] == "trunk"
+
+
+def test_scan_status_reports_failed_workflow_step(client, github, monkeypatch):
+    sign_in(client)
+
+    def workflow_api(method, path, token, **kwargs):
+        if "/actions/workflows/" in path and "/runs?" in path:
+            return FakeResponse(200, {"workflow_runs": [{
+                "id": 42,
+                "status": "completed",
+                "conclusion": "failure",
+                "created_at": "2026-12-07T08:00:00Z",
+                "updated_at": "2026-12-07T08:02:00Z",
+                "html_url": "https://github.com/acme/api/actions/runs/42",
+            }]})
+        if path.endswith("/actions/runs/42/jobs?per_page=100"):
+            return FakeResponse(200, {"jobs": [{
+                "name": "Repository scan",
+                "steps": [{"name": "Upload report", "conclusion": "failure"}],
+            }]})
+        return FakeResponse(404)
+
+    monkeypatch.setattr(github_auth, "_api", workflow_api)
+    response = client.get(
+        "/api/repositories/acme/api/scan/status",
+        query_string={"since": "2026-12-07T07:59:00Z"},
+    )
+
+    assert response.status_code == 200
+    result = response.get_json()
+    assert result["status"] == "failed"
+    assert result["run_url"].endswith("/42")
+    assert result["failure_steps"] == [{"job": "Repository scan", "step": "Upload report"}]
+
+
+def test_scan_status_distinguishes_cancelled_and_queued_runs(client, github, monkeypatch):
+    sign_in(client)
+    payload = {"workflow_runs": [{
+        "id": 43,
+        "status": "completed",
+        "conclusion": "cancelled",
+        "created_at": "2026-12-07T08:00:00Z",
+        "html_url": "https://github.com/acme/api/actions/runs/43",
+    }]}
+
+    monkeypatch.setattr(github_auth, "_api", lambda *args, **kwargs: FakeResponse(200, payload))
+    cancelled = client.get(
+        "/api/repositories/acme/api/scan/status",
+        query_string={"since": "2026-12-07T07:59:00Z"},
+    ).get_json()
+    assert cancelled["status"] == "cancelled"
+
+    payload["workflow_runs"] = []
+    queued = client.get(
+        "/api/repositories/acme/api/scan/status",
+        query_string={"since": "2026-12-07T08:01:00Z"},
+    ).get_json()
+    assert queued["status"] == "queued"
+
+
+def test_scan_status_rejects_timezone_less_since_timestamp(client, github):
+    sign_in(client)
+    response = client.get(
+        "/api/repositories/acme/api/scan/status",
+        query_string={"since": "2026-12-07T08:00:00"},
+    )
+    assert response.status_code == 400
