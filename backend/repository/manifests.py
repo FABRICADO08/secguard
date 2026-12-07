@@ -640,7 +640,7 @@ def _merge_declared(
 ) -> None:
     for dependency in declared:
         versions = resolved.get(dependency.key(), set())
-        if not dependency.version and len(versions) == 1:
+        if len(versions) == 1:
             dependency.version = next(iter(versions))
 
         identity = (*dependency.key(), dependency.version)
