@@ -22,7 +22,7 @@ from backend.repository.health import health_summary
 from backend.repository.manifests import (
     DEVELOPMENT,
     Dependency,
-    discover_dependencies,
+    discover_dependencies_with_limitations,
     normalize_package,
 )
 from backend.repository.mendix import analyse_mendix
@@ -386,14 +386,14 @@ class RepositoryScanner:
         repository.setdefault("name", self.root.resolve().name)
         repository["license"] = repository.get("license") or _project_license(self.root)
         category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
-        dependencies = discover_dependencies(self.root)
+        dependencies, manifest_limitations = discover_dependencies_with_limitations(self.root)
         for dependency in dependencies:
             self._resolve_range(dependency)
         vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
         records, findings, advisories = self._collect_dependency_data(
             dependencies, vulnerabilities, remediations, category
         )
-        return repository, category, records, findings, advisories, advisory_status
+        return repository, category, records, findings, advisories, advisory_status, manifest_limitations
 
     def _analyse_repository(self, findings):
         mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
@@ -409,13 +409,13 @@ class RepositoryScanner:
         return mendix, quality, quality_findings
 
     def _build_report(self, prepared, analysis):
-        repository, category, records, findings, advisories, advisory_status = prepared
+        repository, category, records, findings, advisories, advisory_status, manifest_limitations = prepared
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
-            "scan": _scan_coverage(mendix, advisory_status, records, repository),
+            "scan": _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations),
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
@@ -792,6 +792,7 @@ def _scan_coverage(
     advisory_status: dict[str, Any] | None = None,
     dependencies: list[dict[str, Any]] | None = None,
     repository: dict[str, Any] | None = None,
+    manifest_limitations: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Describe what this run actually analysed; incomplete coverage is never clean."""
     projects = (mendix or {}).get("projects", [])
@@ -800,7 +801,7 @@ def _scan_coverage(
     metadata = repository or {}
     advisory_state = _normalise_advisory_state(advisory, records)
     mendix_limitations = _mendix_scan_limitations(projects)
-    limitations = mendix_limitations + _dependency_scan_limitations(records, advisory_state)
+    limitations = mendix_limitations + _dependency_scan_limitations(records, advisory_state) + list(manifest_limitations or [])
     return {
         "status": _scan_result_status(limitations),
         "coverage": _scan_coverage_metrics(
