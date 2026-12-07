@@ -21,13 +21,13 @@ The scanner uses deterministic traversal and does not follow symlinks. The curre
 | Directory depth | 40 levels | Scan fails with a resource-limit error |
 | Individual dependency manifest | 10 MiB | Scan fails with a resource-limit error |
 | GitHub Actions scan job | 60 minutes | GitHub Actions marks the run timed out |
-| Git-history secret scan | 1,000 commits / 120 seconds | Report is marked partial when history is shallow, capped or times out |
+| Git-history secret scan | Opt-in; 1,000 commits / 120 seconds maximum | When enabled, a shallow checkout, commit cap or timeout marks the report partial; disabled history is recorded as disabled coverage without making the report partial |
 
 A limit failure returns a non-zero scanner exit code. The composite action skips SARIF publication, PR review and baseline gating for a failed scan, and the workflow run is reported as failed. A failed scan is never ingested as a clean result.
 
 ## Network retries and cancellation
 
-Package-registry GET and OSV batch POST requests use three retries with exponential backoff and honour `Retry-After` for HTTP 429, 500, 502, 503 and 504 responses. A final unavailable advisory lookup is reflected as partial coverage when versioned dependencies exist. Git-history secret scanning checks up to 1,000 commits and 120 seconds; shallow checkouts, a commit cap, a timeout or a disabled history scan are recorded as partial coverage.
+Package-registry GET and OSV batch POST requests use three retries with exponential backoff and honour `Retry-After` for HTTP 429, 500, 502, 503 and 504 responses. A final unavailable advisory lookup is reflected as partial coverage when versioned dependencies exist. Git-history secret scanning is opt-in through `--history` or `history.enabled: true`; `--no-history` overrides configuration. When enabled it checks at most 1,000 commits and 120 seconds. Shallow checkouts, a commit cap or a timeout are recorded as partial coverage; intentionally disabled history is recorded as disabled coverage and does not mark the report partial.
 
 A newer run for the same repository/ref supersedes and cancels the previous in-progress run (`concurrency.cancel-in-progress: true`). The scan-status API reports cancelled runs separately from failed runs and exposes failed step names without returning log contents or secrets.
 
@@ -48,7 +48,9 @@ A repository may add up to 50 custom patterns in `.secguard/secrets.json`:
 }
 ```
 
-Custom expressions are deliberately limited to a safe subset: patterns are at most 200 characters, use no groups, lookarounds, backreferences or unbounded quantifiers, and bounded quantifiers may not exceed 512. Invalid entries are ignored rather than executing potentially expensive expressions. The same configured patterns are applied to the working tree and the bounded Git history. Do not place real credential values in this configuration.
+Custom expressions are deliberately limited to a safe subset: patterns are at most 200 characters, use no groups, lookarounds, backreferences or unbounded quantifiers, and bounded quantifiers may not exceed 512. Invalid entries are ignored rather than executing potentially expensive expressions. The same configured patterns are applied to the working tree and, when enabled, bounded Git history. Omitted pattern ids are derived from the name and omitted versions default to 1. Do not place real credential values in this configuration.
+
+CI runs `scripts/benchmark_secret_detection.py` against the Python Flask, Node API, monorepo and offline Python repository fixtures. It records files/lines scanned, elapsed milliseconds, synthetic true positives, false positives, false negatives and precision. Each clean baseline must produce zero secret findings; after adding one synthetic high-entropy credential and one placeholder, the scanner must report exactly the credential and ignore the placeholder. The JSON result is uploaded as the `secguard-secret-detection-benchmark` workflow artifact.
 
 A reviewed secret line may use `secguard-secret-ignore expires=YYYY-MM-DD reason=...` in its comment. The expiry date must be today or later and the reason must contain at least ten characters; expired, malformed or reason-free suppressions are ignored. Generic `nosec`/`secguard-ignore` comments do not suppress secret findings. Rotate any exposed credential before adding a suppression.
 

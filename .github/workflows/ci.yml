@@ -37,6 +37,9 @@ jobs:
       - name: Tests and backend coverage
         run: python -m pytest -q --cov=backend --cov-branch --cov-report=term-missing:skip-covered
 
+      - name: Benchmark secret detection on representative repositories
+        run: python scripts/benchmark_secret_detection.py --output "$RUNNER_TEMP/secret-detection-benchmark.json"
+
       - name: Self-scan
         run: |
           python -m backend.repository scan . --offline --output "$RUNNER_TEMP/self.json"
@@ -49,6 +52,15 @@ jobs:
               print(item.get("location", ""), item.get("title") or item.get("evidence", {}).get("message", ""))
           sys.exit(1 if quality or findings else 0)
           EOF
+
+      - name: Upload secret detection benchmark
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-secret-detection-benchmark
+          path: ${{ runner.temp }}/secret-detection-benchmark.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   secret-scan:
     runs-on: ubuntu-latest
