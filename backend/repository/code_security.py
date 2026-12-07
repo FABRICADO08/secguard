@@ -12,6 +12,7 @@ from backend.repository.code_secrets import (
     history_secrets,
     scans_for_secrets,
     tree_secrets,
+    _custom_patterns,
 )
 from backend.repository.iac import infrastructure_issues, is_infrastructure_file
 from backend.repository.manifests import iter_files
@@ -26,7 +27,7 @@ def _code_issues(relative: str, text: str, language: str) -> list[SecurityIssue]
     return python_issues(relative, text) if language == "Python" else pattern_issues(relative, text, language)
 
 
-def _scan_file(path: Path, relative: str, current: set[str], searched: set[str]) -> list[SecurityIssue]:
+def _scan_file(path: Path, relative: str, current: set[str], searched: set[str], custom_patterns=()) -> list[SecurityIssue]:
     language = SOURCE_SUFFIXES.get(path.suffix.lower(), "")
     secrets = scans_for_secrets(relative, SUFFIXES)
     infrastructure = is_infrastructure_file(relative)
@@ -38,7 +39,7 @@ def _scan_file(path: Path, relative: str, current: set[str], searched: set[str])
         issues += infrastructure_issues(relative, text)
     if secrets:
         searched.add(relative)
-        found, values = tree_secrets(relative, text)
+        found, values = tree_secrets(relative, text, custom_patterns)
         issues += found
         current.update(values)
     return issues
@@ -58,12 +59,13 @@ def analyse_code_security(
 ) -> list[SecurityIssue]:
     current: set[str] = set()
     searched: set[str] = set()
+    custom_patterns = _custom_patterns(root)
     issues: list[SecurityIssue] = []
     for path in iter_files(root):
-        issues += _scan_file(path, path.relative_to(root).as_posix(), current, searched)
+        issues += _scan_file(path, path.relative_to(root).as_posix(), current, searched, custom_patterns)
     if history:
         issues += history_secrets(
-            root, current, lambda relative: _history_eligible(root, relative, searched), history_coverage
+            root, current, lambda relative: _history_eligible(root, relative, searched), history_coverage, custom_patterns
         )
     elif history_coverage is not None:
         history_coverage.update({
