@@ -72,67 +72,63 @@ def _run(
     )
 
 
-def run_mxbuild(
-    executable: str = "MxBuild",
-    arguments: Sequence[str] = (),
+def _version_result(
+    resolved: str,
     *,
-    cwd: str | Path | None = None,
-    timeout_seconds: float = 300,
-    supported_versions: Sequence[str] = (),
-    version_arguments: Sequence[str] = ("--version",),
-) -> MxBuildResult:
-    """Run MxBuild with bounded time/output and categorized failure states.
-
-    An empty supported_versions list means version policy is not configured:
-    the detected version is reported but not guessed to be supported.
-    """
-    if timeout_seconds <= 0:
-        raise ValueError("timeout_seconds must be greater than zero.")
-
-    resolved = _resolve_executable(executable)
-    if not resolved:
-        return MxBuildResult(status="tool_unavailable", executable=executable)
-
+    cwd: str | Path | None,
+    timeout_seconds: float,
+    version_arguments: Sequence[str],
+    supported_versions: Sequence[str],
+) -> tuple[str, MxBuildResult | None]:
     try:
-        version_run = _run(
+        result = _run(
             [resolved, *version_arguments],
             cwd=cwd,
             timeout_seconds=min(timeout_seconds, 30),
         )
     except subprocess.TimeoutExpired as exc:
-        return MxBuildResult(
+        return "", MxBuildResult(
             status="build_timeout",
             executable=resolved,
             log_excerpt=_excerpt(str(exc.stdout or ""), str(exc.stderr or "")),
         )
     except OSError as exc:
-        return MxBuildResult(
+        return "", MxBuildResult(
             status="tool_unavailable",
             executable=resolved,
             log_excerpt=_excerpt(str(exc)),
         )
-
-    version_output = _excerpt(version_run.stdout, version_run.stderr)
-    match = _VERSION.search(version_output)
+    output = _excerpt(result.stdout, result.stderr)
+    match = _VERSION.search(output)
     version = match.group(1) if match else ""
-    if version_run.returncode != 0 or not version:
-        return MxBuildResult(
+    if result.returncode != 0 or not version:
+        return "", MxBuildResult(
             status="unsupported_version",
             executable=resolved,
-            exit_code=version_run.returncode,
-            log_excerpt=version_output or "MxBuild version could not be determined.",
+            exit_code=result.returncode,
+            log_excerpt=output or "MxBuild version could not be determined.",
         )
     if supported_versions and version not in set(supported_versions):
-        return MxBuildResult(
+        return "", MxBuildResult(
             status="unsupported_version",
             executable=resolved,
             version=version,
-            exit_code=version_run.returncode,
-            log_excerpt=version_output,
+            exit_code=result.returncode,
+            log_excerpt=output,
         )
+    return version, None
 
+
+def _build_result(
+    resolved: str,
+    version: str,
+    arguments: Sequence[str],
+    *,
+    cwd: str | Path | None,
+    timeout_seconds: float,
+) -> MxBuildResult:
     try:
-        build_run = _run(
+        result = _run(
             [resolved, *arguments],
             cwd=cwd,
             timeout_seconds=timeout_seconds,
@@ -151,14 +147,46 @@ def run_mxbuild(
             version=version,
             log_excerpt=_excerpt(str(exc)),
         )
-
-    status = "build_succeeded" if build_run.returncode == 0 else "build_failed"
+    status = "build_succeeded" if result.returncode == 0 else "build_failed"
     return MxBuildResult(
         status=status,
         executable=resolved,
         version=version,
-        exit_code=build_run.returncode,
-        log_excerpt=_excerpt(build_run.stdout, build_run.stderr),
+        exit_code=result.returncode,
+        log_excerpt=_excerpt(result.stdout, result.stderr),
+    )
+
+
+def run_mxbuild(
+    executable: str = "MxBuild",
+    arguments: Sequence[str] = (),
+    *,
+    cwd: str | Path | None = None,
+    timeout_seconds: float = 300,
+    supported_versions: Sequence[str] = (),
+    version_arguments: Sequence[str] = ("--version",),
+) -> MxBuildResult:
+    """Run MxBuild with bounded time/output and categorized failure states."""
+    if timeout_seconds <= 0:
+        raise ValueError("timeout_seconds must be greater than zero.")
+    resolved = _resolve_executable(executable)
+    if not resolved:
+        return MxBuildResult(status="tool_unavailable", executable=executable)
+    version, failure = _version_result(
+        resolved,
+        cwd=cwd,
+        timeout_seconds=timeout_seconds,
+        version_arguments=version_arguments,
+        supported_versions=supported_versions,
+    )
+    if failure is not None:
+        return failure
+    return _build_result(
+        resolved,
+        version,
+        arguments,
+        cwd=cwd,
+        timeout_seconds=timeout_seconds,
     )
 
 
