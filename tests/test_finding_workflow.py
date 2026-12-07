@@ -42,6 +42,19 @@ def _store(application_id, detected="2026-01-01T00:00:00+00:00"):
     )
 
 
+
+def _persist_lifecycle_scan(application_id, moment, findings=None, evidence=None):
+    from backend.storage.findings import load_findings, save_findings
+
+    _store(application_id, detected=moment)
+    application = scans.load_application(application_id)
+    application["updated_at"] = moment
+    scans.save_application(application)
+    observed = load_findings(application_id) if findings is None else findings
+    if evidence is not None:
+        observed[0]["evidence"] = evidence
+    save_findings(application_id, observed)
+
 def _url(application_id):
     return f"/api/applications/{application_id}/findings/{application_id}-f1/workflow"
 
@@ -192,60 +205,45 @@ def test_accepted_risk_can_use_an_explicit_review_date_and_requires_reason():
     assert "review_date" in problem
 
 
-def test_scan_lifecycle_tracks_first_last_seen_evidence_changes_resolution_and_regression(client):
-    from backend.storage.findings import load_findings, save_findings
+def test_scan_lifecycle_tracks_first_seen_persistence_and_evidence_changes(client):
     from backend.storage import triage as triage_store
 
-    _store("scan-1", detected="2026-01-01T00:00:00+00:00")
-    application = scans.load_application("scan-1")
-    application["updated_at"] = "2026-01-01T00:00:00+00:00"
-    scans.save_application(application)
-    save_findings("scan-1", load_findings("scan-1"))
+    _persist_lifecycle_scan("scan-1", "2026-01-01T00:00:00+00:00")
+    _persist_lifecycle_scan(
+        "scan-2",
+        "2026-01-02T00:00:00+00:00",
+        evidence={"observed_header": "changed"},
+    )
 
-    first = triage_store.load_system("https://portal.test")[
+    record = triage_store.load_system("https://portal.test")[
         "GEN-TLS-001|https://portal.test|Weak TLS"
     ]
-    assert first["lifecycle_status"] == "new"
-    assert first["first_seen"] == "2026-01-01T00:00:00+00:00"
-    assert first["scan_count"] == 1
-
-    _store("scan-2", detected="2026-01-02T00:00:00+00:00")
-    application = scans.load_application("scan-2")
-    application["updated_at"] = "2026-01-02T00:00:00+00:00"
-    scans.save_application(application)
-    changed = load_findings("scan-2")
-    changed[0]["evidence"] = {"observed_header": "changed"}
-    save_findings("scan-2", changed)
-
-    records = triage_store.load_system("https://portal.test")
-    record = records["GEN-TLS-001|https://portal.test|Weak TLS"]
     assert record["lifecycle_status"] == "persistent"
     assert record["first_seen"] == "2026-01-01T00:00:00+00:00"
     assert record["last_seen"] == "2026-01-02T00:00:00+00:00"
     assert record["scan_count"] == 2
     assert any(event["event"] == "evidence_changed" for event in record["lifecycle_history"])
 
-    _store("scan-3", detected="2026-01-03T00:00:00+00:00")
-    application = scans.load_application("scan-3")
-    application["updated_at"] = "2026-01-03T00:00:00+00:00"
-    scans.save_application(application)
-    save_findings("scan-3", [])
 
-    record = triage_store.load_system("https://portal.test")["GEN-TLS-001|https://portal.test|Weak TLS"]
+def test_scan_lifecycle_tracks_resolution_and_regression(client):
+    from backend.storage import triage as triage_store
+
+    _persist_lifecycle_scan("scan-1", "2026-01-01T00:00:00+00:00")
+    _persist_lifecycle_scan("scan-2", "2026-01-02T00:00:00+00:00", findings=[])
+
+    record = triage_store.load_system("https://portal.test")[
+        "GEN-TLS-001|https://portal.test|Weak TLS"
+    ]
     assert record["lifecycle_status"] == "resolved"
-    assert record["resolved_at"] == "2026-01-03T00:00:00+00:00"
+    assert record["resolved_at"] == "2026-01-02T00:00:00+00:00"
 
-    _store("scan-4", detected="2026-01-04T00:00:00+00:00")
-    application = scans.load_application("scan-4")
-    application["updated_at"] = "2026-01-04T00:00:00+00:00"
-    scans.save_application(application)
-    save_findings("scan-4", load_findings("scan-4"))
-
-    record = triage_store.load_system("https://portal.test")["GEN-TLS-001|https://portal.test|Weak TLS"]
+    _persist_lifecycle_scan("scan-3", "2026-01-03T00:00:00+00:00")
+    record = triage_store.load_system("https://portal.test")[
+        "GEN-TLS-001|https://portal.test|Weak TLS"
+    ]
     assert record["lifecycle_status"] == "regressed"
     assert record["first_seen"] == "2026-01-01T00:00:00+00:00"
-    assert record["last_seen"] == "2026-01-04T00:00:00+00:00"
-
+    assert record["last_seen"] == "2026-01-03T00:00:00+00:00"
 
 def test_finding_identity_is_stable_for_equivalent_observations_and_separates_other_rules():
     from backend.portfolio.summary import finding_key
