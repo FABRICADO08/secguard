@@ -15,7 +15,7 @@ JWKS_URL = f"{ISSUER}/.well-known/jwks"
 DOCUMENT = "github_oidc_trust"
 
 
-def trust_repository(repository: str, user: str) -> None:
+def trust_repository(repository: str, user: str, default_branch: str = "main") -> None:
     key = repository.strip().lower()
     if not key or not user:
         return
@@ -24,7 +24,9 @@ def trust_repository(repository: str, user: str) -> None:
     users = set(repositories.get(key) or [])
     users.add(user.lower())
     repositories[key] = sorted(users)
-    portfolio_settings.save(DOCUMENT, {"repositories": repositories})
+    branches = dict(data.get("default_branches") or {})
+    branches[key] = default_branch.strip() or "main"
+    portfolio_settings.save(DOCUMENT, {"repositories": repositories, "default_branches": branches})
 
 
 def untrust_repository(repository: str, user: str) -> None:
@@ -37,12 +39,20 @@ def untrust_repository(repository: str, user: str) -> None:
         repositories[key] = sorted(users)
     else:
         repositories.pop(key, None)
-    portfolio_settings.save(DOCUMENT, {"repositories": repositories})
+    branches = dict(data.get("default_branches") or {})
+    branches.pop(key, None)
+    portfolio_settings.save(DOCUMENT, {"repositories": repositories, "default_branches": branches})
 
 
 def _trusted(repository: str) -> bool:
     data = portfolio_settings.load(DOCUMENT)
     return bool((data.get("repositories") or {}).get(repository.lower()))
+
+
+def _default_branch(repository: str) -> str:
+    data = portfolio_settings.load(DOCUMENT)
+    branches = data.get("default_branches") or {}
+    return str(branches.get(repository.lower()) or "main")
 
 
 @lru_cache(maxsize=1)
@@ -51,7 +61,7 @@ def _jwk_client():
 
 
 def verify_request(token: str, audience: str) -> dict[str, Any] | None:
-    """Return trusted claims only for registered repos scanning the main branch."""
+    """Return trusted claims only for registered repos scanning their default branch."""
     try:
         signing_key = _jwk_client().get_signing_key_from_jwt(token)
         claims = jwt.decode(
@@ -63,11 +73,13 @@ def verify_request(token: str, audience: str) -> dict[str, Any] | None:
             options={"require": ["exp", "iat", "iss", "aud", "repository", "ref", "event_name", "workflow_ref"]},
         )
         repository = str(claims.get("repository") or "").lower()
-        expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@refs/heads/main"
+        default_branch = _default_branch(repository)
+        expected_ref = f"refs/heads/{default_branch}"
+        expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@{expected_ref}"
         if (
             not repository
             or not _trusted(repository)
-            or claims.get("ref") != "refs/heads/main"
+            or claims.get("ref") != expected_ref
             or claims.get("event_name") not in {"schedule", "workflow_dispatch"}
             or claims.get("workflow_ref") != expected_workflow
         ):
