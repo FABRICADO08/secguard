@@ -184,20 +184,30 @@ def test_open_source_portfolio_surfaces_incomplete_advisory_coverage(client, tmp
 
 
 def test_open_source_portfolio_aggregates_license_policy_outcomes(client, tmp_path):
+    from backend.storage import portfolio_settings
+
+    portfolio_settings.save("license_policy", {
+        "version": 1,
+        "default": "allow",
+        "rules": [
+            {
+                "id": "deny-blocked-package", "scope": "package", "target": "npm:blocked-lib",
+                "outcome": "deny", "packages": ["blocked-lib"],
+                "reason": "This dependency is prohibited by portfolio policy.",
+            },
+            {
+                "id": "review-unknown-package", "scope": "package", "target": "npm:unknown-lib",
+                "outcome": "review", "packages": ["unknown-lib"],
+                "reason": "Confirm the licence evidence before distribution.",
+            },
+        ],
+        "exceptions": [],
+    })
     _ingest(
         client,
         tmp_path,
         "acme/policy",
-        [
-            _dependency("blocked-lib", "1.0.0", license_policy={
-                "outcome": "deny", "status": "violation",
-                "reason": "Strong copyleft denied.", "observed_at": "2026-12-07T00:00:00Z",
-            }),
-            _dependency("unknown-lib", "1.0.0", license_policy={
-                "outcome": "review", "status": "review_required",
-                "reason": "Unknown licence.", "observed_at": "2026-12-07T00:00:00Z",
-            }),
-        ],
+        [_dependency("blocked-lib", "1.0.0"), _dependency("unknown-lib", "1.0.0")],
     )
     payload = client.get("/api/portfolio/open-source").get_json()
     system = payload["systems"][0]
