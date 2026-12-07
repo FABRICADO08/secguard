@@ -103,54 +103,51 @@ class VulnerableComponent(Rule):
 
 class UnsupportedComponent(Rule):
     id = "GEN-DEP-002"
-    title = "Component release line is no longer supported"
+    title = "Component is end-of-life or in maintenance mode"
     severity = "medium"
     confidence = "firm"
     category = CONFIGURATION
     cwe = "CWE-1104"
     owasp = "A06:2021 Vulnerable and Outdated Components"
     description = (
-        "The detected release line receives no security fixes, so any "
-        "vulnerability found in it from now on stays unpatched."
+        "The detected component release line is no longer supported or is "
+        "in maintenance mode with a reduced commitment to future fixes."
     )
     recommendation = (
-        "Plan a migration to a supported major version; a component that "
-        "is merely current today still becomes unfixable once its branch "
-        "is retired."
+        "Prefer an actively supported release line or plan a migration to "
+        "an actively maintained alternative."
     )
 
     def evaluate(self, context: ScanContext) -> list[Finding]:
         findings = []
-
         for entry in libraries(context):
             name = str(entry["name"])
             version = str(entry["version"])
-
-            unsupported = end_of_life_for(name, version)
-
-            if unsupported is None:
+            support = end_of_life_for(name, version)
+            if support is None:
                 continue
-
+            maintenance = support.status == "maintenance"
+            status_label = "in maintenance mode" if maintenance else "end-of-life"
             findings.append(
                 self.finding(
                     context,
-                    title=f"{name} {version} is no longer supported",
+                    title=f"{name} {version} is {status_label}",
+                    severity="low" if maintenance else self.severity,
                     location=str(entry.get("evidence") or ""),
                     evidence={
                         "component": name,
                         "version": version,
+                        "support_status": support.status,
                         "source": entry.get("source", ""),
-                        "note": unsupported.note,
-                        "unsupported_below": unsupported.unsupported_below,
-                        "source_name": unsupported.source,
-                        "source_url": unsupported.source_url,
-                        "last_reviewed": unsupported.last_reviewed,
+                        "note": support.note,
+                        "unsupported_below": support.unsupported_below,
+                        "source_name": support.source,
+                        "source_url": support.source_url,
+                        "last_reviewed": support.last_reviewed,
                     },
                 )
             )
-
         return findings
-
 
 def rules() -> list[Rule]:
     return [
