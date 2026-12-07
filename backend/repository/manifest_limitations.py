@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -154,6 +155,62 @@ def _gradle_catalog_limitations(root: Path, manifest: str, text: str) -> list[di
     } for alias in missing]
 
 
+def _composer_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    try:
+        repositories = json.loads(text).get("repositories") or []
+    except (json.JSONDecodeError, AttributeError):
+        return []
+    unsupported = [
+        item for item in repositories
+        if isinstance(item, dict) and item.get("type") in {"path", "vcs", "package"}
+    ]
+    return [{
+        "platform": "PHP / Composer",
+        "path": manifest,
+        "reason": "Composer path, VCS or inline package repository dependencies are not resolved against Packagist.",
+    }] if unsupported else []
+
+
+def _maven_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    if not re.search(r"<parent\b|<dependencyManagement\b|<scope>\s*import\s*</scope>", text):
+        return []
+    return [{
+        "platform": "Java / Maven",
+        "path": manifest,
+        "reason": "Maven parent and imported BOM dependency management are not evaluated; inherited or managed dependencies may be missing.",
+    }]
+
+
+def _swift_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    declarations = len(re.findall(r"\.package\s*\(", text))
+    parsed = len(re.findall(
+        r'\.package\(\s*(?:name:\s*"[^"]*"\s*,\s*)?url:\s*"([^"]+)"\s*,\s*(?:([.\w]+)\s*[:(]\s*)?(?:from:\s*)?"([^"]+)"',
+        text,
+    ))
+    if declarations <= parsed:
+        return []
+    return [{
+        "platform": "Swift Package Manager",
+        "path": manifest,
+        "reason": "One or more Package.swift package declarations use syntax the static parser cannot resolve.",
+    }]
+
+
+def _podfile_limitations(text: str, manifest: str) -> list[dict[str, str]]:
+    unsupported = []
+    for number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line.startswith("pod "):
+            continue
+        if re.search(r":(?:git|path|podspec|branch|tag|commit)\s*=>", line):
+            unsupported.append({
+                "platform": "CocoaPods",
+                "path": manifest,
+                "reason": f"Git, path or podspec dependency at line {number} is not resolved against the public CocoaPods registry.",
+            })
+    return unsupported
+
+
 def manifest_limitations(root: Path, manifest: str, text: str) -> list[dict[str, str]]:
     """Return known unsupported-declaration gaps for a parsed manifest."""
     filename = Path(manifest).name.lower()
@@ -161,6 +218,14 @@ def manifest_limitations(root: Path, manifest: str, text: str) -> list[dict[str,
         return _gemfile_limitations(text, manifest)
     if filename == "pubspec.yaml":
         return _pubspec_limitations(text, manifest)
+    if filename == "composer.json":
+        return _composer_limitations(text, manifest)
+    if filename == "pom.xml":
+        return _maven_limitations(text, manifest)
+    if filename == "package.swift":
+        return _swift_limitations(text, manifest)
+    if filename == "podfile":
+        return _podfile_limitations(text, manifest)
     if filename == "cargo.toml":
         return _cargo_limitations(text, manifest)
     if filename == "go.mod":
