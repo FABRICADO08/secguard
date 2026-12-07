@@ -9,15 +9,15 @@ This page describes parser behaviour that is implemented in SecGuard's repositor
 | Python / PyPI | `requirements*.txt`, `pyproject.toml` | `poetry.lock`, `Pipfile.lock` | PEP 621, Poetry and requirements declarations; lockfile versions are preferred when uniquely resolved. A standalone `Pipfile` is not yet parsed. |
 | JavaScript / npm | `package.json` | `package-lock.json`, `npm-shrinkwrap.json` | Runtime, optional, peer and development declarations; npm lockfile package trees supply transitive versions. pnpm, Yarn, Bun and Deno formats are not yet parsed. |
 | .NET / NuGet | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Packages.props`, `packages.config` | `packages.lock.json` | PackageReference, central PackageVersion definitions, legacy packages.config and resolved lock entries. |
-| Java / Maven | `pom.xml` | Maven dependency metadata | Dependency coordinates, basic project properties and test scope. Parent/BOM inheritance and full Maven effective-model evaluation are not performed. |
+| Java / Maven | `pom.xml` | Maven dependency metadata | Dependency coordinates, basic project properties and test scope. Parent/BOM inheritance and full Maven effective-model evaluation are not performed; parent/BOM usage is reported as a coverage gap. |
 | Java / Gradle | `build.gradle`, `build.gradle.kts`, `gradle/libs.versions.toml` | `gradle.lockfile` | String/map declarations, version-catalog aliases/bundles and lockfile coordinates. Arbitrary Gradle script evaluation is intentionally not performed; unresolved version-catalog aliases are reported as coverage gaps. |
 | Go | `go.mod` | — | Module requirements and indirect markers. `go.sum` checksum entries are not independently treated as resolved packages; replace directives and malformed require declarations are reported as coverage gaps. |
 | Rust / Cargo | `Cargo.toml` | `Cargo.lock` | Registry dependencies, workspace definitions and crates.io lock entries. Git, path and private-registry dependencies are excluded from public-registry advisory lookups and reported as coverage gaps. |
-| PHP / Composer | `composer.json` | `composer.lock` | Direct `require` and `require-dev` declarations are linked to lockfile versions; lock-only packages are transitive. PHP platform packages are excluded. |
+| PHP / Composer | `composer.json` | `composer.lock` | Direct `require` and `require-dev` declarations are linked to lockfile versions; lock-only packages are transitive. PHP platform packages are excluded; path/VCS/inline custom repositories are reported as coverage gaps. |
 | Ruby / Bundler | Static `Gemfile` gem declarations | `Gemfile.lock` | Static registry gem declarations and resolved lock entries. Git/path/source/platform declarations and `gemspec`-derived dependencies are not resolved and are reported as coverage gaps. Gemfile Ruby code is never evaluated. |
 | Flutter / Dart pub | `pubspec.yaml` | `pubspec.lock` | Hosted pub.dev dependencies and lockfile versions; SDK, path and non-pub.dev hosted dependencies are excluded from advisory lookup and reported as coverage gaps. |
-| Swift Package Manager | `Package.swift` | `Package.resolved` | Git package declarations and resolved pins. Branch/revision-only declarations are retained as unresolved dependencies so the scan cannot appear complete. |
-| CocoaPods | `Podfile` | `Podfile.lock` | Pod declarations and resolved pod versions; subspecs are folded into their parent pod. |
+| Swift Package Manager | `Package.swift` | `Package.resolved` | Git package declarations and resolved pins. Branch/revision-only declarations are retained as unresolved dependencies; unsupported path/dynamic package declarations are reported as coverage gaps. |
+| CocoaPods | `Podfile` | `Podfile.lock` | Static pod declarations and resolved pod versions; subspecs are folded into their parent pod. Git/path/podspec dependencies are reported as coverage gaps and are not sent to the public registry. |
 
 ## Coverage and failure semantics
 
@@ -48,3 +48,5 @@ The support matrix must be updated in the same change as parser behaviour. Do no
 - Multi-project tests preserve Go module and Maven POM source paths.
 
 - Malformed .NET project XML, malformed Cargo TOML, malformed Go require declarations and unresolved Gradle version-catalog aliases are covered by regression tests.
+
+- The fixture suite now checks NuGet and Gradle direct/transitive lockfile merging, Maven parent/BOM gaps, Composer custom repositories, Swift path declarations, CocoaPods Git sources, malformed Gradle catalogs, malformed Swift resolution JSON and malformed pubspec input.
