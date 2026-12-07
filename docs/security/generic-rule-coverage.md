@@ -21,7 +21,7 @@ This inventory was audited against the rule classes registered by backend/rules/
 | GEN-CSP-002 | Content-Security-Policy allows scripts from any origin |
 | GEN-CSP-003 | Content-Security-Policy omits key restrictions |
 | GEN-DEP-001 | Component version has known vulnerabilities |
-| GEN-DEP-002 | Component release line is no longer supported |
+| GEN-DEP-002 | Component is end-of-life or in maintenance mode |
 | GEN-HDR-001 | Content-Security-Policy header is missing |
 | GEN-HDR-002 | Strict-Transport-Security header is missing |
 | GEN-HDR-003 | X-Content-Type-Options header is missing |
