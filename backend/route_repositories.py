@@ -549,10 +549,13 @@ def _register_scan_status_route(app):
         since, problem = _parse_scan_since(str(request.args.get("since") or ""))
         if problem:
             return jsonify({"success": False, "error": problem}), 400
+        event = str(request.args.get("event") or "workflow_dispatch").strip().lower()
+        if event not in {"workflow_dispatch", "schedule", "push", "pull_request"}:
+            return jsonify({"success": False, "error": "event must be workflow_dispatch, schedule, push or pull_request."}), 400
         query = urlencode({
             "branch": repository.get("default_branch") or "main",
-            "event": "workflow_dispatch",
-            "per_page": 10,
+            "event": event,
+            "per_page": 20,
         })
         path = (
             f"/repos/{repository['name']}/actions/workflows/"
@@ -611,6 +614,7 @@ def _register_scan_status_route(app):
             "created_at": run.get("created_at") or "",
             "updated_at": run.get("updated_at") or "",
             "default_branch": repository.get("default_branch") or "main",
+            "event": run.get("event") or event,
             "failure_steps": failures,
             "message": (
                 "Scan workflow completed successfully."
