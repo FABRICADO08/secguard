@@ -80,6 +80,46 @@ def test_secrets_in_tree_skip_placeholders_and_tests(tmp_path):
     assert "secret" not in issues[0].details
 
 
+
+def test_entropy_detection_finds_high_entropy_credentials_without_exposing_values(tmp_path):
+    candidate = "aB3dE5fG7hJ9kL2mN4pQ6rS8tU0vW1xY"
+    (tmp_path / "settings.env").write_text(f"service_token={candidate}\\n")
+
+    (issue,) = analyse_code_security(tmp_path, history=False)
+
+    assert issue.rule_id == "REPO-SEC-005"
+    assert issue.details["kind"] == "High-entropy credential candidate"
+    assert candidate not in json.dumps(issue.to_dict())
+
+
+def test_repository_custom_secret_patterns_are_loaded_and_redacted(tmp_path):
+    config = tmp_path / ".secguard"
+    config.mkdir()
+    (config / "secrets.json").write_text(json.dumps({
+        "patterns": [
+            {"name": "Acme deployment token", "regex": r"ACME-[A-Z0-9]{20}"},
+            {"name": "Unsafe nested expression", "regex": r"(.+)+"},
+        ]
+    }))
+    token = "ACME-ABCDEFGHIJKLMNOPQRST"
+    (tmp_path / "settings.env").write_text(f"DEPLOYMENT_TOKEN={token}\\n")
+
+    (issue,) = analyse_code_security(tmp_path, history=False)
+
+    assert issue.rule_id == "REPO-SEC-005"
+    assert issue.details["kind"] == "Acme deployment token"
+    assert token not in json.dumps(issue.to_dict())
+
+
+def test_entropy_detection_ignores_low_entropy_and_placeholders(tmp_path):
+    (tmp_path / "settings.env").write_text(
+        "service_token=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n"
+        "api_token=your_placeholder_token_value_123456\\n"
+    )
+
+    assert analyse_code_security(tmp_path, history=False) == []
+
+
 def _git(root, *arguments):
     subprocess.run(["git", "-C", str(root), *arguments], check=True, capture_output=True)
 
