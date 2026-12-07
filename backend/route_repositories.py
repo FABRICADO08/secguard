@@ -358,11 +358,6 @@ def _registration_error(user, full_name):
         return None, (jsonify({"success": False, "error": "This repository is not accessible to your signed-in GitHub account."}), 404)
     if not repository.get("can_trigger"):
         return None, (jsonify({"success": False, "error": "You need write access to register and run scans for this repository."}), 403)
-    if str(repository.get("default_branch") or "").lower() != "main":
-        return None, (jsonify({
-            "success": False,
-            "error": "This repository's default branch is not 'main'. SecGuard schedules GitHub Actions workflows only from the default branch, so change the repository default branch to main before registering it."
-        }), 409)
     return repository, None
 
 
