@@ -245,3 +245,50 @@ def test_scan_lifecycle_tracks_first_last_seen_evidence_changes_resolution_and_r
     assert record["lifecycle_status"] == "regressed"
     assert record["first_seen"] == "2026-01-01T00:00:00+00:00"
     assert record["last_seen"] == "2026-01-04T00:00:00+00:00"
+
+
+def test_finding_identity_is_stable_for_equivalent_observations_and_separates_other_rules():
+    from backend.portfolio.summary import finding_key
+
+    original = {
+        "rule_id": "GEN-TLS-001",
+        "title": "Weak TLS",
+        "location": "https://portal.test",
+    }
+    repeated = {**original, "id": "new-scan-uuid", "detected_at": "2026-12-07T00:00:00+00:00"}
+    unrelated = {**original, "rule_id": "GEN-SEC-099"}
+
+    assert finding_key(original) == finding_key(repeated)
+    assert finding_key(original) != finding_key(unrelated)
+
+
+def test_legacy_triage_and_ticket_data_are_extended_without_being_lost(client):
+    from backend.storage.findings import load_findings, save_findings
+    from backend.storage import triage as triage_store
+
+    _store("legacy-scan")
+    system = "https://portal.test"
+    key = "GEN-TLS-001|https://portal.test|Weak TLS"
+    triage_store.update_record(
+        system,
+        key,
+        lambda previous: ({
+            **previous,
+            "status": "accepted_risk",
+            "reason": "Legacy approved exception",
+            "updated_at": "2026-12-01T00:00:00+00:00",
+            "ticket": {"provider": "github", "id": "octo/demo#42", "url": "https://github.com/octo/demo/issues/42"},
+        }, ""),
+    )
+    application = scans.load_application("legacy-scan")
+    application["updated_at"] = "2026-12-02T00:00:00+00:00"
+    scans.save_application(application)
+    save_findings("legacy-scan", load_findings("legacy-scan"))
+
+    record = triage_store.load_system(system)[key]
+    assert record["status"] == "accepted_risk"
+    assert record["reason"] == "Legacy approved exception"
+    assert record["ticket"]["id"] == "octo/demo#42"
+    assert record["first_seen"]
+    assert record["last_seen"] == "2026-12-02T00:00:00+00:00"
+    assert triage.workflow({}, record, date(2026, 12, 2))["review_date"] == "2027-03-01"
