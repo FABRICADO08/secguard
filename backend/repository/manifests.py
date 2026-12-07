@@ -517,10 +517,15 @@ def parse_composer_json(text: str, manifest: str) -> list[Dependency]:
         document = json.loads(text)
     except json.JSONDecodeError:
         return []
+    if not isinstance(document, dict):
+        return []
 
     dependencies = []
     for section, scope in (("require", RUNTIME), ("require-dev", DEVELOPMENT)):
-        for name, raw_spec in (document.get(section) or {}).items():
+        declarations = document.get(section) or {}
+        if not isinstance(declarations, dict):
+            continue
+        for name, raw_spec in declarations.items():
             if name.startswith(("ext-", "lib-")):
                 continue
             spec = str(raw_spec)
