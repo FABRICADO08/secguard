@@ -25,6 +25,8 @@ It returns the rules currently registered by the generic rule engine and the Men
 
 The API is generated from the same registries used by the analyzers. Do not maintain a second hand-edited list of rule IDs: query `/api/rules` when building dashboards or validating a rule release. The API response is also exercised by `tests/test_app_api.py`, which requires complete metadata and unique IDs.
 
+See the [generic rule coverage inventory](security/generic-rule-coverage.md) for the audited ID list and prioritised gaps.
+
 ## Registered rule families
 
 | Platform | Identifier family | Coverage |
