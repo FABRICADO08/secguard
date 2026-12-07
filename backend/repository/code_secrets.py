@@ -194,7 +194,7 @@ def history_secrets(
     active = config or load_secret_config(root)
     info = _git_history_info(root, active.history_max_commits)
     if info is None:
-        coverage.update(_history_coverage("not_applicable"))
+        coverage.update(_history_coverage("not_applicable", commit_limit=active.history_max_commits))
         return []
     shallow = bool(info.get("shallow"))
     if info.get("status") != "available":
@@ -202,7 +202,7 @@ def history_secrets(
         return []
     process = _git_log(root, active.history_max_commits)
     if process is None or process.stdout is None:
-        coverage.update(_history_coverage("unavailable", shallow))
+        coverage.update(_history_coverage("unavailable", shallow, active.history_max_commits))
         return []
     issues, incomplete, timed_out = _scan_history_process(process, info, current, eligible, active)
     coverage.update({
