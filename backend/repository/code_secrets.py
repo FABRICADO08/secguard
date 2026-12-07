@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess  # nosec B404 - runs the local git binary with fixed arguments
 import threading
+from dataclasses import replace
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -192,6 +193,11 @@ def history_secrets(
     """Find secrets in recent Git history and report whether history coverage completed."""
     coverage = status if status is not None else {}
     active = config or load_secret_config(root)
+    active = replace(
+        active,
+        history_max_commits=min(active.history_max_commits, HISTORY_COMMITS),
+        history_timeout_seconds=min(active.history_timeout_seconds, HISTORY_SECONDS),
+    )
     info = _git_history_info(root, active.history_max_commits)
     if info is None:
         coverage.update(_history_coverage("not_applicable", commit_limit=active.history_max_commits))
