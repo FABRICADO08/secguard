@@ -50,8 +50,8 @@ jobs:
           sys.exit(1 if quality or findings else 0)
           EOF
 
-  browser-smoke:
-    name: Browser smoke tests (360px and 1280px)
+  browser-smoke-integration:
+    name: Browser smoke tests against the local Flask service (360px and 1280px)
     # Playwright 1.56.1 supports Ubuntu 24.04; GitHub's ubuntu-latest moved to 26.04.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
