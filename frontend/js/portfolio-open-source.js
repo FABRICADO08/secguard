@@ -139,6 +139,10 @@ function systemRow(system) {
                     ? "-"
                     : escapeHtml(Number(system.libyears).toFixed(1))}
             </td>
+            <td data-label="Advisory source">
+                <span class="pill">${escapeHtml(system.advisory_status || "unknown")}</span>
+                <div class="row-meta">${escapeHtml(formatDateTime(system.advisory_checked_at) || "No check recorded")}</div>
+            </td>
         </tr>
     `;
 }
@@ -208,7 +212,7 @@ function paintSystems() {
 
     document.getElementById("systemRows").innerHTML = matching.length
         ? matching.map(systemRow).join("")
-        : '<tr><td colspan="7" class="empty">No system matches this search.</td></tr>';
+        : '<tr><td colspan="8" class="empty">No system matches this search.</td></tr>';
 }
 
 
@@ -251,6 +255,7 @@ function render() {
             ${kpi("Vulnerable", totals.vulnerable, "libraries with advisories", "span-3")}
             ${kpi("Outdated", totals.major_behind, "major versions behind", "span-3")}
             ${kpi("Licence risk", totals.license_risk, "copyleft or non-commercial", "span-3")}
+            ${kpi("Advisory gaps", totals.advisory_incomplete, "systems with incomplete OSV coverage", "span-3")}
         </div>
 
         ${librariesCard()}
@@ -258,7 +263,7 @@ function render() {
         <section class="card">
             ${systemsCardHeader("")}
             ${tableMarkup(
-                ["System", "Open source rating", "Libraries", "Vulnerable", "Major behind", "Licence risk", "Libyears"],
+                ["System", "Open source rating", "Libraries", "Vulnerable", "Major behind", "Licence risk", "Libyears", "Advisory source"],
                 "systemRows"
             )}
         </section>
