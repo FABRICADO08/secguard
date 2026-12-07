@@ -408,7 +408,7 @@ paths:
           description: queued, in_progress, completed, failed or cancelled workflow state, with run URL and failed step names when available.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Success" }
+              schema: { $ref: "#/components/schemas/ScanWorkflowStatus" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -749,6 +749,30 @@ components:
       properties:
         success: { type: boolean, example: true }
       additionalProperties: true
+    ScanWorkflowStatus:
+      type: object
+      required: [success, status, default_branch, event, failure_steps]
+      properties:
+        success: { type: boolean, example: true }
+        status:
+          type: string
+          enum: [queued, in_progress, completed, failed, cancelled]
+        conclusion: { type: string, nullable: true }
+        run_id: { type: integer, nullable: true }
+        run_url: { type: string, format: uri }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        default_branch: { type: string, example: main }
+        event: { type: string, enum: [workflow_dispatch, schedule, push] }
+        message: { type: string }
+        failure_steps:
+          type: array
+          items:
+            type: object
+            required: [job, step]
+            properties:
+              job: { type: string }
+              step: { type: string }
   responses:
     Error:
       description: Request failed.
