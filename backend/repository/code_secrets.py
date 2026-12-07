@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess  # nosec B404 - runs the local git binary with fixed arguments
 import threading
@@ -189,5 +190,6 @@ def _history_line(line, state, issues, current, eligible) -> None:
         state["path"] = target[2:] if target.startswith("b/") and eligible(target[2:]) else ""
     elif line.startswith("+") and state["path"]:
         for label, value in line_secrets(line[1:]):
-            if value not in current and value not in issues:
-                issues[value] = _history_issue(state, label)
+            fingerprint = hashlib.sha256(value.encode("utf-8")).hexdigest()
+            if value not in current and fingerprint not in issues:
+                issues[fingerprint] = _history_issue(state, label)
