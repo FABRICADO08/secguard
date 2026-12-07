@@ -167,11 +167,11 @@ def evaluate_dependency(dependency: dict[str, Any], policies: list[dict[str, Any
     raw = str(dependency.get("license") or dependency.get("license_raw") or dependency.get("license_spdx") or "").strip()
     expression = str(dependency.get("license_expression") or raw)
     verdict = licenses.evaluate(expression)
-    default = "allow"
+    defaults = [policy.get("default", "allow") for policy in policies]
+    default = max(defaults or ["allow"], key=lambda item: {"allow": 0, "review": 1, "deny": 2}[item])
     matches = []
     exceptions = []
     for policy in policies:
-        default = policy.get("default", default)
         matches.extend(rule for rule in policy.get("rules", []) if _rule_matches(rule, dependency, verdict, context))
         exceptions.extend(item for item in policy.get("exceptions", []) if _active_exception(item, dependency, verdict, context, observed_at.date()))
     exception = max(exceptions, key=lambda item: SCOPE_PRIORITY[item["scope"]], default=None)
