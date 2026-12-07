@@ -641,3 +641,26 @@ def test_scan_status_rejects_timezone_less_since_timestamp(client, github):
         query_string={"since": "2026-12-07T08:00:00"},
     )
     assert response.status_code == 400
+
+
+def test_scan_status_can_query_scheduled_and_ci_events(client, github, monkeypatch):
+    sign_in(client)
+    requested = []
+
+    def workflow_api(method, path, token, **kwargs):
+        requested.append(path)
+        return FakeResponse(200, {"workflow_runs": []})
+
+    monkeypatch.setattr(github_auth, "_api", workflow_api)
+    response = client.get(
+        "/api/repositories/acme/api/scan/status",
+        query_string={"event": "schedule"},
+    )
+    assert response.status_code == 200
+    assert "event=schedule" in requested[0]
+
+    invalid = client.get(
+        "/api/repositories/acme/api/scan/status",
+        query_string={"event": "workflow_run"},
+    )
+    assert invalid.status_code == 400
