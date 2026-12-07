@@ -40,7 +40,8 @@ def untrust_repository(repository: str, user: str) -> None:
     else:
         repositories.pop(key, None)
     branches = dict(data.get("default_branches") or {})
-    branches.pop(key, None)
+    if not users:
+        branches.pop(key, None)
     portfolio_settings.save(DOCUMENT, {"repositories": repositories, "default_branches": branches})
 
 
