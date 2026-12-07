@@ -23,7 +23,7 @@ from backend.repository.reachability import (
 )
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, purl, spdx
-from backend.repository.registry import offline_fetcher
+from backend.repository.registry import HttpFetcher, offline_fetcher
 from backend.repository.scanner import scan_repository
 from backend.repository.suggestions import (
     build_review,
@@ -430,3 +430,49 @@ def test_repository_with_only_unsupported_manifest_is_not_reported_clean(tmp_pat
     assert any("Elixir / Mix" == item["platform"] for item in report["scan"]["limitations"])
     application, _ = application_from_report(report)
     assert application.status == "partial"
+
+
+def test_large_repository_inventory_is_bounded_and_reported_as_partial(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECGUARD_MAX_REPOSITORY_FILES", "2")
+    monkeypatch.setenv("SECGUARD_MAX_REPOSITORY_BYTES", "100000")
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / name).write_text("def run():\n    return 1\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/large", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["files_scanned"] == 2
+    assert report["scan"]["coverage"]["max_files"] == 2
+    assert any("2-file limit" in item["reason"] for item in report["scan"]["limitations"])
+
+
+def test_repository_scanner_does_not_follow_file_symlinks(tmp_path):
+    source = tmp_path / "outside.py"
+    source.write_text("SECRET_TOKEN = 'outside-value'\n")
+    link = tmp_path / "linked.py"
+    try:
+        link.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/symlink", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert not any("linked.py" in str(finding.get("location", "")) for finding in report["findings"])
+
+
+def test_registry_http_sessions_retry_transient_responses():
+    fetcher = HttpFetcher()
+    retry = fetcher.session.get_adapter("https://").max_retries
+    assert retry.total == 2
+    assert retry.connect == 2 and retry.read == 2 and retry.status == 2
+    assert {429, 500, 502, 503, 504} <= set(retry.status_forcelist)
+    assert {"GET", "POST"} <= set(retry.allowed_methods)
