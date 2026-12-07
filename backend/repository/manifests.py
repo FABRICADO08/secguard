@@ -560,7 +560,7 @@ def parse_composer_lock(text: str, manifest: str) -> list[Dependency]:
     ]
 
 
-_GEM_DECLARATION = re.compile(r"""^\\s*gem\\s+['"]([^'"]+)['"](?:\\s*,\\s*['"]([^'"]+)['"])?""")
+_GEM_DECLARATION = re.compile(r"""^\s*gem\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?""")
 
 
 def parse_gemfile(text: str, manifest: str) -> list[Dependency]:
@@ -571,11 +571,11 @@ def parse_gemfile(text: str, manifest: str) -> list[Dependency]:
 
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        group = re.match(r"^group\\s+(.+?)\\s+do\\s*$", line)
+        group = re.match(r"^group\s+(.+?)\s+do\s*$", line)
         if group:
             group_depth += 1
             development_group = development_group or bool(
-                re.search(r":(?:development|test)\\b", group.group(1))
+                re.search(r":(?:development|test)\b", group.group(1))
             )
             continue
         if line == "end" and group_depth:
@@ -609,9 +609,9 @@ def _gemfile_limitations(text: str, manifest: str) -> list[dict[str, str]]:
     unsupported = []
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if re.match(r"^gemspec\\b", line) or (
-            re.match(r"^gem\\s+", line)
-            and re.search(r"\\b(git|github|path|branch|ref|source|platforms?)\\s*:", line)
+        if re.match(r"^gemspec\b", line) or (
+            re.match(r"^gem\s+", line)
+            and re.search(r"\b(git|github|path|branch|ref|source|platforms?)\s*:", line)
         ):
             unsupported.append({
                 "platform": "Ruby / Bundler",
