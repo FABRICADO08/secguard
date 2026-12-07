@@ -875,60 +875,86 @@ def _cargo_limitations(text: str, manifest: str) -> list[dict[str, str]]:
     }]
 
 
+def _go_replace_limitation(line: str, number: int, manifest: str) -> dict[str, str] | None:
+    if not line.startswith("replace "):
+        return None
+    return {
+        "platform": "Go modules",
+        "path": manifest,
+        "reason": f"Go replace directive at line {number} is not resolved by the advisory scanner.",
+    }
+
+
+def _go_require_limitation(
+    line: str, number: int, in_require: bool, manifest: str
+) -> dict[str, str] | None:
+    if line == "require" or line.startswith("require "):
+        parts = line[len("require"):].strip().split()
+        if len(parts) < 2:
+            return {
+                "platform": "Go modules",
+                "path": manifest,
+                "reason": f"Malformed Go require directive at line {number}.",
+            }
+    elif in_require and line and not line.startswith("//") and len(line.split()) < 2:
+        return {
+            "platform": "Go modules",
+            "path": manifest,
+            "reason": f"Malformed Go require block entry at line {number}.",
+        }
+    return None
+
+
 def _go_mod_limitations(text: str, manifest: str) -> list[dict[str, str]]:
     limitations = []
     in_require = False
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
-        if line.startswith("replace "):
-            limitations.append({
-                "platform": "Go modules",
-                "path": manifest,
-                "reason": f"Go replace directive at line {number} is not resolved by the advisory scanner.",
-            })
         if line.startswith("require ("):
             in_require = True
             continue
         if in_require and line == ")":
             in_require = False
             continue
-        if line == "require" or line.startswith("require "):
-            parts = line[len("require"):].strip().split()
-            if len(parts) < 2:
-                limitations.append({
-                    "platform": "Go modules",
-                    "path": manifest,
-                    "reason": f"Malformed Go require directive at line {number}.",
-                })
-        elif in_require and line and not line.startswith("//") and len(line.split()) < 2:
-            limitations.append({
-                "platform": "Go modules",
-                "path": manifest,
-                "reason": f"Malformed Go require block entry at line {number}.",
-            })
+        limitation = _go_replace_limitation(line, number, manifest)
+        limitation = limitation or _go_require_limitation(line, number, in_require, manifest)
+        if limitation:
+            limitations.append(limitation)
     return limitations
 
 
-def _gradle_catalog_limitations(root: Path, manifest: str, text: str) -> list[dict[str, str]]:
-    references = re.findall(
-        r"\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|testRuntimeOnly|kapt|ksp|classpath)\s*\(?\s*(libs\.[\w.]+)",
-        text,
+def _gradle_alias_references(text: str) -> set[str]:
+    pattern = (
+        r"\\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|"
+        r"testRuntimeOnly|kapt|ksp|classpath)\\s*\\(?\\s*(libs\\.[\\w.]+)"
     )
-    if not references:
-        return []
+    return set(re.findall(pattern, text))
+
+
+def _gradle_catalog_aliases(root: Path, manifest: str) -> set[str]:
     parent = Path(manifest).parent
-    candidates = (root / "gradle" / "libs.versions.toml", root / parent / "gradle" / "libs.versions.toml")
+    candidates = (
+        root / "gradle" / "libs.versions.toml",
+        root / parent / "gradle" / "libs.versions.toml",
+    )
     catalog = next((path for path in candidates if path.is_file()), None)
-    aliases = set()
-    bundles = set()
-    if catalog is not None:
-        try:
-            document = tomllib.loads(_read(catalog))
-            aliases = {"libs." + re.sub(r"[-_.]", ".", name) for name in (document.get("libraries") or {})}
-            bundles = {"libs.bundles." + re.sub(r"[-_.]", ".", name) for name in (document.get("bundles") or {})}
-        except (ValueError, tomllib.TOMLDecodeError, OSError):
-            aliases = set()
-    missing = sorted(set(references) - aliases - bundles)
+    if catalog is None:
+        return set()
+    try:
+        document = tomllib.loads(_read(catalog))
+    except (ValueError, tomllib.TOMLDecodeError, OSError):
+        return set()
+    libraries = (document.get("libraries") or {}).keys()
+    bundles = (document.get("bundles") or {}).keys()
+    return (
+        {"libs." + re.sub(r"[-_.]", ".", name) for name in libraries}
+        | {"libs.bundles." + re.sub(r"[-_.]", ".", name) for name in bundles}
+    )
+
+
+def _gradle_catalog_limitations(root: Path, manifest: str, text: str) -> list[dict[str, str]]:
+    references = _gradle_alias_references(text)
+    missing = sorted(references - _gradle_catalog_aliases(root, manifest))
     return [{
         "platform": "Java / Gradle",
         "path": manifest,
