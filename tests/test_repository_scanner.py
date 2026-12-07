@@ -574,3 +574,47 @@ def test_failed_cancelled_and_unsupported_reports_are_rejected(client, report, s
         "The upload is not a valid SecGuard repository report. "
         "Generate it with 'python -m backend.repository scan'."
     )
+
+
+def test_typosquat_signal_survives_sparse_registry_metadata_with_provenance(tmp_path):
+    (tmp_path / "requirements.txt").write_text("reqeusts==1.0.0\n", encoding="utf-8")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/lookalike", "provider": "github"},
+        fetch=lambda _url: None,
+        post=lambda _url, _payload: {"results": [{"vulns": []}]},
+        today=TODAY,
+    )
+    finding = next(item for item in report["findings"] if item["rule_id"] == "REPO-SUP-001")
+    assert finding["confidence"] == TENTATIVE
+    assert finding["evidence"]["observed_at"] == TODAY.isoformat()
+    assert finding["evidence"]["metadata_sources"]["registry"] is None
+
+
+def test_repository_supply_chain_suppression_is_expiring_and_reported(tmp_path):
+    import json
+
+    (tmp_path / "requirements.txt").write_text("reqeusts==1.0.0\n", encoding="utf-8")
+    config = tmp_path / ".secguard"
+    config.mkdir()
+    (config / "supply-chain.json").write_text(json.dumps({
+        "version": 1,
+        "suppressions": [{
+            "ecosystem": "pypi",
+            "package": "reqeusts",
+            "rules": ["REPO-SUP-001"],
+            "reason": "Security team reviewed this private mirror package.",
+            "expires": "2026-12-31",
+        }],
+    }), encoding="utf-8")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/lookalike", "provider": "github"},
+        fetch=lambda _url: None,
+        post=lambda _url, _payload: {"results": [{"vulns": []}]},
+        today=TODAY,
+    )
+    assert not any(item["rule_id"] == "REPO-SUP-001" for item in report["findings"])
+    suppressed = report["supply_chain"]["suppressed_findings"]
+    assert suppressed[0]["rule_id"] == "REPO-SUP-001"
+    assert suppressed[0]["expires"] == "2026-12-31"
