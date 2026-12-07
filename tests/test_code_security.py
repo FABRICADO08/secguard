@@ -150,7 +150,7 @@ def _repository_with_removed_secret(root, path):
     _git(root, "config", "user.name", "Dev")
     target = root / path
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
+    target.write_text(f"AWS={AWS_KEY}\n")
     _git(root, "add", path)
     _git(root, "commit", "-qm", "add config")
     return target
