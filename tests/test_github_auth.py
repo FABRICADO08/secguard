@@ -31,6 +31,8 @@ REPOS = [
      "permissions": {"pull": True, "push": False}},
     {"full_name": "acme/legacy", "private": True, "html_url": "https://github.com/acme/legacy", "default_branch": "trunk",
      "permissions": {"pull": True, "push": True}},
+    {"full_name": "acme/public", "private": False, "html_url": "https://github.com/acme/public", "default_branch": "main",
+     "permissions": {"pull": True, "push": True}},
 ]
 
 
@@ -139,7 +141,7 @@ def test_pkce_verifier_is_sent_with_the_code(client, github):
     exchange = next(kwargs for _, url, kwargs in github if url.endswith("/access_token"))
     assert exchange["data"]["code_verifier"] and exchange["data"]["code"] == "abc"
     me = client.get("/api/auth/me").get_json()
-    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 3
+    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 4
 
 
 def test_results_only_visible_for_accessible_repositories(client, github, tmp_path):
@@ -664,3 +666,59 @@ def test_scan_status_can_query_scheduled_and_ci_events(client, github, monkeypat
         query_string={"event": "workflow_run"},
     )
     assert invalid.status_code == 400
+
+
+def test_public_repository_can_be_registered_and_scanned(client, github):
+    sign_in(client)
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/public"},
+    )
+    assert added.status_code == 201
+    assert added.get_json()["first_scan_started"] is True
+
+
+def test_repository_scan_end_to_end_persists_status_coverage_and_provenance(client, github, tmp_path, monkeypatch):
+    from backend.security import github_oidc
+
+    sign_in(client)
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/legacy"},
+    )
+    assert added.status_code == 201
+
+    root = tmp_path / "legacy"
+    root.mkdir()
+    (root / "requirements.txt").write_text("flask==3.1.0\n")
+    report = scan_repository(
+        root,
+        {
+            "name": "acme/legacy",
+            "provider": "github",
+            "commit": "abc123",
+            "ref": "refs/heads/trunk",
+            "trigger": "workflow_dispatch",
+        },
+        fetch=lambda _url: None,
+        post=lambda _url, payload: {"results": [{"vulns": []} for _ in payload["queries"]]},
+    )
+    monkeypatch.setattr(github_oidc, "request_is_trusted_scan", lambda: True)
+    uploaded = client.post(
+        "/api/repository/scans",
+        json=report,
+        headers={"Authorization": "Bearer verified-oidc-token"},
+        environ_overrides={"REMOTE_ADDR": "203.0.113.10"},
+    )
+    assert uploaded.status_code == 201, uploaded.get_json()
+
+    repository = next(
+        item for item in client.get("/api/repositories").get_json()["repositories"]
+        if item["name"] == "acme/legacy"
+    )
+    assert repository["latest_scan"]["status"] == "analyzed"
+    assert repository["latest_scan"]["scan"]["status"] == "completed"
+    assert repository["latest_scan"]["scan"]["coverage"]["advisory_status"] == "available"
+    assert repository["latest_scan"]["repository"]["ref"] == "refs/heads/trunk"
+    assert repository["latest_scan"]["repository"]["commit"] == "abc123"
+    assert repository["latest_scan"]["repository"]["trigger"] == "workflow_dispatch"
