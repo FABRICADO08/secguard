@@ -181,13 +181,13 @@ def _composer_limitations(text: str, manifest: str) -> list[dict[str, str]]:
 
 def _maven_limitations(text: str, manifest: str) -> list[dict[str, str]]:
     limitations = []
-    if re.search(r"<dependencies\\b", text):
+    if re.search(r"<dependencies\b", text):
         limitations.append({
             "platform": "Java / Maven",
             "path": manifest,
             "reason": "Maven POM parsing covers declared direct dependencies only; the transitive dependency graph is not resolved.",
         })
-    if re.search(r"<parent\\b|<dependencyManagement\\b|<scope>\\s*import\\s*</scope>", text):
+    if re.search(r"<parent\b|<dependencyManagement\b|<scope>\s*import\s*</scope>", text):
         limitations.append({
             "platform": "Java / Maven",
             "path": manifest,
