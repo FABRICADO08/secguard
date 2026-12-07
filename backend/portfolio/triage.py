@@ -69,32 +69,41 @@ def _overdue(due: str, status: str, today: date) -> bool:
     return bool(due) and status in ACTIVE and due < today.isoformat()
 
 
+def _review_payload(record: dict[str, Any], status: str, today: date) -> dict[str, Any]:
+    review_due = _review_due(record)
+    return {
+        "review_date": review_due,
+        "review_overdue": bool(status == ACCEPTED_RISK and review_due and review_due < today.isoformat()),
+    }
+
+
+def _lifecycle_payload(finding: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "status": record.get("lifecycle_status") or "untracked",
+        "first_seen": record.get("first_seen") or finding.get("detected_at") or "",
+        "last_seen": record.get("last_seen") or finding.get("detected_at") or "",
+        "resolved_at": record.get("resolved_at") or "",
+        "scan_count": int(record.get("scan_count") or 0),
+        "history": record.get("lifecycle_history") or [],
+    }
+
+
 def workflow(finding: dict[str, Any], record: dict[str, Any] | None, today: date) -> dict[str, Any]:
     record = record or {}
     status = record.get("status") or OPEN
     deadline = sla_due(finding)
     due = record.get("due_date") or deadline
-    review_due = _review_due(record)
     return {
         "status": status,
         "due_date": due,
         "sla_due_date": deadline,
         "overdue": _overdue(due, status, today),
-        "review_date": review_due,
-        "review_overdue": bool(status == ACCEPTED_RISK and review_due and review_due < today.isoformat()),
+        **_review_payload(record, status, today),
         "history": record.get("history") or [],
-        "lifecycle": {
-            "status": record.get("lifecycle_status") or "untracked",
-            "first_seen": record.get("first_seen") or finding.get("detected_at") or "",
-            "last_seen": record.get("last_seen") or finding.get("detected_at") or "",
-            "resolved_at": record.get("resolved_at") or "",
-            "scan_count": int(record.get("scan_count") or 0),
-            "history": record.get("lifecycle_history") or [],
-        },
+        "lifecycle": _lifecycle_payload(finding, record),
         "ticket": record.get("ticket"),
         **{field: record.get(field) or "" for field in ("owner", "reason", "updated_at", "updated_by")},
     }
-
 
 def annotate(
     findings: list[dict[str, Any]],
