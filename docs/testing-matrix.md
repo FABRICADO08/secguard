@@ -40,10 +40,10 @@ The following ecosystems have deterministic manifest/lockfile fixtures in `test_
 | JSON/file storage | `test_app_api.py`, `test_finding_workflow.py`, `test_retention.py`, `test_audit_log.py` | File-backed application/finding persistence, retention, audit log writing and export |
 | Postgres storage | `test_storage_db.py`, `test_shared_rate_limit.py` | Fake-connection storage contract, migrations, transactions, sessions, triage, shared counters and outage policy |
 | Authentication and API keys | `test_security.py`, `test_access_control.py`, `test_api_keys.py`, `test_github_auth.py` | Loopback, API token, scoped keys, GitHub identity and allowed/denied access |
-| GitHub OIDC and report upload | `test_github_oidc.py`, `test_repository_scanner.py` | Required claims, issuer/audience/algorithm, trusted repository/main workflow, denied tokens, report schema and upload path |
-| Installed GitHub workflow | `test_github_workflow.py`, `test_github_auth.py` | Scheduled/manual triggers, OIDC permissions, main checkout, safe installation and existing workflow handling |
+| GitHub OIDC and report upload | `test_github_oidc.py`, `test_repository_scanner.py`, `test_github_auth.py` | Required claims, issuer/audience/algorithm, per-repository default-branch trust, denied tokens, end-to-end report upload and provenance |
+| Installed GitHub workflow | `test_github_workflow.py`, `test_github_auth.py` | Scheduled/manual triggers, default-branch-only execution, OIDC permissions, bounded jobs, safe installation and existing workflow handling |
 | Health, logging and production configuration | `test_production_readiness.py`, `test_observability.py` | Startup validation, readiness, database outage, secret-safe logs and request IDs |
-| API contracts and reporting | `test_app_api.py`, `test_reports.py`, `test_portfolio_summary.py`, `test_portfolio_open_source.py` | API response contracts, exports, portfolio rollups and open-source summaries |
+| Repository scan lifecycle | `test_repository_scanner.py`, `test_github_auth.py` | Public/private registration, nested monorepos, stable finding fingerprints across triggers, partial/unsupported coverage, file/byte budgets, transient HTTP retries, queued/failed/cancelled workflow states and actionable failed steps |\n| API contracts and reporting | `test_app_api.py`, `test_reports.py`, `test_portfolio_summary.py`, `test_portfolio_open_source.py` | API response contracts, scan status/coverage/provenance, exports, portfolio rollups and open-source summaries |
 
 ## Scope boundaries and follow-up
 
