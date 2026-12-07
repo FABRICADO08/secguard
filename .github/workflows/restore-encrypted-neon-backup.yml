@@ -77,42 +77,42 @@ jobs:
           set +x
           if [[ "$EVENT_NAME" == "push" ]]; then
             python3 - "$GITHUB_WORKSPACE/.github/restore-drill/trigger.txt" "$GITHUB_ENV" <<'PY'
-            import pathlib, re, sys
-            trigger, env_path = map(pathlib.Path, sys.argv[1:])
-            if not trigger.is_file():
-                raise SystemExit("Restricted restore trigger file is missing.")
-            values = {}
-            for raw in trigger.read_text(encoding="utf-8").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, value = line.split("=", 1)
-                key, value = key.strip(), value.strip()
-                if key in values:
-                    raise SystemExit(f"Duplicate restore trigger key: {key}")
-                values[key] = value
-            required = {
-                "backup_blob", "manifest_blob", "privacy_register_blob",
-                "privacy_manifest_blob", "restore_database_name",
-            }
-            if set(values) != required:
-                raise SystemExit("Trigger file must contain exactly the five documented non-secret restore keys.")
-            if not re.fullmatch(r"postgres/secguard-neon-[0-9]{8}T[0-9]{6}Z.dump.gpg", values["backup_blob"]):
-                raise SystemExit("Invalid encrypted PostgreSQL backup blob path.")
-            stamp = re.fullmatch(r"postgres/secguard-neon-([0-9]{8}T[0-9]{6}Z).dump.gpg", values["backup_blob"]).group(1)
-            if values["manifest_blob"] != f"postgres/secguard-neon-{stamp}.manifest.json":
-                raise SystemExit("Backup manifest must match the encrypted backup timestamp.")
-            if not re.fullmatch(r"postgres/privacy/secguard-privacy-[0-9]{8}T[0-9]{6}Z.json.gpg", values["privacy_register_blob"]):
-                raise SystemExit("Invalid encrypted privacy register blob path.")
-            privacy_stamp = re.fullmatch(r"postgres/privacy/secguard-privacy-([0-9]{8}T[0-9]{6}Z).json.gpg", values["privacy_register_blob"]).group(1)
-            if values["privacy_manifest_blob"] != f"postgres/privacy/secguard-privacy-{privacy_stamp}.manifest.json":
-                raise SystemExit("Privacy manifest must match the encrypted register timestamp.")
-            if not re.fullmatch(r"secguard_restore_test(?:_[a-z0-9]+)?", values["restore_database_name"]):
-                raise SystemExit("Restore database name must use the isolated secguard_restore_test prefix.")
-            with env_path.open("a", encoding="utf-8") as stream:
-                for key, value in values.items():
-                    stream.write(key.upper() + "=" + value + "\n")
-            print("Validated non-secret restore trigger metadata.")
+          import pathlib, re, sys
+          trigger, env_path = map(pathlib.Path, sys.argv[1:])
+          if not trigger.is_file():
+              raise SystemExit("Restricted restore trigger file is missing.")
+          values = {}
+          for raw in trigger.read_text(encoding="utf-8").splitlines():
+              line = raw.strip()
+              if not line or line.startswith("#") or "=" not in line:
+                  continue
+              key, value = line.split("=", 1)
+              key, value = key.strip(), value.strip()
+              if key in values:
+                  raise SystemExit(f"Duplicate restore trigger key: {key}")
+              values[key] = value
+          required = {
+              "backup_blob", "manifest_blob", "privacy_register_blob",
+              "privacy_manifest_blob", "restore_database_name",
+          }
+          if set(values) != required:
+              raise SystemExit("Trigger file must contain exactly the five documented non-secret restore keys.")
+          if not re.fullmatch(r"postgres/secguard-neon-[0-9]{8}T[0-9]{6}Z.dump.gpg", values["backup_blob"]):
+              raise SystemExit("Invalid encrypted PostgreSQL backup blob path.")
+          stamp = re.fullmatch(r"postgres/secguard-neon-([0-9]{8}T[0-9]{6}Z).dump.gpg", values["backup_blob"]).group(1)
+          if values["manifest_blob"] != f"postgres/secguard-neon-{stamp}.manifest.json":
+              raise SystemExit("Backup manifest must match the encrypted backup timestamp.")
+          if not re.fullmatch(r"postgres/privacy/secguard-privacy-[0-9]{8}T[0-9]{6}Z.json.gpg", values["privacy_register_blob"]):
+              raise SystemExit("Invalid encrypted privacy register blob path.")
+          privacy_stamp = re.fullmatch(r"postgres/privacy/secguard-privacy-([0-9]{8}T[0-9]{6}Z).json.gpg", values["privacy_register_blob"]).group(1)
+          if values["privacy_manifest_blob"] != f"postgres/privacy/secguard-privacy-{privacy_stamp}.manifest.json":
+              raise SystemExit("Privacy manifest must match the encrypted register timestamp.")
+          if not re.fullmatch(r"secguard_restore_test(?:_[a-z0-9]+)?", values["restore_database_name"]):
+              raise SystemExit("Restore database name must use the isolated secguard_restore_test prefix.")
+          with env_path.open("a", encoding="utf-8") as stream:
+              for key, value in values.items():
+                  stream.write(key.upper() + "=" + value + "\n")
+          print("Validated non-secret restore trigger metadata.")
           PY
           else:
             for name in BACKUP_BLOB MANIFEST_BLOB PRIVACY_REGISTER_BLOB PRIVACY_MANIFEST_BLOB; do
