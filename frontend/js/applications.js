@@ -482,7 +482,7 @@ function render(data, settings) {
             }
             const capabilities = [];
             if (result.daily_schedule) {
-                capabilities.push("daily scans are configured (workflow schedule detected)");
+                capabilities.push("daily scans are configured on the repository default branch");
             } else {
                 capabilities.push("daily scans are not configured");
             }
@@ -491,7 +491,7 @@ function render(data, settings) {
             } else {
                 capabilities.push("manual scans need the workflow_dispatch trigger");
             }
-            const workflowReady = result.workflow_installed && result.daily_schedule && result.manual_dispatch && result.oidc_upload && result.main_checkout;
+            const workflowReady = result.workflow_installed && result.daily_schedule && result.manual_dispatch && result.oidc_upload && result.default_branch_checkout;
             notice.innerHTML = workflowReady
                 ? `<div class="notice notice--success" role="status">
                     <strong>Application connected.</strong>
