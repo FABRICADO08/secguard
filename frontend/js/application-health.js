@@ -278,7 +278,7 @@ function scanCoverageCard(scan) {
     const coverage = scan.coverage || {};
     const limitations = scan.limitations || [];
     const provenance = scan.provenance || {};
-    const ecosystems = (coverage.ecosystems || []).map(escapeHtml).join(", ") || "None detected";
+    const ecosystems = (coverage.ecosystems || []).join(", ") || "None detected";
     const history = coverage.secret_history || {};
     const rows = [
         ["Status", scan.status || "unknown"],
@@ -304,7 +304,7 @@ function scanCoverageCard(scan) {
         <section class="card" id="scan-coverage">
             <div class="card__head"><h2>Scan coverage</h2><span class="pill ${scan.status === "partial" ? "pill--missed" : "pill--met"}">${escapeHtml(scan.status || "unknown")}</span></div>
             <dl class="pairs">
-                ${rows.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${value}</dd>`).join("")}
+                ${rows.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}
                 <dt>Provider</dt><dd>${escapeHtml(provenance.provider || "-")}</dd>
                 <dt>Commit / ref</dt><dd class="mono">${escapeHtml(provenance.commit || "-")} · ${escapeHtml(provenance.ref || "-")}</dd>
                 <dt>Trigger</dt><dd>${escapeHtml(provenance.trigger || "-")}</dd>
