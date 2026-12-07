@@ -631,3 +631,20 @@ def test_unsupported_manifest_with_other_incomplete_coverage_is_partial(tmp_path
         secret_history=False,
     )
     assert report["scan"]["status"] == "partial"
+
+
+def test_repository_byte_budget_is_enforced_and_reported(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECGUARD_MAX_REPOSITORY_FILES", "100")
+    monkeypatch.setenv("SECGUARD_MAX_REPOSITORY_BYTES", "5")
+    (tmp_path / "app.py").write_text("print('large')\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/byte-limited", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["files_scanned"] == 0
+    assert report["scan"]["coverage"]["max_bytes"] == 5
+    assert any("5-byte repository inventory limit" in item["reason"] for item in report["scan"]["limitations"])
