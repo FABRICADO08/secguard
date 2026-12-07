@@ -8,6 +8,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
+from typing import Any
 
 from backend.repository.code_issues import SecurityIssue, is_test_path, suppressed
 from backend.rules.generic.clientside import SECRET_PATTERNS, is_placeholder
@@ -73,6 +74,36 @@ def _history_issue(state: dict[str, str], label: str, value: str) -> SecurityIss
         f"{label} was committed in {state['commit'][:12]} and is still in the git history.",
         details={"kind": label, "secret": mask(value), "commit": state["commit"], "committed_at": state["date"]},
     )
+
+
+def _git_history_info(root: Path) -> dict[str, Any] | None:
+    git = shutil.which("git")
+    if git is None:
+        return None
+    try:
+        inside = subprocess.run(
+            [git, "-C", str(root), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if inside.returncode != 0 or inside.stdout.strip() != "true":
+            return None
+        shallow = subprocess.run(
+            [git, "-C", str(root), "rev-parse", "--is-shallow-repository"],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        count = subprocess.run(
+            [git, "-C", str(root), "rev-list", "--count", f"--max-count={HISTORY_COMMITS + 1}", "HEAD"],
+            capture_output=True, text=True, timeout=10, check=False,
+        )
+        if shallow.returncode != 0 or count.returncode != 0:
+            return {"status": "unavailable", "shallow": False, "commit_count": 0}
+        return {
+            "status": "available",
+            "shallow": shallow.stdout.strip().lower() == "true",
+            "commit_count": int(count.stdout.strip() or "0"),
+        }
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return {"status": "unavailable", "shallow": False, "commit_count": 0}
 
 
 def _git_history_info(root: Path) -> dict[str, Any] | None:
