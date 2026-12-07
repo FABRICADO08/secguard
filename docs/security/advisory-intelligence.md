@@ -35,7 +35,7 @@ The curated component advisory and EOL datasets are reviewed quarterly. Each rec
 
 ## Offline fixtures and verification
 
-tests/fixtures/osv/ contains pinned OSV-shaped records for PyPI and npm. Tests inject a fake batch poster and record fetcher, so CI validates aliases, version ranges, fixed releases, provenance and outage behavior without relying on live OSV availability. The curated component dataset and EOL metadata are also checked offline.
+tests/fixtures/osv/ contains pinned OSV-shaped records for PyPI, npm, Go, Maven, NuGet, crates.io, RubyGems, Packagist, Pub, SwiftURL and CocoaPods. Tests inject a fake batch poster and record fetcher, so CI validates aliases, version ranges, fixed releases, provenance and outage behavior without relying on live OSV availability. The curated component dataset and EOL metadata are also checked offline.
 
 When adding an ecosystem:
 1. Add or confirm its ecosystem identifier and version comparator.
