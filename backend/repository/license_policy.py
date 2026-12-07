@@ -237,10 +237,10 @@ def _policy_finding(dependency: dict[str, Any], result: dict[str, Any], rule_id:
     return make_finding(
         rule_id,
         severity,
-        f"{dependency.get('name', 'Dependency')} {summary}.",
         result["reason"],
+        "Review the licence obligations with the owner and legal team, then update the policy or record a time-bound exception.",
         str(dependency.get("manifest") or ""),
         evidence,
+        title=f"{dependency.get('name', 'Dependency')} {summary}.",
         confidence="firm",
-        recommendation="Review the licence obligations with the owner and legal team, then update the policy or record a time-bound exception.",
     )
