@@ -189,7 +189,7 @@ def test_swift_and_cocoapods(tmp_path):
 
     assert found[("SwiftURL", "github.com/apple/swift-nio")].version == "2.29.0"
     assert found[("SwiftURL", "github.com/vapor/vapor")].version == "4.50.0"
-    assert ("SwiftURL", "github.com/acme/edge") not in found
+    assert found[("SwiftURL", "github.com/acme/edge")].version == ""
     assert found[("CocoaPods", "Alamofire")].version == "5.4.3"
     assert found[("CocoaPods", "Firebase")].version == "8.0.0"
 
@@ -433,3 +433,114 @@ def test_non_object_composer_manifest_is_reported_as_a_coverage_gap(tmp_path):
     assert dependencies == []
     assert limitations
     assert "syntax is invalid" in limitations[0]["reason"]
+
+
+
+def test_malformed_dotnet_project_is_reported_instead_of_empty_success(tmp_path):
+    (tmp_path / "Service.csproj").write_text("<Project><ItemGroup>")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["path"] == "Service.csproj"
+    assert "syntax is invalid" in limitations[0]["reason"]
+
+
+def test_cargo_non_registry_sources_are_reported_as_coverage_gaps(tmp_path):
+    (tmp_path / "Cargo.toml").write_text("""[dependencies]
+serde = "1.0"
+local = { path = "../local" }
+fork = { git = "https://example.invalid/fork" }
+private = { version = "1.0", registry = "internal" }
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert any(item.name == "serde" for item in dependencies)
+    assert limitations
+    assert limitations[0]["platform"] == "Rust / Cargo"
+
+
+def test_pubspec_local_and_private_hosted_dependencies_are_coverage_gaps(tmp_path):
+    (tmp_path / "pubspec.yaml").write_text("""name: app
+dependencies:
+  http: ^1.0.0
+  shared:
+    path: ../shared
+  private_pkg:
+    hosted: https://packages.example.invalid
+    version: 1.0.0
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert any(item.name == "http" for item in dependencies)
+    assert len(limitations) >= 2
+    assert all(item["platform"] == "Flutter / Dart pub" for item in limitations)
+
+
+def test_swift_branch_dependencies_are_retained_as_unresolved(tmp_path):
+    (tmp_path / "Package.swift").write_text(
+        'let package = Package(dependencies: [.package(url: "https://github.com/acme/edge.git", branch: "main")])'
+    )
+    dependencies = discover_dependencies(tmp_path)
+    assert len(dependencies) == 1
+    assert dependencies[0].name == "github.com/acme/edge"
+    assert dependencies[0].version == ""
+
+
+def test_go_and_maven_manifests_are_discovered_in_multi_project_layout(tmp_path):
+    found = _discover(tmp_path, {
+        "services/catalog/go.mod": """module example.com/catalog
+go 1.22
+require github.com/google/uuid v1.6.0
+""",
+        "services/billing/pom.xml": """<project>
+  <dependencies>
+    <dependency><groupId>org.apache.commons</groupId><artifactId>commons-lang3</artifactId><version>3.14.0</version></dependency>
+  </dependencies>
+</project>
+""",
+    })
+    assert any(item.name == "github.com/google/uuid" and item.manifest == "services/catalog/go.mod" for item in found)
+    assert any(item.name == "org.apache.commons:commons-lang3" and item.manifest == "services/billing/pom.xml" for item in found)
+
+
+def test_malformed_cargo_manifest_is_reported_as_a_coverage_gap(tmp_path):
+    (tmp_path / "Cargo.toml").write_text("""[dependencies
+serde = "1.0"
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "syntax is invalid" in limitations[0]["reason"]
+
+
+
+def test_missing_gradle_catalog_alias_is_reported_as_a_coverage_gap(tmp_path):
+    (tmp_path / "build.gradle").write_text(
+        'dependencies { implementation(libs.notDefined) }'
+    )
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "Java / Gradle"
+    assert "libs.notDefined" in limitations[0]["reason"]
+
+
+def test_go_replace_directives_are_reported_as_coverage_gaps(tmp_path):
+    (tmp_path / "go.mod").write_text("""module example.com/app
+go 1.22
+require github.com/google/uuid v1.6.0
+replace github.com/google/uuid => ../uuid
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert any(item.name == "github.com/google/uuid" for item in dependencies)
+    assert limitations
+    assert limitations[0]["platform"] == "Go modules"
+
+
+def test_malformed_go_require_directive_is_reported(tmp_path):
+    (tmp_path / "go.mod").write_text("""module example.com/app
+go 1.22
+require
+""")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "Malformed Go require" in limitations[0]["reason"]

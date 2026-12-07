@@ -10,13 +10,13 @@ This page describes parser behaviour that is implemented in SecGuard's repositor
 | JavaScript / npm | `package.json` | `package-lock.json`, `npm-shrinkwrap.json` | Runtime, optional, peer and development declarations; npm lockfile package trees supply transitive versions. pnpm, Yarn, Bun and Deno formats are not yet parsed. |
 | .NET / NuGet | `*.csproj`, `*.fsproj`, `*.vbproj`, `Directory.Packages.props`, `packages.config` | `packages.lock.json` | PackageReference, central PackageVersion definitions, legacy packages.config and resolved lock entries. |
 | Java / Maven | `pom.xml` | Maven dependency metadata | Dependency coordinates, basic project properties and test scope. Parent/BOM inheritance and full Maven effective-model evaluation are not performed. |
-| Java / Gradle | `build.gradle`, `build.gradle.kts`, `gradle/libs.versions.toml` | `gradle.lockfile` | String/map declarations, version-catalog aliases/bundles and lockfile coordinates. Arbitrary Gradle script evaluation is intentionally not performed. |
-| Go | `go.mod` | — | Module requirements and indirect markers. `go.sum` checksum entries are not independently treated as resolved packages. |
-| Rust / Cargo | `Cargo.toml` | `Cargo.lock` | Registry dependencies, workspace definitions and crates.io lock entries. Git, path and private-registry dependencies are excluded from public-registry advisory lookups. |
+| Java / Gradle | `build.gradle`, `build.gradle.kts`, `gradle/libs.versions.toml` | `gradle.lockfile` | String/map declarations, version-catalog aliases/bundles and lockfile coordinates. Arbitrary Gradle script evaluation is intentionally not performed; unresolved version-catalog aliases are reported as coverage gaps. |
+| Go | `go.mod` | — | Module requirements and indirect markers. `go.sum` checksum entries are not independently treated as resolved packages; replace directives and malformed require declarations are reported as coverage gaps. |
+| Rust / Cargo | `Cargo.toml` | `Cargo.lock` | Registry dependencies, workspace definitions and crates.io lock entries. Git, path and private-registry dependencies are excluded from public-registry advisory lookups and reported as coverage gaps. |
 | PHP / Composer | `composer.json` | `composer.lock` | Direct `require` and `require-dev` declarations are linked to lockfile versions; lock-only packages are transitive. PHP platform packages are excluded. |
 | Ruby / Bundler | Static `Gemfile` gem declarations | `Gemfile.lock` | Static registry gem declarations and resolved lock entries. Git/path/source/platform declarations and `gemspec`-derived dependencies are not resolved and are reported as coverage gaps. Gemfile Ruby code is never evaluated. |
-| Flutter / Dart pub | `pubspec.yaml` | `pubspec.lock` | Hosted pub.dev dependencies and lockfile versions; SDK, path and non-pub.dev hosted dependencies are excluded. |
-| Swift Package Manager | `Package.swift` | `Package.resolved` | Git package declarations and resolved pins. Branch-only declarations without a resolved version are not advisory-resolved. |
+| Flutter / Dart pub | `pubspec.yaml` | `pubspec.lock` | Hosted pub.dev dependencies and lockfile versions; SDK, path and non-pub.dev hosted dependencies are excluded from advisory lookup and reported as coverage gaps. |
+| Swift Package Manager | `Package.swift` | `Package.resolved` | Git package declarations and resolved pins. Branch/revision-only declarations are retained as unresolved dependencies so the scan cannot appear complete. |
 | CocoaPods | `Podfile` | `Podfile.lock` | Pod declarations and resolved pod versions; subspecs are folded into their parent pod. |
 
 ## Coverage and failure semantics
@@ -38,3 +38,13 @@ The parser suite uses deterministic offline fixtures and mocks; it does not requ
 5. An end-to-end report assertion proving package, ecosystem, version, source evidence and advisory provenance survive ingestion.
 
 The support matrix must be updated in the same change as parser behaviour. Do not label a format fully supported when only its lockfile or a narrow static subset is parsed.
+
+
+## Recent coverage-gap hardening
+
+- Malformed .NET project XML and central package props are now rejected into explicit dependency limitations, not treated as empty dependency results.
+- Cargo Git/path/private-registry declarations and Dart SDK/path/Git/private-host declarations are surfaced as coverage limitations.
+- Swift branch/revision package declarations are retained as unresolved dependencies; they are not silently dropped.
+- Multi-project tests preserve Go module and Maven POM source paths.
+
+- Malformed .NET project XML, malformed Cargo TOML, malformed Go require declarations and unresolved Gradle version-catalog aliases are covered by regression tests.

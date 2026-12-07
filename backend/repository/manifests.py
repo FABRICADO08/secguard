@@ -19,6 +19,13 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+from backend.repository.manifest_limitations import manifest_limitations
+from backend.repository.manifest_php_ruby import (
+    parse_composer_json,
+    parse_composer_lock,
+    parse_gemfile,
+    parse_gemfile_lock,
+)
 from backend.repository.dependency import (
     DEVELOPMENT,
     RUNTIME,
@@ -46,9 +53,7 @@ from backend.repository.versions import (
     GO,
     MAVEN,
     NPM,
-    PACKAGIST,
     PYPI,
-    RUBYGEMS,
     is_exact,
 )
 
@@ -511,168 +516,6 @@ def _parse_pom_dependency(
     )
 
 
-def _composer_section(
-    text: str, manifest: str, section: str, scope: str
-) -> list[Dependency]:
-    declarations = json.loads(text).get(section) or {}
-    if not isinstance(declarations, dict):
-        return []
-    dependencies = []
-    for name, raw_spec in declarations.items():
-        if name.startswith(("ext-", "lib-")):
-            continue
-        spec = str(raw_spec)
-        dependencies.append(
-            Dependency(
-                name=name,
-                ecosystem=PACKAGIST,
-                version=spec.lstrip("v") if is_exact(spec) else "",
-                spec=spec,
-                manifest=manifest,
-                line=_line_of(text, f'"{name}"'),
-                scope=scope,
-            )
-        )
-    return dependencies
-
-
-def parse_composer_json(text: str, manifest: str) -> list[Dependency]:
-    """Parse direct Composer requirements, retaining the declaration location."""
-    try:
-        document = json.loads(text)
-    except json.JSONDecodeError:
-        return []
-    if not isinstance(document, dict):
-        return []
-    return (
-        _composer_section(text, manifest, "require", RUNTIME)
-        + _composer_section(text, manifest, "require-dev", DEVELOPMENT)
-    )
-
-
-def parse_composer_lock(text: str, manifest: str) -> list[Dependency]:
-    """Parse package records from a Composer lockfile."""
-    try:
-        document = json.loads(text)
-    except json.JSONDecodeError:
-        return []
-
-    return [
-        Dependency(
-            name=str(package.get("name")),
-            ecosystem=PACKAGIST,
-            version=str(package.get("version") or "").lstrip("v"),
-            manifest=manifest,
-            direct=False,
-            scope=scope,
-        )
-        for section, scope in (("packages", RUNTIME), ("packages-dev", DEVELOPMENT))
-        for package in document.get(section) or []
-        if package.get("name")
-    ]
-
-
-_GEM_DECLARATION = re.compile(r"""^\s*gem\s+['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?""")
-
-
-def _gemfile_dependency(
-    raw: str, number: int, manifest: str, development_group: bool
-) -> Dependency | None:
-    match = _GEM_DECLARATION.match(raw)
-    unsupported_source = re.search(
-        r"\b(git|github|path|branch|ref|source|platforms?)\s*:", raw
-    )
-    if not match or unsupported_source:
-        return None
-    name, spec = match.group(1), match.group(2) or ""
-    scope = DEVELOPMENT if development_group or re.search(
-        r"dev|test", manifest, re.IGNORECASE
-    ) else RUNTIME
-    return Dependency(
-        name=name,
-        ecosystem=RUBYGEMS,
-        version=spec if is_exact(spec) else "",
-        spec=spec,
-        manifest=manifest,
-        line=number,
-        scope=scope,
-    )
-
-
-def parse_gemfile(text: str, manifest: str) -> list[Dependency]:
-    """Parse static Bundler gem declarations; dynamic sources are reported as coverage gaps."""
-    dependencies = []
-    development_group = False
-    group_depth = 0
-    for number, raw in enumerate(text.splitlines(), start=1):
-        line = raw.strip()
-        group = re.match(r"^group\s+(.+?)\s+do\s*$", line)
-        if group:
-            group_depth += 1
-            development_group = development_group or bool(
-                re.search(r":(?:development|test)\b", group.group(1))
-            )
-            continue
-        if line == "end" and group_depth:
-            group_depth -= 1
-            development_group = development_group and group_depth > 0
-            continue
-        dependency = _gemfile_dependency(raw, number, manifest, development_group)
-        if dependency is not None:
-            dependencies.append(dependency)
-    return dependencies
-
-
-def _gemfile_limitations(text: str, manifest: str) -> list[dict[str, str]]:
-    unsupported = []
-    for number, raw in enumerate(text.splitlines(), start=1):
-        line = raw.strip()
-        gem_declaration = re.match(r"^gem\s+", line)
-        parsed_declaration = _GEM_DECLARATION.match(raw)
-        unsupported_source = re.search(
-            r"\b(git|github|path|branch|ref|source|platforms?)\s*:", line
-        )
-        if re.match(r"^gemspec\b", line) or (
-            gem_declaration and (not parsed_declaration or unsupported_source)
-        ):
-            unsupported.append({
-                "platform": "Ruby / Bundler",
-                "path": manifest,
-                "reason": f"Dynamic or non-registry Gemfile declaration at line {number} is not resolved.",
-            })
-    return unsupported
-
-
-def parse_gemfile_lock(text: str, manifest: str) -> list[Dependency]:
-    """Parse resolved gem versions from a Gemfile lock."""
-    dependencies = []
-
-    in_specs = False
-
-    for raw in text.splitlines():
-        if raw.strip() == "specs:":
-            in_specs = True
-            continue
-
-        if in_specs and raw and not raw.startswith(" "):
-            in_specs = False
-
-        match = re.match(r"^    ([A-Za-z0-9_.-]+) \(([^)]+)\)$", raw)
-
-        if in_specs and match:
-            dependencies.append(
-                Dependency(
-                    name=match.group(1),
-                    ecosystem=RUBYGEMS,
-                    version=match.group(2).split("-")[0],
-                    manifest=manifest,
-                    direct=False,
-                )
-            )
-
-    return dependencies
-
-
 PARSERS = (
     (re.compile(r"(^|/)requirements[^/]*\.(txt|in)$"), parse_requirements),
     (re.compile(r"(^|/)pyproject\.toml$"), parse_pyproject),
@@ -833,12 +676,17 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
             raise ValueError("Composer manifest root must be an object.")
     elif name in {"pyproject.toml", "cargo.toml", "cargo.lock"}:
         tomllib.loads(text)
-    elif name == "pom.xml":
+    elif (
+        name == "pom.xml"
+        or name == "packages.config"
+        or name == "directory.packages.props"
+        or name.endswith((".csproj", ".fsproj", ".vbproj"))
+    ):
         ElementTree.fromstring(text)
 
 
 def _parse_manifest_file(
-    path: Path, relative: str, parser: Any
+    root: Path, path: Path, relative: str, parser: Any
 ) -> tuple[list[Dependency], list[dict[str, str]]]:
     text = _read(path)
     try:
@@ -852,8 +700,7 @@ def _parse_manifest_file(
                 f"were not analysed ({type(error).__name__})."
             ),
         }]
-    limitations = _gemfile_limitations(text, relative) if posixpath.basename(relative) == "Gemfile" else []
-    return parser(text, relative), limitations
+    return parser(text, relative), manifest_limitations(root, relative, text)
 
 
 def discover_dependencies_with_limitations(
@@ -867,7 +714,7 @@ def discover_dependencies_with_limitations(
         relative = path.relative_to(root).as_posix()
         for pattern, parser in PARSERS:
             if pattern.search(relative):
-                dependencies, gaps = _parse_manifest_file(path, relative, parser)
+                dependencies, gaps = _parse_manifest_file(root, path, relative, parser)
                 found.extend(dependencies)
                 limitations.extend(gaps)
                 break
