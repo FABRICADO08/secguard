@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from backend.repository.code_issues import SecurityIssue, is_test_path
 from backend.repository.code_patterns import pattern_issues
