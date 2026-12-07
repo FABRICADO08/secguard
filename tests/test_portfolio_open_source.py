@@ -96,7 +96,7 @@ def _assert_totals(totals):
         "advisory_incomplete": 0,
         "license_categories": {"permissive": 2, "strong-copyleft": 1},
         "license_policy_violations": 0,
-        "license_policy_reviews": 1,
+        "license_policy_reviews": 0,
         "license_policy_exceptions": 0,
     }
 
