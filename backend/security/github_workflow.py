@@ -19,6 +19,8 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -33,11 +35,13 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: main
           fetch-depth: 0
+          submodules: recursive
       - uses: FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
@@ -84,6 +88,7 @@ def _status(content: str) -> dict:
         and "server-url:" in content
     )
     main_checkout = bool(re.search(r"(?m)^\s*ref:\s*main\s*$", content))
+    push_main = bool(re.search(r"(?ms)^  push:\s*\n    branches:\s*\[main\]\s*$", content))
     action_refs = re.findall(r"(?m)^\s*-\s*uses:\s*([^\s#]+)", content)
     immutable_actions = bool(action_refs) and all(
         re.fullmatch(r"[^@]+@[0-9a-f]{40}", reference)
@@ -95,6 +100,9 @@ def _status(content: str) -> dict:
         "manual_dispatch": manual,
         "oidc_upload": oidc_upload,
         "main_checkout": main_checkout,
+        "push_main": push_main,
+        "submodules": "submodules: recursive" in content,
+        "timeout_minutes": 60 if re.search(r"(?m)^\s*timeout-minutes:\s*60\s*$", content) else 0,
         "immutable_actions": immutable_actions,
     }
 
