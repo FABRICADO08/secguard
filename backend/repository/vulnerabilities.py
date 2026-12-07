@@ -9,6 +9,7 @@ import functools
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 import requests
@@ -47,6 +48,13 @@ class Vulnerability:
     fixed: list[str] = field(default_factory=list)
     minimum_fix: str = ""
     references: list[str] = field(default_factory=list)
+    source: str = "OSV"
+    source_url: str = ""
+    source_published_at: str = ""
+    source_modified_at: str = ""
+    fetched_at: str = ""
+    range_types: list[str] = field(default_factory=list)
+    unsupported_range_types: list[str] = field(default_factory=list)
 
     @property
     def url(self) -> str:
@@ -228,6 +236,22 @@ def _sorted(ecosystem: str, versions: list[str]) -> list[str]:
     return sorted(versions, key=functools.cmp_to_key(lambda a, b: compare(ecosystem, a, b)))
 
 
+def _range_types(record: dict[str, Any], dependency: Dependency) -> tuple[list[str], list[str]]:
+    wanted = normalize_package(dependency.ecosystem, dependency.name)
+    types = set()
+    for affected in record.get("affected") or []:
+        if not _affected_package_matches(affected, dependency, wanted):
+            continue
+        types.update(
+            str(item.get("type") or "").upper()
+            for item in affected.get("ranges") or []
+            if item.get("type")
+        )
+    supported = {"ECOSYSTEM", "SEMVER"}
+    all_types = sorted(types)
+    return all_types, sorted(types - supported)
+
+
 def _parse(record: dict[str, Any], dependency: Dependency) -> Vulnerability | None:
     if record.get("withdrawn"):
         return None
@@ -237,6 +261,7 @@ def _parse(record: dict[str, Any], dependency: Dependency) -> Vulnerability | No
     database = record.get("database_specific") or {}
     cvss = _cvss_score(record)
     severity = _vulnerability_severity(database, cvss)
+    range_types, unsupported_range_types = _range_types(record, dependency)
 
     return Vulnerability(
         id=str(record.get("id")),
@@ -251,6 +276,13 @@ def _parse(record: dict[str, Any], dependency: Dependency) -> Vulnerability | No
         fixed=fixed,
         minimum_fix=_minimum_fix(later),
         references=_reference_urls(record),
+        source="OSV",
+        source_url=f"{OSV_VULN}{record.get('id')}",
+        source_published_at=str(record.get("published") or ""),
+        source_modified_at=str(record.get("modified") or ""),
+        fetched_at=datetime.now(timezone.utc).isoformat(),
+        range_types=range_types,
+        unsupported_range_types=unsupported_range_types,
     )
 
 
@@ -358,23 +390,107 @@ def _result_ids(result: dict[str, Any] | None) -> list[str]:
     return [str(item.get("id")) for item in (result or {}).get("vulns") or [] if item.get("id")]
 
 
+def _post_osv_batch(post: Poster, chunk: list[tuple[int, Dependency]]) -> Any:
+    payload = {"queries": [_osv_query(dependency) for _, dependency in chunk]}
+    try:
+        return post(OSV_BATCH, payload)
+    except Exception:
+        return None
+
+
+def _valid_batch_results(
+    response: Any,
+    expected: int,
+    source_status: dict[str, Any],
+) -> list[Any]:
+    results = response.get("results") if isinstance(response, dict) else None
+    if not isinstance(results, list):
+        source_status["failed_batches"] += 1
+        return []
+    source_status["successful_batches"] += 1
+    if len(results) < expected:
+        source_status["failed_batches"] += 1
+    return results
+
+
+def _store_batch_ids(
+    chunk: list[tuple[int, Dependency]],
+    results: list[Any],
+    identifiers: dict[int, list[str]],
+    source_status: dict[str, Any],
+) -> None:
+    for (index, _), result in zip(chunk, results):
+        ids = _result_ids(result)
+        if ids:
+            identifiers[index] = ids
+            source_status["returned_advisories"] += len(ids)
+
+
 def _query_vulnerability_ids(
-    dependencies: list[Dependency], post: Poster
+    dependencies: list[Dependency],
+    post: Poster,
+    source_status: dict[str, Any],
 ) -> dict[int, list[str]]:
     checkable = [
         (index, dependency)
         for index, dependency in enumerate(dependencies)
         if dependency.version
     ]
+    source_status["query_count"] = len(checkable)
+    source_status["batch_count"] = math.ceil(len(checkable) / BATCH_SIZE)
     identifiers: dict[int, list[str]] = {}
     for start in range(0, len(checkable), BATCH_SIZE):
         chunk = checkable[start:start + BATCH_SIZE]
-        response = post(OSV_BATCH, {"queries": [_osv_query(dependency) for _, dependency in chunk]})
-        for (index, _), result in zip(chunk, (response or {}).get("results") or []):
-            ids = _result_ids(result)
-            if ids:
-                identifiers[index] = ids
+        response = _post_osv_batch(post, chunk)
+        results = _valid_batch_results(response, len(chunk), source_status)
+        _store_batch_ids(chunk, results, identifiers, source_status)
     return identifiers
+
+def _load_osv_record(
+    identifier: str,
+    records: dict[str, dict[str, Any]],
+    fetch: Fetcher,
+    source_status: dict[str, Any],
+) -> dict[str, Any]:
+    if identifier in records:
+        return records[identifier]
+    try:
+        record = fetch(OSV_VULN + identifier)
+    except Exception:
+        record = None
+    if not isinstance(record, dict) or not record.get("id"):
+        source_status["failed_records"] += 1
+        records[identifier] = {}
+        return {}
+    records[identifier] = record
+    source_status["fetched_records"] += 1
+    modified = str(record.get("modified") or record.get("published") or "")
+    latest = str(source_status.get("latest_record_modified_at") or "")
+    if modified > latest:
+        source_status["latest_record_modified_at"] = modified
+    return record
+
+
+def _append_unique_advisory(
+    record: dict[str, Any],
+    dependency: Dependency,
+    seen: set[str],
+    parsed: list[Vulnerability],
+    ranges: dict[str, list[list[dict[str, str]]]],
+    source_status: dict[str, Any],
+) -> None:
+    vulnerability = _parse(record, dependency)
+    if vulnerability is None:
+        return
+    names = {vulnerability.id, *vulnerability.aliases}
+    if names & seen:
+        seen.update(names)
+        return
+    seen.update(names)
+    parsed.append(vulnerability)
+    ranges[vulnerability.id] = _ranges_for(record, dependency)
+    if vulnerability.unsupported_range_types:
+        source_status["unsupported_range_records"] += 1
 
 
 def _resolve_dependency_vulnerabilities(
@@ -382,57 +498,92 @@ def _resolve_dependency_vulnerabilities(
     identifiers: list[str],
     records: dict[str, dict[str, Any]],
     fetch: Fetcher,
+    source_status: dict[str, Any],
 ) -> tuple[list[Vulnerability], Remediation | None]:
-    parsed = []
-    ranges = {}
+    parsed: list[Vulnerability] = []
+    ranges: dict[str, list[list[dict[str, str]]]] = {}
     seen: set[str] = set()
-    # Prefer reviewed GitHub advisories over their PYSEC/CVE aliases.
     ordered = sorted(identifiers, key=lambda value: (not value.startswith("GHSA-"), value))
     for identifier in ordered:
         if identifier in seen:
             continue
-        if identifier not in records:
-            records[identifier] = fetch(OSV_VULN + identifier) or {}
-        record = records[identifier]
-        vulnerability = _parse(record, dependency)
-        if vulnerability is None:
-            continue
-        names = {vulnerability.id, *vulnerability.aliases}
-        if names & seen:
-            seen.update(names)
-            continue
-        seen.update(names)
-        parsed.append(vulnerability)
-        ranges[vulnerability.id] = _ranges_for(record, dependency)
-    return parsed, remediation(dependency, parsed, ranges) if parsed else None
+        record = _load_osv_record(identifier, records, fetch, source_status)
+        if record:
+            _append_unique_advisory(record, dependency, seen, parsed, ranges, source_status)
+    source_status["matched_advisories"] += len(parsed)
+    fix = remediation(dependency, parsed, ranges) if parsed else None
+    return parsed, fix
+
+def _new_source_status() -> dict[str, Any]:
+    return {
+        "source": "OSV",
+        "status": "not_applicable",
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+        "query_count": 0,
+        "batch_count": 0,
+        "successful_batches": 0,
+        "failed_batches": 0,
+        "returned_advisories": 0,
+        "fetched_records": 0,
+        "failed_records": 0,
+        "matched_advisories": 0,
+        "unsupported_range_records": 0,
+        "latest_record_modified_at": "",
+    }
+
+
+def _resolve_all_dependencies(
+    dependencies: list[Dependency],
+    identifiers: dict[int, list[str]],
+    fetch: Fetcher,
+    source_status: dict[str, Any],
+) -> tuple[dict[int, list[Vulnerability]], dict[int, Remediation]]:
+    records: dict[str, dict[str, Any]] = {}
+    found: dict[int, list[Vulnerability]] = {}
+    remediations: dict[int, Remediation] = {}
+    for index, ids in identifiers.items():
+        parsed, fix = _resolve_dependency_vulnerabilities(
+            dependencies[index], ids, records, fetch, source_status
+        )
+        if parsed and fix is not None:
+            found[index] = parsed
+            remediations[index] = fix
+    return found, remediations
+
+
+def _coverage_status(source_status: dict[str, Any]) -> str:
+    incomplete = (
+        source_status["failed_batches"]
+        or source_status["failed_records"]
+        or source_status["unsupported_range_records"]
+    )
+    if not incomplete:
+        return "available"
+    if source_status["successful_batches"] or source_status["fetched_records"]:
+        return "partial"
+    return "unavailable"
 
 
 def find_vulnerabilities(
     dependencies: list[Dependency],
     post: Poster | None = http_poster,
     fetch: Fetcher | None = None,
+    source_status: dict[str, Any] | None = None,
 ) -> tuple[dict[int, list[Vulnerability]], dict[int, Remediation]]:
-    """
-    Advisories per dependency (keyed by list index) and the remediation
-    for each vulnerable one. ``post=None`` disables lookups entirely.
-    """
+    """Return advisories and fixes while exposing source availability metadata."""
+    status = source_status if source_status is not None else {}
+    status.update(_new_source_status())
     if post is None:
+        status["status"] = "disabled"
         return {}, {}
-    fetch = fetch or (lambda url: _get(url))
-    identifiers = _query_vulnerability_ids(dependencies, post)
-    records: dict[str, dict[str, Any]] = {}
-    found: dict[int, list[Vulnerability]] = {}
-    remediations: dict[int, Remediation] = {}
-    for index, ids in identifiers.items():
-        parsed, fix = _resolve_dependency_vulnerabilities(
-            dependencies[index], ids, records, fetch
-        )
-        if parsed and fix is not None:
-            found[index] = parsed
-            remediations[index] = fix
-
+    checkable = any(dependency.version for dependency in dependencies)
+    if not checkable:
+        return {}, {}
+    fetcher = fetch or (lambda url: _get(url))
+    identifiers = _query_vulnerability_ids(dependencies, post, status)
+    found, remediations = _resolve_all_dependencies(dependencies, identifiers, fetcher, status)
+    status["status"] = _coverage_status(status)
     return found, remediations
-
 
 def _get(url: str) -> Any:
     try:

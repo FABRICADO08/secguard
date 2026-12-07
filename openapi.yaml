@@ -245,6 +245,7 @@ paths:
   /api/portfolio/open-source:
     get:
       summary: Get the third-party library inventory across the latest scan of every visible system
+      description: Includes per-system OSV source status, last checked time, latest upstream advisory modification time, and an aggregate count of systems with incomplete advisory coverage.
       responses:
         "200": { $ref: "#/components/responses/Success" }
   /api/applications/{application_id}:

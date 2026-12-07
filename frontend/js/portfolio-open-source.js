@@ -55,9 +55,17 @@ function advisoryMarkup(advisory) {
             <span class="chip-count ${escapeHtml(advisory.severity)}">
                 ${SEVERITY_INITIAL[advisory.severity] || ""}
             </span>
-            <span class="mono">${escapeHtml(advisory.id)}</span>
+            <a class="mono" href="${escapeHtml(advisory.source_url || "#")}"
+                target="_blank" rel="noopener">${escapeHtml(advisory.id)}</a>
+            <span class="pill">${escapeHtml(advisory.source || "source unknown")}</span>
             ${advisory.minimum_fix
                 ? `<span class="muted">fixed in ${escapeHtml(advisory.minimum_fix)}</span>`
+                : ""}
+            ${advisory.source_modified_at
+                ? `<div class="row-meta">Source updated ${escapeHtml(formatDateTime(advisory.source_modified_at))}</div>`
+                : ""}
+            ${advisory.aliases && advisory.aliases.length
+                ? `<div class="row-meta">Aliases: ${escapeHtml(advisory.aliases.join(", "))}</div>`
                 : ""}
         </div>
     `;
@@ -139,6 +147,11 @@ function systemRow(system) {
                     ? "-"
                     : escapeHtml(Number(system.libyears).toFixed(1))}
             </td>
+            <td data-label="Advisory source">
+                <span class="pill">${escapeHtml(titleCase(String(system.advisory_status || "unknown").replaceAll("_", " ")))}</span>
+                <div class="row-meta">Checked: ${escapeHtml(system.advisory_checked_at ? formatDateTime(system.advisory_checked_at) : "No check recorded")}</div>
+                <div class="row-meta">Updated: ${escapeHtml(system.advisory_latest_record_modified_at ? formatDateTime(system.advisory_latest_record_modified_at) : "Unknown")}</div>
+            </td>
         </tr>
     `;
 }
@@ -208,7 +221,7 @@ function paintSystems() {
 
     document.getElementById("systemRows").innerHTML = matching.length
         ? matching.map(systemRow).join("")
-        : '<tr><td colspan="7" class="empty">No system matches this search.</td></tr>';
+        : '<tr><td colspan="8" class="empty">No system matches this search.</td></tr>';
 }
 
 
@@ -251,6 +264,7 @@ function render() {
             ${kpi("Vulnerable", totals.vulnerable, "libraries with advisories", "span-3")}
             ${kpi("Outdated", totals.major_behind, "major versions behind", "span-3")}
             ${kpi("Licence risk", totals.license_risk, "copyleft or non-commercial", "span-3")}
+            ${kpi("Advisory gaps", totals.advisory_incomplete, "systems with incomplete OSV coverage", "span-3")}
         </div>
 
         ${librariesCard()}
@@ -258,7 +272,7 @@ function render() {
         <section class="card">
             ${systemsCardHeader("")}
             ${tableMarkup(
-                ["System", "Open source rating", "Libraries", "Vulnerable", "Major behind", "Licence risk", "Libyears"],
+                ["System", "Open source rating", "Libraries", "Vulnerable", "Major behind", "Licence risk", "Libyears", "Advisory source"],
                 "systemRows"
             )}
         </section>

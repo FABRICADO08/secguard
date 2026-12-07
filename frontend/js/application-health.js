@@ -146,8 +146,13 @@ function vulnerableRow(dependency) {
                         <span class="chip-count ${escapeHtml(item.severity)}">
                             ${SEVERITY_INITIAL[item.severity] || ""}
                         </span>
-                        <span class="mono">${escapeHtml(item.id)}</span>
+                        <a class="mono" href="${escapeHtml(item.url || item.source_url || "#")}"
+                            target="_blank" rel="noopener">${escapeHtml(item.id)}</a>
+                        <span class="pill">${escapeHtml(item.source || "source unknown")}</span>
                         <span class="muted">${escapeHtml(item.summary || "")}</span>
+                        ${item.source_modified_at
+                            ? `<div class="row-meta">Source updated ${escapeHtml(formatDateTime(item.source_modified_at))}</div>`
+                            : ""}
                     </div>
                 `).join("")}
             </td>
@@ -273,6 +278,10 @@ function render(application, access) {
     const meta = report.repository || {};
     const health = report.health || {};
     const statistics = report.statistics || {};
+    const advisorySource = (report.advisory_sources || {}).osv || {};
+    const advisoryStatus = advisorySource.status || statistics.advisory_lookup_status || "unknown";
+    const advisoryStatusLabel = titleCase(advisoryStatus.replaceAll("_", " "));
+    const advisoryWarning = ["partial", "unavailable", "disabled", "unknown"].includes(advisoryStatus);
     const freshness = report.freshness || {};
     const licenses = report.licenses || {};
     const quality = report.quality || {};
@@ -404,6 +413,30 @@ function render(application, access) {
                 </div>
             </section>
 
+            <section class="card">
+                <h2>Advisory intelligence</h2>
+                <div class="metric-list">
+                    <div><strong>${escapeHtml(advisoryStatusLabel)}</strong>
+                        <span class="muted">OSV source status</span></div>
+                    <div><strong>${Number(advisorySource.query_count || 0)}</strong>
+                        <span class="muted">versioned dependencies queried</span></div>
+                    <div><strong>${Number(advisorySource.matched_advisories || 0)}</strong>
+                        <span class="muted">advisories matched</span></div>
+                    <div><strong>${escapeHtml(formatDateTime(advisorySource.latest_record_modified_at) || "-")}</strong>
+                        <span class="muted">latest upstream advisory update</span></div>
+                    <div><strong>${escapeHtml(formatDateTime(advisorySource.checked_at) || "-")}</strong>
+                        <span class="muted">last OSV check</span></div>
+                </div>
+                <div class="notice ${advisoryWarning ? "notice--warning" : "notice--info"}" role="status">
+                    ${advisoryWarning
+                        ? "Advisory coverage is incomplete. A missing advisory result must not be treated as a clean dependency scan."
+                        : advisoryStatus === "not_applicable"
+                            ? "No versioned dependencies required an OSV lookup."
+                            : advisoryStatus === "available"
+                            ? "OSV lookup completed for this scan."
+                            : "Advisory source status is not recorded for this scan."}
+                </div>
+            </section>
             <section class="card">
                 <h2>Licences</h2>
                 <div class="metric-list">

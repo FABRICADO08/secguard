@@ -7,11 +7,11 @@ This matrix maps the current deterministic test suite to the production-critical
 | Subsystem | Test coverage | Key cases exercised |
 | --- | --- | --- |
 | URL discovery and fingerprinting | `test_api_discovery.py`, `test_deep_discovery.py`, `test_fingerprint.py`, `test_tls.py` | Discovery stages, redirects and target errors, endpoint discovery, TLS protocol/certificate behaviour |
-| Generic rule packs | `test_generic_rules.py`, `test_generic_rules_extended.py`, `test_security.py`, `test_dependency_scanning.py`, `test_code_security.py`, `test_configuration_scanner.py` | Rule evidence, severity/confidence, dependency disclosures, code injection/deserialization/transport, exposed configuration paths |
+| Generic rule packs | `test_generic_rules.py`, `test_generic_rules_extended.py`, `test_security.py`, `test_dependency_scanning.py`, `test_code_security.py`, `test_configuration_scanner.py` | Rule evidence, severity/confidence, dependency disclosures, shared-cache session responses, code injection/deserialization/transport, exposed configuration paths |
 | Mendix model analysis | `test_mendix_analysis_api.py`, `test_mendix_real_export.py`, `test_mendix_risk.py`, `test_repository_mendix.py` | JSON and multipart uploads, malformed and non-object input, real-export fixture, findings normalisation and repository integration |
 | OutSystems model analysis | `test_outsystems_analysis_api.py`, `test_outsystems_parser.py` | Camel/Pascal case input, roles, REST methods, site properties, entity exposure, malformed/partial uploads and normalized findings |
 | Repository scanner and reachability | `test_repository_scanner.py`, `test_native_reachability.py`, `test_maintainability.py` | End-to-end reports, reachability states, maintainability metrics, SARIF and report ingestion |
-| Vulnerability and supply-chain analysis | `test_repository_scanner.py`, `test_repository_ecosystems.py`, `test_repository_manifests.py` | OSV fixtures, advisory de-duplication, version ranges, typosquatting, release age, maintainers and licence verdicts |
+| Vulnerability and supply-chain analysis | `test_vulnerability_intelligence.py`, `test_repository_scanner.py`, `test_repository_ecosystems.py`, `test_repository_manifests.py` | Pinned offline OSV fixtures, source provenance/freshness, batch/detail outages, alias de-duplication, supported/unsupported ranges, Maven and ecosystem version ranges, EOL provenance, typosquatting, release age, maintainers and licence verdicts |
 | Secret and code security analysis | `test_code_security.py`, `test_repository_scanner.py` | Working-tree secrets, placeholders and test-path exclusions, removed secrets in git history, language-specific unsafe patterns and redaction |
 | Infrastructure-as-code security | `test_infrastructure.py` | Docker/Containerfile, Kubernetes YAML, Terraform, GitHub Actions workflow permissions and injection, suppression, SARIF and report ingestion |
 | SBOM and SARIF output | `test_repository_scanner.py` | CycloneDX 1.5, SPDX 2.3, package URLs, vulnerability output and SARIF rules/results |
@@ -43,10 +43,10 @@ The following ecosystems have deterministic manifest/lockfile fixtures in `test_
 | GitHub OIDC and report upload | `test_github_oidc.py`, `test_repository_scanner.py` | Required claims, issuer/audience/algorithm, trusted repository/main workflow, denied tokens, report schema and upload path |
 | Installed GitHub workflow | `test_github_workflow.py`, `test_github_auth.py` | Scheduled/manual triggers, OIDC permissions, main checkout, safe installation and existing workflow handling |
 | Health, logging and production configuration | `test_production_readiness.py`, `test_observability.py` | Startup validation, readiness, database outage, secret-safe logs and request IDs |
-| API contracts and reporting | `test_app_api.py`, `test_reports.py`, `test_portfolio_summary.py`, `test_portfolio_open_source.py` | API response contracts, exports, portfolio rollups and open-source summaries |
+| API contracts and reporting | `test_app_api.py`, `test_reports.py`, `test_portfolio_summary.py`, `test_portfolio_open_source.py` | API response contracts, exports, portfolio rollups, per-system advisory-source status and open-source summaries |
 
 ## Scope boundaries and follow-up
 
 - Existing IaC rules for Docker/Containerfile, Kubernetes, Terraform and GitHub Actions are covered by `tests/test_infrastructure.py`. Azure Bicep and additional cloud-provider patterns remain Phase 1 expansion; add fixtures alongside each new rule.
-- Registry and advisory behaviour in required CI uses deterministic fixtures/mocks or the offline mode. CI does not require live registry credentials or live GitHub OAuth credentials.
+- Registry and advisory behaviour in required CI uses deterministic fixtures/mocks or the offline mode. The pinned OSV regression set lives in `tests/fixtures/osv/`; tests inject the batch and detail clients. CI does not require live registry credentials or live GitHub OAuth credentials. The scheduled Curated advisory intelligence freshness workflow runs the curated-source review-date checks quarterly.
 - Coverage is reported, not yet enforced with a global percentage threshold. Establish and review the measured baseline before introducing a threshold, so the threshold cannot be set arbitrarily or hide untested high-risk paths.

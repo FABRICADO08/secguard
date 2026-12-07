@@ -25,11 +25,13 @@ It returns the rules currently registered by the generic rule engine and the Men
 
 The API is generated from the same registries used by the analyzers. Do not maintain a second hand-edited list of rule IDs: query `/api/rules` when building dashboards or validating a rule release. The API response is also exercised by `tests/test_app_api.py`, which requires complete metadata and unique IDs.
 
+See the [generic rule coverage inventory](security/generic-rule-coverage.md) for the audited ID list and prioritised gaps. Advisory source precedence, freshness and outage behavior are documented in [advisory intelligence](security/advisory-intelligence.md).
+
 ## Registered rule families
 
 | Platform | Identifier family | Coverage |
 | --- | --- | --- |
-| Generic web application | Registered by `backend/rules/generic/` and returned by `default_rules()` | Discovery, authentication, authorization, configuration, content security, transport, information disclosure and dependency signals |
+| Generic web application | Registered by `backend/rules/generic/` and returned by `default_rules()` | Discovery, authentication, authorization, configuration (including shared-cache session responses), content security, transport, information disclosure and dependency signals |
 | Mendix | `MXSEC-101`, `MXSEC-102`, `MXSEC-106`, `MXSEC-401` | Entity access, sensitive entities/attributes and association delete behaviour |
 | OutSystems | `OSSEC-101`–`OSSEC-107` | Screen/REST access, entity writes, site-property secrets, sensitive attributes, SQL and transport |
 | Repository dependencies and supply chain | `REPO-DEP-*`, `REPO-SUP-*` | Vulnerabilities, deprecation, maintenance, version lag, maintainers, typosquatting and package adoption |
