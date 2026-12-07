@@ -174,6 +174,8 @@ def _homoglyph_match(plain: str, original: str) -> bool:
 
 def _same_owner(ecosystem: str, candidate: str, original: str) -> bool:
     """Names the target's owner controls: its Maven group, Swift account or reserved NuGet prefix."""
+    if ecosystem == MAVEN:
+        return candidate.partition(":")[0] == original.partition(":")[0]
     if ecosystem == SWIFT:
         return candidate.lower().rsplit("/", 1)[0] == original.rsplit("/", 1)[0]
     if ecosystem == NUGET:
