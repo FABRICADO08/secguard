@@ -225,13 +225,17 @@ def test_azure_deployment_checks_live_production_readiness():
     assert 'payload.get("status") != "ready"' in deploy
     assert 'get("storage") != "ok"' in deploy
 
-def test_azure_health_probes_are_excluded_from_app_service_auth():
+def test_azure_health_and_flask_oauth_routes_are_excluded_from_app_service_auth():
     deploy = (WORKFLOWS / "main_secguard.yml").read_text(encoding="utf-8")
     assert "config/authsettingsV2?api-version=2022-03-01" in deploy
     assert '"/api/health"' in deploy
     assert '"/api/health/ready"' in deploy
+    assert '"/auth/github/login"' in deploy
+    assert '"/auth/github/callback"' in deploy
+    assert '"/api/privacy/deletions/export"' in deploy
     assert "excludedPaths" in deploy
-    assert "Configured health probes and the Flask-token-protected privacy export endpoint" in deploy
+    assert "callback consumes one-time server-side state and validates the PKCE verifier" in deploy
+    assert "Flask-owned GitHub OAuth endpoints" in deploy
 
 
 
