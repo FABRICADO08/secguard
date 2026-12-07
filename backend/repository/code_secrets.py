@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import date
 import json
 import math
 import re
@@ -13,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from backend.repository.code_issues import SecurityIssue, is_test_path, suppressed
+from backend.repository.code_issues import SecurityIssue, is_test_path
 from backend.rules.generic.clientside import SECRET_PATTERNS, is_placeholder
 
 CONFIG_SUFFIXES = frozenset(
@@ -91,8 +92,24 @@ def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> 
     return suffix in source_suffixes or suffix in CONFIG_SUFFIXES or name.startswith(".env")
 
 
+def secret_suppressed(line: str, today: date | None = None) -> bool:
+    """Only honour secret suppressions with a reason and a future expiry date."""
+    match = re.search(
+        r"secguard-secret-ignore\\s+expires=(\\d{4}-\\d{2}-\\d{2})\\s+reason=(.{10,})$",
+        line,
+        re.IGNORECASE,
+    )
+    if not match:
+        return False
+    try:
+        expiry = date.fromisoformat(match.group(1))
+    except ValueError:
+        return False
+    return expiry >= (today or date.today())
+
+
 def line_secrets(line: str, custom_patterns: tuple[tuple[str, re.Pattern[str]], ...] = ()) -> list[tuple[str, str]]:
-    if suppressed(line):
+    if secret_suppressed(line):
         return []
     found = []
     for label, pattern in (*SECRET_PATTERNS, *custom_patterns):
