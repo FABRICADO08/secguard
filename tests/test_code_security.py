@@ -120,8 +120,8 @@ def test_secret_scanning_performance_and_false_positive_fixture(tmp_path):
         "Q8mP2vR6xT0bN4kL9sD3fH7jW1cA5eG",
         "Z5rT8mQ2pL7vC1xN9dF4hJ6kS3bW0eA",
     ]
-    content = "\\n".join(benign + [f"service_token={value}" for value in candidates])
-    content += "\\napi_token=your_placeholder_token_value_123456\\n"
+    content = "\n".join(benign + [f"service_token={value}" for value in candidates])
+    content += "\napi_token=your_placeholder_token_value_123456\n"
     (tmp_path / "settings.env").write_text(content)
 
     started = time.perf_counter()
