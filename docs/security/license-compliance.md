@@ -11,7 +11,7 @@ A repository can define rules in `.secguard/license-policy.json`. Portfolio and 
 3. `system`: stored application ID or system name.
 4. `portfolio`: `*` or `portfolio`.
 
-When multiple rules match at the same scope, deny takes precedence over review, which takes precedence over allow. An active, matching exception overrides the rule outcome. Rules can match licence categories, SPDX identifiers, ecosystems and package names.
+The most specific matching scope wins; when multiple rules match at that scope, deny takes precedence over review, which takes precedence over allow. An active exception overrides a rule only when its scope is at least as specific as the matching rule. Rules can match licence categories, SPDX identifiers, ecosystems and package names.
 
 ## Repository policy example
 
