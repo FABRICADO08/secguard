@@ -216,7 +216,7 @@ def test_removed_secret_is_found_in_history(tmp_path):
     settings.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
     _git(tmp_path, "commit", "-qam", "use env")
 
-    (issue,) = analyse_code_security(tmp_path)
+    (issue,) = analyse_code_security(tmp_path, history=True)
 
     assert (issue.rule_id, issue.path, issue.line) == ("REPO-SEC-006", "settings.env", 0)
     assert len(issue.details["commit"]) == 40
