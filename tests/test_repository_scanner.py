@@ -1,11 +1,13 @@
 import ast
 import json
+import subprocess
 from datetime import datetime, timezone
 
 import pytest
 
 from backend import app as app_module
 from backend.repository import licenses
+from backend.repository import code_secrets, manifests
 from backend.repository.__main__ import main
 from backend.repository.health import benchmark, grade, health_summary
 from backend.repository.manifests import Dependency, discover_dependencies
@@ -22,6 +24,7 @@ from backend.repository.reachability import (
 )
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, purl, spdx
+from backend.repository.registry import HttpFetcher
 from backend.repository.scanner import scan_repository
 from backend.repository.suggestions import (
     build_review,
@@ -408,3 +411,152 @@ def test_cli_records_application_name(repo, tmp_path, monkeypatch):
     assert json.loads(output.read_text())["repository"]["application_name"] == "Billing"
     with pytest.raises(SystemExit):
         main(["scan", str(repo), "--offline", "--output", str(output), "--application-name", "x" * 81])
+
+
+def test_large_repository_inventory_is_bounded_and_reported_partial(tmp_path, monkeypatch):
+    monkeypatch.setenv("SECGUARD_MAX_REPOSITORY_FILES", "2")
+    monkeypatch.setenv("SECGUARD_MAX_REPOSITORY_BYTES", "100000")
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / name).write_text("def run():\n    return 1\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/large", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["files_scanned"] == 2
+    assert report["scan"]["coverage"]["max_files"] == 2
+    assert any("2-file limit" in item["reason"] for item in report["scan"]["limitations"])
+
+
+def test_repository_inventory_does_not_follow_symlinked_files(tmp_path):
+    source = tmp_path / "outside.py"
+    source.write_text("API_TOKEN = 'sensitive-outside-value'\n")
+    link = tmp_path / "linked.py"
+    try:
+        link.symlink_to(source)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/symlink", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert not any("linked.py" in str(item.get("location", "")) for item in report["findings"])
+
+
+def test_unsupported_only_manifest_is_reported_as_unsupported(tmp_path):
+    (tmp_path / "mix.exs").write_text("defmodule Example.MixProject do\nend\n")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/elixir", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert report["scan"]["status"] == "unsupported"
+    assert report["scan"]["coverage"]["unsupported_manifests"] == 1
+    assert any(item["platform"] == "Elixir / Mix" for item in report["scan"]["limitations"])
+
+
+def test_oversized_manifest_is_reported_as_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_MANIFEST_BYTES", 10)
+    (tmp_path / "requirements.txt").write_text("flask==1.2\n")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/oversized-manifest", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["oversized_manifests"] == 1
+    assert any("10 MiB parser limit" in item["reason"] for item in report["scan"]["limitations"])
+
+
+def test_oversized_source_is_reported_as_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_SOURCE_FILE_BYTES", 10)
+    monkeypatch.setattr("backend.repository.quality.MAX_SOURCE_BYTES", 10)
+    (tmp_path / "app.py").write_text("def run():\n    return 1\n")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/oversized-source", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["oversized_source_files"] == 1
+    assert any("1 MiB analysis limit" in item["reason"] for item in report["scan"]["limitations"])
+
+
+def test_disabled_git_history_is_reported_as_partial(repo):
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        secret_history=False,
+    )
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["secret_history"]["status"] == "disabled"
+    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_git_history_commit_limit_is_reported_as_partial(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "test@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "SecGuard Test"], check=True)
+    target = tmp_path / "app.py"
+    target.write_text("value = 1\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "app.py"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "first"], check=True)
+    target.write_text("value = 2\n")
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qam", "second"], check=True)
+    monkeypatch.setattr(code_secrets, "HISTORY_COMMITS", 1)
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/history", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    history = report["scan"]["coverage"]["secret_history"]
+    assert history["status"] == "partial"
+    assert history["commit_limit"] == 1
+    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_registry_and_osv_sessions_retry_transient_http_responses():
+    from backend.repository.vulnerabilities import _HTTP_SESSION
+
+    for session in (HttpFetcher().session, _HTTP_SESSION):
+        retry = session.get_adapter("https://").max_retries
+        assert retry.total == 2
+        assert retry.connect == 2 and retry.read == 2 and retry.status == 2
+        assert {429, 500, 502, 503, 504} <= set(retry.status_forcelist)
+        assert {"GET", "POST"} <= set(retry.allowed_methods)
+
+
+def test_monorepo_scan_discovers_multiple_nested_projects(tmp_path):
+    web = tmp_path / "apps" / "web"
+    api = tmp_path / "services" / "api"
+    web.mkdir(parents=True)
+    api.mkdir(parents=True)
+    (web / "package.json").write_text(json.dumps({
+        "name": "web",
+        "dependencies": {"lodash": "4.17.15"},
+    }))
+    (api / "requirements.txt").write_text("jinja2==2.10\n")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/monorepo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+    )
+    assert {"npm", "PyPI"} <= set(report["statistics"]["ecosystems"])
+    assert {item["manifest"] for item in report["dependencies"]} >= {
+        "apps/web/package.json",
+        "services/api/requirements.txt",
+    }
