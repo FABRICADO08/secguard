@@ -17,8 +17,9 @@ from backend.secrets.config import SecretScanConfig, load_secret_config
 from backend.secrets.detection import (
     detect_line_secrets,
     secret_fingerprint,
+    SecretEvidence,
     secret_issue,
-    secret_suppressed as secret_suppressed,
+    secret_suppressed as _secret_suppressed,
 )
 
 CONFIG_SUFFIXES = frozenset(
@@ -30,6 +31,10 @@ CONFIG_SUFFIXES = frozenset(
 SKIPPED_SUFFIXES = (".lock", "-lock.json", ".min.js", ".map", ".svg")
 HISTORY_COMMITS = 1000
 HISTORY_SECONDS = 120
+
+
+def secret_suppressed(line: str, today=None) -> bool:
+    return _secret_suppressed(line, today)
 
 
 def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
@@ -63,7 +68,7 @@ def tree_secrets(
             if active.is_suppressed("REPO-SEC-005", path, fingerprint):
                 continue
             values.add(value)
-            issues.append(secret_issue("REPO-SEC-005", path, number, label, value))
+            issues.append(secret_issue(SecretEvidence("REPO-SEC-005", path, number, label, value)))
     return issues, values
 
 
