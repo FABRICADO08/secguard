@@ -925,8 +925,8 @@ def _go_mod_limitations(text: str, manifest: str) -> list[dict[str, str]]:
 
 def _gradle_alias_references(text: str) -> set[str]:
     pattern = (
-        r"\\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|"
-        r"testRuntimeOnly|kapt|ksp|classpath)\\s*\\(?\\s*(libs\\.[\\w.]+)"
+        r"\b(?:implementation|api|compileOnly|runtimeOnly|testImplementation|"
+        r"testRuntimeOnly|kapt|ksp|classpath)\s*\(?\s*(libs\.[\w.]+)"
     )
     return set(re.findall(pattern, text))
 
