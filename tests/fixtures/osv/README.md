@@ -7,5 +7,5 @@ for the live OSV feed.
 
 - Fixture schema: OSV vulnerability record JSON.
 - Fixture set reviewed: 2026-12-07.
-- Sources represented: PyPI and npm.
+- Ecosystems represented: PyPI, npm, Go, Maven, NuGet, crates.io, RubyGems, Packagist, Pub, SwiftURL and CocoaPods.
 - Update deliberately when parser behavior or the pinned regression cases change.
