@@ -166,7 +166,8 @@ def _license_violation_keys(report: dict[str, Any]) -> set[tuple[str, str, str, 
         )
         for item in dependencies
         if isinstance(item, dict)
-        and (item.get("license_policy") or {}).get("status") == "violation"
+        and isinstance(item.get("license_policy"), dict)
+        and item["license_policy"].get("status") == "violation"
     }
 
 
