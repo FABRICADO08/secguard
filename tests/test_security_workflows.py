@@ -236,6 +236,11 @@ def test_azure_health_and_flask_oauth_routes_are_excluded_from_app_service_auth(
     assert "excludedPaths" in deploy
     assert "callback consumes one-time server-side state and validates the PKCE verifier" in deploy
     assert "Flask-owned GitHub OAuth endpoints" in deploy
+    assert "Production Easy Auth excludedPaths" in deploy
+    assert '"/api/health/ready"' in deploy
+    assert '"/api/health"' in deploy
+    assert '"/applications.html"' in deploy
+    assert "redirect_host" in deploy and "body_preview" in deploy
 
 
 
