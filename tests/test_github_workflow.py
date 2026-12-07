@@ -41,11 +41,10 @@ def _assert_workflow_status_reports_all_required_capabilities():
     assert status["oidc_upload"] is True
     assert status["default_branch_checkout"] is True
     assert status["main_checkout"] is False
-    assert status["default_branch_checkout"] is False
     assert status["immutable_actions"] is True
 
 
-def test_installed_workflow_scans_main_on_schedule_and_manual_dispatch_only():
+def test_installed_workflow_scans_default_branch_on_schedule_and_manual_dispatch_only():
     _assert_scheduled_and_manual_triggers()
     _assert_oidc_upload_and_default_branch_checkout()
     _assert_pull_request_and_push_scans_are_disabled()
@@ -59,6 +58,7 @@ def test_workflow_status_requires_dashboard_upload_and_default_branch_checkout()
     status = _status(incomplete)
     assert status["oidc_upload"] is False
     assert status["main_checkout"] is False
+    assert status["default_branch_checkout"] is False
 
 
 def test_action_reference_migration_changes_only_generated_default_refs():
