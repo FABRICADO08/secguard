@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import pytest
 
 from backend import app as app_module
-from backend.repository import licenses
+from backend.repository import licenses, manifests
 from backend.repository.__main__ import main
 from backend.repository.health import benchmark, grade, health_summary
 from backend.repository.manifests import Dependency, discover_dependencies
@@ -396,6 +396,15 @@ def test_ingest_rejects_tampered_reports(client, report):
     stored = client.get(f"/api/applications/{response.get_json()['application_id']}/findings").get_json()["findings"][0]
     assert stored["category"] == "supply-chain" and stored["risk"]["score"] > 0
     assert client.post("/api/repository/scans", json={**report, "repository": {"name": "../../etc"}}).status_code == 400
+
+
+def test_cli_returns_failed_status_when_repository_exceeds_resource_limit(repo, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_FILES", 0)
+    output = tmp_path / "limited.json"
+    status = main(["scan", str(repo), "--offline", "--output", str(output)])
+    assert status == 2
+    assert not output.exists()
+    assert "maximum of 0 files" in capsys.readouterr().err
 
 
 def test_cli_records_application_name(repo, tmp_path, monkeypatch):
