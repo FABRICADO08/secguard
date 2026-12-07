@@ -390,6 +390,42 @@ def _result_ids(result: dict[str, Any] | None) -> list[str]:
     return [str(item.get("id")) for item in (result or {}).get("vulns") or [] if item.get("id")]
 
 
+def _post_osv_batch(post: Poster, chunk: list[tuple[int, Dependency]]) -> Any:
+    payload = {"queries": [_osv_query(dependency) for _, dependency in chunk]}
+    try:
+        return post(OSV_BATCH, payload)
+    except Exception:
+        return None
+
+
+def _valid_batch_results(
+    response: Any,
+    expected: int,
+    source_status: dict[str, Any],
+) -> list[Any]:
+    results = response.get("results") if isinstance(response, dict) else None
+    if not isinstance(results, list):
+        source_status["failed_batches"] += 1
+        return []
+    source_status["successful_batches"] += 1
+    if len(results) < expected:
+        source_status["failed_batches"] += 1
+    return results
+
+
+def _store_batch_ids(
+    chunk: list[tuple[int, Dependency]],
+    results: list[Any],
+    identifiers: dict[int, list[str]],
+    source_status: dict[str, Any],
+) -> None:
+    for (index, _), result in zip(chunk, results):
+        ids = _result_ids(result)
+        if ids:
+            identifiers[index] = ids
+            source_status["returned_advisories"] += len(ids)
+
+
 def _query_vulnerability_ids(
     dependencies: list[Dependency],
     post: Poster,
@@ -405,22 +441,9 @@ def _query_vulnerability_ids(
     identifiers: dict[int, list[str]] = {}
     for start in range(0, len(checkable), BATCH_SIZE):
         chunk = checkable[start:start + BATCH_SIZE]
-        try:
-            response = post(OSV_BATCH, {"queries": [_osv_query(dependency) for _, dependency in chunk]})
-        except Exception:
-            response = None
-        results = response.get("results") if isinstance(response, dict) else None
-        if not isinstance(results, list):
-            source_status["failed_batches"] += 1
-            continue
-        source_status["successful_batches"] += 1
-        if len(results) < len(chunk):
-            source_status["failed_batches"] += 1
-        for (index, _), result in zip(chunk, results):
-            ids = _result_ids(result)
-            if ids:
-                identifiers[index] = ids
-                source_status["returned_advisories"] += len(ids)
+        response = _post_osv_batch(post, chunk)
+        results = _valid_batch_results(response, len(chunk), source_status)
+        _store_batch_ids(chunk, results, identifiers, source_status)
     return identifiers
 
 def _resolve_dependency_vulnerabilities(
