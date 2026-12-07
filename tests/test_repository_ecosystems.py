@@ -784,8 +784,8 @@ require (
 """,
     })
     packages = {(item.name, item.version, item.direct) for item in found}
-    assert ("github.com/google/uuid", "1.6.0", True) in packages
-    assert ("golang.org/x/text", "0.15.0", False) in packages
+    assert ("github.com/google/uuid", "v1.6.0", True) in packages
+    assert ("golang.org/x/text", "v0.15.0", False) in packages
 
 
 def test_cargo_lockfile_retains_transitive_crates(tmp_path):
