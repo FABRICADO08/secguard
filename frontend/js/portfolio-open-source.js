@@ -23,6 +23,8 @@ const LIBRARY_FILTERS = {
     vulnerable: ["With known vulnerabilities", library => library.advisories.length > 0],
     outdated: ["Major versions behind", library => library.major_behind > 0],
     licence: ["Licence risk", library => library.license_risk],
+    policy: ["Policy violations", library => library.license_policy_violations > 0],
+    review: ["Policy review required", library => library.license_policy_reviews > 0],
 };
 
 
@@ -174,7 +176,7 @@ function tableMarkup(headers, bodyId) {
 
 function libraryCsvRows(libraries) {
     return [
-        ["Library", "Ecosystem", "System", "Version", "Direct", "Advisories", "Latest", "Licence", "Licence category"],
+        ["Library", "Ecosystem", "System", "Version", "Direct", "Advisories", "Latest", "Licence", "Licence category", "Policy status"],
         ...libraries.flatMap(library => library.usages.map(usage => [
             library.name,
             library.ecosystem,
@@ -185,6 +187,7 @@ function libraryCsvRows(libraries) {
             library.latest,
             library.license,
             library.license_category,
+            library.license_policy_status,
         ])),
     ];
 }
@@ -222,7 +225,7 @@ function paintSystems() {
 
     document.getElementById("systemRows").innerHTML = matching.length
         ? matching.map(systemRow).join("")
-        : '<tr><td colspan="8" class="empty">No system matches this search.</td></tr>';
+        : '<tr><td colspan="9" class="empty">No system matches this search.</td></tr>';
 }
 
 
@@ -353,7 +356,7 @@ function render() {
         <section class="card">
             ${systemsCardHeader("")}
             ${tableMarkup(
-                ["System", "Open source rating", "Libraries", "Vulnerable", "Major behind", "Licence risk", "Libyears", "Advisory source"],
+                ["System", "Open source rating", "Libraries", "Vulnerable", "Major behind", "Licence risk", "Policy violations", "Libyears", "Advisory source"],
                 "systemRows"
             )}
         </section>
