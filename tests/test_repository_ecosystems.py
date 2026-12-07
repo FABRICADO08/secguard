@@ -873,3 +873,12 @@ def test_malformed_swift_package_declaration_is_reported(tmp_path):
     assert dependencies == []
     assert limitations
     assert limitations[0]["platform"] == "Swift Package Manager"
+
+
+
+def test_malformed_podfile_declaration_is_reported(tmp_path):
+    (tmp_path / "Podfile").write_text("pod Alamofire, 5.9.0")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert limitations[0]["platform"] == "CocoaPods"
