@@ -41,6 +41,23 @@ def _read_document(root: Path) -> dict[str, Any]:
     return document
 
 
+def _valid_expiry(value: str) -> bool:
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _valid_rules(value: Any) -> bool:
+    if not isinstance(value, list) or not value:
+        return False
+    return all(
+        isinstance(rule, str) and rule.startswith(("REPO-SUP-", "REPO-DEP-"))
+        for rule in value
+    )
+
+
 def _valid_suppression(item: Any) -> dict[str, str] | None:
     if not isinstance(item, dict):
         return None
@@ -49,19 +66,9 @@ def _valid_suppression(item: Any) -> dict[str, str] | None:
     reason = str(item.get("reason") or "").strip()
     expires = str(item.get("expires") or "").strip()
     rules = item.get("rules")
-    try:
-        date.fromisoformat(expires)
-    except ValueError:
-        return None
     if not ecosystem or not package or len(reason) < 10:
         return None
-    if not isinstance(rules, list) or not rules:
-        return None
-    allowed = all(
-        isinstance(rule, str) and rule.startswith(("REPO-SUP-", "REPO-DEP-"))
-        for rule in rules
-    )
-    if not allowed:
+    if not _valid_expiry(expires) or not _valid_rules(rules):
         return None
     return {
         "ecosystem": ecosystem,
