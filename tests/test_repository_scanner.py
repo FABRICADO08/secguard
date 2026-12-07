@@ -586,7 +586,7 @@ def test_typosquat_signal_survives_sparse_registry_metadata_with_provenance(tmp_
         today=TODAY,
     )
     finding = next(item for item in report["findings"] if item["rule_id"] == "REPO-SUP-001")
-    assert finding["confidence"] == TENTATIVE
+    assert finding["confidence"] == "tentative"
     assert finding["evidence"]["observed_at"] == TODAY.isoformat()
     assert finding["evidence"]["metadata_sources"]["registry"] is None
 
