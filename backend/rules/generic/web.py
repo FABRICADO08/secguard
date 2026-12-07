@@ -309,7 +309,7 @@ class CacheableSessionResponse(Rule):
     def evaluate(self, context: ScanContext) -> list[Finding]:
         cache_control = context.header("Cache-Control").lower()
         directives = {item.strip().split("=", 1)[0] for item in cache_control.split(",")}
-        if "no-store" in directives or not ({"public", "s-maxage"} & directives):
+        if {"no-store", "private"} & directives or not ({"public", "s-maxage"} & directives):
             return []
         cookies = [
             str(cookie.get("name") or "")
