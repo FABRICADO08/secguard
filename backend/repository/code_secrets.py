@@ -64,8 +64,8 @@ def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
             continue
         if re.search(r"\\\\[1-9]", source) or source.count("{") > 3:
             continue
-        if re.search(r"\\{\\d+(?:,\\d*)?\\}", source) and any(
-            int(bound) > 512 for bound in re.findall(r"\\d+", source)
+        if re.search(r"\{\d+(?:,\d*)?\}", source) and any(
+            int(bound) > 512 for bound in re.findall(r"\d+", source)
         ):
             continue
         try:
@@ -95,7 +95,7 @@ def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> 
 def secret_suppressed(line: str, today: date | None = None) -> bool:
     """Only honour secret suppressions with a reason and a future expiry date."""
     match = re.search(
-        r"secguard-secret-ignore\\s+expires=(\\d{4}-\\d{2}-\\d{2})\\s+reason=(.{10,})$",
+        r"secguard-secret-ignore\s+expires=(\d{4}-\d{2}-\d{2})\s+reason=(.{10,})$",
         line,
         re.IGNORECASE,
     )
