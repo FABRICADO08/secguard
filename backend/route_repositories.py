@@ -198,45 +198,56 @@ def _register_sbom_route(app):
         return response
 
 
+def _is_supply_chain_rule(rule_id: str) -> bool:
+    return rule_id.startswith("REPO-SUP-") or rule_id in {
+        f"REPO-DEP-{number:03d}" for number in range(2, 8)
+    }
+
+
+def _supply_chain_findings(report: dict[str, Any]) -> list[dict[str, Any]]:
+    risk_rules = {f"REPO-DEP-{number:03d}" for number in range(2, 8)}
+    return [
+        item for item in report.get("findings", [])
+        if item.get("rule_id", "").startswith("REPO-SUP-")
+        or item.get("rule_id") in risk_rules
+    ]
+
+
+def _filter_supply_chain_items(items, ecosystem: str, rule_id: str = ""):
+    filtered = items
+    if ecosystem:
+        filtered = [
+            item for item in filtered
+            if str((item.get("evidence") or {}).get("ecosystem") or "").lower() == ecosystem
+        ]
+    if rule_id:
+        filtered = [item for item in filtered if item.get("rule_id") == rule_id]
+    return filtered
+
+
 def _register_supply_chain_route(app):
     @app.get("/api/applications/<application_id>/supply-chain")
     @rate_limited
     def repository_supply_chain(application_id: str):
         report = _repository_report(application_id)
         if report is None:
-            return jsonify(
-                {"success": False, "error": "No scan found for this application."}
-            ), 404
+            return jsonify({"success": False, "error": "No scan found for this application."}), 404
         ecosystem = request.args.get("ecosystem", "").strip().lower()
         rule_id = request.args.get("rule_id", "").strip().upper()
-        if rule_id and not (
-            rule_id.startswith("REPO-SUP-")
-            or rule_id in {f"REPO-DEP-{number:03d}" for number in range(2, 8)}
-        ):
+        if rule_id and not _is_supply_chain_rule(rule_id):
             return jsonify({"success": False, "error": "Unsupported supply-chain rule filter."}), 400
-        risk_rules = {"REPO-DEP-002", "REPO-DEP-003", "REPO-DEP-004", "REPO-DEP-005", "REPO-DEP-006", "REPO-DEP-007"}
-        findings = [
-            item for item in report.get("findings", [])
-            if item.get("rule_id", "").startswith("REPO-SUP-")
-            or item.get("rule_id") in risk_rules
-        ]
-        if ecosystem:
-            findings = [
-                item for item in findings
-                if str((item.get("evidence") or {}).get("ecosystem") or "").lower() == ecosystem
-            ]
-        if rule_id:
-            findings = [item for item in findings if item.get("rule_id") == rule_id]
+        findings = _filter_supply_chain_items(_supply_chain_findings(report), ecosystem, rule_id)
         dependencies = report.get("dependencies", [])
         if ecosystem:
             dependencies = [
                 item for item in dependencies
                 if str(item.get("ecosystem") or "").lower() == ecosystem
             ]
+        supply_chain = report.get("supply_chain") or {}
         return jsonify({
             "success": True,
-            "policy": (report.get("supply_chain") or {}).get("policy", {}),
-            "suppressed_findings": (report.get("supply_chain") or {}).get("suppressed_findings", []),
+            "policy": supply_chain.get("policy", {}),
+            "suppressed_findings": supply_chain.get("suppressed_findings", []),
             "findings": findings,
             "dependencies": dependencies,
             "filters": {"ecosystem": ecosystem, "rule_id": rule_id},
