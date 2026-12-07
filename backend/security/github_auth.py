@@ -474,27 +474,28 @@ def _workflow_progress(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def workflow_scan_status(user: GitHubUser, repository: dict[str, Any]) -> dict[str, Any] | None:
-    """Return safe progress and failure summaries for the latest main-branch scan."""
-    owner_repo = repository["name"]
+def _latest_workflow_run(user: GitHubUser, owner_repo: str) -> dict[str, Any] | None:
     path = f"/repos/{owner_repo}/actions/workflows/{settings.GITHUB_WORKFLOW}/runs"
     response = _api("GET", path, user.token, params={"branch": "main", "per_page": 1})
     if response.status_code == 404:
         return None
     response.raise_for_status()
     runs = response.json().get("workflow_runs") or []
-    if not runs:
-        return None
-    run = runs[0]
-    run_id = int(run["id"])
-    jobs_response = _api(
+    return runs[0] if runs else None
+
+
+def _workflow_run_jobs(user: GitHubUser, owner_repo: str, run_id: int) -> list[dict[str, Any]]:
+    response = _api(
         "GET", f"/repos/{owner_repo}/actions/runs/{run_id}/jobs", user.token,
         params={"per_page": 100},
     )
-    jobs_response.raise_for_status()
-    jobs = [_workflow_job_summary(job) for job in (jobs_response.json().get("jobs") or [])]
+    response.raise_for_status()
+    return [_workflow_job_summary(job) for job in (response.json().get("jobs") or [])]
+
+
+def _workflow_run_payload(run: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
     return {
-        "id": run_id,
+        "id": int(run["id"]),
         "name": str(run.get("name") or "SecGuard"),
         "status": str(run.get("status") or "unknown"),
         "conclusion": run.get("conclusion"),
@@ -506,6 +507,16 @@ def workflow_scan_status(user: GitHubUser, repository: dict[str, Any]) -> dict[s
         "html_url": str(run.get("html_url") or ""),
         **_workflow_progress(jobs),
     }
+
+
+def workflow_scan_status(user: GitHubUser, repository: dict[str, Any]) -> dict[str, Any] | None:
+    """Return safe progress and failure summaries for the latest main-branch scan."""
+    owner_repo = repository["name"]
+    run = _latest_workflow_run(user, owner_repo)
+    if run is None:
+        return None
+    jobs = _workflow_run_jobs(user, owner_repo, int(run["id"]))
+    return _workflow_run_payload(run, jobs)
 
 
 def dispatch_workflow(user: GitHubUser, repository: dict[str, Any]) -> requests.Response:
