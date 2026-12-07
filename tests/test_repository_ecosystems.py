@@ -1,7 +1,7 @@
 import json
 
 from backend.repository.manifests import discover_dependencies
-from backend.repository.registry import package_info
+from backend.repository.registry import HttpFetcher, package_info
 from backend.repository.sbom import purl
 from backend.repository.scanner import scan_repository
 from backend.repository.versions import newest_satisfying
@@ -334,3 +334,12 @@ def test_unlocked_native_ranges_resolve_to_the_newest_allowed_release():
     assert newest_satisfying("Pub", "^0.13.0", ["0.13.3", "0.13.6", "1.0.0"]) == "0.13.6"
     assert newest_satisfying("NuGet", "[1.0,2.0)", ["1.0.0", "1.5.0", "2.0.0"]) == "1.5.0"
     assert newest_satisfying("NuGet", "1.0", ["0.9.0", "1.5.0", "3.0.0-beta"]) == "1.5.0"
+
+
+def test_registry_fetcher_retries_transient_get_failures():
+    retry = HttpFetcher().session.get_adapter("https://").max_retries
+    assert retry.total == 3
+    assert retry.connect == 3 and retry.read == 3
+    assert retry.status_forcelist == (429, 500, 502, 503, 504)
+    assert retry.allowed_methods == frozenset({"GET"})
+    assert retry.respect_retry_after_header is True

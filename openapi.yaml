@@ -409,6 +409,7 @@ paths:
                       id: { type: integer }
                       status: { type: string, enum: [queued, in_progress, completed] }
                       conclusion: { type: string, nullable: true }
+                      scan_outcome: { type: string, enum: [queued, in_progress, completed, failed, cancelled, unsupported] }
                       event: { type: string }
                       head_branch: { type: string }
                       head_sha: { type: string }

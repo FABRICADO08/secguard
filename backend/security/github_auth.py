@@ -493,12 +493,26 @@ def _workflow_run_jobs(user: GitHubUser, owner_repo: str, run_id: int) -> list[d
     return [_workflow_job_summary(job) for job in (response.json().get("jobs") or [])]
 
 
+def _workflow_outcome(run: dict[str, Any]) -> str:
+    status = str(run.get("status") or "unknown")
+    conclusion = str(run.get("conclusion") or "")
+    if status != "completed":
+        return status
+    return {
+        "success": "completed",
+        "failure": "failed",
+        "timed_out": "failed",
+        "cancelled": "cancelled",
+    }.get(conclusion, "unsupported")
+
+
 def _workflow_run_payload(run: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "id": int(run["id"]),
         "name": str(run.get("name") or "SecGuard"),
         "status": str(run.get("status") or "unknown"),
         "conclusion": run.get("conclusion"),
+        "scan_outcome": _workflow_outcome(run),
         "event": str(run.get("event") or ""),
         "head_branch": str(run.get("head_branch") or ""),
         "head_sha": str(run.get("head_sha") or ""),

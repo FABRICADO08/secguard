@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import posixpath
 import re
 import sys
@@ -84,6 +85,17 @@ SKIPPED_DIRECTORIES = frozenset(
 )
 
 MAX_MANIFEST_BYTES = 10 * 1024 * 1024
+MAX_REPOSITORY_FILES = 50_000
+MAX_REPOSITORY_DEPTH = 40
+
+
+class RepositoryScanLimitError(RuntimeError):
+    """The repository exceeded a documented traversal or input safety limit."""
+
+
+def _walk_error(error: OSError) -> None:
+    raise RepositoryScanLimitError(f"Repository traversal failed: {error.strerror or type(error).__name__}.")
+
 
 _REQUIREMENT = re.compile(
     r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)"
@@ -91,20 +103,37 @@ _REQUIREMENT = re.compile(
 
 
 def iter_files(root: Path):
-    """Yield repository files while skipping configured generated directories."""
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root)
-
-        if any(part in SKIPPED_DIRECTORIES for part in relative.parts[:-1]):
-            continue
-
-        if path.is_file():
+    """Yield files deterministically with bounded depth/count and no symlink traversal."""
+    root = Path(root).resolve()
+    count = 0
+    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False, onerror=_walk_error):
+        current_path = Path(current)
+        depth = len(current_path.relative_to(root).parts)
+        directories[:] = sorted(
+            name for name in directories
+            if name not in SKIPPED_DIRECTORIES and not (current_path / name).is_symlink()
+        )
+        if depth >= MAX_REPOSITORY_DEPTH and directories:
+            raise RepositoryScanLimitError(
+                f"Repository exceeds the maximum directory depth of {MAX_REPOSITORY_DEPTH}.",
+            )
+        for filename in sorted(filenames):
+            path = current_path / filename
+            if path.is_symlink():
+                continue
+            count += 1
+            if count > MAX_REPOSITORY_FILES:
+                raise RepositoryScanLimitError(
+                    f"Repository exceeds the maximum of {MAX_REPOSITORY_FILES} files.",
+                )
             yield path
 
 
 def _read(path: Path) -> str:
     if path.stat().st_size > MAX_MANIFEST_BYTES:
-        return ""
+        raise RepositoryScanLimitError(
+            f"Manifest {path.name} exceeds the maximum size of {MAX_MANIFEST_BYTES} bytes."
+        )
 
     return path.read_text(encoding="utf-8", errors="replace")
 
@@ -664,6 +693,7 @@ def _merge_locked(
 
 def discover_dependencies(root: Path) -> list[Dependency]:
     """Find supported manifests, parse them, and merge locked versions."""
+    root = Path(root).resolve()
     found: list[Dependency] = []
 
     for path in iter_files(root):

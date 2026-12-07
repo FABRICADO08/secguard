@@ -1,7 +1,12 @@
 import json
+from pathlib import Path
+
+import pytest
 
 from backend.repository import manifests
 from backend.repository.manifests import (
+    RepositoryScanLimitError,
+    iter_files,
     discover_dependencies,
     parse_composer_lock,
     parse_gemfile_lock,
@@ -344,6 +349,39 @@ DEPENDENCIES
 # ------------------------------------------------------------- discovery
 
 
+def test_repository_file_traversal_enforces_file_count_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_FILES", 2)
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / name).write_text("pass\\n")
+    with pytest.raises(RepositoryScanLimitError, match="maximum of 2 files"):
+        list(iter_files(tmp_path))
+
+
+def test_repository_file_traversal_enforces_directory_depth_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_DEPTH", 2)
+    deep = tmp_path / "one" / "two" / "three"
+    deep.mkdir(parents=True)
+    (deep / "app.py").write_text("pass\\n")
+    with pytest.raises(RepositoryScanLimitError, match="maximum directory depth of 2"):
+        list(iter_files(tmp_path))
+
+
+def test_repository_file_traversal_skips_symlinks_and_generated_directories(tmp_path):
+    generated = tmp_path / "node_modules"
+    generated.mkdir()
+    (generated / "ignored.js").write_text("ignored")
+    (tmp_path / "kept.py").write_text("pass")
+    (tmp_path / "linked.py").symlink_to(tmp_path / "kept.py")
+    assert [path.name for path in iter_files(tmp_path)] == ["kept.py"]
+
+
+def test_discover_dependencies_accepts_relative_repository_root(tmp_path, monkeypatch):
+    (tmp_path / "requirements.txt").write_text("django==4.2.11")
+    monkeypatch.chdir(tmp_path.parent)
+    dependencies = discover_dependencies(Path(tmp_path.name))
+    assert [(item.name, item.version) for item in dependencies] == [("django", "4.2.11")]
+
+
 def test_discover_dependencies_merges_manifest_with_lockfile(tmp_path):
     (tmp_path / "requirements.txt").write_text("django\n")
     (tmp_path / "Pipfile.lock").write_text(
@@ -360,8 +398,9 @@ def test_discover_dependencies_merges_manifest_with_lockfile(tmp_path):
     assert "ghost" not in by_name
 
 
-def test_discover_dependencies_skips_oversized_manifests(tmp_path, monkeypatch):
+def test_discover_dependencies_fails_on_oversized_manifests(tmp_path, monkeypatch):
     monkeypatch.setattr(manifests, "MAX_MANIFEST_BYTES", 4)
-    (tmp_path / "requirements.txt").write_text("django==4.2.11\n")
+    (tmp_path / "requirements.txt").write_text("django==4.2.11\\n")
 
-    assert discover_dependencies(tmp_path) == []
+    with pytest.raises(RepositoryScanLimitError, match="maximum size of 4 bytes"):
+        discover_dependencies(tmp_path)

@@ -150,14 +150,14 @@ runs:
         echo "status=$status" >> "$GITHUB_OUTPUT"
 
     - name: Upload SARIF
-      if: ${{ always() && inputs.upload-sarif == 'true' }}
+      if: ${{ always() && steps.scan.outputs.status == '0' && inputs.upload-sarif == 'true' }}
       uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
       with:
         sarif_file: ${{ runner.temp }}/secguard/secguard.sarif
         category: secguard
 
     - name: Review pull request
-      if: ${{ always() && github.event_name == 'pull_request' && inputs.review-pull-requests == 'true' }}
+      if: ${{ always() && steps.scan.outputs.status == '0' && github.event_name == 'pull_request' && inputs.review-pull-requests == 'true' }}
       shell: bash
       working-directory: ${{ inputs.path }}
       env:
@@ -175,7 +175,7 @@ runs:
 
     - name: Scan the pull request's base
       id: base
-      if: ${{ always() && steps.scan.outputs.report != '' && github.event_name == 'pull_request' && inputs.gate == 'true' }}
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.scan.outputs.report != '' && github.event_name == 'pull_request' && inputs.gate == 'true' }}
       shell: bash
       working-directory: ${{ inputs.path }}
       env:
@@ -195,7 +195,7 @@ runs:
         echo "report=$RUNNER_TEMP/secguard-base.json" >> "$GITHUB_OUTPUT"
 
     - name: Pull-request gate
-      if: ${{ always() && steps.base.outputs.report != '' }}
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' }}
       shell: bash
       env:
         PYTHONPATH: ${{ github.action_path }}

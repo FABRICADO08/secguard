@@ -620,7 +620,7 @@ function render(data, settings) {
                     if (progress) progress.textContent = `${run.status}: ${run.completed_steps}/${run.total_steps} steps (${run.progress_percent}%).`;
                     if (run.status === "completed" && run.conclusion !== "success") {
                         const failed = (run.failed_steps || []).join("; ") || run.conclusion || "Workflow failed";
-                        notice.innerHTML = `<div class="notice notice--error" role="alert"><strong>Scan did not complete successfully.</strong><p>${escapeHtml(failed)}</p><a href="${escapeHtml(run.html_url || result.actions_url)}" target="_blank" rel="noopener">View failed workflow</a></div>`;
+                        notice.innerHTML = `<div class="notice notice--error" role="alert"><strong>Scan ${escapeHtml(run.scan_outcome || "failed")}.</strong><p>${escapeHtml(failed)}</p><a href="${escapeHtml(run.html_url || result.actions_url)}" target="_blank" rel="noopener">View workflow details</a></div>`;
                         button.disabled = false;
                         if (row) row.classList.remove("is-scanning");
                         return;

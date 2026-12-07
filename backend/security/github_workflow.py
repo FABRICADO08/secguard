@@ -89,6 +89,9 @@ def _status(content: str) -> dict:
     )
     main_checkout = bool(re.search(r"(?m)^\s*ref:\s*main\s*$", content))
     push_main = bool(re.search(r"(?ms)^  push:\s*\n    branches:\s*\[main\]\s*$", content))
+    cancel_previous_runs = bool(
+        re.search(r"(?m)^\s*cancel-in-progress:\s*true\s*$", content)
+    )
     action_refs = re.findall(r"(?m)^\s*-\s*uses:\s*([^\s#]+)", content)
     immutable_actions = bool(action_refs) and all(
         re.fullmatch(r"[^@]+@[0-9a-f]{40}", reference)
@@ -101,6 +104,7 @@ def _status(content: str) -> dict:
         "oidc_upload": oidc_upload,
         "main_checkout": main_checkout,
         "push_main": push_main,
+        "cancel_previous_runs": cancel_previous_runs,
         "submodules": "submodules: recursive" in content,
         "timeout_minutes": 60 if re.search(r"(?m)^\s*timeout-minutes:\s*60\s*$", content) else 0,
         "immutable_actions": immutable_actions,
