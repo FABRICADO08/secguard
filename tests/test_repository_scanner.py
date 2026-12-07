@@ -196,7 +196,23 @@ def test_reachability(repo):
 def test_vulnerabilities_are_deduplicated_and_get_minimum_fix(report):
     _assert_jinja_vulnerability(report)
     _assert_lodash_vulnerability(report)
+    assert report["advisory_sources"]["osv"]["status"] == "available"
+    assert report["statistics"]["advisory_coverage_complete"] is True
 
+
+
+def test_osv_unavailability_is_explicit_in_repository_report(repo):
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=lambda _url, _payload: None,
+        today=TODAY,
+    )
+
+    assert report["advisory_sources"]["osv"]["status"] == "unavailable"
+    assert report["statistics"]["advisory_coverage_complete"] is False
+    assert report["statistics"]["advisory_lookup_status"] == "unavailable"
 
 def _assert_jinja_vulnerability(report):
     jinja = [finding for finding in report["findings"] if finding["rule_id"] == "REPO-DEP-001" and finding["evidence"]["package"] == "jinja2"]
