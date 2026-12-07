@@ -264,6 +264,20 @@ function renderShell(options) {
                         ${breadcrumbMarkup(settings.breadcrumbs || [])}
                     </div>
 
+                    <div class="search" role="search">
+                        <label class="sr-only" for="globalSearch">Search systems</label>
+                        <input
+                            id="globalSearch"
+                            type="search"
+                            role="combobox"
+                            autocomplete="off"
+                            placeholder="Search systems (press /)"
+                            aria-expanded="false"
+                            aria-controls="searchResults"
+                        >
+                        <ul id="searchResults" class="search__results" role="listbox" hidden></ul>
+                    </div>
+
                     <div class="topbar__tools">
                         ${periodChip}
                         ${settings.tools || ""}
@@ -280,6 +294,7 @@ function renderShell(options) {
     `;
 
     wireNavDrawer();
+    wireSearch();
 
     const period = document.getElementById("periodSelect");
 
@@ -396,5 +411,135 @@ function renderFindingPage(applicationId, trailingBreadcrumbs) {
             },
             ...trailingBreadcrumbs,
         ],
+    });
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| Quick search
+|--------------------------------------------------------------------------
+| Finds a system by name or address. The systems are loaded the first time
+| the box is used; "/" focuses it from anywhere on the page.
+*/
+
+const SEARCH_LIMIT = 8;
+
+let searchSystems = null;
+let searchActive = -1;
+
+
+async function loadSearchSystems() {
+    if (searchSystems) {
+        return searchSystems;
+    }
+
+    const summary = await getJson("/api/portfolio/summary");
+
+    searchSystems = summary.systems || [];
+
+    return searchSystems;
+}
+
+
+function searchMatches(term) {
+    const needle = term.trim().toLowerCase();
+
+    return needle
+        ? (searchSystems || [])
+            .filter(system =>
+                String(system.name).toLowerCase().includes(needle) ||
+                String(system.url || "").toLowerCase().includes(needle))
+            .slice(0, SEARCH_LIMIT)
+        : [];
+}
+
+
+function searchOption(system, index) {
+    return `
+        <li role="option" id="searchOption${index}" aria-selected="${index === searchActive}">
+            <a href="/application.html?application=${encodeURIComponent(system.id)}">
+                <span class="row-title">${escapeHtml(system.name)}</span>
+                <span class="row-meta">${escapeHtml(system.platform_label || platformLabel(system.platform))}</span>
+            </a>
+        </li>
+    `;
+}
+
+
+function paintSearch(input, list, message) {
+    const matches = searchMatches(input.value);
+    const hasText = Boolean(input.value.trim());
+
+    searchActive = matches.length ? Math.min(Math.max(searchActive, 0), matches.length - 1) : -1;
+
+    list.innerHTML = message
+        ? `<li class="search__empty">${escapeHtml(message)}</li>`
+        : matches.length
+            ? matches.map(searchOption).join("")
+            : hasText ? '<li class="search__empty">No system matches.</li>' : "";
+
+    list.hidden = !list.innerHTML;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+}
+
+
+function moveSearch(event, input, list) {
+    const count = list.querySelectorAll("[role=option]").length;
+
+    if (event.key === "Escape") {
+        input.value = "";
+        paintSearch(input, list);
+
+        return;
+    }
+
+    if (!count || !["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
+        return;
+    }
+
+    event.preventDefault();
+
+    if (event.key === "Enter") {
+        list.querySelectorAll("[role=option] a")[Math.max(searchActive, 0)].click();
+
+        return;
+    }
+
+    searchActive = (searchActive + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+    paintSearch(input, list);
+    input.setAttribute("aria-activedescendant", `searchOption${searchActive}`);
+}
+
+
+function wireSearch() {
+    const input = document.getElementById("globalSearch");
+    const list = document.getElementById("searchResults");
+
+    input.addEventListener("input", async () => {
+        try {
+            await loadSearchSystems();
+            paintSearch(input, list);
+        } catch (error) {
+            paintSearch(input, list, "Search is unavailable. Sign in and try again.");
+        }
+    });
+
+    input.addEventListener("keydown", event => moveSearch(event, input, list));
+
+    document.addEventListener("click", event => {
+        if (!event.target.closest(".search")) {
+            list.hidden = true;
+            input.setAttribute("aria-expanded", "false");
+        }
+    });
+
+    document.addEventListener("keydown", event => {
+        const typing = event.target.closest("input, textarea, select, [contenteditable]");
+
+        if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey) {
+            event.preventDefault();
+            input.focus();
+        }
     });
 }
