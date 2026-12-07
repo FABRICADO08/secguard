@@ -114,7 +114,7 @@ jobs:
                   stream.write(key.upper() + "=" + value + "\n")
           print("Validated non-secret restore trigger metadata.")
           PY
-          else:
+          else
             for name in BACKUP_BLOB MANIFEST_BLOB PRIVACY_REGISTER_BLOB PRIVACY_MANIFEST_BLOB; do
               if [[ -z "${!name:-}" ]]; then
                 echo "::error::Manual restore requires $name."
