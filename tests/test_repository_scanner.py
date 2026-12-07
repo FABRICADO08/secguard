@@ -1,11 +1,12 @@
 import ast
 import json
+import subprocess
 from datetime import datetime, timezone
 
 import pytest
 
 from backend import app as app_module
-from backend.repository import licenses, manifests
+from backend.repository import code_secrets, licenses, manifests
 from backend.repository.__main__ import main
 from backend.repository.health import benchmark, grade, health_summary
 from backend.repository.manifests import Dependency, discover_dependencies
@@ -417,3 +418,68 @@ def test_cli_records_application_name(repo, tmp_path, monkeypatch):
     assert json.loads(output.read_text())["repository"]["application_name"] == "Billing"
     with pytest.raises(SystemExit):
         main(["scan", str(repo), "--offline", "--output", str(output), "--application-name", "x" * 81])
+
+
+def test_manual_scheduled_and_ci_scans_share_stable_finding_identity(repo):
+    fingerprints = []
+    for trigger in ("workflow_dispatch", "schedule", "push"):
+        report = scan_repository(
+            repo,
+            {
+                "name": "acme/demo",
+                "provider": "github",
+                "commit": "same-commit",
+                "ref": "refs/heads/main",
+                "trigger": trigger,
+            },
+            fetch=fake_fetch,
+            post=fake_post,
+            today=TODAY,
+        )
+        sarif = to_sarif(report)
+        fingerprints.append([
+            item["partialFingerprints"]["secguardFinding/v1"]
+            for run in sarif["runs"]
+            for item in run["results"]
+        ])
+    assert fingerprints[0]
+    assert fingerprints[0] == fingerprints[1] == fingerprints[2]
+
+
+def test_disabling_git_history_secret_scan_marks_report_partial(repo):
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        secret_history=False,
+    )
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["secret_history"]["status"] == "disabled"
+    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "test@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "SecGuard Test"], check=True)
+    source = tmp_path / "app.py"
+    source.write_text("value = 1\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "app.py"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "first"], check=True)
+    source.write_text("value = 2\n")
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qam", "second"], check=True)
+    monkeypatch.setattr(code_secrets, "HISTORY_COMMITS", 1)
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/history", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    history = report["scan"]["coverage"]["secret_history"]
+    assert history["status"] == "partial"
+    assert history["commit_limit"] == 1
+    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
