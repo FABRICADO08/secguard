@@ -53,6 +53,8 @@ class Vulnerability:
     source_published_at: str = ""
     source_modified_at: str = ""
     fetched_at: str = ""
+    range_types: list[str] = field(default_factory=list)
+    unsupported_range_types: list[str] = field(default_factory=list)
 
     @property
     def url(self) -> str:
@@ -234,6 +236,22 @@ def _sorted(ecosystem: str, versions: list[str]) -> list[str]:
     return sorted(versions, key=functools.cmp_to_key(lambda a, b: compare(ecosystem, a, b)))
 
 
+def _range_types(record: dict[str, Any], dependency: Dependency) -> tuple[list[str], list[str]]:
+    wanted = normalize_package(dependency.ecosystem, dependency.name)
+    types = set()
+    for affected in record.get("affected") or []:
+        if not _affected_package_matches(affected, dependency, wanted):
+            continue
+        types.update(
+            str(item.get("type") or "").upper()
+            for item in affected.get("ranges") or []
+            if item.get("type")
+        )
+    supported = {"ECOSYSTEM", "SEMVER"}
+    all_types = sorted(types)
+    return all_types, sorted(types - supported)
+
+
 def _parse(record: dict[str, Any], dependency: Dependency) -> Vulnerability | None:
     if record.get("withdrawn"):
         return None
@@ -243,6 +261,7 @@ def _parse(record: dict[str, Any], dependency: Dependency) -> Vulnerability | No
     database = record.get("database_specific") or {}
     cvss = _cvss_score(record)
     severity = _vulnerability_severity(database, cvss)
+    range_types, unsupported_range_types = _range_types(record, dependency)
 
     return Vulnerability(
         id=str(record.get("id")),
@@ -262,6 +281,8 @@ def _parse(record: dict[str, Any], dependency: Dependency) -> Vulnerability | No
         source_published_at=str(record.get("published") or ""),
         source_modified_at=str(record.get("modified") or ""),
         fetched_at=datetime.now(timezone.utc).isoformat(),
+        range_types=range_types,
+        unsupported_range_types=unsupported_range_types,
     )
 
 
@@ -444,6 +465,8 @@ def _resolve_dependency_vulnerabilities(
         seen.update(names)
         parsed.append(vulnerability)
         ranges[vulnerability.id] = _ranges_for(record, dependency)
+        if vulnerability.unsupported_range_types:
+            source_status["unsupported_range_records"] += 1
     source_status["matched_advisories"] += len(parsed)
     return parsed, remediation(dependency, parsed, ranges) if parsed else None
 
@@ -467,6 +490,7 @@ def find_vulnerabilities(
         "fetched_records": 0,
         "failed_records": 0,
         "matched_advisories": 0,
+        "unsupported_range_records": 0,
         "latest_record_modified_at": "",
     })
     if post is None:
@@ -488,7 +512,7 @@ def find_vulnerabilities(
             found[index] = parsed
             remediations[index] = fix
 
-    if status["failed_batches"] or status["failed_records"]:
+    if status["failed_batches"] or status["failed_records"] or status["unsupported_range_records"]:
         status["status"] = "partial" if status["successful_batches"] or status["fetched_records"] else "unavailable"
     else:
         status["status"] = "available"
