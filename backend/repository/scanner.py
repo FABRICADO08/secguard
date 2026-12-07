@@ -26,6 +26,7 @@ from backend.repository.manifests import (
     normalize_package,
     MAX_MANIFEST_BYTES,
     MAX_SOURCE_FILE_BYTES,
+    SOURCE_FILE_SUFFIXES,
     UNSUPPORTED_MANIFESTS,
     repository_scan_inventory,
 )
@@ -917,7 +918,9 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
             or non_unsupported_limitations
         ):
             scan["status"] = "partial"
-        elif unsupported and not report["dependencies"]:
+        elif unsupported and not report["dependencies"] and not any(
+            path.suffix.lower() in SOURCE_FILE_SUFFIXES for path in inventory.files
+        ):
             scan["status"] = "unsupported"
         elif unsupported:
             scan["status"] = "partial"
