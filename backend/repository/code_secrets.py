@@ -2,11 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-from datetime import date
-import json
-import math
-import re
 import shutil
 import subprocess  # nosec B404 - runs the local git binary with fixed arguments
 import threading
@@ -15,7 +10,14 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from backend.repository.code_issues import SecurityIssue, is_test_path
-from backend.rules.generic.clientside import SECRET_PATTERNS, is_placeholder
+from backend.rules.generic.clientside import SECRET_PATTERNS
+from backend.secrets.config import SecretScanConfig, load_secret_config
+from backend.secrets.detection import (
+    detect_line_secrets,
+    secret_fingerprint,
+    secret_issue,
+    secret_suppressed,
+)
 
 CONFIG_SUFFIXES = frozenset(
     {".env", ".yml", ".yaml", ".json", ".properties", ".xml", ".config", ".ini", ".toml", ".cfg", ".conf", ".sh", ".tf", ".tfvars", ".ps1"}
@@ -23,71 +25,9 @@ CONFIG_SUFFIXES = frozenset(
 SKIPPED_SUFFIXES = (".lock", "-lock.json", ".min.js", ".map", ".svg")
 HISTORY_COMMITS = 1000
 HISTORY_SECONDS = 120
-CUSTOM_PATTERN_FILE = ".secguard/secrets.json"
-MAX_CUSTOM_PATTERNS = 50
-MAX_CUSTOM_PATTERN_LENGTH = 200
-ENTROPY_THRESHOLD = 4.2
-ENTROPY_MIN_LENGTH = 24
-ENTROPY_VALUE = re.compile(r"""(?:key|token|secret|password|credential|auth)[\w-]*\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{24,})""", re.IGNORECASE)
-
-
-def _shannon_entropy(value: str) -> float:
-    if not value:
-        return 0.0
-    return -sum((value.count(char) / len(value)) * math.log2(value.count(char) / len(value)) for char in set(value))
-
-
-def _read_custom_pattern_records(root: Path) -> list[Any]:
-    config = root / CUSTOM_PATTERN_FILE
-    if not config.is_file():
-        return []
-    try:
-        payload = json.loads(config.read_text(encoding="utf-8"))
-    except (OSError, UnicodeError, ValueError):
-        return []
-    records = payload.get("patterns") if isinstance(payload, dict) else None
-    if not isinstance(records, list) or len(records) > MAX_CUSTOM_PATTERNS:
-        return []
-    return records
-
-
-def _safe_custom_pattern(name: Any, source: Any) -> tuple[str, re.Pattern[str]] | None:
-    if not isinstance(name, str) or not name.strip() or len(name) > 80:
-        return None
-    if not isinstance(source, str) or not source or len(source) > MAX_CUSTOM_PATTERN_LENGTH:
-        return None
-    if any(token in source for token in ("(", ")", "*", "+", "?")):
-        return None
-    if re.search(r"\\[1-9]", source) or source.count("{") > 3:
-        return None
-    bounds = re.findall(r"\d+", source)
-    if any(int(bound) > 512 for bound in bounds):
-        return None
-    try:
-        return name.strip(), re.compile(source)
-    except re.error:
-        return None
-
-
-def _custom_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str]], ...]:
-    """Load bounded, validated repository-specific secret regexes."""
-    compiled = []
-    for record in _read_custom_pattern_records(root):
-        if not isinstance(record, dict):
-            continue
-        pattern = _safe_custom_pattern(record.get("name"), record.get("regex"))
-        if pattern is not None:
-            compiled.append(pattern)
-    return tuple(compiled)
-
-
-def _entropy_candidates(line: str) -> list[tuple[str, str]]:
-    found = []
-    for match in ENTROPY_VALUE.finditer(line):
-        value = match.group(1).rstrip(".,;")
-        if len(value) >= ENTROPY_MIN_LENGTH and _shannon_entropy(value) >= ENTROPY_THRESHOLD and not is_placeholder(value):
-            found.append(("High-entropy credential candidate", value))
-    return found
+def line_secrets(line: str, config: SecretScanConfig | None = None) -> list[tuple[str, str]]:
+    active = config or load_secret_config(Path.cwd())
+    return detect_line_secrets(line, SECRET_PATTERNS, active)
 
 
 def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> bool:
