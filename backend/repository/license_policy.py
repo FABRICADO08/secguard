@@ -191,13 +191,15 @@ def _scope_target_matches(scope: str, target: str, context: dict[str, str], depe
 
 
 def _category_selector_matches(rule: dict[str, Any], verdict) -> bool:
-    return not rule["categories"] or verdict.category in rule["categories"]
+    categories = rule.get("categories", [])
+    return not categories or verdict.category in categories
 
 
 def _license_id_selector_matches(rule: dict[str, Any], dependency: dict[str, Any], verdict) -> bool:
-    if not rule["license_ids"]:
+    license_ids = rule.get("license_ids", [])
+    if not license_ids:
         return True
-    allowed_ids = set(rule["license_ids"])
+    allowed_ids = set(license_ids)
     expression = str(dependency.get("license_expression") or dependency.get("license") or "").upper()
     if " OR " in expression:
         return set(verdict.options).issubset(allowed_ids)
@@ -205,12 +207,12 @@ def _license_id_selector_matches(rule: dict[str, Any], dependency: dict[str, Any
 
 
 def _ecosystem_selector_matches(rule: dict[str, Any], dependency: dict[str, Any]) -> bool:
-    allowed = {item.lower() for item in rule["ecosystems"]}
+    allowed = {item.lower() for item in rule.get("ecosystems", [])}
     return not allowed or str(dependency.get("ecosystem") or "").lower() in allowed
 
 
 def _package_selector_matches(rule: dict[str, Any], dependency: dict[str, Any]) -> bool:
-    allowed = {item.casefold() for item in rule["packages"]}
+    allowed = {item.casefold() for item in rule.get("packages", [])}
     return not allowed or str(dependency.get("name") or "").casefold() in allowed
 
 
