@@ -611,3 +611,11 @@ def test_monorepo_scan_discovers_dependencies_in_nested_projects(tmp_path):
         "apps/web/package.json",
         "services/api/requirements.txt",
     }
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "unsupported"])
+def test_incomplete_terminal_scan_states_cannot_be_ingested(client, report, status):
+    invalid = {**report, "scan": {**report["scan"], "status": status}}
+    response = client.post("/api/repository/scans", json=invalid)
+    assert response.status_code == 400
+    assert "cannot be ingested" in response.get_json()["error"]
