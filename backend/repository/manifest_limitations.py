@@ -39,6 +39,14 @@ def _pubspec_limitations(text: str, manifest: str) -> list[dict[str, str]]:
     unsupported = []
     for number, raw in enumerate(text.splitlines(), start=1):
         line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ":" not in line and not line.startswith("-"):
+            unsupported.append({
+                "platform": "Flutter / Dart pub",
+                "path": manifest,
+                "reason": f"Malformed or unsupported pubspec declaration at line {number}.",
+            })
         if re.match(r"^(path|git|sdk):", line):
             unsupported.append({
                 "platform": "Flutter / Dart pub",
