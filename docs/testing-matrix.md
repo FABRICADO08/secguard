@@ -43,7 +43,7 @@ The following ecosystems have deterministic manifest/lockfile fixtures in `test_
 | GitHub OIDC and report upload | `test_github_oidc.py`, `test_repository_scanner.py` | Required claims, issuer/audience/algorithm, trusted repository/main workflow, denied tokens, report schema and upload path |
 | Installed GitHub workflow | `test_github_workflow.py`, `test_github_auth.py` | Scheduled/manual triggers, OIDC permissions, main checkout, safe installation and existing workflow handling |
 | Health, logging and production configuration | `test_production_readiness.py`, `test_observability.py` | Startup validation, readiness, database outage, secret-safe logs and request IDs |
-| API contracts and reporting | `test_app_api.py`, `test_reports.py`, `test_portfolio_summary.py`, `test_portfolio_open_source.py` | API response contracts, exports, portfolio rollups and open-source summaries |
+| API contracts and reporting | `test_app_api.py`, `test_reports.py`, `test_portfolio_summary.py`, `test_portfolio_open_source.py` | API response contracts, exports, portfolio rollups, per-system advisory-source status and open-source summaries |
 
 ## Scope boundaries and follow-up
 
