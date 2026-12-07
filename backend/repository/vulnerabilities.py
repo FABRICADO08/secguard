@@ -15,11 +15,13 @@ import requests
 
 from backend.repository.manifests import Dependency, normalize_package
 from backend.repository.versions import compare, is_breaking_upgrade
+from backend.repository.registry import retrying_session
 
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 OSV_VULN = "https://api.osv.dev/v1/vulns/"
 
 BATCH_SIZE = 500
+_HTTP_SESSION = retrying_session()
 
 Poster = Callable[[str, dict[str, Any]], Any]
 Fetcher = Callable[[str], Any]
@@ -27,7 +29,7 @@ Fetcher = Callable[[str], Any]
 
 def http_poster(url: str, payload: dict[str, Any]) -> Any:
     try:
-        response = requests.post(url, json=payload, timeout=30)
+        response = _HTTP_SESSION.post(url, json=payload, timeout=30)
         return response.json() if response.status_code == 200 else None
     except (requests.RequestException, ValueError):
         return None
@@ -436,7 +438,7 @@ def find_vulnerabilities(
 
 def _get(url: str) -> Any:
     try:
-        response = requests.get(url, timeout=30)
+        response = _HTTP_SESSION.get(url, timeout=30)
         return response.json() if response.status_code == 200 else None
     except (requests.RequestException, ValueError):
         return None
