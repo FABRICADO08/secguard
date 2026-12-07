@@ -423,15 +423,11 @@ class RepositoryScanner:
         _apply_history_coverage(scan, self.secret_history_status)
         unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
         _apply_manifest_coverage(scan, unsupported, has_supported_analysis, mendix, records)
-        return self._report_payload(
-            repository, category, records, findings, advisories, advisory_status,
-            freshness, scan, mendix, quality, quality_findings,
-        )
+        return self._report_payload(prepared, analysis, freshness, scan)
 
-    def _report_payload(
-        self, repository, category, records, findings, advisories, advisory_status,
-        freshness, scan, mendix, quality, quality_findings,
-    ):
+    def _report_payload(self, prepared, analysis, freshness, scan):
+        repository, category, records, findings, advisories, advisory_status, _ = prepared
+        mendix, quality, quality_findings = analysis
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
