@@ -184,15 +184,27 @@ def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _mapping(value: Any, key: str) -> dict[str, Any]:
+    item = value.get(key) if isinstance(value, dict) else None
+    return item if isinstance(item, dict) else {}
+
+
+def _advisory_source(report: dict[str, Any]) -> dict[str, str]:
+    osv = _mapping(_mapping(report, "advisory_sources"), "osv")
+    statistics = _mapping(report, "statistics")
+    return {
+        "status": _text(osv.get("status")) or _text(statistics.get("advisory_lookup_status")) or "unknown",
+        "checked_at": _text(osv.get("checked_at")),
+        "latest_record_modified_at": _text(osv.get("latest_record_modified_at")),
+    }
+
+
 def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
-    report = application.get("repository") if isinstance(application.get("repository"), dict) else {}
-    freshness = report.get("freshness") if isinstance(report.get("freshness"), dict) else {}
-    health = report.get("health") if isinstance(report.get("health"), dict) else {}
-    aspect = health.get("open_source") if isinstance(health.get("open_source"), dict) else {}
-    sources = report.get("advisory_sources") if isinstance(report.get("advisory_sources"), dict) else {}
-    osv = sources.get("osv") if isinstance(sources.get("osv"), dict) else {}
-    statistics = report.get("statistics") if isinstance(report.get("statistics"), dict) else {}
-    status = _text(osv.get("status")) or _text(statistics.get("advisory_lookup_status")) or "unknown"
+    report = _mapping(application, "repository")
+    freshness = _mapping(report, "freshness")
+    aspect = _mapping(_mapping(report, "health"), "open_source")
+    advisory = _advisory_source(report)
+    status = advisory["status"]
     return {
         "id": str(summary.get("id") or ""),
         "name": str(summary.get("name") or summary.get("repository") or ""),
@@ -201,11 +213,10 @@ def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict
         "libyears": freshness.get("libyears"),
         "freshness_index": freshness.get("freshness_index"),
         "advisory_status": status,
-        "advisory_checked_at": _text(osv.get("checked_at")),
-        "advisory_latest_record_modified_at": _text(osv.get("latest_record_modified_at")),
+        "advisory_checked_at": advisory["checked_at"],
+        "advisory_latest_record_modified_at": advisory["latest_record_modified_at"],
         "advisory_coverage_complete": status in {"available", "not_applicable"},
     }
-
 
 def _list(report: Any, key: str) -> list[dict[str, Any]]:
     raw = report.get(key) if isinstance(report, dict) else None
@@ -269,28 +280,45 @@ def _system_totals(system: dict[str, Any], dependencies: list[dict[str, Any]]) -
     }
 
 
-def _totals(systems: list[dict[str, Any]], libraries: list[dict[str, Any]]) -> dict[str, Any]:
-    advisories = empty_severity_counts()
-    licences: dict[str, int] = {}
-    for library in libraries:
-        for advisory in library["advisories"]:
-            advisories[advisory["severity"]] += 1
-        licences[library["license_category"]] = licences.get(library["license_category"], 0) + 1
+def _library_usage_totals(libraries: list[dict[str, Any]]) -> dict[str, int]:
     return {
-        "systems": len(systems),
         "libraries": len(libraries),
         "usages": sum(len(library["usages"]) for library in libraries),
         "vulnerable": sum(1 for library in libraries if library["advisories"]),
         "major_behind": sum(1 for library in libraries if library["major_behind"]),
         "license_risk": sum(1 for library in libraries if library["license_risk"]),
-        "advisory_incomplete": sum(
-            1 for system in systems
-            if system.get("advisory_status") not in {"available", "not_applicable"}
-        ),
-        "advisories": advisories,
-        "license_categories": dict(sorted(licences.items())),
     }
 
+
+def _advisory_license_totals(
+    libraries: list[dict[str, Any]],
+) -> tuple[dict[str, int], dict[str, int]]:
+    advisories = empty_severity_counts()
+    licences: dict[str, int] = {}
+    for library in libraries:
+        for advisory in library["advisories"]:
+            advisories[advisory["severity"]] += 1
+        category = library["license_category"]
+        licences[category] = licences.get(category, 0) + 1
+    return advisories, dict(sorted(licences.items()))
+
+
+def _incomplete_advisory_count(systems: list[dict[str, Any]]) -> int:
+    return sum(
+        1 for system in systems
+        if system.get("advisory_status") not in {"available", "not_applicable"}
+    )
+
+
+def _totals(systems: list[dict[str, Any]], libraries: list[dict[str, Any]]) -> dict[str, Any]:
+    advisories, licences = _advisory_license_totals(libraries)
+    return {
+        "systems": len(systems),
+        **_library_usage_totals(libraries),
+        "advisory_incomplete": _incomplete_advisory_count(systems),
+        "advisories": advisories,
+        "license_categories": licences,
+    }
 
 def _library_order(library: dict[str, Any]) -> tuple:
     return (
