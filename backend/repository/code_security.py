@@ -54,7 +54,7 @@ def _history_eligible(root: Path, relative: str, searched: set[str]) -> bool:
 def analyse_code_security(
     root: Path,
     history: bool = True,
-    history_status: dict[str, Any] | None = None,
+    history_coverage: dict[str, Any] | None = None,
 ) -> list[SecurityIssue]:
     current: set[str] = set()
     searched: set[str] = set()
@@ -63,10 +63,10 @@ def analyse_code_security(
         issues += _scan_file(path, path.relative_to(root).as_posix(), current, searched)
     if history:
         issues += history_secrets(
-            root, current, lambda relative: _history_eligible(root, relative, searched), history_status
+            root, current, lambda relative: _history_eligible(root, relative, searched), history_coverage
         )
-    elif history_status is not None:
-        history_status.update({
+    elif history_coverage is not None:
+        history_coverage.update({
             "status": "disabled", "commits_scanned": 0, "commit_limit": 0,
             "timed_out": False, "shallow_repository": False,
         })
