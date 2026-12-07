@@ -18,6 +18,7 @@ from backend.risk.scoring import summarize
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized
 from backend.storage import portfolio_settings, scans
+from backend.storage.findings import save_findings
 
 
 POLICY_KEY = "license_policy"
@@ -84,10 +85,7 @@ def _reevaluate_application(application: dict, portfolio_policy: dict, observed_
         "rule_errors": security.get("rule_errors", []),
     }
     scans.save_application(application)
-    scans.save_json(
-        scans.application_directory(str(application.get("id"))) / "findings.json",
-        {"application_id": application.get("id"), "findings": findings},
-    )
+    save_findings(str(application.get("id")), findings)
 
 
 def _reevaluate_portfolio(policy: dict) -> int:
