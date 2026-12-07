@@ -35,6 +35,7 @@ from backend.repository.reachability import IMPORTED, NOT_IMPORTED, Reachability
 from backend.repository.registry import (
     Fetcher,
     PackageInfo,
+    RepositoryActivity,
     offline_fetcher,
     parse_time,
 )
