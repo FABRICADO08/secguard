@@ -399,10 +399,9 @@ class RepositoryScanner:
         quality_findings.sort(key=lambda item: -int(item["risk"]["score"]))
         return mendix, quality, quality_findings
 
-    def _build_report(
-        self, repository, category, records, findings, advisories,
-        mendix, quality, quality_findings,
-    ):
+    def _build_report(self, prepared, analysis):
+        repository, category, records, findings, advisories = prepared
+        mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
         report = {
             "schema": SCHEMA,
@@ -434,12 +433,8 @@ class RepositoryScanner:
 
     def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
         prepared = self._prepare_repository(repository)
-        repository, category, records, findings, advisories = prepared
-        mendix, quality, quality_findings = self._analyse_repository(findings)
-        return self._build_report(
-            repository, category, records, findings, advisories,
-            mendix, quality, quality_findings,
-        )
+        analysis = self._analyse_repository(prepared[3])
+        return self._build_report(prepared, analysis)
 
     def _statistics(self, records: list[dict[str, Any]]) -> dict[str, Any]:
         direct = sum(1 for record in records if record["direct"])
