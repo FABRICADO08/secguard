@@ -290,6 +290,10 @@ class CacheableSessionResponse(Rule):
     category = CONFIGURATION
     cwe = "CWE-524"
     owasp = "A05:2021 Security Misconfiguration"
+    references = (
+        "https://www.rfc-editor.org/rfc/rfc9111.html",
+        "https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Cache-Control",
+    )
     description = (
         "The response sets a session or authentication cookie while "
         "explicitly permitting shared caches to store the response. A "
