@@ -1,7 +1,11 @@
 import json
 
+import pytest
+
 from backend.repository import manifests
 from backend.repository.manifests import (
+    RepositoryScanLimitError,
+    iter_files,
     discover_dependencies,
     parse_composer_lock,
     parse_gemfile_lock,
@@ -342,6 +346,32 @@ DEPENDENCIES
 
 
 # ------------------------------------------------------------- discovery
+
+
+def test_repository_file_traversal_enforces_file_count_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_FILES", 2)
+    for name in ("a.py", "b.py", "c.py"):
+        (tmp_path / name).write_text("pass\\n")
+    with pytest.raises(RepositoryScanLimitError, match="maximum of 2 files"):
+        list(iter_files(tmp_path))
+
+
+def test_repository_file_traversal_enforces_directory_depth_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_DEPTH", 2)
+    deep = tmp_path / "one" / "two" / "three"
+    deep.mkdir(parents=True)
+    (deep / "app.py").write_text("pass\\n")
+    with pytest.raises(RepositoryScanLimitError, match="maximum directory depth of 2"):
+        list(iter_files(tmp_path))
+
+
+def test_repository_file_traversal_skips_symlinks_and_generated_directories(tmp_path):
+    generated = tmp_path / "node_modules"
+    generated.mkdir()
+    (generated / "ignored.js").write_text("ignored")
+    (tmp_path / "kept.py").write_text("pass")
+    (tmp_path / "linked.py").symlink_to(tmp_path / "kept.py")
+    assert [path.name for path in iter_files(tmp_path)] == ["kept.py"]
 
 
 def test_discover_dependencies_merges_manifest_with_lockfile(tmp_path):
