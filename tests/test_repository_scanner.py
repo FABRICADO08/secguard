@@ -1,6 +1,7 @@
 import ast
 import json
 import subprocess
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -513,3 +514,44 @@ def test_repository_directory_depth_limit_fails_closed(tmp_path, monkeypatch):
             post=fake_post,
             today=TODAY,
         )
+
+
+def test_git_history_timeout_marks_scan_partial(repo, monkeypatch):
+    class SlowProcess:
+        def __init__(self):
+            self.killed = False
+            self.stdout = self._lines()
+
+        def _lines(self):
+            time.sleep(0.03)
+            yield ""
+
+        def kill(self):
+            self.killed = True
+
+        def poll(self):
+            return -9 if self.killed else None
+
+        def wait(self):
+            return -9 if self.killed else 0
+
+    process = SlowProcess()
+    monkeypatch.setattr(
+        code_secrets,
+        "_git_history_info",
+        lambda _root: {"status": "available", "shallow": False, "commit_count": 1},
+    )
+    monkeypatch.setattr(code_secrets, "_git_log", lambda _root: process)
+    monkeypatch.setattr(code_secrets, "HISTORY_SECONDS", 0.001)
+
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    history = report["scan"]["coverage"]["secret_history"]
+    assert history["status"] == "partial"
+    assert history["timed_out"] is True
+    assert report["scan"]["status"] == "partial"
