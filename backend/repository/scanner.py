@@ -834,6 +834,17 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
     scan["status"] = "partial"
 
 
+def _unresolved_dependency_limitations(records: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [{
+        "platform": str(record.get("ecosystem") or "Dependencies"),
+        "path": str(record.get("manifest") or ""),
+        "reason": (
+            f"Version for {record.get('name') or 'dependency'} could not be resolved "
+            "from the manifest, lockfile or supported registry; vulnerability coverage is incomplete."
+        ),
+    } for record in records if not record.get("version")]
+
+
 def _apply_manifest_coverage(
     scan: dict[str, Any],
     unsupported: list[dict[str, str]],
@@ -843,6 +854,10 @@ def _apply_manifest_coverage(
 ) -> None:
     if unsupported:
         scan["limitations"].extend(unsupported)
+    unresolved = _unresolved_dependency_limitations(records)
+    if unresolved:
+        scan["limitations"].extend(unresolved)
+        scan["status"] = "partial"
     supported = has_supported_analysis or bool(mendix and mendix.get("analyzed"))
     if not supported and not records:
         scan["limitations"].append({
