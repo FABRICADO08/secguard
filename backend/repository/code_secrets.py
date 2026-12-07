@@ -72,14 +72,14 @@ def tree_secrets(
     return issues, values
 
 
-def _git_log(root: Path) -> subprocess.Popen[str] | None:
+def _git_log(root: Path, max_commits: int = HISTORY_COMMITS) -> subprocess.Popen[str] | None:
     git = shutil.which("git")
     if git is None:
         return None
     return subprocess.Popen(  # nosec B603 - fixed argument list, no shell
         [
             git, "-C", str(root), "log", "-p", "--relative", "--no-color",
-            "--no-ext-diff", "--unified=0", f"--max-count={HISTORY_COMMITS}",
+            "--no-ext-diff", "--unified=0", f"--max-count={max_commits}",
             "--format=%x00%H %aI", "--", ".",
         ],
         stdout=subprocess.PIPE,
@@ -99,7 +99,7 @@ def _history_issue(state: dict[str, str], label: str, fingerprint: str) -> Secur
     )
 
 
-def _git_history_info(root: Path) -> dict[str, Any] | None:
+def _git_history_info(root: Path, max_commits: int = HISTORY_COMMITS) -> dict[str, Any] | None:
     git = shutil.which("git")
     if git is None:
         return None
@@ -115,7 +115,7 @@ def _git_history_info(root: Path) -> dict[str, Any] | None:
             capture_output=True, text=True, timeout=5, check=False,
         )
         count = subprocess.run(
-            [git, "-C", str(root), "rev-list", "--count", f"--max-count={HISTORY_COMMITS + 1}", "HEAD"],
+            [git, "-C", str(root), "rev-list", "--count", f"--max-count={max_commits + 1}", "HEAD"],
             capture_output=True, text=True, timeout=10, check=False,
         )
         if shallow.returncode != 0 or count.returncode != 0:
@@ -129,11 +129,13 @@ def _git_history_info(root: Path) -> dict[str, Any] | None:
         return {"status": "unavailable", "shallow": False, "commit_count": 0}
 
 
-def _history_coverage(status: str, shallow: bool = False) -> dict[str, Any]:
+def _history_coverage(
+    status: str, shallow: bool = False, commit_limit: int = HISTORY_COMMITS
+) -> dict[str, Any]:
     return {
         "status": status,
         "commits_scanned": 0,
-        "commit_limit": HISTORY_COMMITS,
+        "commit_limit": commit_limit,
         "timed_out": False,
         "shallow_repository": shallow,
     }
@@ -155,7 +157,7 @@ def _scan_history_process(
         except OSError:
             pass
 
-    timer = threading.Timer(HISTORY_SECONDS, terminate)
+    timer = threading.Timer(config.history_timeout_seconds, terminate)
     timer.start()
     issues: dict[str, SecurityIssue] = {}
     state = {"commit": "", "date": "", "path": ""}
@@ -174,7 +176,7 @@ def _scan_history_process(
     incomplete = (
         timed_out.is_set()
         or bool(info.get("shallow"))
-        or int(info.get("commit_count") or 0) > HISTORY_COMMITS
+        or int(info.get("commit_count") or 0) > config.history_max_commits
         or return_code != 0
     )
     return list(issues.values()), incomplete, timed_out.is_set()
@@ -190,23 +192,23 @@ def history_secrets(
     """Find secrets in recent Git history and report whether history coverage completed."""
     coverage = status if status is not None else {}
     active = config or load_secret_config(root)
-    info = _git_history_info(root)
+    info = _git_history_info(root, active.history_max_commits)
     if info is None:
         coverage.update(_history_coverage("not_applicable"))
         return []
     shallow = bool(info.get("shallow"))
     if info.get("status") != "available":
-        coverage.update(_history_coverage("unavailable", shallow))
+        coverage.update(_history_coverage("unavailable", shallow, active.history_max_commits))
         return []
-    process = _git_log(root)
+    process = _git_log(root, active.history_max_commits)
     if process is None or process.stdout is None:
         coverage.update(_history_coverage("unavailable", shallow))
         return []
     issues, incomplete, timed_out = _scan_history_process(process, info, current, eligible, active)
     coverage.update({
         "status": "partial" if incomplete else "completed",
-        "commits_scanned": min(int(info.get("commit_count") or 0), HISTORY_COMMITS),
-        "commit_limit": HISTORY_COMMITS,
+        "commits_scanned": min(int(info.get("commit_count") or 0), active.history_max_commits),
+        "commit_limit": active.history_max_commits,
         "timed_out": timed_out,
         "shallow_repository": shallow,
     })
