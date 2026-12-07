@@ -50,6 +50,8 @@ A repository may add up to 50 custom patterns in `.secguard/secrets.json`:
 
 Custom expressions are deliberately limited to a safe subset: patterns are at most 200 characters, use no groups, lookarounds, backreferences or unbounded quantifiers, and bounded quantifiers may not exceed 512. Invalid entries are ignored rather than executing potentially expensive expressions. The same configured patterns are applied to the working tree and the bounded Git history. Do not place real credential values in this configuration.
 
+A reviewed secret line may use `secguard-secret-ignore expires=YYYY-MM-DD reason=...` in its comment. The expiry date must be today or later and the reason must contain at least ten characters; expired, malformed or reason-free suppressions are ignored. Generic `nosec`/`secguard-ignore` comments do not suppress secret findings. Rotate any exposed credential before adding a suppression.
+
 ## Scan outcomes
 
 - `completed`: analysis completed with the reported coverage.
