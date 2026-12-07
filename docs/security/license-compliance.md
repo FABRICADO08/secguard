@@ -63,7 +63,7 @@ Every direct and transitive dependency is evaluated. Permissive and public-domai
 
 SPDX `OR` expressions are evaluated as alternatives: a permitted alternative can satisfy a category policy. SPDX `AND` expressions retain the most restrictive obligation. Dual-licence traps remain separately reported. Free-text custom licences are preserved verbatim and classified as unknown until mapped.
 
-The repository scan report includes per-dependency outcome, matched rule IDs, rationale, exception evidence and observation time. The open-source portfolio groups violations, review-required dependencies and exceptions by system and library. The deterministic CI gate is opt-in:
+The repository scan report includes per-dependency outcome, matched rule IDs, rationale, exception evidence and observation time. Default review-required statuses (including unknown licences) remain visible in scan details, reports and portfolio totals without generating a medium finding for every dependency; an explicit review rule generates a finding, and deny outcomes always generate policy findings. The open-source portfolio groups violations, review-required dependencies and exceptions by system and library. The deterministic CI gate is opt-in:
 
 ```bash
 python -m backend.repository gate --report head.json --baseline base.json --fail-on-license-violations
