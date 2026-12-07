@@ -74,7 +74,7 @@ def test_application_and_portfolio_pdf_downloads(client, tmp_path):
         client.get("/api/applications/missing/report.pdf").status_code == 404,
         portfolio.status_code == 200,
         b"(Customer Portal)" in portfolio.data,
-        b"Licence policy violations" in portfolio.data,
+        b"Licence violations" in portfolio.data,
     ))
 
 
