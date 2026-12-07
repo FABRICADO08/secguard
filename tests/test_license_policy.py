@@ -197,3 +197,17 @@ def test_broad_exception_cannot_override_a_more_specific_deny_rule():
         TODAY,
     )
     assert result["outcome"] == "deny"
+
+
+def test_system_scope_matches_application_id_and_overrides_portfolio_default():
+    policy = _policy([
+        _rule("portfolio", "*", "deny", categories=["permissive"]),
+        _rule("system", "app-42", "allow", categories=["permissive"]),
+    ])
+    result = evaluate_dependency(
+        _dependency(license_value="MIT"),
+        [policy],
+        {"portfolio": "portfolio", "system_id": "app-42", "system_name": "Customer Portal", "repository": "acme/demo"},
+        TODAY,
+    )
+    assert result["outcome"] == "allow"
