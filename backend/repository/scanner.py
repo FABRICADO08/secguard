@@ -60,6 +60,21 @@ NEW_PACKAGE_DAYS = 90
 LOW_ADOPTION_DOWNLOADS = 1000
 
 
+REGISTRY_SOURCES = {
+    "pypi": "https://pypi.org",
+    "npm": "https://registry.npmjs.org",
+    "go": "https://proxy.golang.org",
+    "rubygems": "https://rubygems.org",
+    "nuget": "https://api.nuget.org",
+    "cargo": "https://crates.io",
+    "pub": "https://pub.dev",
+}
+
+
+def _registry_source(ecosystem: str) -> str | None:
+    return REGISTRY_SOURCES.get(ecosystem.lower())
+
+
 def _license_fields(info: PackageInfo | None, verdict: Any) -> dict[str, Any]:
     if info is None:
         return {"license": "", "license_spdx": "", "license_category": "", "registry": None}
@@ -684,9 +699,16 @@ class RepositoryScanner:
             "scope": dependency.scope,
             "observed_at": self.today.isoformat(),
             "metadata_sources": {
-                "registry": dependency.ecosystem if info is not None else None,
-                "upstream_repository": "GitHub API" if activity is not None else None,
+                "registry": _registry_source(dependency.ecosystem) if info is not None else None,
+                "upstream_repository": "https://api.github.com/repos/" + info.repository if info is not None and activity is not None else None,
             },
+            "registry_metadata": {
+                "first_release": info.first_release,
+                "latest_release": info.latest_release,
+                "weekly_downloads": info.weekly_downloads,
+                "maintainers": info.maintainers,
+            } if info is not None else None,
+            "upstream_activity": activity.__dict__ if activity is not None else None,
         }
         runtime = dependency.scope != DEVELOPMENT
         downloads = info.weekly_downloads if info else None
