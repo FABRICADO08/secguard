@@ -17,6 +17,8 @@ def _assert_scheduled_and_manual_triggers():
     assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
     assert "timeout-minutes: 60" in WORKFLOW_TEMPLATE
     assert "cancel-in-progress: true" in WORKFLOW_TEMPLATE
+    assert "github.event.repository.default_branch" in WORKFLOW_TEMPLATE
+    assert "if: github.ref == format" in WORKFLOW_TEMPLATE
 
 
 def _assert_oidc_upload_and_default_branch_checkout():
