@@ -248,8 +248,15 @@ def _assert_restore_workflow_triggers(restore: str) -> None:
 
 
 def _assert_push_restore_defaults(restore: str) -> None:
-    assert "BACKUP_BLOB: ${{ inputs.backup_blob || 'postgres/secguard-neon-20261206T011954Z.dump.gpg' }}" in restore
-    assert "PRIVACY_REGISTER_BLOB: ${{ github.event_name == 'push' && 'postgres/privacy/secguard-privacy-20261206T164917Z.json.gpg' || inputs.privacy_register_blob }}" in restore
+    assert "BACKUP_BLOB: ${{ inputs.backup_blob }}" in restore
+    assert "MANIFEST_BLOB: ${{ inputs.manifest_blob }}" in restore
+    assert "PRIVACY_REGISTER_BLOB: ${{ inputs.privacy_register_blob }}" in restore
+    assert "PRIVACY_MANIFEST_BLOB: ${{ inputs.privacy_manifest_blob }}" in restore
+    assert "Resolve backup and privacy inputs" in restore
+    assert "backup_blob" in restore and "manifest_blob" in restore
+    assert "privacy_register_blob" in restore and "privacy_manifest_blob" in restore
+    assert "Backup manifest must match the encrypted backup timestamp." in restore
+    assert "Privacy manifest must match the encrypted register timestamp." in restore
     assert restore.count("if: env.PRIVACY_REGISTER_BLOB != ''") == 4
 
 
