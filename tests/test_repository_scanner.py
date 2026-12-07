@@ -1,6 +1,8 @@
 import ast
 import json
 import subprocess
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from datetime import datetime, timezone
 
 import pytest
@@ -648,3 +650,33 @@ def test_repository_byte_budget_is_enforced_and_reported(tmp_path, monkeypatch):
     assert report["scan"]["coverage"]["files_scanned"] == 0
     assert report["scan"]["coverage"]["max_bytes"] == 5
     assert any("5-byte repository inventory limit" in item["reason"] for item in report["scan"]["limitations"])
+
+
+def test_registry_fetcher_retries_transient_503_responses():
+    class Handler(BaseHTTPRequestHandler):
+        attempts = 0
+
+        def do_GET(self):
+            type(self).attempts += 1
+            status = 503 if type(self).attempts < 3 else 200
+            body = b'{"ok": true}'
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            return
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        result = HttpFetcher()(f"http://127.0.0.1:{server.server_port}/registry")
+        assert result == {"ok": True}
+        assert Handler.attempts == 3
+    finally:
+        server.shutdown()
+        thread.join(timeout=5)
+        server.server_close()
