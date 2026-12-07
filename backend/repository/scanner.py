@@ -368,38 +368,47 @@ class RepositoryScanner:
         )
         return record, (vulnerability_findings, package_findings)
 
-    def _lookup_vulnerabilities(
-        self,
-        dependencies: list[Dependency],
-    ) -> tuple[dict[int, list[Vulnerability]], dict[int, Any], dict[str, Any]]:
+    def _prepare_repository(self, repository):
+        repository = dict(repository or {})
+        repository.setdefault("name", self.root.resolve().name)
+        repository["license"] = repository.get("license") or _project_license(self.root)
+        category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
+        dependencies = discover_dependencies(self.root)
+        for dependency in dependencies:
+            self._resolve_range(dependency)
         status: dict[str, Any] = {}
-        found, fixes = find_vulnerabilities(
+        vulnerabilities, remediations = find_vulnerabilities(
             dependencies,
             post=self.post,
             fetch=self.fetch if self.post is not None else None,
             source_status=status,
         )
-        return found, fixes, status
+        records, findings, advisories = self._collect_dependency_data(
+            dependencies, vulnerabilities, remediations, category
+        )
+        return repository, category, records, findings, advisories, status
 
-    def _build_report(
-        self,
-        repository: dict[str, Any],
-        project_category: str,
-        records: list[dict[str, Any]],
-        findings: list[dict[str, Any]],
-        advisories: list[dict[str, Any]],
-        advisory_status: dict[str, Any],
-        quality: Any,
-        mendix: dict[str, Any] | None,
-    ) -> dict[str, Any]:
-        metrics = quality.metrics()
+    def _analyse_repository(self, findings):
+        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
+        findings.extend(mendix_findings)
+        findings.extend(
+            code_security_finding(issue)
+            for issue in analyse_code_security(self.root, self.secret_history)
+        )
+        quality = analyse_quality(self.root)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
         quality_findings.sort(key=lambda item: -int(item["risk"]["score"]))
+        return mendix, quality, quality_findings
+
+    def _build_report(self, prepared, analysis):
+        repository, category, records, findings, advisories, advisory_status = prepared
+        mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
+            "scan": _scan_coverage(mendix),
             "repository": repository,
             "statistics": self._statistics(records, advisory_status),
             "dependencies": records,
@@ -407,18 +416,18 @@ class RepositoryScanner:
             "advisory_sources": {"osv": advisory_status},
             "licenses": {
                 "project": repository["license"],
-                "project_category": project_category,
+                "project_category": category,
                 "categories": self._license_counts(records),
             },
             "freshness": freshness,
             "quality": {
-                "metrics": metrics,
+                "metrics": quality.metrics(),
                 "hotspots": quality.hotspots(),
                 "findings": quality_findings,
             },
             "findings": findings,
             "summary": summarize(findings),
-            "health": health_summary(findings, freshness, metrics),
+            "health": health_summary(findings, freshness, quality.metrics()),
             "maintainability": quality.maintainability(),
         }
         if mendix:
@@ -426,25 +435,10 @@ class RepositoryScanner:
         return report
 
     def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
-        repository = dict(repository or {})
-        repository.setdefault("name", self.root.resolve().name)
-        repository["license"] = repository.get("license") or _project_license(self.root)
-        project_category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
-        dependencies = discover_dependencies(self.root)
-        for dependency in dependencies:
-            self._resolve_range(dependency)
-        vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
-        records, findings, advisories = self._collect_dependency_data(
-            dependencies, vulnerabilities, remediations, project_category
-        )
-        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
-        findings.extend(mendix_findings)
-        findings.extend(code_security_finding(issue) for issue in analyse_code_security(self.root, self.secret_history))
-        quality = analyse_quality(self.root)
-        return self._build_report(
-            repository, project_category, records, findings, advisories,
-            advisory_status, quality, mendix,
-        )
+        prepared = self._prepare_repository(repository)
+        analysis = self._analyse_repository(prepared[3])
+        return self._build_report(prepared, analysis)
+
     def _statistics(
         self,
         records: list[dict[str, Any]],
@@ -705,6 +699,27 @@ class RepositoryScanner:
             location,
             detail,
         )
+
+def _scan_coverage(mendix: dict[str, Any] | None) -> dict[str, Any]:
+    projects = (mendix or {}).get("projects", [])
+    incomplete = [item for item in projects if not item.get("analyzed")]
+    return {
+        "status": "partial" if incomplete else "completed",
+        "coverage": {
+            "mendix_projects": len(projects),
+            "mendix_projects_analyzed": len(projects) - len(incomplete),
+            "mendix_projects_incomplete": len(incomplete),
+        },
+        "limitations": [
+            {
+                "platform": "Mendix",
+                "path": item["path"],
+                "reason": item.get("reason", "Model analysis was not completed."),
+            }
+            for item in incomplete
+        ],
+    }
+
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", True)

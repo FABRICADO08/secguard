@@ -142,7 +142,9 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
     )
 
     application.platform = PLATFORM
-    application.status = "analyzed"
+    # Older schema-1 reports remain compatible; known incomplete Mendix
+    # model analysis must not be presented as a clean completed scan.
+    application.status = "partial" if mendix and not mendix["analyzed"] else "analyzed"
 
     application.security = {
         **summarize(findings),
@@ -154,7 +156,7 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
 
     application.repository = {
         key: report.get(key)
-        for key in ("schema", "generated_at", "repository", "statistics", "dependencies", "vulnerabilities", "advisory_sources", "licenses", "freshness", "health", "maintainability")
+        for key in ("schema", "generated_at", "scan", "repository", "statistics", "dependencies", "vulnerabilities", "advisory_sources", "licenses", "freshness", "health", "maintainability")
     }
 
     application.repository["quality"] = {

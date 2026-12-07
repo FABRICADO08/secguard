@@ -27,6 +27,12 @@ def test_repository_without_mendix_has_no_mendix_section(tmp_path):
     assert "mendix" not in scan_repository(tmp_path)
 
 
+def _assert_partial_scan(report):
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["mendix_projects_incomplete"] == 1
+    assert report["scan"]["limitations"][0]["path"] == "App.mpr"
+
+
 def test_project_without_export_is_reported_as_not_analysed(tmp_path):
     report = scan_repository(_mendix_repository(tmp_path))
 
@@ -34,21 +40,41 @@ def test_project_without_export_is_reported_as_not_analysed(tmp_path):
     assert report["mendix"]["analyzed"] is False
     assert report["mendix"]["projects"][0]["reason"]
     assert not [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
+    _assert_partial_scan(report)
+
+
+def _assert_project_findings(report):
+    findings = [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
+    assert report["mendix"]["findings"] == len(findings) > 0
+    assert {item["location"] for item in findings} == {"App.mpr"}
+    assert all(item["evidence"]["element"] in item["title"] for item in findings)
 
 
 def test_export_findings_are_located_at_the_project(tmp_path):
     root = _mendix_repository(tmp_path)
     model = tmp_path / "export.json"
     shutil.copy(FIXTURE, model)
-
     report = scan_repository(root, {"name": "acme/portal"}, mendix_model=model)
 
-    mendix = [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
     assert report["mendix"]["analyzed"] is True
-    assert report["mendix"]["findings"] == len(mendix) > 0
-    assert {item["location"] for item in mendix} == {"App.mpr"}
-    assert all(item["evidence"]["element"] in item["title"] for item in mendix)
+    assert report["scan"]["status"] == "completed"
+    assert report["scan"]["coverage"]["mendix_projects_analyzed"] == 1
     assert report["health"]["security"]["score"] < 100
+    _assert_project_findings(report)
+
+
+def test_partial_mendix_report_is_not_ingested_as_clean(tmp_path):
+    root = _two_projects(tmp_path / "repo")
+    exports = tmp_path / "exports"
+    (exports / "orders").mkdir(parents=True)
+    shutil.copy(FIXTURE, exports / "orders" / "Orders.mpr.json")
+
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=exports)
+    application, _ = application_from_report(json.loads(json.dumps(report)))
+
+    assert report["scan"]["status"] == "partial"
+    assert application.status == "partial"
+    assert application.repository["scan"]["limitations"]
 
 
 def test_unreadable_export_is_reported_without_failing(tmp_path):
@@ -117,6 +143,8 @@ def test_ingest_keeps_the_mendix_status(tmp_path):
 
     assert application.repository["mendix"]["projects"][0]["path"] == "App.mpr"
     assert application.repository["mendix"]["analyzed"] is True
+    assert application.repository["scan"]["status"] == "completed"
+    assert application.status == "analyzed"
 
 
 @pytest.mark.parametrize(
