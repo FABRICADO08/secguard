@@ -380,10 +380,12 @@ class RepositoryScanner:
         for dependency in dependencies:
             self._resolve_range(dependency)
 
+        advisory_status: dict[str, Any] = {}
         vulnerabilities, remediations = find_vulnerabilities(
             dependencies,
             post=self.post,
             fetch=self.fetch if self.post is not None else None,
+            source_status=advisory_status,
         )
 
         records, findings, advisories = self._collect_dependency_data(
@@ -412,6 +414,7 @@ class RepositoryScanner:
             "statistics": self._statistics(records),
             "dependencies": records,
             "vulnerabilities": advisories,
+            "advisory_sources": {"osv": advisory_status},
             "licenses": {"project": repository["license"], "project_category": project_category, "categories": license_counts},
             "freshness": freshness_summary,
             "quality": {
@@ -438,6 +441,8 @@ class RepositoryScanner:
             "ecosystems": sorted({record["ecosystem"] for record in records}),
             "registry_lookups": self.fetch is not offline_fetcher,
             "advisory_lookups": self.post is not None,
+            "advisory_lookup_status": advisory_status.get("status", "unknown"),
+            "advisory_coverage_complete": advisory_status.get("status") in {"available", "not_applicable"},
         }
 
     @staticmethod
