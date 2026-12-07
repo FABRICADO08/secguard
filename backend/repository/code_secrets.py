@@ -29,7 +29,7 @@ def scans_for_secrets(path: str, source_suffixes: set[str] | frozenset[str]) -> 
 
 
 def mask(value: str) -> str:
-    return f"{value[:4]}…({len(value)} chars)"
+    return "[REDACTED]"
 
 
 def line_secrets(line: str) -> list[tuple[str, str]]:

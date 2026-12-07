@@ -361,7 +361,8 @@ def test_ingest_and_serve_repository_scan(client, report):
     _assert_repository_quality(client, application_id)
     details = client.get(f"/api/applications/{application_id}").get_json()["application"]
     scan = details["repository"]["scan"]
-    assert scan["status"] == "completed"
+    assert scan["status"] == "partial"
+    assert any("no resolved version" in item["reason"] for item in scan["limitations"])
     assert scan["coverage"]["ecosystem_coverage"]
     assert scan["provenance"]["provider"] == "github"
 
@@ -567,4 +568,7 @@ def test_failed_cancelled_and_unsupported_reports_are_rejected(client, report, s
     invalid = {**report, "scan": {**report["scan"], "status": status}}
     response = client.post("/api/repository/scans", json=invalid)
     assert response.status_code == 400
-    assert f"{status} repository scan cannot be ingested" in response.get_json()["error"]
+    assert response.get_json()["error"] == (
+        "The upload is not a valid SecGuard repository report. "
+        "Generate it with 'python -m backend.repository scan'."
+    )

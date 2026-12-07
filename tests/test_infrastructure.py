@@ -194,6 +194,7 @@ def test_scan_reports_infrastructure_findings_and_lowers_security(tmp_path):
 
 def test_infrastructure_findings_reach_sarif_and_storage(tmp_path):
     report = scan_repository(_infra_repository(tmp_path), {"name": "acme/infra"})
+    assert report["scan"]["status"] == "completed"
     assert {rule["id"] for rule in to_sarif(report)["runs"][0]["tool"]["driver"]["rules"]} >= {"REPO-IAC-010"}
     _, stored = application_from_report(report)
     assert any(finding["rule_id"] == "REPO-IAC-010" and finding["recommendation"] for finding in stored)

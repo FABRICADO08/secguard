@@ -19,6 +19,7 @@ from backend.repository.findings import (
     quality_finding,
 )
 from backend.repository.health import health_summary
+from backend.repository.iac import is_infrastructure_file
 from backend.repository.manifests import (
     DEVELOPMENT,
     Dependency,
@@ -438,11 +439,12 @@ class RepositoryScanner:
         unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
         if unsupported:
             scan["limitations"].extend(unsupported)
+        has_supported_analysis = has_supported_analysis or bool(mendix and mendix.get("analyzed"))
         if not has_supported_analysis and not records:
             scan["limitations"].append({
                 "platform": "Repository",
                 "path": "",
-                "reason": "No supported source files or dependency manifests were found.",
+                "reason": "No supported source files, infrastructure files, dependency manifests, or analysed models were found.",
             })
             if scan["status"] != "partial":
                 scan["status"] = "unsupported"
@@ -826,7 +828,10 @@ def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]],
         for path in files
         for pattern, _parser in PARSERS
     )
-    return limitations, has_supported_source or has_supported_manifest
+    has_supported_infrastructure = any(
+        is_infrastructure_file(path.relative_to(root).as_posix()) for path in files
+    )
+    return limitations, has_supported_source or has_supported_manifest or has_supported_infrastructure
 
 
 def _scan_coverage_metrics(

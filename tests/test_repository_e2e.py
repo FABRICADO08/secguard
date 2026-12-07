@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import shutil
 import threading
 
 import pytest
@@ -15,6 +16,12 @@ from backend.repository.scanner import scan_repository
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "repositories"
+
+
+def _copy_fixture(tmp_path, name):
+    destination = tmp_path / name
+    shutil.copytree(FIXTURES / name, destination)
+    return destination
 
 
 def _osv_empty(_url, payload):
@@ -38,8 +45,8 @@ def _metadata(name: str, trigger: str = "workflow_dispatch") -> dict[str, str]:
         ("node-api", "npm"),
     ],
 )
-def test_realistic_repository_fixtures_produce_complete_reports(fixture, expected_ecosystem):
-    root = FIXTURES / fixture
+def test_realistic_repository_fixtures_produce_complete_reports(fixture, expected_ecosystem, tmp_path):
+    root = _copy_fixture(tmp_path, fixture)
     report = scan_repository(
         root,
         _metadata(f"fixtures/{fixture}"),
@@ -58,9 +65,9 @@ def test_realistic_repository_fixtures_produce_complete_reports(fixture, expecte
     assert spdx(report)["packages"]
 
 
-def test_monorepository_fixture_reports_each_ecosystem_and_manifest():
+def test_monorepository_fixture_reports_each_ecosystem_and_manifest(tmp_path):
     report = scan_repository(
-        FIXTURES / "monorepo",
+        _copy_fixture(tmp_path, "monorepo"),
         _metadata("fixtures/monorepo", "push"),
         fetch=lambda _url: None,
         post=_osv_empty,
@@ -76,9 +83,9 @@ def test_monorepository_fixture_reports_each_ecosystem_and_manifest():
     assert any(item["manifest"].startswith("services/api/") for item in report["dependencies"])
 
 
-def test_unsupported_repository_fixture_is_never_ingested_as_clean():
+def test_unsupported_repository_fixture_is_never_ingested_as_clean(tmp_path):
     report = scan_repository(
-        FIXTURES / "unsupported-elixir",
+        _copy_fixture(tmp_path, "unsupported-elixir"),
         _metadata("fixtures/unsupported-elixir"),
         fetch=lambda _url: None,
         post=_osv_empty,
@@ -90,9 +97,9 @@ def test_unsupported_repository_fixture_is_never_ingested_as_clean():
         application_from_report(report)
 
 
-def test_offline_repository_fixture_is_explicitly_partial():
+def test_offline_repository_fixture_is_explicitly_partial(tmp_path):
     report = scan_repository(
-        FIXTURES / "offline-python",
+        _copy_fixture(tmp_path, "offline-python"),
         _metadata("fixtures/offline-python"),
         fetch=offline_fetcher,
         post=None,

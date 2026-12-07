@@ -75,6 +75,7 @@ def test_secrets_in_tree_skip_placeholders_and_tests(tmp_path):
 
     assert rules(issues) == [("REPO-SEC-005", 1)]
     assert AWS_KEY not in str(issues[0].to_dict())
+    assert issues[0].details["secret"] == "[REDACTED]"
 
 
 def _git(root, *arguments):
@@ -96,6 +97,7 @@ def test_removed_secret_is_found_in_history(tmp_path):
 
     assert (issue.rule_id, issue.path, issue.line) == ("REPO-SEC-006", "settings.env", 0)
     assert len(issue.details["commit"]) == 40
+    assert issue.details["secret"] == "[REDACTED]"
     assert analyse_code_security(tmp_path, history=False) == []
 
 

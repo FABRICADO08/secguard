@@ -338,6 +338,7 @@ def test_workflow_application_name_is_used(client, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
     root = tmp_path / "named"
     root.mkdir()
+    (root / "app.py").write_text("app = True\n")
     report = scan_repository(root, {"name": "acme/api", "application_name": "  Customer   Portal "})
     application_id = client.post("/api/repository/scans", json=report).get_json()["application_id"]
     assert client.get(f"/api/applications/{application_id}").get_json()["application"]["name"] == "Customer Portal"
