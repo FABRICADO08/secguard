@@ -11,11 +11,11 @@
 | Entity access rules | CRUD flags, default member rights, member access, module-role references and XPath constraints are parsed | MXSEC-101/102/106; current logic focuses on explicit entity rules and does not prove effective inherited access | Resolve effective access across generalization/module structures and add role matrix tests |
 | Sensitive data | Keyword-based categories for credentials, personal, identity, financial and authentication fields | MXSEC-102/106; heuristic classification can miss domain-specific names and can overmatch | Add documented confidence boundaries and semantic positive/negative fixtures |
 | Associations | Association endpoints and delete behaviour are resolved | MXSEC-401; unresolved references and version-specific representations need explicit coverage | Add malformed/unresolved association and delete-behaviour fixtures |
-| Microflows | Name, module, allowed roles and apply-entity-access flag are represented | Current analyzer does not emit dedicated microflow security findings; parser support is partial | Analyze exposed flows that bypass entity access and bind evidence to flow/action nodes |
+| Microflows | Name, module, allowed roles and apply-entity-access flag are represented | MXSEC-201 now flags flows that disable entity access and have no module-role allow-list; it does not inspect every activity inside a flow | Analyze security-sensitive activities and verify explicit object-level checks |
 | Pages | Name, module and allowed module roles are represented | No dedicated page exposure rule is currently registered | Add role-visibility and navigation exposure checks with false-positive controls |
 | Nanoflows | Model summary currently emits an empty collection | Not currently analyzed | Inventory client-side flow structures before defining rules |
 | Java actions | No Java-action model is currently exposed in the normalized summary or analyzer | No supported Java-action security rule is currently registered | Determine which Java action metadata is available in supported exports; do not infer source-level safety |
-| MxBuild | No MxBuild adapter/invocation path is present in the current Mendix service or repository scanner | Current path analyzes supplied dump-mpr JSON; it does not build native `.mpr` projects | Implement isolated executable discovery, version checks, timeout, bounded output, cleanup and explicit unavailable/build-failed states |
+| MxBuild | Optional process adapter exists in `backend/platforms/mendix/mxbuild.py`; not yet wired into the scan pipeline | Adapter distinguishes unavailable, unsupported version, timeout and build failure; successful build is `build_succeeded`, not a completed security analysis | Wire adapter into project ingestion with a tested CLI/version matrix and guaranteed temporary-workspace cleanup |
 
 ## Export and version support
 
@@ -37,6 +37,7 @@ The parser is currently a structural dump-mpr JSON parser. A definitive Studio P
 | MXSEC-101 | Broad entity write/delete access, with severity informed by sensitive-data context and XPath restriction |
 | MXSEC-102 | Sensitive entity without explicit access rules |
 | MXSEC-106 | Sensitive attributes exposed through entity member access |
+| MXSEC-201 | Server microflow disables entity access and has no module-role allow-list |
 | MXSEC-401 | Association cascading-delete behaviour |
 
 ## Diagnostic contract to implement
