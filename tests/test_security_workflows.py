@@ -257,6 +257,9 @@ def _assert_push_restore_defaults(restore: str) -> None:
     assert "Resolve backup and privacy inputs" in restore
     assert "Backup manifest must match the encrypted backup timestamp." in restore
     assert "Privacy manifest must match the encrypted register timestamp." in restore
+    assert 'if [[ "$EVENT_NAME" == "push" ]]; then' in restore
+    assert "\n          PY\n          else\n" in restore
+    assert "else:" not in restore
     assert restore.count("if: env.PRIVACY_REGISTER_BLOB != ''") == 4
 
 
