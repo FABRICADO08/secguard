@@ -404,7 +404,6 @@ class RepositoryScanner:
         mendix, quality, quality_findings,
     ):
         freshness = self._freshness_summary(records)
-        mendix_projects = (mendix or {}).get("projects", [])
         report = {
             "schema": SCHEMA,
             "generated_at": self.today.isoformat(),
