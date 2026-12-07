@@ -101,6 +101,8 @@ def test_offline_repository_fixture_is_explicitly_partial():
     assert report["scan"]["status"] == "partial"
     assert report["scan"]["coverage"]["advisory_status"] == "disabled"
     assert report["scan"]["limitations"]
+    application, _findings = application_from_report(report)
+    assert application.status == "partial"
 
 
 def test_osv_batch_post_retries_transient_503_responses():
