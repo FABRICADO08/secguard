@@ -217,11 +217,13 @@ def _podfile_limitations(text: str, manifest: str) -> list[dict[str, str]]:
         line = raw.strip()
         if not line.startswith("pod "):
             continue
-        if re.search(r":(?:git|path|podspec|branch|tag|commit)\s*=>", line):
+        malformed = not re.match(r"""pod\s+['"][^'"]+['"]""", line)
+        non_registry = re.search(r":(?:git|path|podspec|branch|tag|commit)\s*=>", line)
+        if malformed or non_registry:
             unsupported.append({
                 "platform": "CocoaPods",
                 "path": manifest,
-                "reason": f"Git, path or podspec dependency at line {number} is not resolved against the public CocoaPods registry.",
+                "reason": f"Malformed or non-registry pod declaration at line {number} is not resolved against the public CocoaPods registry.",
             })
     return unsupported
 
