@@ -49,6 +49,7 @@ class EndOfLife:
     source: str
     source_url: str
     last_reviewed: str = "2026-12-07"
+    status: str = "end_of_life"
 
 
 def parse_version(value: str) -> tuple[int, ...]:
@@ -307,6 +308,7 @@ END_OF_LIFE: dict[str, EndOfLife] = {
         "migrating to a modern date library.",
         "Moment.js project status",
         "https://momentjs.com/docs/#/-project-status/",
+        status="maintenance",
     ),
 }
 
