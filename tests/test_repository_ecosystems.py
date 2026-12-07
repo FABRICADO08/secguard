@@ -424,3 +424,12 @@ def test_composer_and_bundler_multi_project_manifests_keep_project_paths(tmp_pat
     assert any(item.name == "guzzlehttp/guzzle" and item.manifest == "services/billing/composer.json" for item in found)
     assert any(item.name == "rake" and item.manifest == "tools/release/Gemfile" for item in found)
     assert any(item.name == "thor" and not item.direct for item in found)
+
+
+
+def test_non_object_composer_manifest_is_reported_as_a_coverage_gap(tmp_path):
+    (tmp_path / "composer.json").write_text("[]")
+    dependencies, limitations = discover_dependencies_with_limitations(tmp_path)
+    assert dependencies == []
+    assert limitations
+    assert "syntax is invalid" in limitations[0]["reason"]
