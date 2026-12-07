@@ -662,14 +662,22 @@ class RepositoryScanner:
         ):
             yield _unmaintained_finding(dependency.name, info, activity, idle_years, location, evidence)
 
-        if info.maintainers == 1 and runtime:
+        maintainers = info.maintainers
+        contributors = activity.contributors if activity else None
+        if runtime and (maintainers == 1 or contributors == 1):
+            source = "registry" if maintainers == 1 else "upstream repository"
+            count_evidence = {
+                **evidence,
+                "registry_maintainers": maintainers,
+                "upstream_contributors": contributors,
+            }
             yield make_finding(
                 "REPO-DEP-007",
                 "informational",
-                f"{dependency.name} is published by a single maintainer account.",
-                "Single-maintainer packages are a bus-factor and account-takeover risk; monitor releases closely.",
+                f"{dependency.name} has one observed maintainer in {source} metadata.",
+                "A concentrated maintainer base is an operational resilience and account-security signal, not evidence of malicious intent. Review release ownership and recovery controls.",
                 location,
-                {**evidence, "maintainers": 1},
+                count_evidence,
                 confidence=CONFIRMED,
             )
 
