@@ -56,20 +56,32 @@ def _business_impact(evidence: dict[str, Any]) -> str | None:
     return value if value in _ALLOWED_IMPACTS else None
 
 
+def _upgrade_evidence(finding: dict[str, Any]) -> tuple[str, str, Any]:
+    raw = finding.get("evidence")
+    evidence = raw if isinstance(raw, dict) else {}
+    return (
+        str(evidence.get("package") or "").strip(),
+        str(evidence.get("upgrade_to") or "").strip(),
+        evidence.get("breaking_upgrade"),
+    )
+
+
+def _action_conflicts_with_upgrade(finding: dict[str, Any], target: str) -> bool:
+    action = clean_action(finding.get("recommendation")).casefold()
+    blocked = ("do not upgrade", "avoid upgrading", "hold the current version")
+    if any(phrase in action for phrase in blocked):
+        return True
+    versions = re.findall(r"(?<![\w])\d+\.\d+(?:\.\d+)?(?![\w])", action)
+    return bool(versions and target.casefold() not in action)
+
+
 def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
     if finding.get("rule_id") != "REPO-DEP-001":
         return None
-    raw_evidence = finding.get("evidence")
-    evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
-    package = str(evidence.get("package") or "").strip()
-    target = str(evidence.get("upgrade_to") or "").strip()
-    if not package or not target or evidence.get("breaking_upgrade") is not False:
+    package, target, breaking = _upgrade_evidence(finding)
+    if not package or not target or breaking is not False:
         return None
-    rule_action = clean_action(finding.get("recommendation")).casefold()
-    if any(phrase in rule_action for phrase in ("do not upgrade", "avoid upgrading", "hold the current version")):
-        return None
-    mentioned_versions = re.findall(r"(?<![\w])\d+\.\d+(?:\.\d+)?(?![\w])", rule_action)
-    if mentioned_versions and target.casefold() not in rule_action:
+    if _action_conflicts_with_upgrade(finding, target):
         return None
     return {
         "action": (
@@ -82,47 +94,59 @@ def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
     }
 
 
-def _smallest_fix_reason(finding: dict[str, Any], smallest_fix: dict[str, str] | None) -> str | None:
+def _dependency_fix_unavailable_reason(finding: dict[str, Any]) -> str:
+    _, target, breaking = _upgrade_evidence(finding)
+    if breaking is True:
+        return "The resolver marks the available upgrade as breaking; no automatic minimum fix is offered."
+    if target and _action_conflicts_with_upgrade(finding, target):
+        return "The rule action and resolver target specify different versions; no safe fix is shown until reconciled."
+    return "No scanner-verified compatible upgrade target is present; no minimum fix is inferred."
+
+
+def _smallest_fix_reason(
+    finding: dict[str, Any], smallest_fix: dict[str, str] | None
+) -> str | None:
     if smallest_fix:
         return None
-    if finding.get("rule_id") != "REPO-DEP-001":
-        return "This rule does not provide a validated minimum change; consult the action and verification guidance."
-    raw_evidence = finding.get("evidence")
-    evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
-    if evidence.get("breaking_upgrade") is True:
-        return "The resolver marks the available upgrade as breaking; no automatic minimum fix is offered."
-    if evidence.get("upgrade_to") and clean_action(finding.get("recommendation")):
-        action = clean_action(finding.get("recommendation")).casefold()
-        if any(phrase in action for phrase in ("do not upgrade", "avoid upgrading", "hold the current version")):
-            return "The rule action conflicts with an automatic upgrade; review the finding before changing versions."
-        versions = re.findall(r"(?<![\w])\d+\.\d+(?:\.\d+)?(?![\w])", action)
-        if versions and str(evidence.get("upgrade_to")) not in action:
-            return "The rule action and resolver target specify different versions; no safe fix is shown until reconciled."
-    return "No scanner-verified compatible upgrade target is present; no minimum fix is inferred."
+    if finding.get("rule_id") == "REPO-DEP-001":
+        return _dependency_fix_unavailable_reason(finding)
+    return "This rule does not provide a validated minimum change; consult the action and verification guidance."
+
+
+def _action_details(
+    finding: dict[str, Any], source: str, smallest_fix: dict[str, str] | None
+) -> tuple[str, str | None]:
+    rule_action = clean_action(finding.get("recommendation"))
+    if rule_action:
+        return rule_action, source
+    if smallest_fix:
+        return smallest_fix["action"], "evidence-based-fix-resolver"
+    return "", None
+
+
+def _guidance_status(action: str) -> tuple[str, str | None]:
+    if action:
+        return "actionable", None
+    return (
+        "unavailable",
+        "No reviewed, rule-specific remediation action is available for this finding. "
+        "Review the evidence and consult the owning platform or rule maintainer; "
+        "SecGuard has not inferred an automatic fix.",
+    )
 
 
 def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
     """Build a compatible guidance payload without inventing missing fixes."""
     raw_evidence = finding.get("evidence")
     evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
-    rule_action = clean_action(finding.get("recommendation"))
     smallest_fix = _smallest_safe_fix(finding)
-    action = rule_action or str((smallest_fix or {}).get("action") or "")
-    available = bool(action)
-    guidance_source = (
-        source if rule_action else
-        "evidence-based-fix-resolver" if smallest_fix else None
-    )
-    reason = "" if available else (
-        "No reviewed, rule-specific remediation action is available for this finding. "
-        "Review the evidence and consult the owning platform or rule maintainer; "
-        "SecGuard has not inferred an automatic fix."
-    )
+    action, guidance_source = _action_details(finding, source, smallest_fix)
+    status, unavailable_reason = _guidance_status(action)
     return {
         "action": action or None,
-        "guidance_status": "actionable" if available else "unavailable",
+        "guidance_status": status,
         "guidance_source": guidance_source,
-        "guidance_unavailable_reason": reason or None,
+        "guidance_unavailable_reason": unavailable_reason,
         "smallest_safe_fix": smallest_fix,
         "smallest_safe_fix_status": "evidence-based" if smallest_fix else "not-available",
         "smallest_safe_fix_unavailable_reason": _smallest_fix_reason(finding, smallest_fix),
