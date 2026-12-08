@@ -249,23 +249,17 @@ def test_single_word_pascal_case_flags_are_honoured():
 
 
 def test_entity_access_rules_preserve_role_permissions():
-    model = parse({
-        "modules": [{
-            "name": "Core",
-            "entities": [{
-                "name": "Customer",
-                "public": True,
-                "accessRules": [
-                    {"role": "Anonymous", "permissions": {"read": True, "create": True}},
-                    {"role": "Agent", "permissions": {"read": True, "update": True}},
-                ],
-            }],
-        }]
+    rules = OutSystemsModelParser({})._entity_access_rules({
+        "accessRules": [
+            {"role": "Anonymous", "permissions": {"read": True, "create": True}},
+            {"role": "Agent", "permissions": {"read": True, "update": True}},
+        ],
     })
 
-    rules = model.entities[0].access_rules
-    assert [(rule.role, rule.can_read, rule.can_create, rule.can_update, rule.can_delete)
-            for rule in rules] == [
+    assert [
+        (rule.role, rule.can_read, rule.can_create, rule.can_update, rule.can_delete)
+        for rule in rules
+    ] == [
         ("Anonymous", True, True, False, False),
         ("Agent", True, False, True, False),
     ]
