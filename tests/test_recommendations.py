@@ -1,3 +1,5 @@
+import pytest
+
 from backend.recommendations.engine import build_recommendations
 from backend.recommendations.generic import clean_action
 
@@ -280,6 +282,25 @@ def test_generic_verification_covers_cors_and_tls_controls():
 
     assert cors["verification_step"]["method"] == "cors-origin-matrix"
     assert tls["verification_step"]["method"] == "tls-rescan-and-negative-handshake-tests"
+
+
+@pytest.mark.parametrize(
+    ("rule_id", "expected_method"),
+    [
+        ("GEN-HDR-001", "http-response-and-rescan"),
+        ("GEN-SES-001", "cookie-header-and-session-rescan"),
+        ("GEN-CSP-001", "csp-rescan-and-browser-regression"),
+        ("GEN-DEP-001", "web-dependency-rescan"),
+        ("REPO-IAC-001", "iac-rescan-and-native-validation"),
+        ("REPO-LIC-001", "licence-policy-rescan"),
+    ],
+)
+def test_supported_web_and_repository_rule_families_have_verification(rule_id, expected_method):
+    item = build_recommendations([
+        finding(rule_id, "Apply the rule-specific remediation action.")
+    ])[0]
+    assert item["verification_step"]["method"] == expected_method
+    assert item["verification_step"]["expected_result"]
 
 
 def test_action_quality_rejects_placeholders_and_non_text_values():
