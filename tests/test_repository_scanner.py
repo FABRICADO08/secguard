@@ -743,3 +743,21 @@ def test_scan_excludes_fixture_manifests_from_inventory_and_coverage_but_nested_
     )
     assert nested_report["scan"]["status"] == "partial"
     assert nested_report["scan"]["coverage"]["unsupported_manifests"] == 1
+
+
+def test_oversized_source_file_marks_repository_scan_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.repository.code_security.MAX_SOURCE_BYTES", 10)
+    (tmp_path / "app.py").write_text("print('hello world')\\n")
+
+    report = scan_repository(tmp_path, {"name": "acme/oversized-source"})
+
+    coverage = report["scan"]["coverage"]["source_security"]
+    assert report["scan"]["status"] == "partial"
+    assert coverage["status"] == "partial"
+    assert coverage["files_skipped"] == 1
+    assert coverage["max_file_bytes"] == 10
+    assert coverage["skipped_paths"] == ["app.py"]
+    assert any(
+        item["platform"] == "Source security" and "were skipped" in item["reason"]
+        for item in report["scan"]["limitations"]
+    )
