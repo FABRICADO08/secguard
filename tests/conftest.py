@@ -84,9 +84,16 @@ def _assert_recommendation_priority(item):
     assert 0 <= item["priority_score"] <= 100
 
 
+def _assert_verification_step(step):
+    assert step["step"]
+    assert step["expected_result"]
+
+
 def _assert_recommendation_verification(item):
-    assert item["verification_step"]["step"]
-    assert item["verification_step"]["expected_result"]
+    steps = item.get("verification_steps") or [item["verification_step"]]
+    assert steps
+    for step in steps:
+        _assert_verification_step(step)
     assert all(link["url"].startswith("https://") for link in item["guidance_links"])
 
 
