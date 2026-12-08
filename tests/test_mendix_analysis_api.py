@@ -6,7 +6,7 @@ import pytest
 
 from backend import app as app_module
 from backend.storage import findings as findings_storage
-from tests.conftest import post_model_upload
+from tests.conftest import assert_recommendation_contract, post_model_upload
 
 MODEL_FILE = (
     Path(__file__).resolve().parent / "fixtures" / "mendix_model.json"
@@ -40,6 +40,7 @@ def test_json_body_model_is_analyzed(client, model_document):
     assert security["total_findings"] == len(security["findings"])
     assert security["risk_score"] > 0
     assert security["recommendations"]
+    assert_recommendation_contract(security)
 
 
 def test_findings_are_normalized(client, model_document):
