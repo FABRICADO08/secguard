@@ -444,19 +444,26 @@ def _measured_portfolio_aspects(
     return measured
 
 
-def _portfolio_dimension(
-    systems: list[dict[str, Any]], name: str
-) -> dict[str, Any]:
-    measured = _measured_portfolio_aspects(systems, name)
-    scores = [int(aspect["score"]) for _, aspect in measured]
+def _portfolio_dimension_limitations(
+    systems: list[dict[str, Any]],
+    name: str,
+    measured: list[tuple[str, dict[str, Any]]],
+) -> list[str]:
     limitations = []
-    if len(scores) < len(systems):
-        missing = len(systems) - len(scores)
+    missing = len(systems) - len(measured)
+    if missing:
         limitations.append(
             f"{missing} of {len(systems)} systems have no {name.replace('_', ' ')} score."
         )
-    if any(aspect.get("status") != "measured" for _, aspect in measured):
+    partial = any(aspect.get("status") != "measured" for _, aspect in measured)
+    if partial:
         limitations.append("One or more contributing system scores have partial coverage.")
+    return limitations
+
+
+def _portfolio_dimension_evidence(
+    measured: list[tuple[str, dict[str, Any]]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     drivers = []
     strengths = []
     for system_name, aspect in measured:
@@ -470,14 +477,24 @@ def _portfolio_dimension(
             for strength in explanation.get("strengths", [])
         )
     drivers.sort(key=lambda item: float(item.get("impact") or 0))
+    return drivers[:10], strengths[:10]
+
+
+def _portfolio_dimension(
+    systems: list[dict[str, Any]], name: str
+) -> dict[str, Any]:
+    measured = _measured_portfolio_aspects(systems, name)
+    scores = [int(aspect["score"]) for _, aspect in measured]
     if not scores:
         return _unavailable_portfolio_dimension(name)
+    limitations = _portfolio_dimension_limitations(systems, name, measured)
+    drivers, strengths = _portfolio_dimension_evidence(measured)
     return _aspect(
         sum(scores) / len(scores),
         status="partial" if limitations else "measured",
         limitations=limitations,
-        drivers=drivers[:10],
-        strengths=strengths[:10],
+        drivers=drivers,
+        strengths=strengths,
         formula=(
             f"Arithmetic mean of the latest measured {name.replace('_', ' ')} "
             f"scores across {len(scores)} of {len(systems)} systems."
