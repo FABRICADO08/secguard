@@ -109,6 +109,7 @@ def _priority_details(
         "priority_reasons": reasons,
         "priority_factors": {
             "risk_score": risk_score,
+            "severity": str(finding.get("severity") or "unknown"),
             "confidence": normalize_confidence(finding.get("confidence")),
             "exposure": {"confirmed": exposed, "signals": exposure_signals, "bonus": exposure_bonus},
             "asset_criticality": {"value": criticality, "bonus": criticality_bonus},
