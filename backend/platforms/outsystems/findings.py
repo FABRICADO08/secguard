@@ -39,7 +39,7 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
         "severity": "critical",
         "description": "An exposed API method does not require authentication, allowing unauthenticated callers to invoke it.",
         "recommendation": "Require the appropriate authentication scheme and verify that the method exposes only the intended data and operations.",
-        "evidence": "Module, REST API, method, HTTP verb and authentication setting.",
+        "evidence": "Module, REST/SOAP service, operation, protocol, HTTP verb where applicable and authentication setting.",
         "category": AUTHENTICATION,
         "confidence": CONFIRMED,
         "cwe": "CWE-306",
