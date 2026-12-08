@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from backend.recommendations.generic import aggregate_priority, build_guidance
+from backend.recommendations.mendix import mendix_guidance
 from backend.risk.confidence import confidence_multiplier, normalize_confidence
 from backend.risk.severity import highest_severity, normalize_severity, severity_rank
 
@@ -17,8 +18,14 @@ def _group_key(finding: dict[str, Any]) -> tuple[str, str]:
     return rule_id, f"__guidance_unavailable__:{rationale}"
 
 
+def _guidance_for(finding: dict[str, Any]) -> dict[str, Any]:
+    if str(finding.get("platform") or "") == "Mendix":
+        return mendix_guidance(finding)
+    return build_guidance(finding)
+
+
 def _new_entry(finding: dict[str, Any]) -> dict[str, Any]:
-    guidance = build_guidance(finding)
+    guidance = _guidance_for(finding)
     return {
         "rule_id": str(finding.get("rule_id") or "UNKNOWN"),
         "recommendation": guidance["action"],
