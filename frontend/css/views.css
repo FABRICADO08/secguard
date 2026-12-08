@@ -1034,7 +1034,7 @@ input:focus, select:focus, textarea:focus {
 .notice { border-radius: 10px; padding: 12px 14px; font-size: 12px; line-height: 1.55; }
 .pill { font-weight: 650; padding: 4px 9px; }
 .user-chip { gap: 8px; }
-.empty { color: #778397; padding: 30px 18px; text-align: center; }
+.empty { color: var(--ink-muted); padding: 30px 18px; text-align: center; }
 .signin { max-width: 520px; margin: 48px auto; text-align: center; }
 @media (max-width: 860px) {
     .card { padding: 16px; }
