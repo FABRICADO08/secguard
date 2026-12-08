@@ -181,6 +181,7 @@ runs:
         SECGUARD_APPLICATION_NAME: ${{ inputs.application-name }}
         SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
         SECGUARD_MENDIX_DIAGNOSTICS: ${{ steps.mendix.outputs.diagnostics }}
+        SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
       run: |
         out="$RUNNER_TEMP/secguard"
         mkdir -p "$out"
