@@ -209,11 +209,13 @@ class RepositoryScanner(SupplyChainScannerMixin):
         github_fetch: Fetcher | None = None,
         today: datetime | None = None,
         mendix_model: Path | None = None,
+        mendix_diagnostics: Path | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
+        self.mendix_diagnostics = mendix_diagnostics
         self.fetch = fetch
         self.post = post
         self.github_fetch = github_fetch
@@ -338,7 +340,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         return repository, category, records, findings, advisories, advisory_status, manifest_limitations
 
     def _analyse_repository(self, findings):
-        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
+        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics)
         findings.extend(mendix_findings)
         history_status: dict[str, Any] = {}
         findings.extend(
