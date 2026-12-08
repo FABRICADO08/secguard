@@ -839,6 +839,16 @@ components:
             method: { type: string }
             expected_result: { type: string }
             source: { type: string }
+        verification_steps:
+          type: array
+          items:
+            type: object
+            required: [step, method, expected_result, source]
+            properties:
+              step: { type: string }
+              method: { type: string }
+              expected_result: { type: string }
+              source: { type: string }
         guidance_links:
           type: array
           items:
