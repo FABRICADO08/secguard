@@ -406,7 +406,11 @@ async function load() {
         ]);
         ticketSettings = tickets;
 
-        render(payload.finding, Boolean(payload.can_edit));
+        const finding = {
+            ...payload.finding,
+            remediation: payload.remediation || null,
+        };
+        render(finding, Boolean(payload.can_edit));
     } catch (error) {
         view.innerHTML = `
             <div class="notice notice--error">
