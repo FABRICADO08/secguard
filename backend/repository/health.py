@@ -301,6 +301,102 @@ def health_summary(
     }
 
 
+
+def portfolio_health(systems: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate latest per-system repository health without hiding missing scores."""
+    aspects = ("security", "open_source", "maintainability")
+    total = len(systems)
+    result: dict[str, Any] = {}
+    for name in aspects:
+        measured = [
+            (str(item.get("name") or "Unnamed system"), (item.get("health") or {}).get(name) or {})
+            for item in systems
+            if isinstance((item.get("health") or {}).get(name), dict)
+            and isinstance((item.get("health") or {}).get(name, {}).get("score"), (int, float))
+        ]
+        values = [int(item["score"]) for _, item in measured]
+        limitations = []
+        if len(values) < total:
+            limitations.append(f"{total - len(values)} of {total} systems have no {name.replace('_', ' ')} score.")
+        if any(item.get("status") != "measured" for _, item in measured):
+            limitations.append("One or more contributing system scores have partial coverage.")
+        drivers = []
+        for system_name, aspect in measured:
+            for driver in (aspect.get("explanation") or {}).get("drivers", []):
+                drivers.append({**driver, "system": system_name})
+        drivers.sort(key=lambda item: float(item.get("impact") or 0))
+        if values:
+            result[name] = _aspect(
+                sum(values) / len(values),
+                status="partial" if limitations else "measured",
+                limitations=limitations,
+                drivers=drivers[:10],
+                formula=f"Arithmetic mean of the latest measured {name.replace('_', ' ')} scores across {len(values)} of {total} systems.",
+            )
+        else:
+            result[name] = {
+                "score": None, "grade": None, "stars": None, "status": "unavailable",
+                "explanation": {
+                    "formula": f"No system has a measured {name.replace('_', ' ')} score.",
+                    "drivers": [], "limitations": [f"No measured {name.replace('_', ' ')} scores are available."],
+                },
+            }
+
+    available = [
+        (name, result[name]["score"], WEIGHTS[name])
+        for name in aspects
+        if result[name]["score"] is not None
+    ]
+    if not available:
+        result["overall"] = {
+            "score": None, "grade": None, "stars": None, "status": "unavailable",
+            "explanation": {
+                "formula": "Overall health is unavailable because no dimension has a measured score.",
+                "drivers": [], "limitations": ["No measured system health scores are available."],
+            },
+        }
+    else:
+        weight_total = sum(weight for _, _, weight in available)
+        weighted = sum(score * weight for _, score, weight in available) / weight_total
+        security_score = result["security"]["score"]
+        if security_score is not None:
+            weighted = min(weighted, security_score + 20)
+        limitations = [
+            f"{name.replace('_', ' ').title()} dimension is {result[name]['status']}."
+            for name, _, _ in available
+            if result[name]["status"] != "measured"
+        ]
+        limitations.extend(
+            f"{name.replace('_', ' ').title()} dimension is unavailable."
+            for name in aspects
+            if result[name]["score"] is None
+        )
+        drivers = [
+            {
+                "label": name.replace("_", " ").title(),
+                "rule_id": name.upper(),
+                "severity": "informational",
+                "impact": round((score - 100) * weight / weight_total, 2),
+                "location": f"Weight {weight / weight_total:.0%}",
+            }
+            for name, score, weight in available
+            if score != 100
+        ]
+        result["overall"] = _aspect(
+            weighted,
+            status="partial" if limitations else "measured",
+            limitations=limitations,
+            drivers=drivers,
+            formula="Weighted mean of available dimension averages (40% security, 30% open source, 30% maintainability; weights renormalised when a dimension is unavailable), capped at security + 20.",
+        )
+    result["systems_total"] = total
+    result["systems_measured"] = max(
+        (int(result[name]["score"] is not None) for name in aspects), default=0
+    )
+    result["scoring_version"] = SCORING_VERSION
+    return result
+
+
 def benchmark(scores: dict[str, int]) -> dict[str, dict[str, Any]]:
     """Percentile rank and distance from the portfolio median per repository."""
     if not scores:
