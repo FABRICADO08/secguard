@@ -6,7 +6,7 @@ from statistics import median
 from typing import Any
 
 from backend.portfolio.summary import rating_for
-from backend.risk.scoring import application_risk_score
+from backend.risk.scoring import application_risk_score, finding_score
 
 WEIGHTS = {"security": 0.4, "open_source": 0.3, "maintainability": 0.3}
 _DEPENDENCY_PENALTY = {
@@ -66,7 +66,10 @@ def _finding_drivers(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "label": str(item.get("title") or item.get("rule_id") or "Security finding"),
             "rule_id": str(item.get("rule_id") or ""),
             "severity": str(item.get("severity") or "unknown"),
-            "impact": -int((item.get("risk") or {}).get("score") or 0),
+            "impact": -int(
+                (item.get("risk") or {}).get("score")
+                or finding_score(item.get("severity"), item.get("confidence"))
+            ),
             "location": str(item.get("location") or ""),
         }
         for item in ranked[:5]
