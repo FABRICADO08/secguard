@@ -24,9 +24,10 @@ Priority uses only available, explicit evidence:
 
 1. Start with the finding's existing 0–100 risk score. If it is absent, calculate the same severity/confidence score used by the risk engine.
 2. Add a bounded scope bonus of 2 points for each additional distinct affected location, capped at 10.
-3. Add 10 points when the finding or its evidence explicitly identifies public/internet exposure.
-4. Add 10 points when the finding or its evidence explicitly identifies a critical/high asset.
-5. Cap the result at 100.
+3. Add 10 points when the finding or its evidence explicitly identifies known/high exploitability.
+4. Add 10 points when the finding or its evidence explicitly identifies public/internet exposure.
+5. Add 10 points when the finding or its evidence explicitly identifies a critical/high asset.
+6. Cap the result at 100.
 
 | Priority | Score |
 | --- | ---: |
@@ -35,7 +36,7 @@ Priority uses only available, explicit evidence:
 | P3 | 40–64 |
 | P4 | 0–39 |
 
-The score is a remediation ordering aid, not a replacement for the finding's severity or risk score. Missing exposure or asset-criticality data receives no bonus; it is never inferred from a URL or a title. A missing recommendation does not reduce the priority of the underlying finding.
+The score is a remediation ordering aid, not a replacement for the finding's severity or risk score. Missing exploitability, exposure or asset-criticality data receives no bonus; it is never inferred from a URL or a title. When scores tie, recommendations with a registered action sort ahead of findings without one; this does not change their priority score or hide them.
 
 ## Verification, evidence and safe guidance
 
