@@ -37,6 +37,16 @@ def _entities_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "module": entity.module,
             "public": entity.is_public,
             "expose_read_only": entity.expose_read_only,
+            "access_rules": [
+                {
+                    "role": rule.role,
+                    "read": rule.can_read,
+                    "create": rule.can_create,
+                    "update": rule.can_update,
+                    "delete": rule.can_delete,
+                }
+                for rule in entity.access_rules
+            ],
             "attribute_count": len(entity.attributes),
         }
         for entity in model.entities
@@ -63,6 +73,7 @@ def _rest_methods_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "qualified_name": method.qualified_name,
             "module": method.module,
             "api": method.api,
+            "protocol": method.protocol,
             "http_method": method.http_method,
             "authentication": method.authentication,
             "roles": method.roles,
@@ -128,6 +139,11 @@ def model_summary(model: OutSystemsModel) -> dict[str, Any]:
         "site_properties": _site_properties_summary(model),
         "queries": _queries_summary(model),
         "roles": model.roles,
+        "export_diagnostics": {
+            "status": "partial" if model.export_diagnostics else "complete",
+            "format_version": model.export_version,
+            "warnings": list(model.export_diagnostics),
+        },
     }
 
 
