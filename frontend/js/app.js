@@ -165,7 +165,11 @@ function recommendationCard(recommendation) {
                 </div>`
                 : `<p class="muted"><strong>Smallest safe fix:</strong> ${escapeHtml(fixReason)}</p>`}
             ${verification.step
-                ? `<p><strong>How to verify</strong><br>${escapeHtml(verification.step)}</p>`
+                ? `<div><strong>How to verify</strong>
+                    <p>${escapeHtml(verification.step)}</p>
+                    <p class="muted">Expected result: ${escapeHtml(verification.expected_result || "The finding is no longer present after re-scan.")}</p>
+                    <p class="muted">Verification source: ${escapeHtml(verification.source || "rule-family checklist")} · ${escapeHtml(verification.method || "targeted verification")}</p>
+                </div>`
                 : ""}
             <p class="muted">
                 Guidance source: ${escapeHtml(guidanceSource)}
