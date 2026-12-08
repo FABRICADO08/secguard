@@ -414,7 +414,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
             },
             "findings": findings,
             "summary": summarize(findings),
-            "health": health_summary(findings, freshness, quality.metrics()),
+            "health": health_summary(findings, freshness, quality.metrics(), scan),
             "maintainability": quality.maintainability(),
         }
         if mendix:
