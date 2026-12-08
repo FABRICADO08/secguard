@@ -173,6 +173,45 @@ function systemRow(system) {
 }
 
 
+function teamRow(team) {
+    const counts = team.severity_counts;
+
+    return `
+        <tr>
+            <td>${escapeHtml(team.name)}${team.business_unit ? ` <span class="muted">${escapeHtml(team.business_unit)}</span>` : ""}</td>
+            <td>${team.systems}</td>
+            <td>${counts.critical + counts.high + counts.medium + counts.low + counts.info}</td>
+            <td>${counts.critical + counts.high}</td>
+            <td>${team.overdue}</td>
+        </tr>
+    `;
+}
+
+
+/* Findings and deadlines per team, worst first; hidden until a team owns a system. */
+function teamCard(teams) {
+    const owning = teams
+        .filter(team => team.systems > 0)
+        .sort((left, right) => right.overdue - left.overdue || right.severity_counts.critical - left.severity_counts.critical);
+
+    if (!owning.length) {
+        return "";
+    }
+
+    return `
+        <section class="card">
+            <div class="card__head"><h2>Teams</h2><a class="chip" href="/settings.html">Manage teams</a></div>
+            <div class="table-wrap">
+                <table class="data">
+                    <thead><tr><th>Team</th><th>Systems</th><th>Findings</th><th>Critical + High</th><th>Past deadline</th></tr></thead>
+                    <tbody>${owning.map(teamRow).join("")}</tbody>
+                </table>
+            </div>
+        </section>
+    `;
+}
+
+
 function render(summary) {
     const totals = summary.totals;
 
@@ -183,21 +222,11 @@ function render(summary) {
         <div class="kpi-grid">
 
             <section class="card span-3">
-                <p class="card__title">Systems</p>
-                <div class="kpi">
-                    <div>
-                        <div class="kpi__value">${totals.systems}</div>
-                        <div class="kpi__label">analyzed</div>
-                    </div>
-                </div>
-            </section>
-
-            <section class="card span-3">
                 <p class="card__title">Findings</p>
                 <div class="kpi">
                     <div>
                         <div class="kpi__value">${totals.findings}</div>
-                        <div class="kpi__label">open</div>
+                        <div class="kpi__label">open across ${totals.systems} ${totals.systems === 1 ? "system" : "systems"}</div>
                     </div>
                 </div>
             </section>
@@ -208,6 +237,16 @@ function render(summary) {
                     <div>
                         <div class="kpi__value">${acute}</div>
                         <div class="kpi__label">need attention</div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="card span-3">
+                <p class="card__title">Past deadline</p>
+                <div class="kpi">
+                    <div>
+                        <div class="kpi__value">${totals.overdue || 0}</div>
+                        <div class="kpi__label">findings overdue</div>
                     </div>
                 </div>
             </section>
@@ -231,6 +270,8 @@ function render(summary) {
             </section>
             ${attentionCard(summary.systems)}
         </div>
+
+        ${teamCard(summary.teams || [])}
 
         <section class="card">
 

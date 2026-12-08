@@ -13,6 +13,7 @@ from backend.platforms.outsystems.findings import (
     RULE_CATALOGUE as OUTSYSTEMS_RULE_CATALOGUE,
 )
 from backend.portfolio import triage
+from backend.portfolio.oversight import Sources, add_oversight
 from backend.portfolio.open_source import open_source_overview
 from backend.portfolio.summary import finding_key, portfolio_summary
 from backend.repository.findings import (
@@ -28,6 +29,7 @@ from backend.rules.engine import default_rules
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized, require_api_token
 from backend.storage import retention
+from backend.storage import teams as team_store
 from backend.storage import triage as triage_store
 from backend.storage.findings import load_findings
 from backend.storage.scans import (
@@ -112,14 +114,8 @@ def _register_application_list_routes(app):
     @app.get("/api/portfolio/summary")
     def portfolio():
         """Return summary metrics for all visible applications."""
-        return jsonify(
-            {
-                "success": True,
-                **portfolio_summary(
-                    github_auth.visible(list_applications()), load_findings
-                ),
-            }
-        )
+        summary = portfolio_summary(github_auth.visible(list_applications()), load_findings)
+        return jsonify({"success": True, **_with_oversight(summary)})
 
 
 def _register_open_source_route(app):
@@ -301,6 +297,13 @@ def _register_workflow_route(app):
                 "ticket_error": ticket_error,
             }
         )
+
+
+def _with_oversight(summary: dict) -> dict:
+    sources = Sources(
+        load_application, load_findings, triage_store.load_system, github_auth.repository_name
+    )
+    return add_oversight(summary, sources, team_store.load())
 
 
 def _with_workflow(application_id: str) -> list[dict]:
