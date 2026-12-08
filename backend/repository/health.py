@@ -78,14 +78,17 @@ def _finding_drivers(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     ]
 
 
-def security_health(findings: list[dict[str, Any]]) -> int:
-    exploitable = [
+def _security_findings(findings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
         finding
         for finding in findings
         if finding.get("rule_id") in ("REPO-DEP-001", "REPO-SUP-001", "REPO-SUP-002")
         or str(finding.get("rule_id") or "").startswith(("MXSEC-", "REPO-SEC-", "REPO-IAC-"))
     ]
-    return _clamp(100 - application_risk_score(exploitable))
+
+
+def security_health(findings: list[dict[str, Any]]) -> int:
+    return _clamp(100 - application_risk_score(_security_findings(findings)))
 
 
 def _open_source_finding_penalty(finding: dict[str, Any]) -> tuple[float, dict[str, Any] | None]:
@@ -263,15 +266,10 @@ def _coverage_limitations(coverage: dict[str, Any]) -> dict[str, list[str]]:
 def _security_aspect(
     findings: list[dict[str, Any]], limitations: list[str]
 ) -> dict[str, Any]:
-    exploitable = [
-        finding for finding in findings
-        if finding.get("rule_id") in ("REPO-DEP-001", "REPO-SUP-001", "REPO-SUP-002")
-        or str(finding.get("rule_id") or "").startswith(
-            ("MXSEC-", "REPO-SEC-", "REPO-IAC-")
-        )
-    ]
+    exploitable = _security_findings(findings)
+    score = _clamp(100 - application_risk_score(exploitable))
     return _aspect(
-        security_health(findings),
+        score,
         status="partial" if limitations else "measured",
         limitations=limitations,
         drivers=_finding_drivers(exploitable),
