@@ -12,7 +12,6 @@ from backend.risk.confidence import finding_score, normalize_confidence
 from backend.risk.severity import severity_rank
 
 
-_CRITICALITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 _CRITICALITY_BONUS = {"low": 0, "medium": 4, "high": 8, "critical": 10}
 _PRIORITY_BANDS = (
     (90, "P0", "Immediate"),
@@ -57,7 +56,8 @@ def _public_exposure(evidence: dict[str, Any]) -> tuple[bool, list[str]]:
         if evidence.get(key) is True or nested.get(key) is True
     ]
     roles = evidence.get("roles") or evidence.get("granted_roles") or []
-    for role in roles if isinstance(roles, list) else []:
+    role_items = roles if isinstance(roles, list) else []
+    for role in role_items:
         name = role.get("name", "") if isinstance(role, dict) else str(role)
         if str(name).strip().casefold() in {"anonymous", "everyone", "public"}:
             signals.append("broad_role:" + str(name))
