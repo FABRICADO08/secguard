@@ -10,7 +10,7 @@ Each item in `security.recommendations` retains the compatibility fields `rule_i
 - `priority`, `priority_label`, `priority_score`, `priority_reasons` and `priority_factors`
 - `affected_scope`, `finding_ids`, `impact` and optional evidence-backed `effort`
 - `smallest_safe_fix`, `smallest_safe_fixes`, their availability status and the reason no fix is offered
-- `verification_step` with a method, expected result and source
+- `verification_step` (first-step compatibility field) and `verification_steps` (all distinct grouped checks), each with a method, expected result and source
 - `guidance_links` containing syntactically validated HTTPS references only
 
 A missing action is represented by `guidance_status: unavailable`, a null `action` and a concrete reason explaining that no reviewed rule-specific remediation is registered. The finding is not dropped. Existing clients can continue reading `recommendation`; it remains a string and is empty only when no reviewed action exists.
