@@ -112,19 +112,47 @@ def _model_flows(model: MendixModel) -> list[dict[str, Any]]:
     return [_model_flow(item) for item in model.microflows]
 
 
+def _page_visibility_summary(roles: list[str]) -> dict[str, Any]:
+    return {
+        "has_explicit_module_role_allow_list": bool(roles),
+        "visibility_scope": (
+            "module_role_restricted"
+            if roles else "no_explicit_module_role_allow_list"
+        ),
+    }
+
+
+def _model_page(item: Any) -> dict[str, Any]:
+    roles = list(
+        _field(item, "allowed_module_roles", [])
+        or _field(item, "allowed_roles", [])
+    )
+    return {
+        "name": _field(item, "name", ""),
+        "qualified_name": _field(item, "qualified_name", ""),
+        "module": _field(item, "module", ""),
+        "allowed_module_roles": roles,
+        **_page_visibility_summary(roles),
+    }
+
+
 def _model_pages(model: MendixModel) -> list[dict[str, Any]]:
-    return [
-        {
-            "name": _field(item, "name", ""),
-            "qualified_name": _field(item, "qualified_name", ""),
-            "module": _field(item, "module", ""),
-            "allowed_module_roles": list(
-                _field(item, "allowed_module_roles", [])
-                or _field(item, "allowed_roles", [])
-            ),
-        }
-        for item in model.pages
-    ]
+    return [_model_page(item) for item in model.pages]
+
+
+def _model_nanoflow(item: Any) -> dict[str, Any]:
+    activities = list(_field(item, "activities", []) or [])
+    return {
+        "name": _field(item, "name", ""),
+        "qualified_name": _field(item, "qualified_name", ""),
+        "module": _field(item, "module", ""),
+        **_microflow_activity_groups(activities),
+        "security_boundary": "client_side_flow_not_server_entity_authorization",
+    }
+
+
+def _model_nanoflows(model: MendixModel) -> list[dict[str, Any]]:
+    return [_model_nanoflow(item) for item in model.nanoflows]
 
 
 def _model_access_rules(model: MendixModel) -> list[dict[str, Any]]:
@@ -300,7 +328,7 @@ def model_summary(model: MendixModel) -> dict[str, Any]:
         "attributes": _identity(model.attributes),
         "associations": _model_associations(model),
         "microflows": _model_flows(model),
-        "nanoflows": [],
+        "nanoflows": _model_nanoflows(model),
         "pages": _model_pages(model),
         "roles": [],
         "module_roles": _identity(model.module_roles),
@@ -331,6 +359,7 @@ def analyze_model(data: dict[str, Any]) -> dict[str, Any]:
             model.modules,
             model.entities,
             model.microflows,
+            model.nanoflows,
             model.pages,
             model.module_roles,
             model.associations,

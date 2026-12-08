@@ -28,7 +28,7 @@ class MendixModelParser(
         self.model = MendixModel()
         for index_name in (
             "entities_by_name", "entities_by_id", "attributes_by_name",
-            "associations_by_name", "microflows_by_name", "pages_by_name",
+            "associations_by_name", "microflows_by_name", "nanoflows_by_name", "pages_by_name",
             "modules_by_name", "module_roles_by_name", "access_rules_by_id",
         ):
             setattr(self, index_name, {})

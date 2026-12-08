@@ -20,6 +20,8 @@ class ParserWalkerMixin:
             return
         if self._is_microflow_type(node_type):
             self._parse_microflow(value)
+        elif self._is_nanoflow_type(node_type):
+            self._parse_nanoflow(value)
         elif self._is_page_type(node_type):
             self._parse_page(value)
         elif self._is_module_role_type(node_type):
@@ -65,9 +67,9 @@ class ParserWalkerMixin:
         module = self._construct(Module, {
             "name": name,
             "qualified_name": qualified_name,
-            "entities": [], "microflows": [], "pages": [], "roles": [],
+            "entities": [], "microflows": [], "nanoflows": [], "pages": [], "roles": [],
         })
-        for collection in ("entities", "microflows", "pages", "roles"):
+        for collection in ("entities", "microflows", "nanoflows", "pages", "roles"):
             self._ensure_list(module, collection)
         self.modules_by_name[module_name] = module
         self.model.modules.append(module)
