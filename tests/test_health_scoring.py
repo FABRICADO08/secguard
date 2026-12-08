@@ -253,3 +253,26 @@ def test_health_grade_thresholds_are_stable_at_every_boundary():
     assert [grade(score) for score in (100, 90, 89, 80, 79, 70, 69, 60, 59, 0)] == [
         "A", "A", "B", "B", "C", "C", "D", "D", "F", "F"
     ]
+
+
+
+def test_unscanned_portfolio_system_is_counted_as_missing_not_omitted():
+    from backend.repository.health import portfolio_health
+
+    measured = _portfolio_system(
+        "scanned",
+        _portfolio_aspect(80),
+        _portfolio_aspect(80),
+        _portfolio_aspect(80),
+        _portfolio_aspect(80),
+    )
+    result = portfolio_health([
+        measured,
+        {"name": "not-yet-scanned", "health": None},
+    ])
+
+    assert result["systems_total"] == 2
+    assert result["systems_measured"] == 1
+    assert result["overall"]["score"] == 80
+    assert result["overall"]["status"] == "partial"
+    assert result["overall"]["explanation"]["limitations"]
