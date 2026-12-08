@@ -306,6 +306,7 @@ def test_supported_web_and_repository_rule_families_have_verification(rule_id, e
 def test_action_quality_rejects_placeholders_and_non_text_values():
     assert clean_action("TODO") == ""
     assert clean_action("Review the finding evidence.") == ""
+    assert clean_action("No safe fix is available.") == ""
     assert clean_action(None) == ""
     assert clean_action({"action": "rotate secret"}) == ""
     assert clean_action("Rotate the exposed credential immediately.") == "Rotate the exposed credential immediately."
