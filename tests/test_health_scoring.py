@@ -276,3 +276,26 @@ def test_unscanned_portfolio_system_is_counted_as_missing_not_omitted():
     assert result["overall"]["score"] == 80
     assert result["overall"]["status"] == "partial"
     assert result["overall"]["explanation"]["limitations"]
+
+
+
+def test_star_rating_is_a_stable_linear_presentation_of_health_score():
+    clean = health_summary([], {"freshness_index": 100}, CLEAN_METRICS, COMPLETE_COVERAGE)
+    middle = health_summary(
+        [{"rule_id": "REPO-IAC-001", "risk": {"score": 50}}],
+        {"freshness_index": 100},
+        CLEAN_METRICS,
+        COMPLETE_COVERAGE,
+    )
+    critical = health_summary(
+        [{"rule_id": "REPO-IAC-001", "risk": {"score": 100}}],
+        {"freshness_index": 100},
+        CLEAN_METRICS,
+        COMPLETE_COVERAGE,
+    )
+
+    assert clean["security"]["stars"] == 5.0
+    assert middle["security"]["score"] == 50
+    assert middle["security"]["stars"] == 2.8
+    assert critical["security"]["score"] == 0
+    assert critical["security"]["stars"] == 0.5
