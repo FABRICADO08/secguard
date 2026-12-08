@@ -6,6 +6,7 @@ from backend.platforms.outsystems.model import (
     Attribute,
     ConsumedApi,
     Entity,
+    EntityAccessRule,
     Module,
     OutSystemsModel,
     Query,
@@ -44,6 +45,23 @@ def _bool(value: Any) -> bool:
         return value.strip().lower() in {"1", "true", "yes", "y"}
 
     return bool(value)
+
+
+def _permission_enabled(value: Any, permission: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    if isinstance(value, list):
+        return any(_permission_enabled(item, permission) for item in value)
+    normalized = _text(value).lower().replace("_", "").replace("-", "").replace(" ", "")
+    if normalized in {"true", "1", "yes", "enabled", "allow", "allowed"}:
+        return True
+    if normalized in {"false", "0", "no", "disabled", "deny", "denied", "none", ""}:
+        return False
+    if permission == "read":
+        return normalized in {"read", "readonly", "readwrite", "full", "all"}
+    return normalized in {"write", "readwrite", "full", "all", permission}
 
 
 def _items(source: dict[str, Any], *names: str) -> list[dict[str, Any]]:
@@ -94,6 +112,14 @@ class OutSystemsModelParser:
         self.document = document if isinstance(document, dict) else {}
 
     def parse(self) -> OutSystemsModel:
+        export_version = _text(
+            _get(self.document, "formatVersion", "format_version", "FormatVersion")
+        ) or "legacy-unversioned"
+        if export_version not in {"legacy-unversioned", "1", "1.0"}:
+            raise ValueError(
+                f"Unsupported OutSystems export format version '{export_version}'. "
+                "Supported format versions: 1 and 1.0."
+            )
         model = OutSystemsModel(
             name=_text(
                 _get(
@@ -103,17 +129,36 @@ class OutSystemsModelParser:
                     "application",
                     "Application",
                 )
-            )
+            ),
+            export_version=export_version,
         )
+        module_keys = ("modules", "Modules", "espaces", "eSpaces")
+        if not any(key in self.document for key in module_keys):
+            model.export_diagnostics.append("modules_collection_missing")
 
-        for raw in _items(
+        for index, raw in enumerate(_items(
             self.document,
             "modules",
             "Modules",
             "espaces",
             "eSpaces",
-        ):
+        )):
             module = self._module(raw)
+            if not module.name:
+                model.export_diagnostics.append(
+                    f"module_at_index_{index}_missing_name"
+                )
+            recognized = (
+                "entities", "Entities", "screens", "Screens", "pages", "Pages",
+                "exposedRestApis", "exposed_rest_apis", "ExposedRestApis",
+                "restApis", "exposedSoapApis", "exposedSoapWebServices",
+                "soapServices", "siteProperties", "site_properties",
+                "SiteProperties", "queries", "Queries",
+            )
+            if not any(key in raw for key in recognized):
+                model.export_diagnostics.append(
+                    f"module_{module.name or index}_has_no_recognized_security_collections"
+                )
 
             model.modules.append(module)
 
@@ -151,6 +196,7 @@ class OutSystemsModelParser:
         ]
 
         module.rest_methods = self._rest_methods(raw, name)
+        module.rest_methods.extend(self._soap_methods(raw, name))
 
         module.consumed_apis = self._consumed_apis(raw, name)
         module.site_properties = self._site_properties(raw, name)
@@ -213,6 +259,7 @@ class OutSystemsModelParser:
                     "ExposeReadOnly",
                 )
             ),
+            access_rules=self._entity_access_rules(raw),
             attributes=[
                 Attribute(
                     name=_text(_get(item, "name", "Name")),
@@ -235,6 +282,55 @@ class OutSystemsModelParser:
                 for item in _items(raw, "attributes", "Attributes")
             ],
         )
+
+
+    def _entity_access_rules(self, raw: dict[str, Any]) -> list[EntityAccessRule]:
+        value = _get(
+            raw,
+            "accessRules",
+            "AccessRules",
+            "rolePermissions",
+            "RolePermissions",
+            "permissions",
+            "Permissions",
+            default=[],
+        )
+        if isinstance(value, dict):
+            items = [
+                {"role": role, **permissions}
+                for role, permissions in value.items()
+                if isinstance(permissions, dict)
+            ]
+        elif isinstance(value, list):
+            items = [item for item in value if isinstance(item, dict)]
+        else:
+            items = []
+        rules = []
+        for item in items:
+            permissions = _get(item, "permissions", "Permissions", "access", "Access", default=item)
+            role = _text(_get(item, "role", "Role", "roleName", "RoleName", "name", "Name"))
+            if not role:
+                continue
+            write = _permission_enabled(
+                _get(permissions, "write", "canWrite", "Write", "CanWrite"),
+                "write",
+            )
+            rules.append(EntityAccessRule(
+                role=role,
+                can_read=_permission_enabled(
+                    _get(permissions, "read", "canRead", "Read", "CanRead"), "read"
+                ),
+                can_create=write or _permission_enabled(
+                    _get(permissions, "create", "canCreate", "Create", "CanCreate"), "create"
+                ),
+                can_update=write or _permission_enabled(
+                    _get(permissions, "update", "canUpdate", "Update", "CanUpdate"), "update"
+                ),
+                can_delete=write or _permission_enabled(
+                    _get(permissions, "delete", "canDelete", "Delete", "CanDelete"), "delete"
+                ),
+            ))
+        return rules
 
     def _screen(self, raw: dict[str, Any], module: str) -> Screen:
         roles = _names(_get(raw, "roles", "Roles"))
@@ -302,9 +398,43 @@ class OutSystemsModelParser:
                         or api_authentication,
                         roles=_names(_get(item, "roles", "Roles"))
                         or api_roles,
+                        protocol="REST",
                     )
                 )
 
+        return methods
+
+
+    def _soap_methods(
+        self,
+        raw: dict[str, Any],
+        module: str,
+    ) -> list[RestMethod]:
+        methods = []
+        for api in _items(
+            raw,
+            "exposedSoapApis",
+            "exposedSoapWebServices",
+            "soapServices",
+            "soapApis",
+        ):
+            api_name = _text(_get(api, "name", "Name"))
+            api_authentication = _text(
+                _get(api, "authentication", "Authentication")
+            )
+            api_roles = _names(_get(api, "roles", "Roles"))
+            for item in _items(api, "methods", "Methods", "operations", "Operations"):
+                methods.append(RestMethod(
+                    name=_text(_get(item, "name", "Name")),
+                    api=api_name,
+                    module=module,
+                    authentication=(
+                        _text(_get(item, "authentication", "Authentication"))
+                        or api_authentication
+                    ),
+                    roles=_names(_get(item, "roles", "Roles")) or api_roles,
+                    protocol="SOAP",
+                ))
         return methods
 
     def _query(self, raw: dict[str, Any], module: str) -> Query:
