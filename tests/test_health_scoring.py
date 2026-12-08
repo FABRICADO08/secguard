@@ -151,7 +151,7 @@ def test_unavailable_scan_is_explicitly_partial_in_health_results():
 
     assert result["security"]["status"] == "partial"
     assert result["open_source"]["status"] == "partial"
-    assert any("unsupported" in item for item in result["overall"]["explanation"]["limitations"])
+    assert any("unsupported" in item for item in result["security"]["explanation"]["limitations"])
 
 
 
