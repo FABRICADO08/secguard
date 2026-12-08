@@ -167,6 +167,7 @@ def test_generalization_is_reported_without_inheriting_parent_access_rules():
                 "$ID": "parent",
                 "$QualifiedName": "Sales.BaseAccount",
                 "name": "BaseAccount",
+                "generalization": {"$Type": "DomainModels$Entity", "$QualifiedName": "System.User"},
                 "attributes": [],
                 "accessRules": [{
                     "$Type": "DomainModels$AccessRule",
@@ -197,5 +198,9 @@ def test_generalization_is_reported_without_inheriting_parent_access_rules():
     access = result["model"]["entity_role_access"]
 
     assert entities["Sales.CustomerAccount"]["generalization"] == "Sales.BaseAccount"
+    assert result["model"]["security_semantics"]["entity_access_rules_inherited"] is False
+    assert result["model"]["security_semantics"]["system_user_specializations"] == [
+        "Sales.BaseAccount", "Sales.CustomerAccount"
+    ]
     assert {item["entity"] for item in access} == {"Sales.BaseAccount"}
     assert not [item for item in access if item["entity"] == "Sales.CustomerAccount"]
