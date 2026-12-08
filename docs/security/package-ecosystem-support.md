@@ -26,6 +26,7 @@ This page describes parser behaviour that is implemented in SecGuard's repositor
 - Unresolved version ranges remain unresolved unless a lockfile or supported registry resolution supplies a version.
 - Static Bundler declarations are parsed without executing Ruby. Git/path/source/platform declarations and gemspec-derived dependencies are explicit coverage gaps.
 - Repository discovery is bounded by a 50,000-file limit, 40-directory depth limit and 10 MiB per-manifest limit. Exceeding a hard traversal/input limit fails the scan.
+- Explicit `--exclude-path` values (or the action's comma-separated `exclude-paths` input) exclude only the named repository-relative directories from dependency inventory and unsupported-manifest coverage. Exclusions are opt-in, are recorded in workflow configuration, and do not prevent scanning a nested project when that project is selected as the scan root.
 - Advisory lookups are retried for transient HTTP failures. If advisory coverage cannot be completed for versioned dependencies, the scan outcome is partial.
 
 ## Validation strategy
