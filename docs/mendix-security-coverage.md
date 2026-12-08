@@ -24,8 +24,8 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | Entity access | Parse CRUD, member access, role references and XPath restrictions; aggregate additive rules into an entity/module-role access matrix; run MXSEC-101, MXSEC-102 and MXSEC-106 | Application user-role to module-role mapping is not represented in the current normalized export; System.User platform-enforced access is a special case |
 | Associations | Parse association endpoints and delete behavior; run MXSEC-401 | Version-specific and unresolved references need broader fixtures |
 | Microflows | Parse identity, module, allowed module roles, entity-access setting and object activities; MXSEC-201 flags bypass without role allow-list; MXSEC-202 flags role-restricted bypass with create/change/delete/commit activities | Static model data cannot prove that object-level authorization is enforced inside expressions or called flows |
-| Pages | Parse page identity, module and allowed module roles | Dedicated page exposure rules are not yet implemented |
-| Nanoflows | Not normalized yet | Client-side flow structures and security implications require supported export fixtures |
+| Pages | Parse page identity, module and allowed module roles; report `module_role_restricted` versus `no_explicit_module_role_allow_list` | An absent allow-list is not labelled public because navigation and app-level security may still restrict access; no page finding is emitted without stronger evidence |
+| Nanoflows | Parse nanoflow identity and bounded action-activity inventory; summarize create/change/delete/commit and Java-action calls | Client-side operations do not establish server-side authorization; inventory is informational and does not assert server entity-access bypass |
 | Java actions | Extract Java-action call references; MXSEC-203 flags calls from role-restricted microflows that disable entity access | Java source and its authorization checks are not available from dump-mpr JSON; the finding identifies a review boundary, not a proven source vulnerability |
 | MxBuild | Versioned export workflow, timeout, failure and unavailable-tool diagnostics | Native build validation and compatibility matrix need versioned real-world fixtures |
 
@@ -54,5 +54,5 @@ A tested-version compatibility matrix is not claimed until sanitized fixtures fr
 - Add sanitized version-tagged exports and assert parser compatibility.
 - Resolve inherited entity access and module-role relationships using authoritative export semantics.
 - Add positive and negative fixtures for page visibility, nanoflows and Java-action metadata boundaries.
-- Expand page visibility and nanoflow coverage with version-tagged fixtures.
+- Add version-tagged Studio Pro exports and validate compatibility against each supported MxBuild release.
 - Add supported Java-action metadata fixtures and establish a source-analysis boundary.
