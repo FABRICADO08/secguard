@@ -200,6 +200,86 @@ class ReachabilityIndex:
 
         return NOT_IMPORTED if dependency.direct else TRANSITIVE
 
+    def evidence(self, dependency: Dependency) -> dict[str, object]:
+        """Return explainable static-import evidence without overstating runtime use."""
+        status = self.status(dependency)
+        name = normalize_package(dependency.ecosystem, dependency.name)
+        matches = self._matching_references(dependency, name)
+        unknown_reason = None
+        if status == UNKNOWN:
+            if name in TOOLING:
+                unknown_reason = "tooling_dependency_not_imported_directly"
+            elif dependency.ecosystem == NPM and name.startswith("@types/"):
+                unknown_reason = "type_declarations_do_not_have_runtime_imports"
+            elif dependency.ecosystem in NATIVE_MATCHERS:
+                unknown_reason = "ecosystem_mapping_is_ambiguous_or_not_supported_for_this_package"
+            else:
+                unknown_reason = "unsupported_or_insufficient_static_import_evidence"
+        return {
+            "status": status,
+            "method": "static-import-analysis",
+            "matches": matches,
+            "unknown_reason": unknown_reason,
+            "limitations": [
+                "Import evidence does not prove that vulnerable code executes at runtime.",
+                "No match does not exclude reflection, framework discovery, plugins, or transitive loading.",
+            ],
+        }
+
+    def _matching_references(self, dependency: Dependency, name: str) -> list[dict[str, object]]:
+        references = []
+        ecosystem = dependency.ecosystem
+        for path in iter_files(self.root):
+            try:
+                source = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            symbols = []
+            if ecosystem == PYPI and path.suffix == ".py":
+                try:
+                    tree = ast.parse(source)
+                except (SyntaxError, ValueError):
+                    continue
+                for node in ast.walk(tree):
+                    if isinstance(node, ast.Import):
+                        symbols.extend((alias.name, node.lineno) for alias in node.names)
+                    elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                        symbols.append((node.module, node.lineno))
+                candidates = PYTHON_IMPORT_NAMES.get(name) or [name.replace("-", "_"), name.removeprefix("python-").replace("-", "_"), name.replace("-", ".")]
+                matched = [(symbol, line) for symbol, line in symbols if any(symbol == candidate or symbol.startswith(candidate + ".") for candidate in candidates)]
+            elif ecosystem == NPM and path.suffix in (".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte"):
+                matched = []
+                for match in _JS_IMPORT.finditer(source):
+                    specifier = match.group(1)
+                    parts = specifier.split("/")
+                    package = "/".join(parts[:2]) if specifier.startswith("@") else parts[0]
+                    if package == name:
+                        matched.append((specifier, source.count("\\n", 0, match.start()) + 1))
+            elif ecosystem == GO and path.suffix == ".go":
+                matched = [(match.group(1), source.count("\\n", 0, match.start()) + 1) for match in re.finditer(r'"([\\w.-]+\\.[\\w.-]+/[^\"]+)"', source) if match.group(1) == dependency.name or match.group(1).startswith(dependency.name + "/")]
+            elif ecosystem in NATIVE_MATCHERS:
+                kind, matcher = NATIVE_MATCHERS[ecosystem]
+                patterns = {
+                    "dotnet": (native._DOTNET_IMPORT, native.DOTNET_SUFFIXES),
+                    "jvm": (native._JVM_IMPORT, native.JVM_SUFFIXES),
+                    "rust": (native._RUST_PATH, (".rs",)),
+                    "dart": (native._DART_IMPORT, (".dart",)),
+                    "apple": (native._SWIFT_IMPORT if path.suffix == ".swift" else native._OBJC_IMPORT, (".swift",) if path.suffix == ".swift" else (".m", ".mm", ".h")),
+                }
+                pattern, suffixes = patterns[kind]
+                if path.suffix not in suffixes:
+                    continue
+                matched = []
+                for match in pattern.finditer(source):
+                    symbol = next((group for group in match.groups() if group), "")
+                    if symbol and matcher(dependency.alias if ecosystem == CARGO and dependency.alias else dependency.name, {symbol}) is True:
+                        matched.append((symbol, source.count("\\n", 0, match.start()) + 1))
+            else:
+                continue
+            for symbol, line in matched:
+                references.append({"path": path.relative_to(self.root).as_posix(), "line": line, "symbol": symbol})
+        return references
+
     def _python_reachable(self, name: str) -> bool:
         candidates = PYTHON_IMPORT_NAMES.get(name) or [
             name.replace("-", "_"),
