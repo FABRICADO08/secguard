@@ -168,3 +168,49 @@ def test_ingest_rejects_mendix_findings_without_an_analysed_project(tmp_path, fo
 
     with pytest.raises(InvalidReportError):
         application_from_report(report)
+
+
+def test_export_diagnostics_are_attached_to_each_project(tmp_path):
+    root = _mendix_repository(tmp_path / "repo")
+    diagnostics = tmp_path / "diagnostics.jsonl"
+    diagnostics.write_text(
+        json.dumps({
+            "path": "App.mpr",
+            "status": "unsupported_version",
+            "version": "9.24.0",
+            "reason": "mx dump-mpr requires Mendix 10.4 or later.",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    report = scan_repository(root, mendix_diagnostics=diagnostics)
+    project = report["mendix"]["projects"][0]
+    assert project["status"] == "unsupported_version"
+    assert project["mxbuild"]["version"] == "9.24.0"
+    assert "10.4" in project["reason"]
+    assert report["scan"]["status"] == "partial"
+
+
+def test_invalid_export_overrides_successful_export_diagnostic(tmp_path):
+    root = _mendix_repository(tmp_path / "repo")
+    export = tmp_path / "export.json"
+    export.write_text("not json", encoding="utf-8")
+    diagnostics = tmp_path / "diagnostics.jsonl"
+    diagnostics.write_text(
+        json.dumps({"path": "App.mpr", "status": "analysis_completed"}) + "\n",
+        encoding="utf-8",
+    )
+    report = scan_repository(root, mendix_model=export, mendix_diagnostics=diagnostics)
+    assert report["mendix"]["projects"][0]["status"] == "invalid_export"
+    assert report["mendix"]["projects"][0]["mxbuild"]["status"] == "analysis_completed"
+
+
+def test_diagnostics_ignore_unknown_status_and_bound_fields(tmp_path):
+    root = _mendix_repository(tmp_path / "repo")
+    diagnostics = tmp_path / "diagnostics.jsonl"
+    diagnostics.write_text(
+        json.dumps({"path": "App.mpr", "status": "clean", "reason": "x" * 1000}) + "\n",
+        encoding="utf-8",
+    )
+    report = scan_repository(root, mendix_diagnostics=diagnostics)
+    assert report["mendix"]["projects"][0]["status"] == "analysis_partial"
+    assert "mxbuild" not in report["mendix"]["projects"][0]
