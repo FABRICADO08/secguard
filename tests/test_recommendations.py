@@ -41,6 +41,7 @@ def test_identical_recommendations_are_collapsed_and_keep_scope():
 
     assert len(recommendations) == 1
     assert recommendations[0]["finding_count"] == 2
+    assert recommendations[0]["guidance_source"] == "mendix-rule-catalogue"
     assert recommendations[0]["finding_ids"] == ["a", "b"]
     assert len(recommendations[0]["affected_scope"]) == 2
     assert recommendations[0]["verification_step"]["method"] == "mendix-model-rescan-and-role-tests"
@@ -168,9 +169,28 @@ def test_smallest_safe_fix_requires_a_scanner_verified_compatible_target():
 
     assert safe_item["smallest_safe_fix"]["version"] == "2.32.4"
     assert safe_item["smallest_safe_fix_status"] == "evidence-based"
+    assert safe_item["verification_step"]["method"] == "dependency-rescan-and-tests"
     assert breaking_item["smallest_safe_fix"] is None
     assert breaking_item["smallest_safe_fix_status"] == "not-available"
     assert "No scanner-verified" in breaking_item["smallest_safe_fix_unavailable_reason"]
+
+
+def test_contradictory_rule_version_prevents_a_smallest_safe_fix():
+    item = build_recommendations([
+        finding(
+            "REPO-DEP-001",
+            "Upgrade requests to 3.0.0.",
+            evidence={
+                "package": "requests",
+                "upgrade_to": "2.32.4",
+                "breaking_upgrade": False,
+            },
+        )
+    ])[0]
+
+    assert item["guidance_status"] == "actionable"
+    assert item["smallest_safe_fix"] is None
+    assert "different versions" in item["smallest_safe_fix_unavailable_reason"]
 
 
 def test_verified_upgrade_can_supply_action_when_rule_text_is_missing():
@@ -233,6 +253,7 @@ def test_effort_impact_and_references_are_only_exposed_when_supported():
     ])[0]
 
     assert item["effort"] == {"level": "medium", "basis": "rule-authored estimate"}
+    assert item["effort_status"] == "evidence-based"
     assert item["impact"]["business_impact"] == "critical"
     assert [link["label"] for link in item["guidance_links"]] == ["OWASP"]
 
