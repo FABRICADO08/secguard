@@ -426,12 +426,8 @@ function render(application, access) {
     view.innerHTML = `
         <div id="scanNotice"></div>
 
-        <nav class="system-tabs" aria-label="On this page">
-            <a href="#scan-coverage">Scan coverage</a>
-            <a href="#open-source">Open Source</a>
-            <a href="#maintainability">Maintainability</a>
-            <a href="#dependencies">Dependencies &amp; Licences</a>
-            <a href="#code-quality">Code Quality</a>
+        <nav class="system-tabs" id="healthTabs" aria-label="Sections of this system">
+            ${HEALTH_TABS.map(([key, label]) => `<a href="#${key}" data-tab-link="${key}">${label}</a>`).join("")}
         </nav>
 
         <section class="card">
@@ -616,6 +612,7 @@ function render(application, access) {
         </section>
     `;
 
+    bindHealthTabs();
     bindRename(meta.name);
     bindFixPullRequest(access);
 
@@ -868,3 +865,79 @@ async function load() {
 
 
 load();
+
+
+/*
+|--------------------------------------------------------------------------
+| Tabs
+|--------------------------------------------------------------------------
+| One section at a time. The tab is the URL hash, so each one is linkable;
+| the older in-page anchors (#open-source, #dependencies ...) still resolve.
+*/
+
+const HEALTH_TABS = [
+    ["overview", "Overview"],
+    ["security", "Security"],
+    ["maintainability", "Maintainability"],
+    ["architecture", "Architecture"],
+    ["opensource", "Open source"],
+];
+
+const TAB_OF_ANCHOR = {
+    "security-insights": "security",
+    "maintainability": "maintainability",
+    "code-quality": "maintainability",
+    "architecture": "architecture",
+    "open-source": "opensource",
+    "licence-policy": "opensource",
+    "supply-chain-risk": "opensource",
+    "dependencies": "opensource",
+};
+
+
+function tabFromHash() {
+    const name = decodeURIComponent(location.hash.slice(1));
+
+    if (HEALTH_TABS.some(([key]) => key === name)) {
+        return name;
+    }
+
+    return TAB_OF_ANCHOR[name] || "overview";
+}
+
+
+function bindHealthTabs() {
+    const nav = document.getElementById("healthTabs");
+    const children = [...view.children].filter(child => child !== nav && child.id !== "scanNotice");
+    const header = children.find(child => child.matches("section.card"));
+
+    const tabOf = child =>
+        child === header ? "all" : TAB_OF_ANCHOR[child.id] || "overview";
+
+    const architecture = children.find(child => child.id === "architecture");
+
+    if (architecture && !architecture.textContent.trim()) {
+        nav.querySelector('[data-tab-link="architecture"]').hidden = true;
+    }
+
+    const show = () => {
+        const active = tabFromHash();
+
+        children.forEach(child => {
+            const tab = tabOf(child);
+
+            child.hidden = tab !== "all" && tab !== active;
+        });
+
+        nav.querySelectorAll("[data-tab-link]").forEach(link => {
+            if (link.dataset.tabLink === active) {
+                link.setAttribute("aria-current", "page");
+            } else {
+                link.removeAttribute("aria-current");
+            }
+        });
+    };
+
+    window.addEventListener("hashchange", show);
+    show();
+}
