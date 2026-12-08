@@ -26,7 +26,7 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | Microflows | Parse identity, module, allowed module roles, entity-access setting and object activities; MXSEC-201 flags bypass without role allow-list; MXSEC-202 flags role-restricted bypass with create/change/delete/commit activities | Static model data cannot prove that object-level authorization is enforced inside expressions or called flows |
 | Pages | Parse page identity, module and allowed module roles | Dedicated page exposure rules are not yet implemented |
 | Nanoflows | Not normalized yet | Client-side flow structures and security implications require supported export fixtures |
-| Java actions | Extract Java-action call references from microflow activities and expose them in the model summary | Java source and its authorization checks are not available from dump-mpr JSON; calls are surfaced for manual review, not declared vulnerable |
+| Java actions | Extract Java-action call references; MXSEC-203 flags calls from role-restricted microflows that disable entity access | Java source and its authorization checks are not available from dump-mpr JSON; the finding identifies a review boundary, not a proven source vulnerability |
 | MxBuild | Versioned export workflow, timeout, failure and unavailable-tool diagnostics | Native build validation and compatibility matrix need versioned real-world fixtures |
 
 ## Rule catalogue
@@ -36,7 +36,7 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | MXSEC-101 | High / context-adjusted | Broad entity write/delete permissions and available XPath restrictions |
 | MXSEC-102 | High | Sensitive entity without explicit access rules |
 | MXSEC-106 | High | Sensitive attributes exposed by member-level access |
-| MXSEC-201 | High | Server microflow identity, entity-access setting and module-role allow-list |\n| MXSEC-202 | High | Role-restricted microflow identity, entity-access bypass and concrete mutating activity IDs/types |
+| MXSEC-201 | High | Server microflow identity, entity-access setting and module-role allow-list |\n| MXSEC-202 | High | Role-restricted microflow identity, entity-access bypass and concrete mutating activity IDs/types |\n| MXSEC-203 | Medium | Java action qualified names and call-site activity IDs inside a role-restricted microflow that disables entity access |
 | MXSEC-401 | Medium | Association cascading-delete behavior |
 
 ## Supported versions and confidence
