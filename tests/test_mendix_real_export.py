@@ -303,3 +303,57 @@ def test_java_action_boundary_rule_requires_disabled_entity_access_and_role_scop
     result = analyze_model({"units": [safe, roleless]})
 
     assert not [item for item in result["findings"] if item["rule_id"] == "MXSEC-203"]
+
+
+
+def test_page_visibility_summary_distinguishes_restricted_from_unspecified():
+    from backend.platforms.mendix.service import analyze_model
+
+    export = {
+        **EXPORT,
+        "units": [*EXPORT["units"], _page("Shop.Landing", [])],
+    }
+    result = analyze_model(export)
+    pages = {
+        item["qualified_name"]: item
+        for item in result["model"]["pages"]
+    }
+
+    assert pages["Shop.Home"]["visibility_scope"] == "module_role_restricted"
+    assert pages["Shop.Home"]["has_explicit_module_role_allow_list"] is True
+    assert pages["Shop.Landing"]["visibility_scope"] == "no_explicit_module_role_allow_list"
+    assert pages["Shop.Landing"]["has_explicit_module_role_allow_list"] is False
+
+
+def test_nanoflow_activity_inventory_is_reported_without_server_side_rule_claims():
+    from backend.platforms.mendix.service import analyze_model
+
+    export = {
+        "units": [{
+            "$Type": "Nanoflows$Nanoflow",
+            "$ID": "nanoflow-update",
+            "$QualifiedName": "Sales.NF_UpdateCustomer",
+            "name": "NF_UpdateCustomer",
+            "objectCollection": {
+                "$Type": "Nanoflows$MicroflowObjectCollection",
+                "objects": [{
+                    "$Type": "Nanoflows$ActionActivity",
+                    "$ID": "nanoflow-create",
+                    "name": "Create customer",
+                    "action": {
+                        "$Type": "Nanoflows$CreateObjectAction",
+                        "entity": {"$QualifiedName": "Sales.Customer"},
+                    },
+                }],
+            },
+        }]
+    }
+
+    result = analyze_model(export)
+    nanoflow = result["model"]["nanoflows"][0]
+
+    assert nanoflow["qualified_name"] == "Sales.NF_UpdateCustomer"
+    assert nanoflow["security_sensitive_activities"][0]["operation"] == "create_object"
+    assert nanoflow["security_boundary"] == "client_side_flow_not_server_entity_authorization"
+    assert result["model"]["modules"][0]["name"] == "Sales"
+    assert result["findings"] == []
