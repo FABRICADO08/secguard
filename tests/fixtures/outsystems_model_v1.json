@@ -1,0 +1,25 @@
+{
+  "formatVersion": "1",
+  "name": "OutSystemsLegacyExport",
+  "modules": [
+    {
+      "name": "Core",
+      "roles": [
+        "Agent"
+      ],
+      "entities": [
+        {
+          "name": "Customer",
+          "public": true,
+          "exposeReadOnly": true,
+          "attributes": [
+            {
+              "name": "Email",
+              "dataType": "Email"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
