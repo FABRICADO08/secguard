@@ -48,8 +48,9 @@ def _public_exposure(evidence: dict[str, Any]) -> tuple[bool, list[str]]:
     exposure = evidence.get("exposure")
     nested = exposure if isinstance(exposure, dict) else {}
     flags = (
-        "publicly_accessible", "public_access", "internet_exposed",
-        "external_access", "anonymous_access", "anonymous_allowed",
+        "publicly_accessible", "public_access", "public", "is_public",
+        "internet_exposed", "external_access", "anonymous",
+        "anonymous_access", "anonymous_allowed",
     )
     signals = [
         key for key in flags
@@ -123,7 +124,12 @@ def _safe_links(finding: dict[str, Any]) -> list[dict[str, str]]:
     if isinstance(references, str):
         references = [references]
     for reference in references:
-        value = str(reference or "").strip()
+        if isinstance(reference, dict):
+            value = str(reference.get("url") or "").strip()
+            label = str(reference.get("title") or "")
+        else:
+            value = str(reference or "").strip()
+            label = ""
         try:
             parsed = urlsplit(value)
         except ValueError:
@@ -133,7 +139,7 @@ def _safe_links(finding: dict[str, Any]) -> list[dict[str, str]]:
         seen.add(value)
         links.append({
             "url": value,
-            "label": parsed.hostname,
+            "label": label or parsed.hostname,
             "source": "finding-reference",
         })
     return links
@@ -187,6 +193,8 @@ def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
         "guidance_source": guidance.get("guidance_source"),
         "guidance_unavailable_reason": guidance.get("guidance_unavailable_reason"),
         "smallest_safe_fix": guidance.get("smallest_safe_fix"),
+        "smallest_safe_fix_status": guidance.get("smallest_safe_fix_status"),
+        "smallest_safe_fix_unavailable_reason": guidance.get("smallest_safe_fix_unavailable_reason"),
         "verification_step": verification,
         "guidance_links": _safe_links(finding),
         "effort": effort,
@@ -230,6 +238,12 @@ def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> N
         if fix and fix not in fixes:
             fixes.append(fix)
     target["smallest_safe_fix"] = fixes[0] if len(fixes) == 1 else None
+    if len(fixes) > 1:
+        target["smallest_safe_fix_status"] = "multiple-evidence-based"
+        target["smallest_safe_fix_unavailable_reason"] = None
+    elif fixes:
+        target["smallest_safe_fix_status"] = "evidence-based"
+        target["smallest_safe_fix_unavailable_reason"] = None
     if target.get("effort") != incoming.get("effort"):
         target["effort"] = None
         target["effort_status"] = "not-estimated"
