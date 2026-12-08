@@ -13,7 +13,7 @@ This matrix maps the current deterministic test suite to the production-critical
 | Repository scanner and reachability | `test_repository_scanner.py`, `test_native_reachability.py`, `test_maintainability.py`, `test_repository_e2e.py` | Representative Python/Node/monorepo/offline/unsupported fixtures, per-ecosystem coverage, provenance, SARIF/SBOM outputs, Git-history partial states and report ingestion |
 | Vulnerability and supply-chain analysis | `test_vulnerability_intelligence.py`, `test_repository_scanner.py`, `test_repository_ecosystems.py`, `test_repository_manifests.py`, `test_repository_e2e.py` | Pinned offline OSV fixtures, registry and OSV transient retry behaviour, source provenance/freshness, batch/detail outages, alias de-duplication, supported/unsupported ranges, Maven and ecosystem version ranges, EOL provenance, typosquatting, release age, maintainers and licence verdicts |
 | Secret and code security analysis | `test_code_security.py`, `test_repository_scanner.py` | Working-tree secrets, placeholders and test-path exclusions, removed secrets in git history, language-specific unsafe patterns and redaction |
-| Infrastructure-as-code security | `test_infrastructure.py` | Docker/Containerfile, Kubernetes YAML, Terraform, GitHub Actions workflow permissions and injection, suppression, SARIF and report ingestion |
+| Infrastructure-as-code security | `test_infrastructure.py` | Docker/Containerfile, Kubernetes YAML, Terraform, Azure Bicep explicit public-access/legacy-TLS properties, GitHub Actions workflow permissions and injection, suppression, SARIF and report ingestion |
 | SBOM and SARIF output | `test_repository_scanner.py` | CycloneDX 1.5, SPDX 2.3, package URLs, vulnerability output and SARIF rules/results |
 
 ## Repository language and package-manager fixtures
@@ -47,7 +47,7 @@ The following ecosystems have deterministic manifest/lockfile fixtures in `test_
 
 ## Scope boundaries and follow-up
 
-- Existing IaC rules for Docker/Containerfile, Kubernetes, Terraform and GitHub Actions are covered by `tests/test_infrastructure.py`. Azure Bicep and additional cloud-provider patterns remain Phase 1 expansion; add fixtures alongside each new rule.
+- IaC coverage includes Docker/Containerfile, Kubernetes YAML, Terraform, GitHub Actions and Azure Bicep. Bicep checks currently flag explicit `allowBlobPublicAccess: true`, `publicNetworkAccess: 'Enabled'` and TLS 1.0/1.1 assignments. Parameterized or otherwise unresolved expressions are intentionally not inferred; they remain a coverage limitation rather than being treated as safe. See `tests/test_infrastructure.py` for positive, negative, suppression, SARIF and report-ingestion fixtures.
 - Registry and advisory behaviour in required CI uses deterministic fixtures/mocks or the offline mode. The pinned OSV regression set lives in `tests/fixtures/osv/`; tests inject the batch and detail clients. CI does not require live registry credentials or live GitHub OAuth credentials. The scheduled Curated advisory intelligence freshness workflow runs the curated-source review-date checks quarterly.
 - Coverage is reported, not yet enforced with a global percentage threshold. Establish and review the measured baseline before introducing a threshold, so the threshold cannot be set arbitrarily or hide untested high-risk paths.
 

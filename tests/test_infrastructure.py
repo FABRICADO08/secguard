@@ -258,3 +258,70 @@ jobs:
     assert rules(infrastructure_issues(".github/workflows/d.yml", text)) == [
         ("REPO-IAC-013", 9), ("REPO-IAC-013", 10), ("REPO-IAC-013", 11),
     ]
+
+
+BICEP = """resource storage 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  name: 'example'
+  properties: {
+    allowBlobPublicAccess: true
+    minimumTlsVersion: '1.0'
+  }
+}
+resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
+  name: 'example-vault'
+  properties: {
+    publicNetworkAccess: 'Enabled'
+  }
+}
+"""
+
+
+def test_bicep_public_access_and_legacy_tls_rules():
+    assert rules(infrastructure_issues("infra/main.bicep", BICEP)) == [
+        ("REPO-IAC-016", 4), ("REPO-IAC-017", 11), ("REPO-IAC-018", 5),
+    ]
+
+
+def test_bicep_hardened_and_unresolved_values_are_not_flagged():
+    hardened = """resource storage 'Microsoft.Storage/storageAccounts@2023-01-01' = {
+  properties: {
+    allowBlobPublicAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    publicNetworkAccess: 'Disabled'
+  }
+}
+"""
+    unresolved = "param publicAccess bool\nresource storage 'Microsoft.Storage/storageAccounts@2023-01-01' = {\n  properties: {\n    allowBlobPublicAccess: publicAccess\n  }\n}\n"
+    assert infrastructure_issues("infra/main.bicep", hardened) == []
+    assert infrastructure_issues("infra/parameterized.bicep", unresolved) == []
+    assert infrastructure_issues("tests/fixtures/main.bicep", BICEP) == []
+
+
+def test_bicep_suppression_is_respected():
+    suppressed_bicep = "resource storage 'Microsoft.Storage/storageAccounts@2023-01-01' = {\n  properties: {\n    allowBlobPublicAccess: true // secguard-ignore\n  }\n}\n"
+    assert infrastructure_issues("infra/main.bicep", suppressed_bicep) == []
+
+
+def _bicep_report(tmp_path):
+    (tmp_path / "main.bicep").write_text(BICEP)
+    return scan_repository(tmp_path, {"name": "acme/azure-infra"})
+
+
+def test_bicep_findings_are_in_scan_report(tmp_path):
+    report = _bicep_report(tmp_path)
+    findings = [item for item in report["findings"] if item["rule_id"].startswith("REPO-IAC-01")]
+    expected = {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"}
+    assert expected <= {item["rule_id"] for item in findings}
+    assert all(item["recommendation"] for item in findings)
+
+
+def test_bicep_findings_are_in_sarif(tmp_path):
+    report = _bicep_report(tmp_path)
+    sarif_rules = {item["id"] for item in to_sarif(report)["runs"][0]["tool"]["driver"]["rules"]}
+    assert {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"} <= sarif_rules
+
+
+def test_bicep_findings_are_stored(tmp_path):
+    report = _bicep_report(tmp_path)
+    _, stored = application_from_report(report)
+    assert {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"} <= {item["rule_id"] for item in stored}
