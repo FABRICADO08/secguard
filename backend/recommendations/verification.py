@@ -121,7 +121,8 @@ def verification_guidance(finding: dict[str, Any]) -> dict[str, str]:
     """Return a rule-family verification checklist with explicit provenance."""
     rule_id = str(finding.get("rule_id") or "")
     category = str(finding.get("category") or "").lower()
-    evidence = finding.get("evidence") or {}
+    raw_evidence = finding.get("evidence")
+    evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
     specific = _repository_verification(rule_id, evidence)
     if specific:
         return {**specific, "source": "repository-rule-family"}
