@@ -293,9 +293,14 @@ paths:
         required: true
         schema: { type: string }
     get:
-      summary: Get one finding
+      summary: Get one finding and its structured remediation guidance
       responses:
-        "200": { $ref: "#/components/responses/Success" }
+        "200":
+          description: Finding details with prioritized remediation, verification and guidance provenance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FindingDetailSuccess"
         "404": { $ref: "#/components/responses/Error" }
   /api/rules:
     get:
@@ -790,6 +795,51 @@ components:
       properties:
         model: { type: object, additionalProperties: true }
         name: { type: string }
+    VerificationGuidance:
+      type: object
+      required: [status, method, steps]
+      properties:
+        status: { type: string, enum: [rule-specific, platform-specific, category-specific, manual-review-required] }
+        method: { type: string }
+        steps:
+          type: array
+          items: { type: string }
+        note: { type: string }
+    RemediationRecommendation:
+      type: object
+      required: [rule_id, action, recommendation, rationale, guidance_status, priority, priority_score, priority_factors, impact, effort, affected_scope, verification]
+      properties:
+        rule_id: { type: string }
+        action: { type: [string, "null"] }
+        recommendation: { type: [string, "null"], description: Backwards-compatible action text. }
+        rationale: { type: string }
+        guidance_status: { type: string, enum: [available, unavailable] }
+        guidance_reason: { type: string }
+        guidance_basis: { type: string, enum: [heuristic, rule-based-evidence, unverified] }
+        priority: { type: string, enum: [P1, P2, P3, P4] }
+        priority_score: { type: integer, minimum: 0, maximum: 100 }
+        priority_factors: { type: object, additionalProperties: true }
+        impact: { type: object, additionalProperties: true }
+        effort: { type: object, additionalProperties: true }
+        smallest_safe_fix: { type: object, additionalProperties: true }
+        affected_scope: { type: object, additionalProperties: true }
+        verification: { $ref: "#/components/schemas/VerificationGuidance" }
+        references:
+          type: array
+          items: { type: string }
+        finding_count: { type: integer, minimum: 0 }
+        finding_ids:
+          type: array
+          items: { type: string }
+    FindingDetailSuccess:
+      allOf:
+        - $ref: "#/components/schemas/Success"
+        - type: object
+          required: [finding, remediation, can_edit]
+          properties:
+            finding: { type: object, additionalProperties: true }
+            remediation: { $ref: "#/components/schemas/RemediationRecommendation" }
+            can_edit: { type: boolean }
     Error:
       type: object
       properties:
