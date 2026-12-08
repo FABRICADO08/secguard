@@ -152,7 +152,8 @@ class OutSystemsModelParser:
                 "entities", "Entities", "screens", "Screens", "pages", "Pages",
                 "exposedRestApis", "exposed_rest_apis", "ExposedRestApis",
                 "restApis", "exposedSoapApis", "exposedSoapWebServices",
-                "soapServices", "siteProperties", "site_properties",
+                "soapServices", "consumedRestApis", "consumed_rest_apis",
+                "ConsumedRestApis", "consumedApis", "siteProperties", "site_properties",
                 "SiteProperties", "queries", "Queries",
             )
             if not any(key in raw for key in recognized):
@@ -308,6 +309,8 @@ class OutSystemsModelParser:
         rules = []
         for item in items:
             permissions = _get(item, "permissions", "Permissions", "access", "Access", default=item)
+            if not isinstance(permissions, dict):
+                permissions = {}
             role = _text(_get(item, "role", "Role", "roleName", "RoleName", "name", "Name"))
             if not role:
                 continue
