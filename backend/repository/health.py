@@ -246,6 +246,15 @@ def health_summary(
     )
 
     open_penalty, open_drivers, open_limits = _open_source_penalties(findings, freshness)
+    coverage_metrics = coverage.get("coverage") or {}
+    if (
+        int(coverage_metrics.get("dependencies") or 0) == 0
+        and int(freshness.get("known") or 0) == 0
+    ):
+        open_limits = [
+            item for item in open_limits
+            if not item.startswith("Dependency freshness was not measurable")
+        ]
     open_limits = coverage_limits["open_source"] + open_limits
     open_source = _aspect(
         100 - min(open_penalty, 100),
