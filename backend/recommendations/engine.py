@@ -222,6 +222,7 @@ def _recommendation_record(
         "smallest_safe_fix_status": guidance.get("smallest_safe_fix_status"),
         "smallest_safe_fix_unavailable_reason": guidance.get("smallest_safe_fix_unavailable_reason"),
         "verification_step": verification,
+        "verification_steps": [verification],
         "guidance_links": _safe_links(finding),
         "effort": effort,
         "effort_status": "evidence-based" if effort else "not-estimated",
@@ -246,6 +247,17 @@ def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
     return _recommendation_record(finding, guidance, verification, priority)
 
 
+def _merge_verification_steps(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    current = target.get("verification_steps") or [target["verification_step"]]
+    additional = incoming.get("verification_steps") or [incoming["verification_step"]]
+    unique = {}
+    for step in current + additional:
+        key = (step.get("method"), step.get("step"), step.get("expected_result"))
+        unique[key] = step
+    target["verification_steps"] = list(unique.values())
+    target["verification_step"] = target["verification_steps"][0]
+
+
 def _merge_context(target: dict[str, Any], incoming: dict[str, Any]) -> None:
     target["finding_count"] += incoming["finding_count"]
     target["finding_ids"] = sorted(set(target["finding_ids"] + incoming["finding_ids"]))
@@ -258,6 +270,7 @@ def _merge_context(target: dict[str, Any], incoming: dict[str, Any]) -> None:
     target["priority_reasons"] = list(dict.fromkeys(
         target["priority_reasons"] + incoming["priority_reasons"]
     ))
+    _merge_verification_steps(target, incoming)
 
 
 def _merge_priority(target: dict[str, Any], incoming: dict[str, Any]) -> None:
