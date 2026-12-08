@@ -99,6 +99,9 @@ def command_scan(arguments: argparse.Namespace) -> int:
     mendix_model = arguments.mendix_model or os.environ.get("SECGUARD_MENDIX_MODEL", "")
     if mendix_model:
         options["mendix_model"] = Path(mendix_model).resolve()
+    mendix_diagnostics = os.environ.get("SECGUARD_MENDIX_DIAGNOSTICS", "")
+    if mendix_diagnostics:
+        options["mendix_diagnostics"] = Path(mendix_diagnostics).resolve()
     _configure_secret_history(arguments, options)
 
     try:
