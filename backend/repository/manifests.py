@@ -134,6 +134,17 @@ def _excluded(relative: str, exclude_paths: tuple[str, ...]) -> bool:
     )
 
 
+def _should_visit_directory(
+    current_path: Path, name: str, relative_dir: str, exclude_paths: tuple[str, ...]
+) -> bool:
+    candidate = (Path(relative_dir) / name).as_posix()
+    return (
+        name not in SKIPPED_DIRECTORIES
+        and not (current_path / name).is_symlink()
+        and not _excluded(candidate, exclude_paths)
+    )
+
+
 def iter_files(root: Path, exclude_paths: tuple[str, ...] = ()):
     """Yield files deterministically with bounded depth/count and no symlink traversal."""
     root = Path(root).resolve()
@@ -141,15 +152,10 @@ def iter_files(root: Path, exclude_paths: tuple[str, ...] = ()):
     for current, directories, filenames in os.walk(root, topdown=True, followlinks=False, onerror=_walk_error):
         current_path = Path(current)
         relative_dir = current_path.relative_to(root).as_posix()
-        if relative_dir != "." and _excluded(relative_dir, exclude_paths):
-            directories[:] = []
-            continue
         depth = len(current_path.relative_to(root).parts)
         directories[:] = sorted(
             name for name in directories
-            if name not in SKIPPED_DIRECTORIES
-            and not (current_path / name).is_symlink()
-            and not _excluded((Path(relative_dir) / name).as_posix(), exclude_paths)
+            if _should_visit_directory(current_path, name, relative_dir, exclude_paths)
         )
         if depth >= MAX_REPOSITORY_DEPTH and directories:
             raise RepositoryScanLimitError(
