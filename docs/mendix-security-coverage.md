@@ -20,8 +20,8 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | Model area | Current implementation | Known limitation |
 | --- | --- | --- |
 | Modules and module roles | Parse modules and module roles from dump-mpr JSON | Application-role inheritance and effective role mapping are not fully resolved |
-| Entities and attributes | Parse entity identity, generalization, attributes and metadata | Effective inherited entity/member permissions require additional semantic fixtures |
-| Entity access | Parse CRUD, member access, role references and XPath restrictions; run MXSEC-101, MXSEC-102 and MXSEC-106 | Effective access across generalization and module-level defaults is not yet proven |
+| Entities and attributes | Parse entity identity, generalization, attributes and metadata | Mendix access rules are explicitly not inherited from generalizations; each entity must be evaluated against its own rules |
+| Entity access | Parse CRUD, member access, role references and XPath restrictions; aggregate additive rules into an entity/module-role access matrix; run MXSEC-101, MXSEC-102 and MXSEC-106 | Application user-role to module-role mapping is not represented in the current normalized export; System.User platform-enforced access is a special case |
 | Associations | Parse association endpoints and delete behavior; run MXSEC-401 | Version-specific and unresolved references need broader fixtures |
 | Microflows | Parse identity, module, allowed module roles and entity-access setting; MXSEC-201 detects a disabled entity-access flag without a module-role allow-list | Activities and explicit object-level authorization inside the flow are not yet inspected |
 | Pages | Parse page identity, module and allowed module roles | Dedicated page exposure rules are not yet implemented |
@@ -42,6 +42,8 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 ## Supported versions and confidence
 
 The repository action reads the version stored in each `.mpr` file and selects the matching MxBuild distribution. The `mx dump-mpr` workflow currently enforces Mendix 10.4 or later. That minimum is an exporter requirement, not a claim that every later Studio Pro release has been validated.
+
+Mendix documents that ordinary entity access rules are not inherited from generalizations. The scanner therefore reports each entity's explicit access rules and does not copy parent permissions to specializations. System.User is a documented exception: platform-enforced User-management access applies to specializations. Application user-role to module-role assignments are not currently exposed in the normalized model, so the scanner reports module-role access without claiming to resolve application-level role membership.
 
 A tested-version compatibility matrix is not claimed until sanitized fixtures from each supported Studio Pro/MxBuild version run in CI. Unknown, malformed, partial or unsupported exports must remain incomplete and must never be represented as a clean model scan.
 
