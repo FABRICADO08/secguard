@@ -1,10 +1,7 @@
 from typing import Any, Dict, List, Set
 
 from backend.platforms.mendix.analyzer_checks import MendixAnalyzerChecks
-from backend.platforms.mendix.microflows import (
-    java_action_bypass_finding,
-    mutating_bypass_finding,
-)
+from backend.platforms.mendix.microflows import analyze_microflows
 
 
 class MendixSecurityAnalyzer(MendixAnalyzerChecks):
@@ -104,70 +101,11 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
         self._check_sensitive_entities()
         self._check_sensitive_attributes()
         self._check_associations()
-        self._check_unprotected_microflows()
-        self._check_mutating_bypass_microflows()
-        self._check_java_action_bypass_microflows()
+        self.findings.extend(
+            analyze_microflows(self._get(self.model, "microflows", []) or [])
+        )
 
         return self.findings
-
-    def _microflow_role_list(self, flow) -> list[str]:
-        roles = self._get(flow, "allowed_module_roles", []) or []
-        if isinstance(roles, str):
-            return [roles] if roles.strip() else []
-        return [str(role) for role in roles if str(role).strip()]
-
-    def _microflow_identity(self, flow) -> tuple[str, str]:
-        name = self._get(flow, "qualified_name") or self._get(flow, "name") or ""
-        if not name:
-            return "", ""
-        module = self._get(flow, "module") or self._module_from_entity(str(name))
-        return str(name), str(module)
-
-    def _unprotected_microflow_finding(self, flow) -> dict[str, Any] | None:
-        if self._get(flow, "apply_entity_access", True) is not False:
-            return None
-        if self._microflow_role_list(flow):
-            return None
-        name, module = self._microflow_identity(flow)
-        if not name:
-            return None
-        return {
-            "rule_id": "MXSEC-201",
-            "severity": "high",
-            "title": "Microflow bypasses entity access without a role restriction",
-            "microflow": name,
-            "module": module,
-            "roles": [],
-            "evidence": {
-                "apply_entity_access": False,
-                "allowed_module_roles": [],
-                "access_scope": "unrestricted_by_module_role_allow_list",
-            },
-            "recommendation": (
-                "Enable entity access where possible. If bypass is required, "
-                "restrict the microflow to the minimum module roles and enforce "
-                "authorization and object-level checks inside the flow."
-            ),
-        }
-
-    def _check_unprotected_microflows(self) -> None:
-        """Flag server flows that bypass entity access without a role allow-list."""
-        for flow in self._get(self.model, "microflows", []) or []:
-            finding = self._unprotected_microflow_finding(flow)
-            if finding:
-                self.findings.append(finding)
-
-    def _check_mutating_bypass_microflows(self) -> None:
-        for flow in self._get(self.model, "microflows", []) or []:
-            finding = mutating_bypass_finding(flow)
-            if finding is not None:
-                self.findings.append(finding)
-
-    def _check_java_action_bypass_microflows(self) -> None:
-        for flow in self._get(self.model, "microflows", []) or []:
-            finding = java_action_bypass_finding(flow)
-            if finding is not None:
-                self.findings.append(finding)
 
     # ------------------------------------------------------------------
     # GENERAL HELPERS
