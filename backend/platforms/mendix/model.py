@@ -327,6 +327,8 @@ class Microflow:
 
     documentation: str = ""
 
+    activities: List[Dict[str, Any]] = field(default_factory=list)
+
     # --------------------------------------------------------
     # Convenience properties
     # --------------------------------------------------------
