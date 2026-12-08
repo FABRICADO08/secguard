@@ -134,7 +134,19 @@ runs:
           fi
           mkdir -p "$exports/$(dirname "$project")"
           set +e
-          timeout --signal=TERM 300 "$tools/modeler/mx" dump-mpr "$project" > "$exports/$project.json" 2> "$RUNNER_TEMP/secguard/mendix-export.err"
+          python - "$exports/$project.json" "$RUNNER_TEMP/secguard/mendix-export.err" "$tools/modeler/mx" dump-mpr "$project" <<'PY'
+import subprocess
+import sys
+
+with open(sys.argv[1], "wb") as stdout, open(sys.argv[2], "wb") as stderr:
+    try:
+        result = subprocess.run(
+            sys.argv[3:], stdout=stdout, stderr=stderr, timeout=300, check=False
+        )
+    except subprocess.TimeoutExpired:
+        sys.exit(124)
+sys.exit(result.returncode)
+PY
           export_status=$?
           set -e
           if [ "$export_status" -ne 0 ]; then
