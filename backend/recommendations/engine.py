@@ -71,7 +71,7 @@ def _asset_criticality(evidence: dict[str, Any]) -> tuple[str | None, int]:
         or evidence.get("business_criticality")
         or ""
     ).strip().lower()
-    if value not in _CRITICALITY_RANK:
+    if value not in _CRITICALITY_BONUS:
         return None, 0
     return value, _CRITICALITY_BONUS[value]
 
@@ -177,7 +177,6 @@ def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
         finding,
         remediation_available=guidance["guidance_status"] == "actionable",
     )
-    evidence = _evidence(finding)
     impact = {
         "severity": str(finding.get("severity") or "unknown"),
         "risk_score": priority["priority_factors"]["risk_score"],
