@@ -359,6 +359,7 @@ def analyze_model(data: dict[str, Any]) -> dict[str, Any]:
             model.modules,
             model.entities,
             model.microflows,
+            model.nanoflows,
             model.pages,
             model.module_roles,
             model.associations,
