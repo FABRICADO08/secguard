@@ -128,7 +128,7 @@ def test_unknown_reachability_has_machine_readable_reason(index):
 def test_javascript_reachability_evidence_uses_actual_line_number(tmp_path):
     source = tmp_path / "src" / "app.js"
     source.parent.mkdir(parents=True)
-    source.write_text("// header\\nimport lodash from 'lodash';\\n", encoding="utf-8")
+    source.write_text("// header\nimport lodash from 'lodash';\n", encoding="utf-8")
     evidence = ReachabilityIndex(tmp_path).evidence(Dependency("lodash", NPM, "4.0.0"))
     assert evidence["status"] == IMPORTED
     assert evidence["matches"] == [{"path": "src/app.js", "line": 2, "symbol": "lodash"}]
@@ -136,7 +136,7 @@ def test_javascript_reachability_evidence_uses_actual_line_number(tmp_path):
 
 def test_go_reachability_evidence_includes_import_path_and_line(tmp_path):
     source = tmp_path / "main.go"
-    source.write_text('package main\\nimport "github.com/acme/lib/client"\\n', encoding="utf-8")
+    source.write_text('package main\nimport "github.com/acme/lib/client"\n', encoding="utf-8")
     evidence = ReachabilityIndex(tmp_path).evidence(Dependency("github.com/acme/lib", GO, "v1.0.0"))
     assert evidence["status"] == IMPORTED
     assert evidence["matches"] == [{"path": "main.go", "line": 2, "symbol": "github.com/acme/lib/client"}]
