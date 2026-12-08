@@ -302,14 +302,26 @@ def test_bicep_suppression_is_respected():
     assert infrastructure_issues("infra/main.bicep", suppressed_bicep) == []
 
 
-def test_bicep_findings_flow_through_report_sarif_and_storage(tmp_path):
+def _bicep_report(tmp_path):
     (tmp_path / "main.bicep").write_text(BICEP)
-    report = scan_repository(tmp_path, {"name": "acme/azure-infra"})
+    return scan_repository(tmp_path, {"name": "acme/azure-infra"})
+
+
+def test_bicep_findings_are_in_scan_report(tmp_path):
+    report = _bicep_report(tmp_path)
     findings = [item for item in report["findings"] if item["rule_id"].startswith("REPO-IAC-01")]
     expected = {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"}
     assert expected <= {item["rule_id"] for item in findings}
     assert all(item["recommendation"] for item in findings)
+
+
+def test_bicep_findings_are_in_sarif(tmp_path):
+    report = _bicep_report(tmp_path)
     sarif_rules = {item["id"] for item in to_sarif(report)["runs"][0]["tool"]["driver"]["rules"]}
-    assert expected <= sarif_rules
+    assert {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"} <= sarif_rules
+
+
+def test_bicep_findings_are_stored(tmp_path):
+    report = _bicep_report(tmp_path)
     _, stored = application_from_report(report)
-    assert expected <= {item["rule_id"] for item in stored}
+    assert {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"} <= {item["rule_id"] for item in stored}
