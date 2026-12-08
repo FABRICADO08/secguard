@@ -300,9 +300,12 @@ class OutSystemsModelParser:
         )
         if isinstance(value, dict):
             items = [
-                {"role": role, **permissions}
+                (
+                    {"role": role, **permissions}
+                    if isinstance(permissions, dict)
+                    else {"role": role, "permissions": permissions}
+                )
                 for role, permissions in value.items()
-                if isinstance(permissions, dict)
             ]
         elif isinstance(value, list):
             items = [item for item in value if isinstance(item, dict)]
@@ -310,29 +313,49 @@ class OutSystemsModelParser:
             items = []
         rules = []
         for item in items:
-            permissions = _get(item, "permissions", "Permissions", "access", "Access", default=item)
-            if not isinstance(permissions, dict):
-                permissions = {}
+            permissions = _get(
+                item, "permissions", "Permissions", "access", "Access", default=item
+            )
+            permission_map = permissions if isinstance(permissions, dict) else {}
+            default_access = (
+                permissions if isinstance(permissions, (list, str))
+                else _get(permission_map, "permission", "Permission", "accessLevel", "AccessLevel")
+            )
             role = _text(_get(item, "role", "Role", "roleName", "RoleName", "name", "Name"))
             if not role:
                 continue
             write = _permission_enabled(
-                _get(permissions, "write", "canWrite", "Write", "CanWrite"),
+                _get(
+                    permission_map, "write", "canWrite", "Write", "CanWrite",
+                    default=default_access,
+                ),
                 "write",
             )
             rules.append(EntityAccessRule(
                 role=role,
                 can_read=_permission_enabled(
-                    _get(permissions, "read", "canRead", "Read", "CanRead"), "read"
+                    _get(
+                        permission_map, "read", "canRead", "Read", "CanRead",
+                        default=default_access,
+                    ), "read"
                 ),
                 can_create=write or _permission_enabled(
-                    _get(permissions, "create", "canCreate", "Create", "CanCreate"), "create"
+                    _get(
+                        permission_map, "create", "canCreate", "Create", "CanCreate",
+                        default=default_access,
+                    ), "create"
                 ),
                 can_update=write or _permission_enabled(
-                    _get(permissions, "update", "canUpdate", "Update", "CanUpdate"), "update"
+                    _get(
+                        permission_map, "update", "canUpdate", "Update", "CanUpdate",
+                        default=default_access,
+                    ), "update"
                 ),
                 can_delete=write or _permission_enabled(
-                    _get(permissions, "delete", "canDelete", "Delete", "CanDelete"), "delete"
+                    _get(
+                        permission_map, "delete", "canDelete", "Delete", "CanDelete",
+                        default=default_access,
+                    ), "delete"
                 ),
             ))
         return rules
