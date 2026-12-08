@@ -43,6 +43,13 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 
 ## Supported versions and confidence
 
+| Mendix project version | Exporter behavior | Parser compatibility evidence | Status |
+| --- | --- | --- | --- |
+| Below 10.4 | Rejected before export | No parser run | `unsupported_version` |
+| 10.4 and later | Select the matching MxBuild distribution and run `mx dump-mpr` with a bounded timeout | Generic dump-mpr JSON fixtures and parser tests; no sanitized release-tagged export fixture yet | Export path enabled; per-release schema compatibility remains unverified |
+| MxBuild version output 10.24.1 / 11.0.0 / 11.0.0.123 | Version parser accepts these output shapes; explicit allow-lists reject unconfigured releases | Adapter unit tests only, not full model-schema validation | Adapter-tested only |
+
+
 The repository action reads the version stored in each `.mpr` file and selects the matching MxBuild distribution. The `mx dump-mpr` workflow currently enforces Mendix 10.4 or later. That minimum is an exporter requirement, not a claim that every later Studio Pro release has been validated.
 
 Mendix documents that ordinary entity access rules are not inherited from generalizations. The scanner therefore reports each entity's explicit access rules and does not copy parent permissions to specializations. System.User is a documented exception: platform-enforced User-management access applies to specializations. Application user-role to module-role assignments are not currently exposed in the normalized model, so the scanner reports module-role access without claiming to resolve application-level role membership.
