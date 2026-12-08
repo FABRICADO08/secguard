@@ -37,6 +37,7 @@ def _aspect(
     status: str = "measured",
     limitations: list[str] | None = None,
     drivers: list[dict[str, Any]] | None = None,
+    strengths: list[dict[str, Any]] | None = None,
     formula: str = "",
 ) -> dict[str, Any]:
     value = _clamp(score)
@@ -48,6 +49,7 @@ def _aspect(
         "explanation": {
             "formula": formula,
             "drivers": drivers or [],
+            "strengths": strengths or [],
             "limitations": limitations or [],
         },
     }
@@ -273,11 +275,34 @@ def _security_aspect(
         status="partial" if limitations else "measured",
         limitations=limitations,
         drivers=_finding_drivers(exploitable),
+        strengths=(
+            [{"label": "No supported security findings detected."}]
+            if not exploitable and not limitations else []
+        ),
         formula=(
             "100 minus the aggregated risk score of repository, platform, "
             "code-security and IaC findings."
         ),
     )
+
+
+def _open_source_strengths(
+    findings: list[dict[str, Any]],
+    freshness: dict[str, Any],
+    drivers: list[dict[str, Any]],
+    limitations: list[str],
+) -> list[dict[str, Any]]:
+    strengths = []
+    if not drivers and not limitations:
+        strengths.append({
+            "label": "No dependency vulnerability, licence or maintenance penalties recorded."
+        })
+    index = freshness.get("freshness_index")
+    if index is not None and float(index) >= 90:
+        strengths.append({
+            "label": f"Dependency freshness is strong ({float(index):.0f}%)."
+        })
+    return strengths
 
 
 def _open_source_aspect(
@@ -304,11 +329,31 @@ def _open_source_aspect(
         status="partial" if all_limits else "measured",
         limitations=all_limits,
         drivers=drivers,
+        strengths=_open_source_strengths(findings, freshness, drivers, all_limits),
         formula=(
             "100 minus severity-weighted dependency, licence, maintenance "
             "and freshness penalties."
         ),
     )
+
+
+def _maintainability_strengths(metrics: dict[str, Any]) -> list[dict[str, Any]]:
+    strengths = []
+    checks = (
+        ("complex_code_ratio", lambda value: value <= 0.1, "Complex-code ratio is low."),
+        ("duplication_ratio", lambda value: value <= 0.05, "Code duplication is low."),
+        ("docstring_coverage", lambda value: value >= 0.8, "Documentation coverage is strong."),
+        ("type_annotation_coverage", lambda value: value >= 0.8, "Type-annotation coverage is strong."),
+    )
+    for key, passes, label in checks:
+        value = metrics.get(key)
+        if value is not None and passes(float(value)):
+            strengths.append({"label": label, "detail": f"{float(value):.1%}"})
+    if metrics.get("has_readme"):
+        strengths.append({"label": "Repository README is present."})
+    if metrics.get("has_web_api") and metrics.get("api_specs"):
+        strengths.append({"label": "Web API specification is present."})
+    return strengths
 
 
 def _maintainability_aspect(metrics: dict[str, Any]) -> dict[str, Any]:
@@ -318,6 +363,7 @@ def _maintainability_aspect(metrics: dict[str, Any]) -> dict[str, Any]:
         status="partial" if limitations else "measured",
         limitations=limitations,
         drivers=drivers,
+        strengths=_maintainability_strengths(metrics),
         formula=(
             "100 minus documented complexity, duplication, documentation "
             "and API-specification penalties."
@@ -352,6 +398,11 @@ def _overall_aspect(aspects: dict[str, dict[str, Any]]) -> dict[str, Any]:
         status="partial" if limitations else "measured",
         limitations=limitations,
         drivers=drivers,
+        strengths=[
+            {**strength, "dimension": name.replace("_", " ").title()}
+            for name, aspect in aspects.items()
+            for strength in aspect["explanation"].get("strengths", [])
+        ][:10],
         formula=(
             "40% security + 30% open-source + 30% maintainability, "
             "capped at security score + 20."
@@ -408,9 +459,17 @@ def _portfolio_dimension(
     if any(aspect.get("status") != "measured" for _, aspect in measured):
         limitations.append("One or more contributing system scores have partial coverage.")
     drivers = []
+    strengths = []
     for system_name, aspect in measured:
-        for driver in (aspect.get("explanation") or {}).get("drivers", []):
-            drivers.append({**driver, "system": system_name})
+        explanation = aspect.get("explanation") or {}
+        drivers.extend(
+            {**driver, "system": system_name}
+            for driver in explanation.get("drivers", [])
+        )
+        strengths.extend(
+            {**strength, "system": system_name}
+            for strength in explanation.get("strengths", [])
+        )
     drivers.sort(key=lambda item: float(item.get("impact") or 0))
     if not scores:
         return _unavailable_portfolio_dimension(name)
@@ -419,6 +478,7 @@ def _portfolio_dimension(
         status="partial" if limitations else "measured",
         limitations=limitations,
         drivers=drivers[:10],
+        strengths=strengths[:10],
         formula=(
             f"Arithmetic mean of the latest measured {name.replace('_', ' ')} "
             f"scores across {len(scores)} of {len(systems)} systems."
@@ -436,6 +496,7 @@ def _unavailable_portfolio_dimension(name: str) -> dict[str, Any]:
         "explanation": {
             "formula": f"No system has a measured {label} score.",
             "drivers": [],
+            "strengths": [],
             "limitations": [f"No measured {label} scores are available."],
         },
     }
@@ -501,6 +562,11 @@ def _portfolio_overall(
         status="partial" if limitations else "measured",
         limitations=limitations,
         drivers=_portfolio_overall_drivers(available, weight_total),
+        strengths=[
+            {**strength, "dimension": name.replace("_", " ").title()}
+            for name in WEIGHTS
+            for strength in dimensions[name]["explanation"].get("strengths", [])
+        ][:10],
         formula=(
             "Weighted mean of available dimension averages (40% security, "
             "30% open source, 30% maintainability; weights renormalised when "
