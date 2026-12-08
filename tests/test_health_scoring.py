@@ -37,6 +37,7 @@ def test_health_scores_expose_version_formula_and_measured_status():
         assert result[aspect]["status"] == "measured"
         assert result[aspect]["explanation"]["formula"]
         assert result[aspect]["explanation"]["drivers"] == []
+        assert result[aspect]["explanation"]["strengths"]
         assert result[aspect]["explanation"]["limitations"] == []
 
 
