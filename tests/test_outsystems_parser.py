@@ -240,3 +240,65 @@ def test_single_word_pascal_case_flags_are_honoured():
         "OSSEC-101",
         "OSSEC-103",
     }
+
+
+
+def test_entity_access_rules_preserve_role_permissions():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "entities": [{
+                "name": "Customer",
+                "public": True,
+                "accessRules": [
+                    {"role": "Anonymous", "permissions": {"read": True, "create": True}},
+                    {"role": "Agent", "permissions": {"read": True, "update": True}},
+                ],
+            }],
+        }]
+    })
+
+    rules = model.entities[0].access_rules
+    assert [(rule.role, rule.can_read, rule.can_create, rule.can_update, rule.can_delete)
+            for rule in rules] == [
+        ("Anonymous", True, True, False, False),
+        ("Agent", True, False, True, False),
+    ]
+
+
+def test_soap_operations_are_parsed_with_inherited_authentication():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "exposedSoapWebServices": [{
+                "name": "CustomerService",
+                "authentication": "None",
+                "roles": ["Agent"],
+                "operations": [{"name": "GetCustomer"}],
+            }],
+        }]
+    })
+
+    method = model.rest_methods[0]
+    assert method.protocol == "SOAP"
+    assert method.qualified_name == "Core.CustomerService.GetCustomer"
+    assert method.authentication == "None"
+    assert method.roles == ["Agent"]
+
+
+def test_unsupported_export_format_version_is_rejected():
+    import pytest
+
+    from backend.platforms.errors import UnsupportedModelVersionError
+
+    with pytest.raises(UnsupportedModelVersionError, match="Supported format versions"):
+        parse({"formatVersion": "2", "modules": [{"name": "Core"}]})
+
+
+def test_partial_module_exports_are_diagnosed():
+    model = parse({"formatVersion": "1", "modules": [{"name": "Core"}]})
+
+    assert model.export_version == "1"
+    assert model.export_diagnostics == [
+        "module_Core_has_no_recognized_security_collections"
+    ]
