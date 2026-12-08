@@ -1,0 +1,41 @@
+{
+  "$Type": "Projects$Project",
+  "units": [
+    {
+      "$Type": "Microflows$Microflow",
+      "$ID": "microflow-mutation-bypass",
+      "$QualifiedName": "Sales.ACT_ManageCustomer",
+      "name": "ACT_ManageCustomer",
+      "applyEntityAccess": false,
+      "allowedModuleRoles": [
+        "Sales.Agent"
+      ],
+      "objectCollection": {
+        "$Type": "Microflows$MicroflowObjectCollection",
+        "objects": [
+          {
+            "$Type": "Microflows$ActionActivity",
+            "$ID": "activity-delete",
+            "name": "Delete customer",
+            "action": {
+              "$Type": "Microflows$DeleteAction",
+              "object": "Customer"
+            }
+          },
+          {
+            "$Type": "Microflows$ActionActivity",
+            "$ID": "activity-java",
+            "name": "Hash secret",
+            "action": {
+              "$Type": "Microflows$JavaActionCallAction",
+              "javaAction": {
+                "$Type": "JavaActions$JavaAction",
+                "$QualifiedName": "Sales.HashSecret"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
