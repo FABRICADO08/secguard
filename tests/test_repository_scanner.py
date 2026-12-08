@@ -338,6 +338,21 @@ def test_health_and_benchmark(report):
     assert ranks["a"]["percentile"] == 100 and ranks["c"]["delta_from_median"] == 0
 
 
+def test_representative_offline_repository_report_has_calibrated_explanations(report):
+    health = report["health"]
+    assert health["scoring_version"] == "repository-health/2"
+    assert 0 <= health["overall"]["score"] <= 100
+    assert health["security"]["score"] < 100
+    assert health["security"]["explanation"]["drivers"]
+    assert health["open_source"]["explanation"]["drivers"]
+    for name in ("overall", "security", "open_source", "maintainability"):
+        aspect = health[name]
+        assert aspect["grade"] in "ABCDF"
+        assert aspect["explanation"]["formula"]
+        assert isinstance(aspect["explanation"]["strengths"], list)
+        assert isinstance(aspect["explanation"]["limitations"], list)
+
+
 def test_sbom_and_sarif(report):
     _assert_cyclonedx(report)
     _assert_spdx(report)
