@@ -36,6 +36,15 @@ def _critical_asset(finding: dict[str, Any]) -> bool:
     return str(value or "").strip().lower() in {"critical", "high"}
 
 
+def _known_exploitability(finding: dict[str, Any]) -> bool:
+    evidence = finding.get("evidence") or {}
+    value = evidence.get("exploitability", finding.get("exploitability"))
+    known_exploited = evidence.get("known_exploited", finding.get("known_exploited"))
+    return bool(known_exploited) or str(value or "").strip().lower() in {
+        "high", "confirmed", "known-exploited", "actively-exploited"
+    }
+
+
 def _priority(score: int) -> str:
     if score >= 85:
         return "P1"
@@ -110,17 +119,31 @@ def aggregate_priority(
     scope_bonus = min(10, max(0, unique_locations - 1) * 2)
     exposure = any(_explicit_exposure(item) for item in findings)
     critical_asset = any(_critical_asset(item) for item in findings)
+    exploited = any(_known_exploitability(item) for item in findings)
+    remediation_available = any(str(item.get("recommendation") or "").strip() for item in findings)
+    confidence = max(
+        (normalize_confidence(item.get("confidence")) for item in findings),
+        key=confidence_multiplier,
+        default="firm",
+    )
     exposure_bonus = 10 if exposure else 0
     criticality_bonus = 10 if critical_asset else 0
-    score = min(100, risk_score + scope_bonus + exposure_bonus + criticality_bonus)
+    exploitability_bonus = 10 if exploited else 0
+    score = min(
+        100, risk_score + scope_bonus + exposure_bonus + criticality_bonus + exploitability_bonus
+    )
     factors = {
         "base_risk_score": risk_score,
+        "confidence": confidence,
         "unique_locations": unique_locations,
         "scope_bonus": scope_bonus,
         "public_exposure": exposure,
         "exposure_bonus": exposure_bonus,
         "critical_asset": critical_asset,
         "criticality_bonus": criticality_bonus,
+        "known_exploitability": exploited,
+        "exploitability_bonus": exploitability_bonus,
+        "remediation_available": remediation_available,
     }
     return _priority(score), score, factors
 
