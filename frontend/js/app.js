@@ -251,23 +251,37 @@ function showResults(data) {
                         Recommendations
                     </h2>
                     ${security.recommendations
-                        .map(
-                            recommendation => `
-                                <p>
-                                    <strong>${escapeHtml(
-                                        recommendation.rule_id
-                                    )}</strong>
-                                    ${escapeHtml(
-                                        recommendation.recommendation
-                                    )}
-                                    <span class="muted">
-                                        (${escapeHtml(
-                                            recommendation.finding_count ?? 1
-                                        )} finding(s))
-                                    </span>
-                                </p>
-                            `
-                        )
+                        .map(recommendation => {
+                            const verification = recommendation.verification || {};
+                            const steps = verification.steps || [];
+                            const action = recommendation.action || recommendation.recommendation;
+                            const effort = recommendation.effort || {};
+                            const impact = recommendation.impact || {};
+                            const scope = recommendation.affected_scope || {};
+                            return `
+                                <article class="recommendation-item">
+                                    <p>
+                                        <span class="pill">${escapeHtml(recommendation.priority || "Unprioritized")}</span>
+                                        <strong>${escapeHtml(recommendation.rule_id)}</strong>
+                                        <span class="muted">(${escapeHtml(recommendation.finding_count ?? 1)} finding(s))</span>
+                                    </p>
+                                    <p><strong>Action:</strong> ${escapeHtml(action || recommendation.guidance_reason || "Manual review required.")}</p>
+                                    ${recommendation.rationale
+                                        ? `<p><strong>Why:</strong> ${escapeHtml(recommendation.rationale)}</p>`
+                                        : ""}
+                                    <p><strong>Verify:</strong> ${escapeHtml(steps.join(" "))}</p>
+                                    <p class="muted">
+                                        Impact: ${escapeHtml(impact.level || recommendation.severity || "unknown")}
+                                        · Effort: ${escapeHtml(effort.level || "not-estimated")}
+                                        · Affected locations: ${escapeHtml(scope.count ?? 0)}
+                                        · Priority score: ${escapeHtml(recommendation.priority_score ?? 0)}
+                                    </p>
+                                    ${recommendation.guidance_basis
+                                        ? `<p class="muted">Guidance basis: ${escapeHtml(recommendation.guidance_basis)}</p>`
+                                        : ""}
+                                </article>
+                            `;
+                        })
                         .join("")}
                 </div>`
             : ""}
