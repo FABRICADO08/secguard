@@ -404,3 +404,30 @@ def test_discover_dependencies_fails_on_oversized_manifests(tmp_path, monkeypatc
 
     with pytest.raises(RepositoryScanLimitError, match="maximum size of 4 bytes"):
         discover_dependencies(tmp_path)
+
+
+def test_discovery_excludes_only_explicit_repository_relative_subtrees(tmp_path):
+    (tmp_path / "requirements.txt").write_text("django==4.2.11\\n")
+    fixture = tmp_path / "tests" / "fixtures" / "repositories" / "sample"
+    fixture.mkdir(parents=True)
+    (fixture / "requirements.txt").write_text("fixture-only==1.0.0\\n")
+
+    found = discover_dependencies(
+        tmp_path,
+    )
+    filtered, limitations = manifests.discover_dependencies_with_limitations(
+        tmp_path, exclude_paths=("tests/fixtures/repositories",)
+    )
+
+    assert {item.name for item in found} == {"django", "fixture-only"}
+    assert {item.name for item in filtered} == {"django"}
+    assert limitations == []
+
+
+def test_excluded_nested_project_remains_scannable_as_its_own_root(tmp_path):
+    nested = tmp_path / "tests" / "fixtures" / "repositories" / "elixir"
+    nested.mkdir(parents=True)
+    (nested / "mix.exs").write_text("defmodule Fixture.MixProject do\\nend\\n")
+
+    assert list(iter_files(tmp_path, exclude_paths=("tests/fixtures/repositories",))) == []
+    assert [path.name for path in iter_files(nested)] == ["mix.exs"]
