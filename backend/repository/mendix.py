@@ -66,7 +66,7 @@ def _analyse_project(
 
     try:
         result = analyze_model(json.loads(export.read_text(encoding="utf-8")))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         entry["status"] = "invalid_export"
         entry["reason"] = f"Could not analyse the Mendix export: {exc}"
         return entry, []
