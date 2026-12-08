@@ -545,32 +545,13 @@ def _portfolio_overall_limitations(
     return limitations
 
 
-def _portfolio_overall_evidence(
-    measured: list[tuple[str, dict[str, Any]]],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    drivers = []
-    strengths = []
-    for system_name, aspect in measured:
-        explanation = aspect.get("explanation") or {}
-        drivers.extend(
-            {**driver, "system": system_name}
-            for driver in explanation.get("drivers", [])
-        )
-        strengths.extend(
-            {**strength, "system": system_name}
-            for strength in explanation.get("strengths", [])
-        )
-    drivers.sort(key=lambda item: float(item.get("impact") or 0))
-    return drivers[:10], strengths[:10]
-
-
 def _portfolio_overall(systems: list[dict[str, Any]]) -> dict[str, Any]:
     measured = _measured_portfolio_overalls(systems)
     scores = [int(aspect["score"]) for _, aspect in measured]
     if not scores:
         return _unavailable_portfolio_dimension("overall")
     limitations = _portfolio_overall_limitations(systems, measured)
-    drivers, strengths = _portfolio_overall_evidence(measured)
+    drivers, strengths = _portfolio_dimension_evidence(measured)
     return _aspect(
         sum(scores) / len(scores),
         status="partial" if limitations else "measured",
