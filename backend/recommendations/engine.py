@@ -44,7 +44,7 @@ def _risk_score(finding: dict[str, Any]) -> int:
     )
 
 
-def _public_exposure(evidence: dict[str, Any]) -> tuple[bool, list[str]]:
+def _exposure_flag_signals(evidence: dict[str, Any]) -> list[str]:
     exposure = evidence.get("exposure")
     nested = exposure if isinstance(exposure, dict) else {}
     flags = (
@@ -52,16 +52,25 @@ def _public_exposure(evidence: dict[str, Any]) -> tuple[bool, list[str]]:
         "internet_exposed", "external_access", "anonymous",
         "anonymous_access", "anonymous_allowed",
     )
-    signals = [
+    return [
         key for key in flags
         if evidence.get(key) is True or nested.get(key) is True
     ]
+
+
+def _role_exposure_signals(evidence: dict[str, Any]) -> list[str]:
     roles = evidence.get("roles") or evidence.get("granted_roles") or []
     role_items = roles if isinstance(roles, list) else []
+    signals = []
     for role in role_items:
         name = role.get("name", "") if isinstance(role, dict) else str(role)
         if str(name).strip().casefold() in {"anonymous", "everyone", "public"}:
             signals.append("broad_role:" + str(name))
+    return signals
+
+
+def _public_exposure(evidence: dict[str, Any]) -> tuple[bool, list[str]]:
+    signals = _exposure_flag_signals(evidence) + _role_exposure_signals(evidence)
     return bool(signals), signals
 
 
@@ -119,32 +128,42 @@ def _priority_details(
     }
 
 
+def _reference_parts(reference: Any) -> tuple[str, str]:
+    if isinstance(reference, dict):
+        return (
+            str(reference.get("url") or "").strip(),
+            str(reference.get("title") or ""),
+        )
+    return str(reference or "").strip(), ""
+
+
+def _validated_https_link(value: str, label: str, seen: set[str]) -> dict[str, str] | None:
+    try:
+        parsed = urlsplit(value)
+        parsed.port
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or value in seen:
+        return None
+    seen.add(value)
+    return {
+        "url": value,
+        "label": label or parsed.hostname,
+        "source": "finding-reference",
+    }
+
+
 def _safe_links(finding: dict[str, Any]) -> list[dict[str, str]]:
-    links = []
-    seen = set()
     references = finding.get("references") or []
     if isinstance(references, str):
         references = [references]
+    links = []
+    seen = set()
     for reference in references:
-        if isinstance(reference, dict):
-            value = str(reference.get("url") or "").strip()
-            label = str(reference.get("title") or "")
-        else:
-            value = str(reference or "").strip()
-            label = ""
-        try:
-            parsed = urlsplit(value)
-            parsed.port
-        except ValueError:
-            continue
-        if parsed.scheme != "https" or not parsed.hostname or parsed.username or value in seen:
-            continue
-        seen.add(value)
-        links.append({
-            "url": value,
-            "label": label or parsed.hostname,
-            "source": "finding-reference",
-        })
+        value, label = _reference_parts(reference)
+        link = _validated_https_link(value, label, seen)
+        if link:
+            links.append(link)
     return links
 
 
@@ -170,18 +189,22 @@ def _finding_guidance(finding: dict[str, Any]) -> dict[str, Any]:
     return generic_guidance(finding)
 
 
-def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
-    guidance = _finding_guidance(finding)
-    verification = verification_guidance(finding)
-    priority = _priority_details(
-        finding,
-        remediation_available=guidance["guidance_status"] == "actionable",
-    )
-    impact = {
+def _recommendation_impact(
+    finding: dict[str, Any], guidance: dict[str, Any], priority: dict[str, Any]
+) -> dict[str, Any]:
+    return {
         "severity": str(finding.get("severity") or "unknown"),
         "risk_score": priority["priority_factors"]["risk_score"],
         "business_impact": guidance.get("business_impact"),
     }
+
+
+def _recommendation_record(
+    finding: dict[str, Any],
+    guidance: dict[str, Any],
+    verification: dict[str, Any],
+    priority: dict[str, Any],
+) -> dict[str, Any]:
     effort = guidance.get("effort")
     return {
         "rule_id": str(finding.get("rule_id") or "UNKNOWN"),
@@ -205,7 +228,7 @@ def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
         "effort_unavailable_reason": (
             None if effort else "No reviewed effort estimate is present in the rule evidence."
         ),
-        "impact": impact,
+        "impact": _recommendation_impact(finding, guidance, priority),
         "affected_scope": [_affected_scope(finding)],
         "finding_ids": [str(finding["id"])] if finding.get("id") else [],
         "finding_count": 1,
@@ -213,40 +236,46 @@ def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
+    guidance = _finding_guidance(finding)
+    verification = verification_guidance(finding)
+    priority = _priority_details(
+        finding,
+        remediation_available=guidance["guidance_status"] == "actionable",
+    )
+    return _recommendation_record(finding, guidance, verification, priority)
+
+
+def _merge_context(target: dict[str, Any], incoming: dict[str, Any]) -> None:
     target["finding_count"] += incoming["finding_count"]
-    target["smallest_safe_fix_count"] += incoming["smallest_safe_fix_count"]
     target["finding_ids"] = sorted(set(target["finding_ids"] + incoming["finding_ids"]))
+    scopes = target["affected_scope"] + incoming["affected_scope"]
     target["affected_scope"] = list({
-        tuple(sorted(scope.items())): scope
-        for scope in target["affected_scope"] + incoming["affected_scope"]
+        tuple(sorted(scope.items())): scope for scope in scopes
     }.values())
-    target["guidance_links"] = list({
-        link["url"]: link
-        for link in target["guidance_links"] + incoming["guidance_links"]
-    }.values())
+    links = target["guidance_links"] + incoming["guidance_links"]
+    target["guidance_links"] = list({link["url"]: link for link in links}.values())
     target["priority_reasons"] = list(dict.fromkeys(
         target["priority_reasons"] + incoming["priority_reasons"]
     ))
-    if incoming["priority_score"] > target["priority_score"]:
-        target.update({
-            "priority": incoming["priority"],
-            "priority_label": incoming["priority_label"],
-            "priority_score": incoming["priority_score"],
-            "priority_factors": incoming["priority_factors"],
-        })
-    current_fix = target.get("smallest_safe_fix")
-    next_fix = incoming.get("smallest_safe_fix")
+
+
+def _merge_priority(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    if incoming["priority_score"] <= target["priority_score"]:
+        return
+    for key in ("priority", "priority_label", "priority_score", "priority_factors"):
+        target[key] = incoming[key]
+
+
+def _merge_smallest_fixes(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    target["smallest_safe_fix_count"] += incoming["smallest_safe_fix_count"]
     fixes = target.setdefault("smallest_safe_fixes", [])
-    for fix in (current_fix, next_fix):
+    candidates = (target.get("smallest_safe_fix"), incoming.get("smallest_safe_fix"))
+    for fix in candidates:
         if fix and fix not in fixes:
             fixes.append(fix)
-    all_findings_have_fix = (
-        target["smallest_safe_fix_count"] == target["finding_count"]
-    )
-    target["smallest_safe_fix"] = (
-        fixes[0] if len(fixes) == 1 and all_findings_have_fix else None
-    )
+    all_findings_have_fix = target["smallest_safe_fix_count"] == target["finding_count"]
+    target["smallest_safe_fix"] = fixes[0] if len(fixes) == 1 and all_findings_have_fix else None
     if all_findings_have_fix:
         target["smallest_safe_fix_status"] = "evidence-based"
         target["smallest_safe_fix_unavailable_reason"] = None
@@ -257,29 +286,41 @@ def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> N
         )
     else:
         target["smallest_safe_fix_status"] = "not-available"
-    if target.get("effort") != incoming.get("effort"):
-        target["effort"] = None
-        target["effort_status"] = "not-estimated"
-        target["effort_unavailable_reason"] = "Grouped findings do not share one supported effort estimate."
-    current_impact = target.get("impact") or {}
-    incoming_impact = incoming.get("impact") or {}
-    current_impact["risk_score"] = max(
-        current_impact.get("risk_score", 0),
-        incoming_impact.get("risk_score", 0),
+
+
+def _merge_effort(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    if target.get("effort") == incoming.get("effort"):
+        return
+    target["effort"] = None
+    target["effort_status"] = "not-estimated"
+    target["effort_unavailable_reason"] = (
+        "Grouped findings do not share one supported effort estimate."
     )
-    impact_rank = {"low": 0, "medium": 1, "high": 2, "critical": 3}
-    current_business = current_impact.get("business_impact")
-    incoming_business = incoming_impact.get("business_impact")
-    if impact_rank.get(str(incoming_business).lower(), -1) > impact_rank.get(
-        str(current_business).lower(), -1
-    ):
-        current_impact["business_impact"] = incoming_business
+
+
+def _merge_impact(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    current = target.get("impact") or {}
+    next_impact = incoming.get("impact") or {}
+    current["risk_score"] = max(current.get("risk_score", 0), next_impact.get("risk_score", 0))
+    rank = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+    current_value = current.get("business_impact")
+    next_value = next_impact.get("business_impact")
+    if rank.get(str(next_value).lower(), -1) > rank.get(str(current_value).lower(), -1):
+        current["business_impact"] = next_value
     target["severity"] = max(
         (target["severity"], incoming["severity"]),
         key=severity_rank,
     )
-    current_impact["severity"] = target["severity"]
-    target["impact"] = current_impact
+    current["severity"] = target["severity"]
+    target["impact"] = current
+
+
+def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> None:
+    _merge_context(target, incoming)
+    _merge_priority(target, incoming)
+    _merge_smallest_fixes(target, incoming)
+    _merge_effort(target, incoming)
+    _merge_impact(target, incoming)
 
 
 def _recommendation_key(item: dict[str, Any]) -> tuple[str, str, str]:
