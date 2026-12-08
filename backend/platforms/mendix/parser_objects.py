@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from .model import Microflow, ModuleRole, Page
+from .microflows import extract_microflow_activities
 
 
 class ParserObjectsMixin:
@@ -22,6 +23,7 @@ class ParserObjectsMixin:
         microflow = self._construct(Microflow, {
             "name": name, "qualified_name": qualified_name, "module": module,
             "apply_entity_access": apply_access, "allowed_module_roles": roles,
+            "activities": extract_microflow_activities(node),
         })
         self._store_module_resource(
             self.microflows_by_name, "microflows", qualified_name, microflow, module
