@@ -79,17 +79,37 @@ def _model_associations(model: MendixModel) -> list[dict[str, Any]]:
     ]
 
 
+def _microflow_activity_groups(activities: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "activities": activities,
+        "security_sensitive_activities": [
+            activity for activity in activities
+            if activity.get("operation") in {
+                "create_object", "change_object", "delete_object", "commit_object"
+            }
+        ],
+        "java_action_calls": [
+            activity for activity in activities
+            if activity.get("operation") == "call_java_action"
+        ],
+        "java_action_source_analysis": "not_available_from_dump_mpr",
+    }
+
+
+def _model_flow(item: Any) -> dict[str, Any]:
+    activities = list(_field(item, "activities", []) or [])
+    return {
+        "name": _field(item, "name", ""),
+        "qualified_name": _field(item, "qualified_name", ""),
+        "module": _field(item, "module", ""),
+        "apply_entity_access": bool(_field(item, "apply_entity_access", True)),
+        "allowed_module_roles": list(_field(item, "allowed_module_roles", [])),
+        **_microflow_activity_groups(activities),
+    }
+
+
 def _model_flows(model: MendixModel) -> list[dict[str, Any]]:
-    return [
-        {
-            "name": _field(item, "name", ""),
-            "qualified_name": _field(item, "qualified_name", ""),
-            "module": _field(item, "module", ""),
-            "apply_entity_access": bool(_field(item, "apply_entity_access", True)),
-            "allowed_module_roles": list(_field(item, "allowed_module_roles", [])),
-        }
-        for item in model.microflows
-    ]
+    return [_model_flow(item) for item in model.microflows]
 
 
 def _model_pages(model: MendixModel) -> list[dict[str, Any]]:
