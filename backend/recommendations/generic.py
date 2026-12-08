@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.risk.confidence import confidence_multiplier, normalize_confidence
+from backend.risk.confidence import normalize_confidence
 from backend.risk.scoring import finding_score
-from backend.risk.severity import highest_severity, normalize_severity, severity_rank
+from backend.risk.severity import normalize_severity
 from backend.recommendations.verification import verification_for
 
 
