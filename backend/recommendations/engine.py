@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 from backend.recommendations.generic import generic_guidance
 from backend.recommendations.mendix import mendix_guidance
 from backend.recommendations.verification import verification_guidance
-from backend.risk.confidence import finding_score, normalize_confidence
+from backend.risk.confidence import normalize_confidence
+from backend.risk.scoring import finding_score
 from backend.risk.severity import severity_rank
 
 
