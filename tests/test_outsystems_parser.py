@@ -1,4 +1,4 @@
-from backend.platforms.outsystems.analyzer import (
+import json\nfrom pathlib import Path\n\nimport pytest\n\nfrom backend.platforms.outsystems.analyzer import (
     OutSystemsSecurityAnalyzer,
 )
 from backend.platforms.outsystems.parser import OutSystemsModelParser
@@ -302,3 +302,20 @@ def test_partial_module_exports_are_diagnosed():
     assert model.export_diagnostics == [
         "module_Core_has_no_recognized_security_collections"
     ]
+
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_version"),
+    [
+        ("outsystems_model_v1.json", "1"),
+        ("outsystems_model_v1_0.json", "1.0"),
+    ],
+)
+def test_versioned_json_export_fixtures_are_recognized(fixture_name, expected_version):
+    fixture = Path(__file__).parent / "fixtures" / fixture_name
+    model = parse(json.loads(fixture.read_text(encoding="utf-8")))
+
+    assert model.export_version == expected_version
+    assert model.modules
+    assert model.export_diagnostics == []
