@@ -15,7 +15,7 @@ _ACTION_OPERATIONS = {
     "CommitAction": "commit_object",
     "CommitObjectsAction": "commit_object",
     "RetrieveAction": "retrieve_object",
-    "MicroflowCallAction": "call_microflow",
+    "MicroflowCallAction": "call_microflow",\n    "CallMicroflowAction": "call_microflow",\n    "JavaScriptActionCallAction": "call_javascript_action",\n    "CallJavaAction": "call_java_action",
     "JavaActionCallAction": "call_java_action",
 }
 
