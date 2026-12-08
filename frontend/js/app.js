@@ -187,9 +187,21 @@ function recommendationPriorityHtml(recommendation) {
     const reasons = (recommendation.priority_reasons || []).map(reason =>
         `<li>${escapeHtml(reason)}</li>`
     ).join("");
-    return reasons
-        ? `<details><summary>Why this priority?</summary><ul>${reasons}</ul></details>`
-        : "";
+    const factors = recommendation.priority_factors || {};
+    const exposure = factors.exposure || {};
+    const criticality = factors.asset_criticality || {};
+    const details = [
+        `Base risk score: ${Number(factors.risk_score || 0)}/100`,
+        `Severity: ${factors.severity || "unknown"}`,
+        `Confidence: ${factors.confidence || "unknown"}`,
+        `Exposure bonus: +${Number(exposure.bonus || 0)}`,
+        `Asset criticality: ${criticality.value || "not supplied"} (+${Number(criticality.bonus || 0)})`,
+        `Reviewed remediation: ${factors.remediation_available ? "available" : "unavailable"} (+${Number(factors.remediation_bonus || 0)})`,
+        `Final priority score: ${Number(recommendation.priority_score || 0)}/100`,
+    ].map(value => `<li>${escapeHtml(value)}</li>`).join("");
+    return `<details><summary>Why this priority?</summary>
+        <ul>${reasons}</ul><strong>Scoring factors</strong><ul>${details}</ul>
+    </details>`;
 }
 
 
