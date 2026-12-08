@@ -283,28 +283,39 @@ def _repository_history_access_error(application):
     return None
 
 
+def _repository_health_history_record(
+    application_id: str, repository_name: str
+) -> dict | None:
+    record = load_application(application_id)
+    if github_auth.repository_name(record).lower() != repository_name:
+        return None
+    report = record.get("repository") or {}
+    health = report.get("health")
+    if not isinstance(health, dict):
+        return None
+    return {
+        "application_id": record.get("id"),
+        "scan_date": record.get("updated_at") or record.get("created_at") or "",
+        "status": (report.get("scan") or {}).get("status")
+            or record.get("status", "unknown"),
+        "commit": (report.get("repository") or {}).get("commit") or "",
+        "health": health,
+    }
+
+
 def _repository_health_history_records(repository_name: str) -> list[dict]:
-    history = []
-    for summary in list_applications():
-        if summary.get("platform") != "Repository":
-            continue
-        record = load_application(str(summary.get("id") or ""))
-        if github_auth.repository_name(record).lower() != repository_name:
-            continue
-        report = record.get("repository") or {}
-        health = report.get("health")
-        if not isinstance(health, dict):
-            continue
-        history.append({
-            "application_id": record.get("id"),
-            "scan_date": record.get("updated_at") or record.get("created_at") or "",
-            "status": (report.get("scan") or {}).get("status")
-                or record.get("status", "unknown"),
-            "commit": (report.get("repository") or {}).get("commit") or "",
-            "health": health,
-        })
-    history.sort(key=lambda item: str(item["scan_date"]))
-    return history
+    candidates = [
+        item for item in list_applications()
+        if item.get("platform") == "Repository"
+    ]
+    history = [
+        entry
+        for item in candidates
+        if (entry := _repository_health_history_record(
+            str(item.get("id") or ""), repository_name
+        )) is not None
+    ]
+    return sorted(history, key=lambda item: str(item["scan_date"]))
 
 
 def _register_repository_health_history_route(app):
