@@ -85,6 +85,7 @@ def build_guidance(finding: dict[str, Any]) -> dict[str, Any]:
         "action": action or None,
         "rationale": str(finding.get("description") or finding.get("title") or "").strip(),
         "guidance_status": "available" if action else "unavailable",
+        "action_source": "finding.recommendation" if action else "none",
         "guidance_reason": "" if action else (
             "No rule-specific remediation action is registered. Review the evidence manually; "
             "do not infer a fix from the finding title alone."
