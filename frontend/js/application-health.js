@@ -25,6 +25,39 @@ function maintainabilityAspect(aspect, maintainability) {
 }
 
 
+function healthHistoryCard(history) {
+    if (!Array.isArray(history) || !history.length) {
+        return "";
+    }
+    const score = (entry, key) => {
+        const value = ((entry.health || {})[key] || {}).score;
+        return value === null || value === undefined ? "—" : `${Number(value)}/100`;
+    };
+    return `
+        <section class="card" id="health-history">
+            <div class="card__head">
+                <h2>Health score history</h2>
+                <span class="muted">${history.length} stored scan(s)</span>
+            </div>
+            ${table(
+                ["Scan date", "Overall", "Security", "Open source", "Maintainability", "Coverage"],
+                history.slice().reverse().map(entry => `
+                    <tr>
+                        <td data-label="Scan date">${escapeHtml(formatDateTime(entry.scan_date))}</td>
+                        <td data-label="Overall">${escapeHtml(score(entry, "overall"))}</td>
+                        <td data-label="Security">${escapeHtml(score(entry, "security"))}</td>
+                        <td data-label="Open source">${escapeHtml(score(entry, "open_source"))}</td>
+                        <td data-label="Maintainability">${escapeHtml(score(entry, "maintainability"))}</td>
+                        <td data-label="Coverage">${escapeHtml((entry.health || {}).overall?.status || "unknown")}</td>
+                    </tr>
+                `),
+                "No health history is available."
+            )}
+        </section>
+    `;
+}
+
+
 function healthExplanationCard(health) {
     const aspects = [
         ["overall", "Overall health"],
@@ -444,7 +477,7 @@ function paintSupplyChain(findings) {
 }
 
 
-function render(application, access) {
+function render(application, access, healthHistory = []) {
     const report = application.repository || {};
     const meta = report.repository || {};
     const health = report.health || {};
@@ -481,6 +514,7 @@ function render(application, access) {
         <nav class="system-tabs" aria-label="On this page">
             <a href="#scan-coverage">Scan coverage</a>
             <a href="#health-explanations">Health score details</a>
+            <a href="#health-history">Score history</a>
             <a href="#open-source">Open Source</a>
             <a href="#maintainability">Maintainability</a>
             <a href="#dependencies">Dependencies &amp; Licences</a>
@@ -545,6 +579,7 @@ function render(application, access) {
         </div>
 
         ${healthExplanationCard(health)}
+        ${healthHistoryCard(healthHistory)}
 
         <div id="maintainability">
             ${maintainabilityCard(report.maintainability)}
@@ -908,7 +943,11 @@ async function load() {
             return;
         }
 
-        render(data.application, await repositoryAccess(me, data.application));
+        const access = await repositoryAccess(me, data.application);
+        const historyData = await getJson(
+            `/api/applications/${encodeURIComponent(applicationId)}/health-history`
+        ).catch(() => ({ history: [] }));
+        render(data.application, access, historyData.history || []);
     } catch (error) {
         view.innerHTML = `
             <div class="notice notice--error">
