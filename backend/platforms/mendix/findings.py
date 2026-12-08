@@ -75,6 +75,17 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
         "cwe": "CWE-862",
         "owasp": "A01:2021 Broken Access Control",
     },
+    "MXSEC-203": {
+        "title": "Java action is called from a microflow that bypasses entity access",
+        "severity": "medium",
+        "description": "A role-restricted microflow disables entity access and invokes a Java action. The dump-mpr model identifies the call site but does not include the Java implementation, so direct database access and authorization checks cannot be verified.",
+        "recommendation": "Review the referenced Java action source for direct database access, authorization checks and object-level ownership validation; enable entity access where possible.",
+        "evidence": "Microflow identity, allowed module roles, Java action qualified names and activity IDs.",
+        "category": AUTHORIZATION,
+        "confidence": FIRM,
+        "cwe": "CWE-862",
+        "owasp": "A01:2021 Broken Access Control",
+    },
     "MXSEC-401": {
         "title": "Association has cascading delete behaviour",
         "severity": "medium",
