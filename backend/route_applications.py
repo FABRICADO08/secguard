@@ -24,6 +24,7 @@ from backend.repository.findings import (
     RULE_CATALOGUE as REPOSITORY_RULE_CATALOGUE,
 )
 from backend.risk.scoring import summarize
+from backend.recommendations.engine import build_recommendations
 from backend.request_validation import json_object_body
 from backend.rules.engine import default_rules
 from backend.security import github_auth
@@ -237,8 +238,14 @@ def _register_finding_routes(app):
         finding = _find(application_id, finding_id)
         if finding is None:
             return jsonify({"success": False, "error": "Finding not found."}), 404
+        remediation = build_recommendations([finding])[0]
         return jsonify(
-            {"success": True, "finding": finding, "can_edit": _can_triage(application_id)}
+            {
+                "success": True,
+                "finding": finding,
+                "remediation": remediation,
+                "can_edit": _can_triage(application_id),
+            }
         )
 
 
