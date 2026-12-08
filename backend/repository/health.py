@@ -518,75 +518,69 @@ def _unavailable_portfolio_dimension(name: str) -> dict[str, Any]:
     }
 
 
-def _available_portfolio_dimensions(
-    dimensions: dict[str, dict[str, Any]]
-) -> list[tuple[str, float, float]]:
+def _measured_portfolio_overalls(
+    systems: list[dict[str, Any]],
+) -> list[tuple[str, dict[str, Any]]]:
     return [
-        (name, float(dimensions[name]["score"]), WEIGHTS[name])
-        for name in WEIGHTS
-        if dimensions[name]["score"] is not None
+        (str(system.get("name") or "Unnamed system"), (system.get("health") or {}).get("overall") or {})
+        for system in systems
+        if isinstance(
+            ((system.get("health") or {}).get("overall") or {}).get("score"),
+            (int, float),
+        )
     ]
 
 
 def _portfolio_overall_limitations(
-    dimensions: dict[str, dict[str, Any]],
-    available: list[tuple[str, float, float]],
+    systems: list[dict[str, Any]],
+    measured: list[tuple[str, dict[str, Any]]],
 ) -> list[str]:
-    partial = [
-        f"{name.replace('_', ' ').title()} dimension is {dimensions[name]['status']}."
-        for name, _, _ in available
-        if dimensions[name]["status"] != "measured"
-    ]
-    unavailable = [
-        f"{name.replace('_', ' ').title()} dimension is unavailable."
-        for name in WEIGHTS
-        if dimensions[name]["score"] is None
-    ]
-    return partial + unavailable
+    limitations = []
+    missing = len(systems) - len(measured)
+    if missing:
+        limitations.append(f"{missing} of {len(systems)} systems have no overall score.")
+    partial = any(aspect.get("status") != "measured" for _, aspect in measured)
+    if partial:
+        limitations.append("One or more contributing system overall scores have partial coverage.")
+    return limitations
 
 
-def _portfolio_overall_drivers(
-    available: list[tuple[str, float, float]], weight_total: float
-) -> list[dict[str, Any]]:
-    return [
-        {
-            "label": name.replace("_", " ").title(),
-            "rule_id": name.upper(),
-            "severity": "informational",
-            "impact": round((score - 100) * weight / weight_total, 2),
-            "location": f"Weight {weight / weight_total:.0%}",
-        }
-        for name, score, weight in available
-        if score != 100
-    ]
+def _portfolio_overall_evidence(
+    measured: list[tuple[str, dict[str, Any]]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    drivers = []
+    strengths = []
+    for system_name, aspect in measured:
+        explanation = aspect.get("explanation") or {}
+        drivers.extend(
+            {**driver, "system": system_name}
+            for driver in explanation.get("drivers", [])
+        )
+        strengths.extend(
+            {**strength, "system": system_name}
+            for strength in explanation.get("strengths", [])
+        )
+    drivers.sort(key=lambda item: float(item.get("impact") or 0))
+    return drivers[:10], strengths[:10]
 
 
-def _portfolio_overall(
-    dimensions: dict[str, dict[str, Any]]
-) -> dict[str, Any]:
-    available = _available_portfolio_dimensions(dimensions)
-    if not available:
+def _portfolio_overall(systems: list[dict[str, Any]]) -> dict[str, Any]:
+    measured = _measured_portfolio_overalls(systems)
+    scores = [int(aspect["score"]) for _, aspect in measured]
+    if not scores:
         return _unavailable_portfolio_dimension("overall")
-    weight_total = sum(weight for _, _, weight in available)
-    weighted = sum(score * weight for _, score, weight in available) / weight_total
-    security_score = dimensions["security"]["score"]
-    if security_score is not None:
-        weighted = min(weighted, security_score + 20)
-    limitations = _portfolio_overall_limitations(dimensions, available)
+    limitations = _portfolio_overall_limitations(systems, measured)
+    drivers, strengths = _portfolio_overall_evidence(measured)
     return _aspect(
-        weighted,
+        sum(scores) / len(scores),
         status="partial" if limitations else "measured",
         limitations=limitations,
-        drivers=_portfolio_overall_drivers(available, weight_total),
-        strengths=[
-            {**strength, "dimension": name.replace("_", " ").title()}
-            for name in WEIGHTS
-            for strength in dimensions[name]["explanation"].get("strengths", [])
-        ][:10],
+        drivers=drivers,
+        strengths=strengths,
         formula=(
-            "Weighted mean of available dimension averages (40% security, "
-            "30% open source, 30% maintainability; weights renormalised when "
-            "a dimension is unavailable), capped at security + 20."
+            "Arithmetic mean of the latest measured system overall scores. "
+            "Each system overall uses 40% security, 30% open source, 30% "
+            "maintainability and the security + 20 cap."
         ),
     )
 
@@ -607,7 +601,7 @@ def portfolio_health(systems: list[dict[str, Any]]) -> dict[str, Any]:
     }
     return {
         **dimensions,
-        "overall": _portfolio_overall(dimensions),
+        "overall": _portfolio_overall(systems),
         "systems_total": len(systems),
         "systems_measured": sum(_system_has_measured_health(item) for item in systems),
         "scoring_version": SCORING_VERSION,
