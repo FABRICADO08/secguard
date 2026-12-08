@@ -128,9 +128,8 @@ function recommendationCard(recommendation) {
             ${escapeHtml(link.label || link.url)}
         </a>
     `).join(" · ");
-    const factors = recommendation.priority_factors || {};
-    const exposure = factors.exposure || {};
-    const criticality = factors.asset_criticality || {};
+    const guidanceSource = recommendation.guidance_source || "not recorded";
+    const effortReason = recommendation.effort_unavailable_reason || "";
     const reasons = (recommendation.priority_reasons || []).map(reason =>
         `<li>${escapeHtml(reason)}</li>`
     ).join("");
@@ -163,8 +162,10 @@ function recommendationCard(recommendation) {
                 ? `<p><strong>How to verify</strong><br>${escapeHtml(verification.step)}</p>`
                 : ""}
             <p class="muted">
-                Effort: ${escapeHtml(effort?.level || "not estimated")}
+                Guidance source: ${escapeHtml(guidanceSource)}
+                · Effort: ${escapeHtml(effort?.level || "not estimated")}
                 ${effort?.basis ? ` · ${escapeHtml(effort.basis)}` : ""}
+                ${effortReason ? ` · ${escapeHtml(effortReason)}` : ""}
                 · Impact: ${escapeHtml(impact.business_impact || impact.severity || "not assessed")}
                 · Risk score: ${Number(impact.risk_score || 0)}/100
             </p>
