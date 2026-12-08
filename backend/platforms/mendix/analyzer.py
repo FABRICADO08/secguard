@@ -1,7 +1,8 @@
 from typing import Any, Dict, List, Set
 
 from backend.platforms.mendix.analyzer_checks import MendixAnalyzerChecks
-from backend.platforms.mendix.microflows import (\n    java_action_bypass_finding,\n    mutating_bypass_finding,\n)
+from backend.platforms.mendix.microflows import (
+    java_action_bypass_finding,\n    mutating_bypass_finding,\n)
 
 
 class MendixSecurityAnalyzer(MendixAnalyzerChecks):
