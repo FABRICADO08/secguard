@@ -168,12 +168,17 @@ def _javascript_references(source: str, name: str) -> list[tuple[str, int]]:
         parts = specifier.split("/")
         package = "/".join(parts[:2]) if specifier.startswith("@") else parts[0]
         if package == name:
-            matched.append((specifier, source.count("\\n", 0, match.start()) + 1))
+            matched.append((specifier, source.count("\n", 0, match.start()) + 1))
     return matched
 
 
 def _go_references(source: str, package: str) -> list[tuple[str, int]]:
-    return [(match.group(1), source.count("\\n", 0, match.start()) + 1) for match in re.finditer(r'"([\\w.-]+\\.[\\w.-]+/[^\"]+)"', source) if match.group(1) == package or match.group(1).startswith(package + "/")]
+    pattern = re.compile(r'"([\w.-]+\.[\w.-]+/[^"]+)"')
+    return [
+        (match.group(1), source.count("\n", 0, match.start()) + 1)
+        for match in pattern.finditer(source)
+        if match.group(1) == package or match.group(1).startswith(package + "/")
+    ]
 
 
 def _native_references(path: Path, source: str, dependency: Dependency) -> list[tuple[str, int]]:
@@ -197,7 +202,7 @@ def _native_references(path: Path, source: str, dependency: Dependency) -> list[
         symbol = next((group for group in match.groups() if group), "")
         candidate = symbol.lower() if kind == "apple" else symbol
         if candidate and matcher(package, {candidate}) is True:
-            matched.append((symbol, source.count("\\n", 0, match.start()) + 1))
+            matched.append((symbol, source.count("\n", 0, match.start()) + 1))
     return matched
 
 class ReachabilityIndex:
