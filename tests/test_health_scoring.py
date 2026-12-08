@@ -1,0 +1,139 @@
+from backend.repository.health import SCORING_VERSION, health_summary
+
+
+CLEAN_METRICS = {
+    "complex_code_ratio": 0,
+    "duplication_ratio": 0,
+    "docstring_coverage": 1,
+    "type_annotation_coverage": 1,
+    "has_readme": True,
+    "has_web_api": False,
+}
+
+
+COMPLETE_COVERAGE = {
+    "status": "completed",
+    "coverage": {
+        "advisory_status": "available",
+        "unresolved_dependencies": 0,
+        "unsupported_manifests": 0,
+        "source_security": {"files_skipped": 0},
+    },
+}
+
+
+def test_health_scores_expose_version_formula_and_measured_status():
+    result = health_summary(
+        [],
+        {"freshness_index": 100},
+        CLEAN_METRICS,
+        COMPLETE_COVERAGE,
+    )
+
+    assert result["scoring_version"] == SCORING_VERSION
+    for aspect in ("overall", "security", "open_source", "maintainability"):
+        assert result[aspect]["score"] == 100
+        assert result[aspect]["grade"] == "A"
+        assert result[aspect]["status"] == "measured"
+        assert result[aspect]["explanation"]["formula"]
+        assert result[aspect]["explanation"]["drivers"] == []
+        assert result[aspect]["explanation"]["limitations"] == []
+
+
+def test_security_and_open_source_scores_disclose_incomplete_coverage():
+    result = health_summary(
+        [],
+        {},
+        CLEAN_METRICS,
+        {
+            "status": "partial",
+            "coverage": {
+                "advisory_status": "unavailable",
+                "unresolved_dependencies": 2,
+                "unsupported_manifests": 1,
+                "source_security": {"files_skipped": 3},
+            },
+        },
+    )
+
+    assert result["security"]["score"] == 100
+    assert result["security"]["status"] == "partial"
+    assert any("source file(s) were skipped" in item for item in result["security"]["explanation"]["limitations"])
+    assert any("Advisory coverage is unavailable" in item for item in result["security"]["explanation"]["limitations"])
+    assert result["open_source"]["score"] == 100
+    assert result["open_source"]["status"] == "partial"
+    assert any("could not be resolved" in item for item in result["open_source"]["explanation"]["limitations"])
+    assert result["overall"]["status"] == "partial"
+
+
+def test_missing_freshness_and_unmeasurable_metrics_are_not_silent_perfect_scores():
+    result = health_summary([], {}, {"has_readme": True}, COMPLETE_COVERAGE)
+
+    assert result["open_source"]["score"] == 100
+    assert result["open_source"]["status"] == "partial"
+    assert any("freshness was not measurable" in item for item in result["open_source"]["explanation"]["limitations"])
+    assert result["maintainability"]["score"] == 100
+    assert result["maintainability"]["status"] == "partial"
+    assert len(result["maintainability"]["explanation"]["limitations"]) == 4
+
+
+def test_score_explanations_identify_the_largest_negative_drivers():
+    findings = [
+        {
+            "rule_id": "REPO-IAC-001",
+            "title": "Container runs as root",
+            "severity": "high",
+            "location": "Dockerfile:8",
+            "risk": {"score": 60},
+        },
+        {
+            "rule_id": "REPO-DEP-001",
+            "title": "Vulnerable package",
+            "severity": "high",
+            "location": "requirements.txt:1",
+            "risk": {"score": 60},
+        },
+    ]
+    result = health_summary(
+        findings,
+        {"freshness_index": 80},
+        CLEAN_METRICS,
+        COMPLETE_COVERAGE,
+    )
+
+    security_driver = result["security"]["explanation"]["drivers"][0]
+    assert security_driver["rule_id"] == "REPO-IAC-001"
+    assert security_driver["impact"] == -60
+    assert security_driver["location"] == "Dockerfile:8"
+
+    open_drivers = result["open_source"]["explanation"]["drivers"]
+    assert open_drivers[0]["rule_id"] == "REPO-DEP-001"
+    assert open_drivers[0]["impact"] == -7.5
+    assert open_drivers[1]["rule_id"] == "FRESHNESS"
+    assert open_drivers[1]["impact"] == -4
+
+
+def test_overall_score_cap_prevents_other_dimensions_masking_security_risk():
+    result = health_summary(
+        [{"rule_id": "REPO-IAC-001", "severity": "critical", "risk": {"score": 90}}],
+        {"freshness_index": 100},
+        CLEAN_METRICS,
+        COMPLETE_COVERAGE,
+    )
+
+    assert result["security"]["score"] == 10
+    assert result["overall"]["score"] == 30
+    assert "capped at security score + 20" in result["overall"]["explanation"]["formula"]
+
+
+def test_unavailable_scan_is_explicitly_partial_in_health_results():
+    result = health_summary(
+        [],
+        {"freshness_index": 100},
+        CLEAN_METRICS,
+        {"status": "unsupported", "coverage": {"advisory_status": "not_applicable"}},
+    )
+
+    assert result["security"]["status"] == "partial"
+    assert result["open_source"]["status"] == "partial"
+    assert any("unsupported" in item for item in result["overall"]["explanation"]["limitations"])
