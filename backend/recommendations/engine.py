@@ -239,8 +239,13 @@ def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> N
     for fix in (current_fix, next_fix):
         if fix and fix not in fixes:
             fixes.append(fix)
-    target["smallest_safe_fix"] = fixes[0] if len(fixes) == 1 else None
-    if target["smallest_safe_fix_count"] == target["finding_count"]:
+    all_findings_have_fix = (
+        target["smallest_safe_fix_count"] == target["finding_count"]
+    )
+    target["smallest_safe_fix"] = (
+        fixes[0] if len(fixes) == 1 and all_findings_have_fix else None
+    )
+    if all_findings_have_fix:
         target["smallest_safe_fix_status"] = "evidence-based"
         target["smallest_safe_fix_unavailable_reason"] = None
     elif target["smallest_safe_fix_count"]:
