@@ -147,7 +147,11 @@ def validate_guidance_text(finding: dict[str, Any]) -> list[str]:
         return ["missing-action"]
     normalized = " ".join(action.lower().split())
     errors = []
-    if normalized in _GENERIC_PLACEHOLDERS or len(normalized) < 12:
+    plain_action = normalized.rstrip(".! ")
+    if (
+        len(normalized) < 12
+        or any(plain_action.startswith(phrase) for phrase in _GENERIC_PLACEHOLDERS)
+    ):
         errors.append("generic-or-insufficient-action")
     title = str(finding.get("title") or "").strip().lower()
     description = str(finding.get("description") or "").strip().lower()
