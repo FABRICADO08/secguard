@@ -197,7 +197,9 @@ def test_contradictory_rule_version_prevents_a_smallest_safe_fix():
         )
     ])[0]
 
-    assert item["guidance_status"] == "actionable"
+    assert item["guidance_status"] == "unavailable"
+    assert item["action"] is None
+    assert "different versions" in item["guidance_unavailable_reason"]
     assert item["smallest_safe_fix"] is None
     assert "different versions" in item["smallest_safe_fix_unavailable_reason"]
 
