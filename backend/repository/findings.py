@@ -36,7 +36,7 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     "REPO-DEP-004": {"title": "Dependency's upstream repository is archived", "category": SUPPLY_CHAIN, "cwe": "CWE-1104", "owasp": A06},
     "REPO-DEP-005": {"title": "Dependency is major versions behind", "category": SUPPLY_CHAIN, "cwe": "CWE-1104", "owasp": A06},
     "REPO-DEP-006": {"title": "Dependency version is not pinned", "category": SUPPLY_CHAIN, "cwe": "CWE-1357", "owasp": A08},
-    "REPO-DEP-007": {"title": "Dependency has a single maintainer", "category": SUPPLY_CHAIN, "cwe": "CWE-1357", "owasp": A08},
+    "REPO-DEP-007": {"title": "Dependency has a single registry maintainer", "category": SUPPLY_CHAIN, "cwe": "CWE-1357", "owasp": A08},
     "REPO-SUP-001": {"title": "Possible typo-squatted package", "category": SUPPLY_CHAIN, "cwe": "CWE-506", "owasp": A08},
     "REPO-SUP-002": {"title": "Newly published, rarely used package", "category": SUPPLY_CHAIN, "cwe": "CWE-1357", "owasp": A08},
     "REPO-LIC-001": {"title": "Strong copyleft licence", "category": LICENSING, "cwe": "", "owasp": ""},
