@@ -63,13 +63,13 @@ The maintainability rating is a 0.5–5.5 star scale. It averages the properties
 
 | Property | Measurement |
 | --- | --- |
-| Volume | Total analysed code lines in KLOC; thresholds at 66, 246, 665 and 1,310 KLOC. |
-| Duplication | Duplicated lines as a percentage of analysed code; thresholds at 3%, 5%, 10% and 20%. |
-| Unit size | Distribution of function/method lines across moderate (>15), high (>30) and very-high (>60) size bands. |
-| Unit complexity | Distribution of function/method complexity across moderate (>5), high (>10) and very-high (>25) bands. |
-| Unit interfacing | Distribution of function/method parameter counts across >2, >4 and >6 parameter bands. |
-| Module coupling | Fan-in (number of other analysed files importing a file), weighted by file lines; the current local-import graph resolves Python and JavaScript/TypeScript imports. Omitted when no local imports can be resolved. |
-| Component balance | Gini inequality of lines across inferred components; a single component or more than 20 components incurs a one-star adjustment. |
+| `volume` — Volume | Total analysed code lines in KLOC; thresholds at 66, 246, 665 and 1,310 KLOC. |
+| `duplication` — Duplication | Duplicated lines as a percentage of analysed code; thresholds at 3%, 5%, 10% and 20%. |
+| `unit_size` — Unit size | Distribution of function/method lines across moderate (>15), high (>30) and very-high (>60) size bands. |
+| `unit_complexity` — Unit complexity | Distribution of function/method complexity across moderate (>5), high (>10) and very-high (>25) bands. |
+| `unit_interfacing` — Unit interfacing | Distribution of function/method parameter counts across >2, >4 and >6 parameter bands. |
+| `module_coupling` — Module coupling | Fan-in (number of other analysed files importing a file), weighted by file lines; the current local-import graph resolves Python and JavaScript/TypeScript imports. Omitted when no local imports can be resolved. |
+| `component_balance` — Component balance | Gini inequality of lines across inferred components; a single component or more than 20 components incurs a one-star adjustment. |
 
 The four profile-based properties use the documented per-band percentage limits in `backend/repository/maintainability.py`; scalar properties use linear 5.5-to-0.5 star thresholds. The formulas and thresholds are code-owned and regression-tested. Changing them requires corresponding boundary tests and an update to this document.
 
