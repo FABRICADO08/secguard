@@ -51,16 +51,22 @@ def _repository_finding(finding: dict[str, Any], project: str) -> dict[str, Any]
     }
 
 
-def _analyse_project(project: str, export: Path | None, reason: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _analyse_project(
+    project: str, export: Path | None, reason: str,
+    diagnostic: dict[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    diagnostic = diagnostic or {}
     entry: dict[str, Any] = {"path": project, "analyzed": False, "status": "analysis_partial"}
-
+    if diagnostic:
+        entry["mxbuild"] = diagnostic
     if export is None:
-        entry["reason"] = reason
+        entry["status"] = diagnostic.get("status", "analysis_partial")
+        entry["reason"] = diagnostic.get("reason") or reason
         return entry, []
 
     try:
         result = analyze_model(json.loads(export.read_text(encoding="utf-8")))
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, TypeError, KeyError) as exc:
         entry["status"] = "invalid_export"
         entry["reason"] = f"Could not analyse the Mendix export: {exc}"
         return entry, []
@@ -80,7 +86,47 @@ def _analyse_project(project: str, export: Path | None, reason: str) -> tuple[di
     return entry, findings
 
 
-def analyse_mendix(root: Path, model: Path | None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+_EXPORT_DIAGNOSTIC_STATUSES = {
+    "tool_unavailable", "unsupported_version", "build_timeout",
+    "build_failed", "analysis_completed",
+}
+
+
+def _parse_export_diagnostic(line: str) -> dict[str, Any] | None:
+    try:
+        item = json.loads(line)
+        if not isinstance(item, dict):
+            return None
+        project = str(item.get("path") or "")
+        status = str(item.get("status") or "")
+        if not project or status not in _EXPORT_DIAGNOSTIC_STATUSES:
+            return None
+        return {
+            "path": project,
+            "status": status,
+            "version": str(item.get("version") or "")[:40],
+            "exit_code": item.get("exit_code") if isinstance(item.get("exit_code"), int) else None,
+            "reason": str(item.get("reason") or "")[:300],
+        }
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _read_export_diagnostics(path: Path | None) -> dict[str, dict[str, Any]]:
+    if path is None or not path.is_file():
+        return {}
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    parsed = (_parse_export_diagnostic(line) for line in lines if line.strip())
+    return {item["path"]: {key: value for key, value in item.items() if key != "path"}
+            for item in parsed if item is not None}
+
+
+def analyse_mendix(
+    root: Path, model: Path | None, diagnostics: Path | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Per-project Mendix summary for the report plus findings located at each project file."""
 
     projects = find_projects(root)
@@ -93,13 +139,14 @@ def analyse_mendix(root: Path, model: Path | None) -> tuple[dict[str, Any], list
 
     entries: list[dict[str, Any]] = []
     findings: list[dict[str, Any]] = []
+    export_diagnostics = _read_export_diagnostics(diagnostics)
 
     for project in projects:
         if model is None:
             export, reason = None, "No dump-mpr export was supplied, so the model was not analysed."
         else:
             export, reason = _export_for(model, project, projects)
-        entry, project_findings = _analyse_project(project, export, reason)
+        entry, project_findings = _analyse_project(project, export, reason, export_diagnostics.get(project))
         entries.append(entry)
         findings.extend(project_findings)
 

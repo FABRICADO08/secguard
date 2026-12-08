@@ -214,6 +214,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
+        self.mendix_diagnostics: Path | None = None
         self.fetch = fetch
         self.post = post
         self.github_fetch = github_fetch
@@ -338,7 +339,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         return repository, category, records, findings, advisories, advisory_status, manifest_limitations
 
     def _analyse_repository(self, findings):
-        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model)
+        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics)
         findings.extend(mendix_findings)
         history_status: dict[str, Any] = {}
         findings.extend(
@@ -763,7 +764,9 @@ def _scan_coverage(
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", None)
+    mendix_diagnostics = options.pop("mendix_diagnostics", None)
     root = Path(root).resolve()
     scanner = RepositoryScanner(root, **options)
     scanner.secret_history = secret_history
+    scanner.mendix_diagnostics = Path(mendix_diagnostics) if mendix_diagnostics else None
     return scanner.run(repository)
