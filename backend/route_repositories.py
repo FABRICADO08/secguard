@@ -63,7 +63,12 @@ def _scan_summary(application: dict | None) -> dict | None:
             "risk_grade",
         )
     }
-    summary["health"] = (application.get("repository") or {}).get("health")
+    repository = application.get("repository")
+    summary["health"] = (
+        repository.get("health")
+        if isinstance(repository, dict)
+        else application.get("health")
+    )
     return summary
 
 
