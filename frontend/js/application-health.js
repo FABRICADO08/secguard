@@ -136,7 +136,7 @@ function aspectCard(title, aspect, caption) {
                         ${value.score === undefined ? "-" : Number(value.score)}
                     </div>
                     ${value.stars === undefined ? "" : ratingMarkup(value.stars)}
-                    <div class="kpi__label">${escapeHtml(caption)}</div>
+                    <div class="kpi__label">${escapeHtml(caption)} · ${escapeHtml(titleCase(value.status || "unknown"))}</div>
                 </div>
             </div>
         </section>
