@@ -250,6 +250,7 @@ def test_effort_impact_and_references_are_only_exposed_when_supported():
                 "http://insecure.example.test/reference",
                 "javascript:alert(1)",
                 "https://user:secret@example.test/private",
+                "https://example.test:not-a-port/reference",
             ],
         )
     ])[0]
