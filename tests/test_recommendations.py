@@ -84,6 +84,7 @@ def test_structured_recommendation_contains_action_rationale_impact_effort_and_v
     ])[0]
 
     assert item["action"] == item["recommendation"]
+    assert item["action_source"] == "finding.recommendation"
     assert "does not enforce" in item["rationale"]
     assert item["priority"] == "P2"
     assert item["impact"]["level"] == "high"
