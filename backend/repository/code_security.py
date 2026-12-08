@@ -58,19 +58,30 @@ def _history_eligible(root: Path, relative: str, searched: set[str]) -> bool:
     return scans_for_secrets(relative, SUFFIXES) and not (root / relative).exists()
 
 
+def _is_source_analysis_target(path: Path, relative: str) -> bool:
+    language = SOURCE_SUFFIXES.get(path.suffix.lower(), "")
+    return bool(language or scans_for_secrets(relative, SUFFIXES) or is_infrastructure_file(relative))
+
+
 def analyse_code_security(
     root: Path,
     history: bool | None = None,
     history_coverage: dict[str, Any] | None = None,
+    source_coverage: dict[str, Any] | None = None,
 ) -> list[SecurityIssue]:
     current: set[str] = set()
     searched: set[str] = set()
+    skipped_paths: list[str] = []
     secret_config = load_secret_config(root)
     issues: list[SecurityIssue] = []
     for path in iter_files(root):
+        relative = path.relative_to(root).as_posix()
+        if path.stat().st_size > MAX_SOURCE_BYTES and _is_source_analysis_target(path, relative):
+            skipped_paths.append(relative)
+            continue
         issues += _scan_file(
             path,
-            path.relative_to(root).as_posix(),
+            relative,
             current,
             searched,
             secret_config,
@@ -91,5 +102,13 @@ def analyse_code_security(
             "commit_limit": 0,
             "timed_out": False,
             "shallow_repository": False,
+        })
+    if source_coverage is not None:
+        source_coverage.update({
+            "status": "partial" if skipped_paths else "completed",
+            "files_skipped": len(skipped_paths),
+            "max_file_bytes": MAX_SOURCE_BYTES,
+            "skipped_paths": skipped_paths[:100],
+            "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
         })
     return issues
