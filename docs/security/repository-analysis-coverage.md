@@ -81,7 +81,7 @@ Health scores are independent 0–100 measures:
 - **Open-source health** starts at 100 and applies documented severity-weighted penalties for dependency vulnerabilities, licensing/deprecation/maintenance findings and freshness-index drift.
 - **Maintainability health** starts at 100 and applies penalties for complex-code ratio, duplication ratio, docstring coverage, type-annotation coverage, missing README and missing API specification for a detected web API.
 - **Overall health** is 40% security, 30% open-source and 30% maintainability, capped at security score + 20 so a critical security weakness cannot be averaged away by good code quality.
-- Grades are A (90–100), B (80–89), C (70–79), D (60–69) and F (below 60). Stars are a presentation of the same aspect score, not a separate analysis.
+- Grades are A (90–100), B (80–89), C (70–79), D (60–69) and F (below 60). Stars are a continuous linear presentation of the same score, not a separate analysis: `round(0.5 + 4.5 × score / 100, 1)`, giving 0.5 stars at 0, 2.8 at 50 and 5.0 at 100. Grade boundaries and star endpoints/midpoint are regression-tested.
 
 Missing coverage values remain unknown/null where the metric has no valid denominator. They are not silently converted into a perfect score. Each score now carries a `status` (`measured` or `partial`), its formula, positive evidence signals, the largest negative drivers and explicit limitations. Advisory outages, unresolved dependencies, unsupported manifests, skipped source files and missing metric denominators are surfaced alongside the numeric observed score; a numeric score with partial coverage must not be presented as a fully measured result.
 
