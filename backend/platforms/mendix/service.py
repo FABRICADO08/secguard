@@ -179,10 +179,11 @@ def _merge_role_access(record: dict[str, Any], rule: Any) -> None:
     xpath = str(_field(rule, "xpath_constraint", "") or "").strip()
     if xpath:
         record["xpath_constraints"].add(xpath)
+    member_access = _merge_member_rights(record, rule)
     object_access = (
         bool(_field(rule, "allow_delete", False))
         or bool(default_rights)
-        or _merge_member_rights(record, rule)
+        or member_access
     )
     if object_access and not xpath:
         record["unrestricted_object_rule_count"] += 1
