@@ -287,7 +287,6 @@ def _security_aspect(
 
 
 def _open_source_strengths(
-    findings: list[dict[str, Any]],
     freshness: dict[str, Any],
     drivers: list[dict[str, Any]],
     limitations: list[str],
@@ -329,7 +328,7 @@ def _open_source_aspect(
         status="partial" if all_limits else "measured",
         limitations=all_limits,
         drivers=drivers,
-        strengths=_open_source_strengths(findings, freshness, drivers, all_limits),
+        strengths=_open_source_strengths(freshness, drivers, all_limits),
         formula=(
             "100 minus severity-weighted dependency, licence, maintenance "
             "and freshness penalties."
