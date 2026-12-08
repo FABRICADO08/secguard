@@ -190,8 +190,6 @@ runs:
               --fail-on "$SECGUARD_FAIL_ON")
         IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
         for excluded_path in "${excluded_paths[@]}"; do
-          excluded_path="${excluded_path#" ${excluded_path%%[![:space:]]*}"}"
-          excluded_path="${excluded_path%" ${excluded_path##*[![:space:]]}"}"
           if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
         done
         if [ -n "$SECGUARD_SERVER" ]; then args+=(--upload "$SECGUARD_SERVER"); fi
