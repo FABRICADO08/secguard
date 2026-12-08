@@ -103,7 +103,7 @@ def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
                         "moduleRoles": ["Sales.Agent"],
                         "allowCreate": True,
                         "allowDelete": False,
-                        "defaultMemberAccessRights": "None",
+                        "defaultMemberAccessRights": "Read",
                         "xPathConstraint": "",
                     },
                     {
@@ -150,13 +150,13 @@ def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
     assert agent["default_member_rights"] == ["read"]
     assert agent["member_rights"] == {"secret-id": ["read", "write"]}
     assert agent["xpath_constraints"] == ["[Status = 'Open']"]
-    assert agent["has_unrestricted_rule"] is True
+    assert agent["has_unrestricted_object_access"] is True
     assert agent["rule_ids"] == ["rule-create", "rule-delete"]
 
     auditor = access[("Sales.CustomerSecret", "Sales.Auditor")]
     assert auditor["access_rule_count"] == 1
     assert auditor["entity_rights"] == {"create": False, "delete": False}
-    assert auditor["has_unrestricted_rule"] is False
+    assert auditor["has_unrestricted_object_access"] is False
 
 
 def test_generalization_is_reported_without_inheriting_parent_access_rules():
