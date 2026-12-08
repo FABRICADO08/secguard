@@ -107,6 +107,75 @@ function setBusy(busy) {
 }
 
 
+function recommendationCard(recommendation) {
+    const action = recommendation.action || recommendation.recommendation || "";
+    const actionable = recommendation.guidance_status
+        ? recommendation.guidance_status === "actionable"
+        : Boolean(action);
+    const priority = recommendation.priority || "P3";
+    const priorityLabel = recommendation.priority_label || "Low";
+    const verification = recommendation.verification_step || {};
+    const impact = recommendation.impact || {};
+    const effort = recommendation.effort;
+    const fix = recommendation.smallest_safe_fix;
+    const scope = (recommendation.affected_scope || []).map(item =>
+        Object.entries(item || {})
+            .map(([key, value]) => `${escapeHtml(key)}: ${escapeHtml(value)}`)
+            .join(" · ")
+    ).filter(Boolean);
+    const links = (recommendation.guidance_links || []).map(link => `
+        <a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">
+            ${escapeHtml(link.label || link.url)}
+        </a>
+    `).join(" · ");
+    const factors = recommendation.priority_factors || {};
+    const exposure = factors.exposure || {};
+    const criticality = factors.asset_criticality || {};
+    const reasons = (recommendation.priority_reasons || []).map(reason =>
+        `<li>${escapeHtml(reason)}</li>`
+    ).join("");
+    const fixReason = recommendation.smallest_safe_fix_unavailable_reason
+        || "No scanner-verified minimum change is available.";
+
+    return `
+        <article class="card recommendation-card">
+            <div class="card__head">
+                <div>
+                    <strong>${escapeHtml(recommendation.rule_id || "Finding")}</strong>
+                    <p class="muted">${escapeHtml(recommendation.title || "")}</p>
+                </div>
+                <span class="pill">${escapeHtml(priority)} · ${escapeHtml(priorityLabel)} · ${Number(recommendation.priority_score || 0)}/100</span>
+            </div>
+            <p class="muted">
+                ${escapeHtml(recommendation.severity || "unknown")} severity ·
+                ${Number(recommendation.finding_count || 1)} finding(s)
+            </p>
+            ${actionable
+                ? `<p><strong>Recommended action</strong><br>${escapeHtml(action)}</p>`
+                : `<div class="notice notice--warning">
+                    Action guidance unavailable:
+                    ${escapeHtml(recommendation.guidance_unavailable_reason || "No reviewed action is registered for this finding.")}
+                </div>`}
+            ${fix?.action
+                ? `<p><strong>Smallest verified fix</strong><br>${escapeHtml(fix.action)}</p>`
+                : `<p class="muted"><strong>Smallest safe fix:</strong> ${escapeHtml(fixReason)}</p>`}
+            ${verification.step
+                ? `<p><strong>How to verify</strong><br>${escapeHtml(verification.step)}</p>`
+                : ""}
+            <p class="muted">
+                Effort: ${escapeHtml(effort?.level || "not estimated")}
+                ${effort?.basis ? ` · ${escapeHtml(effort.basis)}` : ""}
+                · Impact: ${escapeHtml(impact.business_impact || impact.severity || "not assessed")}
+                · Risk score: ${Number(impact.risk_score || 0)}/100
+            </p>
+            ${scope.length ? `<p class="muted"><strong>Affected scope:</strong> ${scope.join(" | ")}</p>` : ""}
+            ${reasons ? `<details><summary>Why this priority?</summary><ul>${reasons}</ul></details>` : ""}
+            ${links ? `<p class="muted"><strong>References:</strong> ${links}</p>` : ""}
+        </article>
+    `;
+}
+
+
 function showResults(data) {
     const application = data.application;
 
@@ -251,23 +320,7 @@ function showResults(data) {
                         Recommendations
                     </h2>
                     ${security.recommendations
-                        .map(
-                            recommendation => `
-                                <p>
-                                    <strong>${escapeHtml(
-                                        recommendation.rule_id
-                                    )}</strong>
-                                    ${escapeHtml(
-                                        recommendation.recommendation
-                                    )}
-                                    <span class="muted">
-                                        (${escapeHtml(
-                                            recommendation.finding_count ?? 1
-                                        )} finding(s))
-                                    </span>
-                                </p>
-                            `
-                        )
+                        .map(recommendationCard)
                         .join("")}
                 </div>`
             : ""}
