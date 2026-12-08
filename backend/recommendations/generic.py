@@ -123,3 +123,38 @@ def aggregate_priority(
         "criticality_bonus": criticality_bonus,
     }
     return _priority(score), score, factors
+
+_GENERIC_PLACEHOLDERS = {
+    "fix the issue",
+    "improve security",
+    "follow best practices",
+    "review and remediate",
+    "ensure security",
+    "address the finding",
+}
+
+_CONTRADICTORY_GUIDANCE = {
+    "REPO-SEC-007": ("disable certificate validation", "turn off certificate verification"),
+    "REPO-IAC-018": ("use tls 1.0", "use tls 1.1", "allow tls 1.0", "allow tls 1.1"),
+    "REPO-IAC-012": ("grant write-all", "use write-all permissions"),
+}
+
+
+def validate_guidance_text(finding: dict[str, Any]) -> list[str]:
+    """Return actionable quality errors without guessing a replacement fix."""
+    action = str(finding.get("recommendation") or "").strip()
+    if not action:
+        return ["missing-action"]
+    normalized = " ".join(action.lower().split())
+    errors = []
+    if normalized in _GENERIC_PLACEHOLDERS or len(normalized) < 12:
+        errors.append("generic-or-insufficient-action")
+    title = str(finding.get("title") or "").strip().lower()
+    description = str(finding.get("description") or "").strip().lower()
+    if normalized in {title, description}:
+        errors.append("action-repeats-finding")
+    if any(token in normalized for token in ("todo", "tbd", "fixme", "insert recommendation")):
+        errors.append("placeholder-action")
+    if any(token in normalized for token in _CONTRADICTORY_GUIDANCE.get(str(finding.get("rule_id") or ""), ())):
+        errors.append("contradictory-action")
+    return errors
