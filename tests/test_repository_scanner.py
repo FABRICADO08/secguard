@@ -741,5 +741,5 @@ def test_scan_excludes_fixture_manifests_from_inventory_and_coverage_but_nested_
         post=fake_post,
         today=TODAY,
     )
-    assert nested_report["scan"]["status"] == "unsupported"
+    assert nested_report["scan"]["status"] == "partial"
     assert nested_report["scan"]["coverage"]["unsupported_manifests"] == 1
