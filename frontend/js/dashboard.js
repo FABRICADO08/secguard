@@ -158,6 +158,10 @@ function systemRow(system) {
                 ${severityChips(system.severity_counts)}
             </td>
 
+            <td data-label="Objectives">
+                ${objectivesPill(system.objectives)}
+            </td>
+
             <td data-label="Actions">
                 <button
                     class="button button--danger"
@@ -170,6 +174,22 @@ function systemRow(system) {
 
         </tr>
     `;
+}
+
+
+/* Met or missed against the shared objectives; a dash when none could be measured. */
+function objectivesPill(status) {
+    if (!status || status.met === null || status.met === undefined) {
+        return '<span class="muted">-</span>';
+    }
+
+    if (status.met) {
+        return '<span class="pill pill--met">Met</span>';
+    }
+
+    const missed = status.results.filter(result => result.met === false);
+
+    return `<span class="pill pill--missed">Missed ${missed.length}</span>`;
 }
 
 
@@ -291,6 +311,7 @@ function render(summary) {
                             <th>Security rating</th>
                             <th>Findings</th>
                             <th>Severity</th>
+                            <th>Objectives</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -323,7 +344,7 @@ function render(summary) {
             ? matching.map(systemRow).join("")
             : `
                 <tr>
-                    <td colspan="7" class="empty">
+                    <td colspan="8" class="empty">
                         No system matches this search.
                     </td>
                 </tr>
