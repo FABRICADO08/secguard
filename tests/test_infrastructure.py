@@ -278,7 +278,7 @@ resource vault 'Microsoft.KeyVault/vaults@2023-07-01' = {
 
 def test_bicep_public_access_and_legacy_tls_rules():
     assert rules(infrastructure_issues("infra/main.bicep", BICEP)) == [
-        ("REPO-IAC-016", 5), ("REPO-IAC-018", 6), ("REPO-IAC-017", 12),
+        ("REPO-IAC-016", 4), ("REPO-IAC-018", 5), ("REPO-IAC-017", 11),
     ]
 
 
