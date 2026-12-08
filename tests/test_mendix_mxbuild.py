@@ -78,3 +78,32 @@ def test_timeout_is_categorized(monkeypatch):
 def test_invalid_timeout_is_rejected():
     with pytest.raises(ValueError):
         mxbuild.run_mxbuild(timeout_seconds=0)
+
+
+
+@pytest.mark.parametrize(
+    ("version_output", "expected"),
+    [
+        ("MxBuild version 10.24.1", "10.24.1"),
+        ("MxBuild version 11.0.0", "11.0.0"),
+        ("MxBuild version 11.0.0.123", "11.0.0.123"),
+    ],
+)
+def test_mxbuild_version_parser_handles_supported_release_shapes(version_output, expected):
+    assert mxbuild._version_from_output(version_output) == expected
+
+
+def test_mxbuild_rejects_version_not_in_explicit_compatibility_matrix(monkeypatch):
+    monkeypatch.setattr(mxbuild, "_resolve_executable", lambda _: "/opt/MxBuild")
+    monkeypatch.setattr(
+        mxbuild,
+        "_run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(
+            args[0], 0, "MxBuild version 11.0.0", ""
+        ),
+    )
+
+    result = mxbuild.run_mxbuild(supported_versions=("10.24.1",))
+
+    assert result.status == "unsupported_version"
+    assert result.version == "11.0.0"
