@@ -828,6 +828,7 @@ components:
         affected_scope: { type: array, items: { type: object, additionalProperties: true } }
         smallest_safe_fix: { type: [object, "null"], additionalProperties: true }
         smallest_safe_fixes: { type: array, items: { type: object, additionalProperties: true } }
+        smallest_safe_fix_count: { type: integer, minimum: 0 }
         smallest_safe_fix_status: { type: string }
         smallest_safe_fix_unavailable_reason: { type: [string, "null"] }
         verification_step:
@@ -848,6 +849,7 @@ components:
               source: { type: string }
         effort: { type: [object, "null"], additionalProperties: true }
         effort_status: { type: string }
+        effort_unavailable_reason: { type: [string, "null"] }
         impact: { type: object, additionalProperties: true }
     Error:
       type: object
