@@ -261,6 +261,10 @@ def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary()
     assert flow["security_sensitive_activities"][0]["operation"] == "delete_object"
     assert flow["java_action_source_analysis"] == "not_available_from_dump_mpr"
     assert flow["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
+    java_finding = next(item for item in result["findings"] if item["rule_id"] == "MXSEC-203")
+    assert java_finding["microflow"] == "Sales.ACT_ManageCustomer"
+    assert java_finding["java_actions"] == ["Sales.HashSecret"]
+    assert java_finding["evidence"]["java_action_calls"][0]["activity_id"] == "activity-java"
 
 
 def test_microflow_mutation_rule_does_not_flag_entity_access_enabled_or_roleless_flows():
@@ -276,3 +280,18 @@ def test_microflow_mutation_rule_does_not_flag_entity_access_enabled_or_roleless
 
     assert not [item for item in result["findings"] if item["rule_id"] == "MXSEC-202"]
     assert len([item for item in result["findings"] if item["rule_id"] == "MXSEC-201"]) == 1
+
+
+
+def test_java_action_boundary_rule_requires_disabled_entity_access_and_role_scope():
+    from backend.platforms.mendix.service import analyze_model
+
+    java_activity = _action_activity(
+        "java-safe", "Call Java", "Microflows$JavaActionCallAction",
+        javaAction={"$QualifiedName": "Sales.HashSecret"},
+    )
+    safe = _microflow_with_activities(True, ["Sales.Agent"], [java_activity])
+    roleless = _microflow_with_activities(False, [], [java_activity])
+    result = analyze_model({"units": [safe, roleless]})
+
+    assert not [item for item in result["findings"] if item["rule_id"] == "MXSEC-203"]
