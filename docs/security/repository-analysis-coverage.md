@@ -83,7 +83,11 @@ Health scores are independent 0–100 measures:
 - **Overall health** is 40% security, 30% open-source and 30% maintainability, capped at security score + 20 so a critical security weakness cannot be averaged away by good code quality.
 - Grades are A (90–100), B (80–89), C (70–79), D (60–69) and F (below 60). Stars are a presentation of the same aspect score, not a separate analysis.
 
-Missing coverage values remain unknown/null where the metric has no valid denominator. They are not silently converted into a perfect score. The scoring implementation and thresholds are in `backend/repository/health.py` and are covered by boundary and regression tests.
+Missing coverage values remain unknown/null where the metric has no valid denominator. They are not silently converted into a perfect score. Each score now carries a `status` (`measured` or `partial`), its formula, the largest negative drivers and explicit limitations. Advisory outages, unresolved dependencies, unsupported manifests, skipped source files and missing metric denominators are surfaced alongside the numeric observed score; a numeric score with partial coverage must not be presented as a fully measured result.
+
+Scoring is versioned as `repository-health/2`. System health is persisted with each immutable scan report, so historical scores remain tied to the commit and scan that produced them. `GET /api/applications/{application_id}/health-history` returns those snapshots in chronological order. `GET /api/repositories` includes a portfolio health summary: the mean of the latest measured system scores per dimension, with missing dimensions excluded and counted, partial coverage retained, and the overall 40/30/30 weights renormalised only when a dimension is unavailable. The portfolio overall score retains the security + 20 cap. These aggregates never turn an unavailable dimension into 100.
+
+The scoring implementation and thresholds are in `backend/repository/health.py`; tests cover formula boundaries, incomplete coverage, explanation drivers, portfolio aggregation and scan history.
 
 ## Resource limits and failure behaviour
 
