@@ -211,6 +211,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         mendix_model: Path | None = None,
     ) -> None:
         self.root = Path(root).resolve()
+        self.exclude_paths: tuple[str, ...] = ()
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
@@ -332,7 +333,9 @@ class RepositoryScanner(SupplyChainScannerMixin):
             "repository": str(repository.get("name") or self.root.name),
         }
         category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
-        dependencies, manifest_limitations = discover_dependencies_with_limitations(self.root)
+        dependencies, manifest_limitations = discover_dependencies_with_limitations(
+            self.root, exclude_paths=self.exclude_paths
+        )
         for dependency in dependencies:
             self._resolve_range(dependency)
         vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
@@ -362,7 +365,9 @@ class RepositoryScanner(SupplyChainScannerMixin):
         freshness = self._freshness_summary(records)
         scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
         _apply_history_coverage(scan, self.git_history_coverage)
-        unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
+        unsupported, has_supported_analysis = _unsupported_manifest_limitations(
+            self.root, exclude_paths=self.exclude_paths
+        )
         _apply_manifest_coverage(scan, unsupported, has_supported_analysis, mendix, records)
         return self._report_payload(prepared, analysis, freshness, scan)
 
@@ -637,8 +642,10 @@ def _has_supported_analysis(root: Path, files: list[Path]) -> bool:
     return False
 
 
-def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]], bool]:
-    files = list(iter_files(root))
+def _unsupported_manifest_limitations(
+    root: Path, exclude_paths: tuple[str, ...] = ()
+) -> tuple[list[dict[str, str]], bool]:
+    files = list(iter_files(root, exclude_paths=exclude_paths))
     return _unsupported_manifest_entries(root, files), _has_supported_analysis(root, files)
 
 
@@ -772,8 +779,13 @@ def _scan_coverage(
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", None)
     mendix_diagnostics = options.pop("mendix_diagnostics", None)
+    exclude_paths = options.pop("exclude_paths", ())
     root = Path(root).resolve()
     scanner = RepositoryScanner(root, **options)
+    scanner.exclude_paths = tuple(
+        str(path).strip("/").replace("\\", "/")
+        for path in exclude_paths if str(path).strip("/")
+    )
     scanner.secret_history = secret_history
     scanner.mendix_diagnostics = Path(mendix_diagnostics) if mendix_diagnostics else None
     return scanner.run(repository)

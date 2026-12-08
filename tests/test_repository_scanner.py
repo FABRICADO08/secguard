@@ -707,3 +707,39 @@ def test_scan_report_preserves_license_provenance_and_policy_outcomes(repo):
         report["license_policy"]["review_required"] >= 1,
         any(item["rule_id"] == "REPO-LIC-007" for item in report["findings"]),
     ))
+
+
+def test_scan_excludes_fixture_manifests_from_inventory_and_coverage_but_nested_root_is_scanned(tmp_path):
+    (tmp_path / "app.py").write_text("def main():\\n    return 1\\n")
+    (tmp_path / "package.json").write_text(json.dumps({
+        "dependencies": {"express": "4.20.0"}
+    }))
+    fixture = tmp_path / "tests" / "fixtures" / "repositories" / "elixir"
+    fixture.mkdir(parents=True)
+    (fixture / "package.json").write_text(json.dumps({
+        "dependencies": {"fixture-only": "1.0.0"}
+    }))
+    (fixture / "mix.exs").write_text("defmodule Fixture.MixProject do\\nend\\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/secguard", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        exclude_paths=("tests/fixtures/repositories",),
+    )
+
+    assert {item["name"] for item in report["dependencies"]} == {"express"}
+    assert report["scan"]["coverage"]["unsupported_manifests"] == 0
+    assert not any("tests/fixtures/repositories" in item["path"] for item in report["scan"]["limitations"])
+
+    nested_report = scan_repository(
+        fixture,
+        {"name": "acme/elixir-fixture", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    assert nested_report["scan"]["status"] == "partial"
+    assert nested_report["scan"]["coverage"]["unsupported_manifests"] == 1

@@ -103,6 +103,7 @@ def command_scan(arguments: argparse.Namespace) -> int:
     if mendix_diagnostics:
         options["mendix_diagnostics"] = Path(mendix_diagnostics).resolve()
     _configure_secret_history(arguments, options)
+    options["exclude_paths"] = tuple(arguments.exclude_path)
 
     try:
         report = scan_repository(root, _repository_metadata(arguments, root), **options)
@@ -309,6 +310,10 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--cyclonedx", default="")
     scan.add_argument("--spdx", default="")
     scan.add_argument("--offline", action="store_true", help="No registry or advisory lookups.")
+    scan.add_argument(
+        "--exclude-path", action="append", default=[],
+        help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.",
+    )
     history = scan.add_mutually_exclusive_group()
     history.add_argument("--history", action="store_true", help="Opt in to bounded git-history secret scanning.")
     history.add_argument("--no-history", action="store_true", help="Disable git-history secret scanning.")

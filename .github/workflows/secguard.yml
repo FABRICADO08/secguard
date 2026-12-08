@@ -48,3 +48,6 @@ jobs:
           server-url: ${{ vars.SECGUARD_URL }}
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
           fail-on: none
+          # This repository's parser fixtures are scanned by dedicated tests;
+          # they are not part of SecGuard's own dependency inventory.
+          exclude-paths: tests/fixtures/repositories

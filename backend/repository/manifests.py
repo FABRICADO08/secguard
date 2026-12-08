@@ -124,16 +124,38 @@ _REQUIREMENT = re.compile(
 )
 
 
-def iter_files(root: Path):
+def _excluded(relative: str, exclude_paths: tuple[str, ...]) -> bool:
+    """Return whether a repository-relative path is explicitly excluded."""
+    normalized = relative.strip("/").replace("\\", "/")
+    return any(
+        normalized == excluded or normalized.startswith(excluded + "/")
+        for excluded in exclude_paths
+        if excluded
+    )
+
+
+def _should_visit_directory(
+    current_path: Path, name: str, relative_dir: str, exclude_paths: tuple[str, ...]
+) -> bool:
+    candidate = (Path(relative_dir) / name).as_posix()
+    return (
+        name not in SKIPPED_DIRECTORIES
+        and not (current_path / name).is_symlink()
+        and not _excluded(candidate, exclude_paths)
+    )
+
+
+def iter_files(root: Path, exclude_paths: tuple[str, ...] = ()):
     """Yield files deterministically with bounded depth/count and no symlink traversal."""
     root = Path(root).resolve()
     count = 0
     for current, directories, filenames in os.walk(root, topdown=True, followlinks=False, onerror=_walk_error):
         current_path = Path(current)
+        relative_dir = current_path.relative_to(root).as_posix()
         depth = len(current_path.relative_to(root).parts)
         directories[:] = sorted(
             name for name in directories
-            if name not in SKIPPED_DIRECTORIES and not (current_path / name).is_symlink()
+            if _should_visit_directory(current_path, name, relative_dir, exclude_paths)
         )
         if depth >= MAX_REPOSITORY_DEPTH and directories:
             raise RepositoryScanLimitError(
@@ -704,13 +726,13 @@ def _parse_manifest_file(
 
 
 def discover_dependencies_with_limitations(
-    root: Path,
+    root: Path, exclude_paths: tuple[str, ...] = ()
 ) -> tuple[list[Dependency], list[dict[str, str]]]:
     """Find dependencies and report malformed structured manifests explicitly."""
     root = Path(root).resolve()
     found: list[Dependency] = []
     limitations: list[dict[str, str]] = []
-    for path in iter_files(root):
+    for path in iter_files(root, exclude_paths=exclude_paths):
         relative = path.relative_to(root).as_posix()
         for pattern, parser in PARSERS:
             if pattern.search(relative):
