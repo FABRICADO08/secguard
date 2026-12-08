@@ -438,26 +438,23 @@ def _measured_portfolio_aspects(
     for system in systems:
         health = system.get("health") or {}
         aspect = health.get(name) or {}
-        score = aspect.get("score")
-        if isinstance(score, (int, float)):
+        if isinstance(aspect.get("score"), (int, float)):
             measured.append((str(system.get("name") or "Unnamed system"), aspect))
     return measured
 
 
-def _portfolio_dimension_limitations(
+def _portfolio_limitations(
     systems: list[dict[str, Any]],
-    name: str,
     measured: list[tuple[str, dict[str, Any]]],
+    label: str,
 ) -> list[str]:
     limitations = []
     missing = len(systems) - len(measured)
     if missing:
-        limitations.append(
-            f"{missing} of {len(systems)} systems have no {name.replace('_', ' ')} score."
-        )
+        limitations.append(f"{missing} of {len(systems)} systems have no {label} score.")
     partial = any(aspect.get("status") != "measured" for _, aspect in measured)
     if partial:
-        limitations.append("One or more contributing system scores have partial coverage.")
+        limitations.append(f"One or more contributing system {label} scores have partial coverage.")
     return limitations
 
 
@@ -480,28 +477,6 @@ def _portfolio_dimension_evidence(
     return drivers[:10], strengths[:10]
 
 
-def _portfolio_dimension(
-    systems: list[dict[str, Any]], name: str
-) -> dict[str, Any]:
-    measured = _measured_portfolio_aspects(systems, name)
-    scores = [int(aspect["score"]) for _, aspect in measured]
-    if not scores:
-        return _unavailable_portfolio_dimension(name)
-    limitations = _portfolio_dimension_limitations(systems, name, measured)
-    drivers, strengths = _portfolio_dimension_evidence(measured)
-    return _aspect(
-        sum(scores) / len(scores),
-        status="partial" if limitations else "measured",
-        limitations=limitations,
-        drivers=drivers,
-        strengths=strengths,
-        formula=(
-            f"Arithmetic mean of the latest measured {name.replace('_', ' ')} "
-            f"scores across {len(scores)} of {len(systems)} systems."
-        ),
-    )
-
-
 def _unavailable_portfolio_dimension(name: str) -> dict[str, Any]:
     label = name.replace("_", " ")
     return {
@@ -518,39 +493,15 @@ def _unavailable_portfolio_dimension(name: str) -> dict[str, Any]:
     }
 
 
-def _measured_portfolio_overalls(
-    systems: list[dict[str, Any]],
-) -> list[tuple[str, dict[str, Any]]]:
-    return [
-        (str(system.get("name") or "Unnamed system"), (system.get("health") or {}).get("overall") or {})
-        for system in systems
-        if isinstance(
-            ((system.get("health") or {}).get("overall") or {}).get("score"),
-            (int, float),
-        )
-    ]
-
-
-def _portfolio_overall_limitations(
-    systems: list[dict[str, Any]],
-    measured: list[tuple[str, dict[str, Any]]],
-) -> list[str]:
-    limitations = []
-    missing = len(systems) - len(measured)
-    if missing:
-        limitations.append(f"{missing} of {len(systems)} systems have no overall score.")
-    partial = any(aspect.get("status") != "measured" for _, aspect in measured)
-    if partial:
-        limitations.append("One or more contributing system overall scores have partial coverage.")
-    return limitations
-
-
-def _portfolio_overall(systems: list[dict[str, Any]]) -> dict[str, Any]:
-    measured = _measured_portfolio_overalls(systems)
+def _portfolio_score_summary(
+    systems: list[dict[str, Any]], name: str, formula: str
+) -> dict[str, Any]:
+    measured = _measured_portfolio_aspects(systems, name)
     scores = [int(aspect["score"]) for _, aspect in measured]
     if not scores:
-        return _unavailable_portfolio_dimension("overall")
-    limitations = _portfolio_overall_limitations(systems, measured)
+        return _unavailable_portfolio_dimension(name)
+    label = name.replace("_", " ")
+    limitations = _portfolio_limitations(systems, measured, label)
     drivers, strengths = _portfolio_dimension_evidence(measured)
     return _aspect(
         sum(scores) / len(scores),
@@ -558,12 +509,28 @@ def _portfolio_overall(systems: list[dict[str, Any]]) -> dict[str, Any]:
         limitations=limitations,
         drivers=drivers,
         strengths=strengths,
-        formula=(
-            "Arithmetic mean of the latest measured system overall scores. "
-            "Each system overall uses 40% security, 30% open source, 30% "
-            "maintainability and the security + 20 cap."
-        ),
+        formula=formula,
     )
+
+
+def _portfolio_dimension(
+    systems: list[dict[str, Any]], name: str
+) -> dict[str, Any]:
+    formula = (
+        f"Arithmetic mean of the latest measured {name.replace('_', ' ')} "
+        f"scores across {len(_measured_portfolio_aspects(systems, name))} "
+        f"of {len(systems)} systems."
+    )
+    return _portfolio_score_summary(systems, name, formula)
+
+
+def _portfolio_overall(systems: list[dict[str, Any]]) -> dict[str, Any]:
+    formula = (
+        "Arithmetic mean of the latest measured system overall scores. "
+        "Each system overall uses 40% security, 30% open source, 30% "
+        "maintainability and the security + 20 cap."
+    )
+    return _portfolio_score_summary(systems, "overall", formula)
 
 
 def _system_has_measured_health(system: dict[str, Any]) -> bool:
