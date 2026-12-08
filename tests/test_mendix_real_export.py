@@ -139,19 +139,14 @@ def _additive_access_export():
     }
 
 
-def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
-    from backend.platforms.mendix.service import analyze_model
-
-    parsed = MendixModelParser(_additive_access_export()).parse()
-    assert parsed.entities[0].access_rules[1].member_accesses
-    result = analyze_model(_additive_access_export())
-    access = {
+def _role_access_by_identity(result):
+    return {
         (item["entity"], item["module_role"]): item
         for item in result["model"]["entity_role_access"]
     }
-    agent = access[("Sales.CustomerSecret", "Sales.Agent")]
-    auditor = access[("Sales.CustomerSecret", "Sales.Auditor")]
 
+
+def _assert_agent_access(agent):
     assert agent["access_rule_count"] == 2
     assert agent["entity_rights"] == {"create": True, "delete": True}
     assert agent["default_member_rights"] == ["read"]
@@ -159,9 +154,22 @@ def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
     assert agent["xpath_constraints"] == ["[Status = 'Open']"]
     assert agent["has_unrestricted_object_access"] is True
     assert agent["rule_ids"] == ["rule-create", "rule-delete"]
+
+
+def _assert_auditor_access(auditor):
     assert auditor["access_rule_count"] == 1
     assert auditor["entity_rights"] == {"create": False, "delete": False}
     assert auditor["has_unrestricted_object_access"] is False
+
+
+def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
+    from backend.platforms.mendix.service import analyze_model
+
+    parsed = MendixModelParser(_additive_access_export()).parse()
+    assert parsed.entities[0].access_rules[1].member_accesses
+    access = _role_access_by_identity(analyze_model(_additive_access_export()))
+    _assert_agent_access(access[("Sales.CustomerSecret", "Sales.Agent")])
+    _assert_auditor_access(access[("Sales.CustomerSecret", "Sales.Auditor")])
 
 
 def test_generalization_is_reported_without_inheriting_parent_access_rules():
