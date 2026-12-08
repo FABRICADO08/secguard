@@ -39,6 +39,7 @@ def _scan(commit, score, moment):
 
 def test_repository_portfolio_exposes_aggregated_dimension_health(client, monkeypatch):
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_SECRET", "")
     _scan("first", 70, "2026-12-07T10:00:00+00:00")
     _scan("second", 90, "2026-12-08T10:00:00+00:00")
 
