@@ -40,7 +40,27 @@ def test_health_scores_expose_version_formula_and_measured_status():
         assert result[aspect]["explanation"]["limitations"] == []
 
 
-def test_security_and_open_source_scores_disclose_incomplete_coverage():
+def test_security_score_discloses_skipped_source_and_advisory_gaps():
+    result = health_summary(
+        [],
+        {},
+        CLEAN_METRICS,
+        {
+            "status": "partial",
+            "coverage": {
+                "advisory_status": "unavailable",
+                "source_security": {"files_skipped": 3},
+            },
+        },
+    )
+    assert result["security"]["score"] == 100
+    assert result["security"]["status"] == "partial"
+    limitations = result["security"]["explanation"]["limitations"]
+    assert any("source file(s) were skipped" in item for item in limitations)
+    assert any("Advisory coverage is unavailable" in item for item in limitations)
+
+
+def test_open_source_score_discloses_unresolved_and_unsupported_dependencies():
     result = health_summary(
         [],
         {},
@@ -51,20 +71,14 @@ def test_security_and_open_source_scores_disclose_incomplete_coverage():
                 "advisory_status": "unavailable",
                 "unresolved_dependencies": 2,
                 "unsupported_manifests": 1,
-                "source_security": {"files_skipped": 3},
             },
         },
     )
-
-    assert result["security"]["score"] == 100
-    assert result["security"]["status"] == "partial"
-    assert any("source file(s) were skipped" in item for item in result["security"]["explanation"]["limitations"])
-    assert any("Advisory coverage is unavailable" in item for item in result["security"]["explanation"]["limitations"])
     assert result["open_source"]["score"] == 100
     assert result["open_source"]["status"] == "partial"
-    assert any("could not be resolved" in item for item in result["open_source"]["explanation"]["limitations"])
-    assert result["overall"]["status"] == "partial"
-
+    limitations = result["open_source"]["explanation"]["limitations"]
+    assert any("could not be resolved" in item for item in limitations)
+    assert any("unsupported manifest(s)" in item for item in limitations)
 
 def test_missing_freshness_and_unmeasurable_metrics_are_not_silent_perfect_scores():
     result = health_summary([], {}, {"has_readme": True}, COMPLETE_COVERAGE)
@@ -140,29 +154,46 @@ def test_unavailable_scan_is_explicitly_partial_in_health_results():
 
 
 
-def test_portfolio_health_averages_latest_measured_dimensions_and_reports_gaps():
+def _portfolio_aspect(score, status="measured", drivers=None):
+    return {
+        "score": score,
+        "status": status,
+        "explanation": {"drivers": drivers or []},
+    }
+
+
+def _portfolio_system(name, overall, security, open_source, maintainability):
+    return {
+        "name": name,
+        "health": {
+            "overall": overall,
+            "security": security,
+            "open_source": open_source,
+            "maintainability": maintainability,
+        },
+    }
+
+
+def test_portfolio_health_averages_measured_dimensions_and_reports_gaps():
     from backend.repository.health import portfolio_health
 
-    result = portfolio_health([
-        {
-            "name": "api",
-            "health": {
-                "overall": {"score": 70, "status": "measured", "explanation": {"drivers": [{"label": "API risk", "impact": -10}]}},
-                "security": {"score": 60, "status": "measured", "explanation": {"drivers": []}},
-                "open_source": {"score": 80, "status": "measured", "explanation": {"drivers": []}},
-                "maintainability": {"score": 90, "status": "measured", "explanation": {"drivers": []}},
-            },
-        },
-        {
-            "name": "worker",
-            "health": {
-                "overall": {"score": 90, "status": "partial", "explanation": {"drivers": []}},
-                "security": {"score": 80, "status": "partial", "explanation": {"drivers": []}},
-                "open_source": {"score": None, "status": "unavailable", "explanation": {"drivers": []}},
-                "maintainability": {"score": 90, "status": "measured", "explanation": {"drivers": []}},
-            },
-        },
-    ])
+    systems = [
+        _portfolio_system(
+            "api",
+            _portfolio_aspect(70, drivers=[{"label": "API risk", "impact": -10}]),
+            _portfolio_aspect(60),
+            _portfolio_aspect(80),
+            _portfolio_aspect(90),
+        ),
+        _portfolio_system(
+            "worker",
+            _portfolio_aspect(90, "partial"),
+            _portfolio_aspect(80, "partial"),
+            _portfolio_aspect(None, "unavailable"),
+            _portfolio_aspect(90),
+        ),
+    ]
+    result = portfolio_health(systems)
 
     assert result["security"]["score"] == 70
     assert result["security"]["status"] == "partial"
@@ -174,7 +205,6 @@ def test_portfolio_health_averages_latest_measured_dimensions_and_reports_gaps()
     assert result["systems_total"] == 2
     assert result["systems_measured"] == 2
     assert result["security"]["explanation"]["limitations"]
-
 
 def test_portfolio_health_does_not_invent_scores_when_every_system_is_unmeasured():
     from backend.repository.health import portfolio_health
