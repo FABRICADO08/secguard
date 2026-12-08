@@ -168,12 +168,17 @@ def _python_symbols(source: str) -> list[tuple[str, int]]:
     return symbols
 
 
+def _matches_python_candidate(symbol: str, candidate: str) -> bool:
+    return symbol == candidate or symbol.startswith(candidate + ".")
+
+
 def _python_references(source: str, name: str) -> list[tuple[str, int]]:
     candidates = _python_candidates(name)
+    symbols = _python_symbols(source)
     return [
         (symbol, line)
-        for symbol, line in _python_symbols(source)
-        if any(symbol == candidate or symbol.startswith(candidate + ".") for candidate in candidates)
+        for symbol, line in symbols
+        if any(_matches_python_candidate(symbol, candidate) for candidate in candidates)
     ]
 
 def _javascript_references(source: str, name: str) -> list[tuple[str, int]]:
@@ -209,13 +214,20 @@ def _native_pattern(kind: str, path: Path):
     return patterns[kind]
 
 
+def _native_package_name(dependency: Dependency) -> str:
+    if dependency.ecosystem == CARGO and dependency.alias:
+        return dependency.alias
+    return dependency.name
+
+
 def _native_references(path: Path, source: str, dependency: Dependency) -> list[tuple[str, int]]:
     kind, matcher = NATIVE_MATCHERS[dependency.ecosystem]
     pattern, suffixes = _native_pattern(kind, path)
     if path.suffix not in suffixes:
         return []
-    package = dependency.alias if dependency.ecosystem == CARGO and dependency.alias else dependency.name
-    return _collect_native_matches(source, pattern, matcher, package, kind)
+    return _collect_native_matches(
+        source, pattern, matcher, _native_package_name(dependency), kind
+    )
 
 
 def _collect_native_matches(source: str, pattern, matcher, package: str, kind: str) -> list[tuple[str, int]]:
