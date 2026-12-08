@@ -49,6 +49,79 @@ def _bool(value: Any) -> bool:
     return bool(value)
 
 
+
+MODULE_SECURITY_COLLECTIONS = (
+    "entities", "Entities", "screens", "Screens", "pages", "Pages",
+    "exposedRestApis", "exposed_rest_apis", "ExposedRestApis",
+    "restApis", "RestApis", "exposedSoapApis", "ExposedSoapApis",
+    "exposedSoapWebServices", "ExposedSoapWebServices",
+    "soapServices", "SoapServices", "soapApis", "SoapApis",
+    "consumedRestApis", "consumed_rest_apis", "ConsumedRestApis",
+    "consumedApis", "ConsumedApis", "siteProperties", "site_properties",
+    "SiteProperties", "queries", "Queries",
+)
+
+
+def _entity_access_items(raw: dict[str, Any]) -> list[dict[str, Any]]:
+    value = _get(
+        raw, "accessRules", "AccessRules", "rolePermissions", "RolePermissions",
+        "permissions", "Permissions", default=[],
+    )
+    if isinstance(value, dict):
+        return [
+            (
+                {"role": role, **permissions}
+                if isinstance(permissions, dict)
+                else {"role": role, "permissions": permissions}
+            )
+            for role, permissions in value.items()
+        ]
+    if isinstance(value, list):
+        return [item for item in value if isinstance(item, dict)]
+    return []
+
+
+def _entity_access_rule(item: dict[str, Any]) -> EntityAccessRule | None:
+    role = _text(_get(item, "role", "Role", "roleName", "RoleName", "name", "Name"))
+    if not role:
+        return None
+    permissions = _get(item, "permissions", "Permissions", "access", "Access", default=item)
+    permission_map = permissions if isinstance(permissions, dict) else {}
+    default_access = (
+        permissions if isinstance(permissions, (list, str))
+        else _get(permission_map, "permission", "Permission", "accessLevel", "AccessLevel")
+    )
+    return _build_entity_access_rule(role, permission_map, default_access)
+
+
+def _build_entity_access_rule(
+    role: str, permissions: dict[str, Any], default_access: Any
+) -> EntityAccessRule:
+    write = _permission_enabled(
+        _get(permissions, "write", "canWrite", "Write", "CanWrite", default=default_access),
+        "write",
+    )
+    return EntityAccessRule(
+        role=role,
+        can_read=_permission_enabled(
+            _get(permissions, "read", "canRead", "Read", "CanRead", default=default_access),
+            "read",
+        ),
+        can_create=write or _permission_enabled(
+            _get(permissions, "create", "canCreate", "Create", "CanCreate", default=default_access),
+            "create",
+        ),
+        can_update=write or _permission_enabled(
+            _get(permissions, "update", "canUpdate", "Update", "CanUpdate", default=default_access),
+            "update",
+        ),
+        can_delete=write or _permission_enabled(
+            _get(permissions, "delete", "canDelete", "Delete", "CanDelete", default=default_access),
+            "delete",
+        ),
+    )
+
+
 def _permission_enabled(value: Any, permission: str) -> bool:
     if isinstance(value, bool):
         return value
@@ -114,72 +187,65 @@ class OutSystemsModelParser:
         self.document = document if isinstance(document, dict) else {}
 
     def parse(self) -> OutSystemsModel:
-        export_version = _text(
+        model = self._new_model()
+        for index, raw in enumerate(self._raw_modules()):
+            module = self._module(raw)
+            model.export_diagnostics.extend(
+                self._module_diagnostics(raw, module, index)
+            )
+            self._append_module(model, module)
+        return model
+
+    def _export_version(self) -> str:
+        version = _text(
             _get(self.document, "formatVersion", "format_version", "FormatVersion")
         ) or "legacy-unversioned"
-        if export_version not in {"legacy-unversioned", "1", "1.0"}:
+        if version not in {"legacy-unversioned", "1", "1.0"}:
             raise UnsupportedModelVersionError(
-                f"Unsupported OutSystems export format version '{export_version}'. "
+                f"Unsupported OutSystems export format version '{version}'. "
                 "Supported format versions: 1 and 1.0."
             )
+        return version
+
+    def _new_model(self) -> OutSystemsModel:
         model = OutSystemsModel(
             name=_text(
-                _get(
-                    self.document,
-                    "name",
-                    "Name",
-                    "application",
-                    "Application",
-                )
+                _get(self.document, "name", "Name", "application", "Application")
             ),
-            export_version=export_version,
+            export_version=self._export_version(),
         )
         module_keys = ("modules", "Modules", "espaces", "eSpaces")
         if not any(key in self.document for key in module_keys):
             model.export_diagnostics.append("modules_collection_missing")
-
-        for index, raw in enumerate(_items(
-            self.document,
-            "modules",
-            "Modules",
-            "espaces",
-            "eSpaces",
-        )):
-            module = self._module(raw)
-            if not module.name:
-                model.export_diagnostics.append(
-                    f"module_at_index_{index}_missing_name"
-                )
-            recognized = (
-                "entities", "Entities", "screens", "Screens", "pages", "Pages",
-                "exposedRestApis", "exposed_rest_apis", "ExposedRestApis",
-                "restApis", "RestApis", "exposedSoapApis", "ExposedSoapApis",
-                "exposedSoapWebServices", "ExposedSoapWebServices",
-                "soapServices", "SoapServices", "soapApis", "SoapApis",
-                "consumedRestApis", "consumed_rest_apis", "ConsumedRestApis",
-                "consumedApis", "ConsumedApis", "siteProperties", "site_properties",
-                "SiteProperties", "queries", "Queries",
-            )
-            if not any(key in raw for key in recognized):
-                model.export_diagnostics.append(
-                    f"module_{module.name or index}_has_no_recognized_security_collections"
-                )
-
-            model.modules.append(module)
-
-            model.entities.extend(module.entities)
-            model.screens.extend(module.screens)
-            model.rest_methods.extend(module.rest_methods)
-            model.consumed_apis.extend(module.consumed_apis)
-            model.site_properties.extend(module.site_properties)
-            model.queries.extend(module.queries)
-
-            for role in module.roles:
-
-                if role not in model.roles:
-                    model.roles.append(role)
-
         return model
+
+    def _raw_modules(self) -> list[dict[str, Any]]:
+        return _items(self.document, "modules", "Modules", "espaces", "eSpaces")
+
+    def _module_diagnostics(
+        self, raw: dict[str, Any], module: Module, index: int
+    ) -> list[str]:
+        warnings = []
+        if not module.name:
+            warnings.append(f"module_at_index_{index}_missing_name")
+        if not any(key in raw for key in MODULE_SECURITY_COLLECTIONS):
+            warnings.append(
+                f"module_{module.name or index}_has_no_recognized_security_collections"
+            )
+        return warnings
+
+    @staticmethod
+    def _append_module(model: OutSystemsModel, module: Module) -> None:
+        model.modules.append(module)
+        model.entities.extend(module.entities)
+        model.screens.extend(module.screens)
+        model.rest_methods.extend(module.rest_methods)
+        model.consumed_apis.extend(module.consumed_apis)
+        model.site_properties.extend(module.site_properties)
+        model.queries.extend(module.queries)
+        for role in module.roles:
+            if role not in model.roles:
+                model.roles.append(role)
 
     def _module(self, raw: dict[str, Any]) -> Module:
         name = _text(_get(raw, "name", "Name"))
@@ -291,77 +357,13 @@ class OutSystemsModelParser:
 
 
     def _entity_access_rules(self, raw: dict[str, Any]) -> list[EntityAccessRule]:
-        value = _get(
-            raw,
-            "accessRules",
-            "AccessRules",
-            "rolePermissions",
-            "RolePermissions",
-            "permissions",
-            "Permissions",
-            default=[],
-        )
-        if isinstance(value, dict):
-            items = [
-                (
-                    {"role": role, **permissions}
-                    if isinstance(permissions, dict)
-                    else {"role": role, "permissions": permissions}
-                )
-                for role, permissions in value.items()
-            ]
-        elif isinstance(value, list):
-            items = [item for item in value if isinstance(item, dict)]
-        else:
-            items = []
         rules = []
-        for item in items:
-            permissions = _get(
-                item, "permissions", "Permissions", "access", "Access", default=item
-            )
-            permission_map = permissions if isinstance(permissions, dict) else {}
-            default_access = (
-                permissions if isinstance(permissions, (list, str))
-                else _get(permission_map, "permission", "Permission", "accessLevel", "AccessLevel")
-            )
-            role = _text(_get(item, "role", "Role", "roleName", "RoleName", "name", "Name"))
-            if not role:
-                continue
-            write = _permission_enabled(
-                _get(
-                    permission_map, "write", "canWrite", "Write", "CanWrite",
-                    default=default_access,
-                ),
-                "write",
-            )
-            rules.append(EntityAccessRule(
-                role=role,
-                can_read=_permission_enabled(
-                    _get(
-                        permission_map, "read", "canRead", "Read", "CanRead",
-                        default=default_access,
-                    ), "read"
-                ),
-                can_create=write or _permission_enabled(
-                    _get(
-                        permission_map, "create", "canCreate", "Create", "CanCreate",
-                        default=default_access,
-                    ), "create"
-                ),
-                can_update=write or _permission_enabled(
-                    _get(
-                        permission_map, "update", "canUpdate", "Update", "CanUpdate",
-                        default=default_access,
-                    ), "update"
-                ),
-                can_delete=write or _permission_enabled(
-                    _get(
-                        permission_map, "delete", "canDelete", "Delete", "CanDelete",
-                        default=default_access,
-                    ), "delete"
-                ),
-            ))
+        for item in _entity_access_items(raw):
+            rule = _entity_access_rule(item)
+            if rule is not None:
+                rules.append(rule)
         return rules
+
 
     def _screen(self, raw: dict[str, Any], module: str) -> Screen:
         roles = _names(_get(raw, "roles", "Roles"))
