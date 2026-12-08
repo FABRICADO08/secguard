@@ -720,13 +720,13 @@ def _parse_manifest_file(
 
 
 def discover_dependencies_with_limitations(
-    root: Path,
+    root: Path, exclude_paths: tuple[str, ...] = ()
 ) -> tuple[list[Dependency], list[dict[str, str]]]:
     """Find dependencies and report malformed structured manifests explicitly."""
     root = Path(root).resolve()
     found: list[Dependency] = []
     limitations: list[dict[str, str]] = []
-    for path in iter_files(root):
+    for path in iter_files(root, exclude_paths=exclude_paths):
         relative = path.relative_to(root).as_posix()
         for pattern, parser in PARSERS:
             if pattern.search(relative):
