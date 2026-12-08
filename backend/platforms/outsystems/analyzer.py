@@ -124,14 +124,18 @@ def _public_entity_write_finding(entity: Entity) -> dict[str, Any] | None:
     }
 
 
-def _anonymous_entity_write_finding(entity: Entity) -> dict[str, Any] | None:
-    if not entity.is_public or entity.expose_read_only:
-        return None
-    rules = [
+def _anonymous_write_rules(entity: Entity) -> list[Any]:
+    return [
         rule for rule in entity.access_rules
         if rule.role.strip().lower() in ANONYMOUS_ROLES
         and (rule.can_create or rule.can_update or rule.can_delete)
     ]
+
+
+def _anonymous_entity_write_finding(entity: Entity) -> dict[str, Any] | None:
+    if not entity.is_public or entity.expose_read_only:
+        return None
+    rules = _anonymous_write_rules(entity)
     if not rules:
         return None
     return {
