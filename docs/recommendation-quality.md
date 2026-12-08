@@ -41,7 +41,7 @@ Exposure and asset criticality are never inferred from a URL, package name, plat
 
 ## Safe fixes, effort and impact
 
-A smallest safe dependency fix is emitted only for `REPO-DEP-001` when the repository resolver supplies a package, an `upgrade_to` target and an explicit `breaking_upgrade: false`. Major or otherwise breaking upgrades are not described as safe. Grouped findings retain individual fix targets; a single fix is not shown as universal when it applies to only part of a group.
+A smallest safe dependency fix is emitted only for `REPO-DEP-001` when the repository resolver supplies a package, an `upgrade_to` target and an explicit `breaking_upgrade: false`. Major or otherwise breaking upgrades are not described as safe. If rule-authored version guidance conflicts with the resolver target, SecGuard suppresses the action and fix and marks guidance unavailable until the rule data is reconciled. Grouped findings retain individual fix targets; a single fix is not shown as universal when it applies to only part of a group.
 
 Effort is shown only when rule evidence contains a supported `estimated_effort` value (low, medium or high). Business impact is shown only when evidence supplies a supported business-impact value. Otherwise the UI displays that effort is not estimated and uses the finding severity/risk score as the security-impact context; it does not invent person-days or business loss.
 
