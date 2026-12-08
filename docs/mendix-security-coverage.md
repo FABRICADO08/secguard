@@ -37,7 +37,8 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | MXSEC-102 | High | Sensitive entity without explicit access rules |
 | MXSEC-106 | High | Sensitive attributes exposed by member-level access |
 | MXSEC-201 | High | Server microflow identity, entity-access setting and module-role allow-list |
-| MXSEC-202 | High | Role-restricted microflow identity, entity-access bypass and concrete mutating activity IDs/types |\n| MXSEC-203 | Medium | Java action qualified names and call-site activity IDs inside a role-restricted microflow that disables entity access |
+| MXSEC-202 | High | Role-restricted microflow identity, entity-access bypass and concrete mutating activity IDs/types |
+| MXSEC-203 | Medium | Java action qualified names and call-site activity IDs inside a role-restricted microflow that disables entity access |
 | MXSEC-401 | Medium | Association cascading-delete behavior |
 
 ## Supported versions and confidence
@@ -53,4 +54,5 @@ A tested-version compatibility matrix is not claimed until sanitized fixtures fr
 - Add sanitized version-tagged exports and assert parser compatibility.
 - Resolve inherited entity access and module-role relationships using authoritative export semantics.
 - Add positive and negative fixtures for page visibility, nanoflows and Java-action metadata boundaries.
-- Expand page visibility and nanoflow coverage with version-tagged fixtures.\n- Add supported Java-action metadata fixtures and establish a source-analysis boundary.
+- Expand page visibility and nanoflow coverage with version-tagged fixtures.
+- Add supported Java-action metadata fixtures and establish a source-analysis boundary.
