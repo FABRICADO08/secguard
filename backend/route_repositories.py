@@ -274,7 +274,7 @@ def _register_repository_health_history_route(app):
             user = github_auth.current_user()
             if user is None:
                 return jsonify({"success": False, "error": "Sign in with GitHub to view scan history."}), 401
-            if repository_name not in user.repositories:
+            if repository_name not in github_auth.readable_keys(user):
                 return jsonify({"success": False, "error": "Repository is not accessible to your signed-in GitHub account."}), 404
         history = []
         for summary in list_applications():
