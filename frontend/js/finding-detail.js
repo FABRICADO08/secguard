@@ -354,11 +354,31 @@ function render(finding, canEdit) {
             </section>
 
             <section class="card">
-                <div class="card__head"><h2>Recommendation</h2></div>
-                <p>${escapeHtml(finding.recommendation || "-")}</p>
-                <div class="card__head" style="margin-top:14px">
-                    <h2>References</h2>
+                <div class="card__head">
+                    <h2>Remediation guidance</h2>
+                    <span class="pill">${escapeHtml(finding.remediation?.priority || "Unprioritized")}</span>
                 </div>
+                ${finding.remediation?.action
+                    ? `<p><strong>Action:</strong> ${escapeHtml(finding.remediation.action)}</p>`
+                    : `<p class="notice notice--warning">${escapeHtml(finding.remediation?.guidance_reason || "No rule-specific remediation action is registered. Review the evidence manually.")}</p>`}
+                ${finding.remediation?.rationale
+                    ? `<p><strong>Why:</strong> ${escapeHtml(finding.remediation.rationale)}</p>`
+                    : ""}
+                <dl class="pairs">
+                    <dt>Impact</dt><dd>${escapeHtml(finding.remediation?.impact?.level || finding.severity || "-")}</dd>
+                    <dt>Effort</dt><dd>${escapeHtml(finding.remediation?.effort?.level || "not-estimated")}</dd>
+                    <dt>Priority score</dt><dd>${escapeHtml(finding.remediation?.priority_score ?? "-")}</dd>
+                    <dt>Guidance basis</dt><dd>${escapeHtml(finding.remediation?.guidance_basis || "unavailable")}</dd>
+                    <dt>Affected locations</dt><dd>${escapeHtml(finding.remediation?.affected_scope?.count ?? 1)}</dd>
+                </dl>
+                <div class="card__head" style="margin-top:14px"><h3>How to verify</h3></div>
+                ${(finding.remediation?.verification?.steps || []).length
+                    ? `<ol>${finding.remediation.verification.steps.map(step => `<li>${escapeHtml(step)}</li>`).join("")}</ol>`
+                    : '<p class="muted">Manual verification is required; no rule-specific procedure is registered.</p>'}
+                ${finding.remediation?.limitations?.length
+                    ? `<p class="muted">${escapeHtml(finding.remediation.limitations.join(" "))}</p>`
+                    : ""}
+                <div class="card__head" style="margin-top:14px"><h3>References</h3></div>
                 ${references(finding)}
             </section>
 
