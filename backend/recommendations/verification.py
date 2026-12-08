@@ -44,14 +44,33 @@ def _repository_verification(rule_id: str, evidence: dict[str, Any]) -> dict[str
             "method": "iac-rescan-and-native-validation",
             "expected_result": "The insecure configuration finding is absent and the plan validates.",
         }
-    if rule_id.startswith(("REPO-SEC-", "REPO-SECRET-")):
+    if rule_id in {"REPO-SEC-005", "REPO-SEC-006", "REPO-IAC-003"}:
         return {
             "step": (
                 "Re-run secret detection, including configured Git history coverage. "
-                "Confirm the credential is revoked or rotated and no active copy remains."
+                "Confirm the credential is revoked or rotated, rebuild affected artefacts, "
+                "and verify no active copy remains."
             ),
             "method": "secret-history-rescan-and-credential-rotation",
-            "expected_result": "No active secret remains and the exposed credential has been rotated or revoked.",
+            "expected_result": "The exposed credential is revoked or rotated and no active copy remains.",
+        }
+    if rule_id == "REPO-SEC-007":
+        return {
+            "step": (
+                "Run a TLS handshake test against the affected client or endpoint and "
+                "confirm certificate-chain and hostname validation reject invalid certificates."
+            ),
+            "method": "tls-certificate-validation-test",
+            "expected_result": "Invalid, expired and hostname-mismatched certificates are rejected.",
+        }
+    if rule_id.startswith(("REPO-SEC-", "REPO-SECRET-")):
+        return {
+            "step": (
+                "Re-run the source-security scan and add a negative regression test for "
+                "the affected input or execution path."
+            ),
+            "method": "source-security-rescan-and-regression-test",
+            "expected_result": "The unsafe code path is no longer reachable with attacker-controlled input.",
         }
     return None
 
@@ -80,6 +99,52 @@ def _platform_verification(rule_id: str) -> dict[str, str] | None:
 
 
 def _generic_verification(rule_id: str, category: str) -> dict[str, str]:
+    if rule_id.startswith("GEN-SES-"):
+        return {
+            "step": (
+                "Inspect the Set-Cookie response for Secure, HttpOnly and an appropriate "
+                "SameSite value, then repeat the session scan."
+            ),
+            "method": "cookie-header-and-session-rescan",
+            "expected_result": "Session cookies use the required security attributes.",
+        }
+    if rule_id.startswith("GEN-CSP-"):
+        return {
+            "step": (
+                "Re-run the browser policy checks and exercise the affected pages; confirm "
+                "the Content-Security-Policy permits required assets without unsafe inline "
+                "or wildcard sources."
+            ),
+            "method": "csp-rescan-and-browser-regression",
+            "expected_result": "The policy blocks untrusted script sources without breaking required application behaviour.",
+        }
+    if rule_id.startswith("GEN-CORS-"):
+        return {
+            "step": (
+                "Send preflight and actual requests from an approved origin and an untrusted "
+                "origin; verify only the approved origin receives the required CORS headers."
+            ),
+            "method": "cors-origin-matrix",
+            "expected_result": "Untrusted origins cannot read protected cross-origin responses.",
+        }
+    if rule_id.startswith("GEN-DEP-"):
+        return {
+            "step": (
+                "Re-run dependency detection and confirm the affected component is upgraded "
+                "to a supported version or the documented exposure is mitigated."
+            ),
+            "method": "web-dependency-rescan",
+            "expected_result": "The vulnerable or unsupported component finding is absent.",
+        }
+    if rule_id.startswith("GEN-TLS-"):
+        return {
+            "step": (
+                "Repeat the TLS scan and test the endpoint with disallowed protocol versions "
+                "and invalid certificates."
+            ),
+            "method": "tls-rescan-and-negative-handshake-tests",
+            "expected_result": "Only approved TLS settings are negotiated and invalid certificates are rejected.",
+        }
     if rule_id.startswith("GEN-HDR-"):
         return {
             "step": (
