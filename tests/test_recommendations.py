@@ -172,7 +172,7 @@ def test_smallest_safe_fix_requires_a_scanner_verified_compatible_target():
     assert safe_item["verification_step"]["method"] == "dependency-rescan-and-tests"
     assert breaking_item["smallest_safe_fix"] is None
     assert breaking_item["smallest_safe_fix_status"] == "not-available"
-    assert "No scanner-verified" in breaking_item["smallest_safe_fix_unavailable_reason"]
+    assert "breaking" in breaking_item["smallest_safe_fix_unavailable_reason"]
 
 
 def test_contradictory_rule_version_prevents_a_smallest_safe_fix():
