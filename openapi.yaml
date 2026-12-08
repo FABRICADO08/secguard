@@ -182,7 +182,7 @@ paths:
   /api/mendix/analyze:
     post:
       summary: Analyze a Mendix model export
-      description: Accepts a JSON body containing model and optional name, or a multipart model file.
+      description: Accepts the normalized OutSystems JSON model contract (legacy unversioned, formatVersion 1 or 1.0) in a JSON body or multipart file. Native .oml files are not parsed; partial exports are marked partial and unsupported declared versions are rejected.
       security:
         - apiKey: []
       requestBody:
