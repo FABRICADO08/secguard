@@ -13,6 +13,7 @@ FIXTURE = Path(__file__).parent / "fixtures" / "mendix_model_access.json"
 
 
 def _mendix_repository(tmp_path):
+    tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "App.mpr").write_bytes(b"")
     (tmp_path / "node_modules" / "widget").mkdir(parents=True)
     (tmp_path / "node_modules" / "widget" / "Bundled.mpr").write_bytes(b"")
