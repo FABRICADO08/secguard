@@ -111,6 +111,7 @@ The interface redesign starts with an approved mock-up ([#210](https://github.co
 | `POST /api/mendix/analyze` | Analyze a Mendix model export. Authenticated, rate limited. |
 | `POST /api/outsystems/analyze` | Analyze an OutSystems application export. Authenticated, rate limited. |
 | `DELETE /api/applications/<id>` | Delete a stored application and its findings. Authenticated. |
+| `GET /api/repositories` | Registered repository portfolio, latest scan summaries and aggregated security, open-source, maintainability and overall health with measurement status. |
 | `GET /api/applications` | Stored applications with their risk summary. |
 | `GET /api/applications/<id>` | Full application record. |
 | `GET /api/applications/<id>/findings` | Findings, filterable by `severity`, `category`, `platform` and `rule_id`. |
