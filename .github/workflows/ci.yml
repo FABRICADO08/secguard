@@ -42,12 +42,20 @@ jobs:
 
       - name: Self-scan
         run: |
-          python -m backend.repository scan . --offline --output "$RUNNER_TEMP/self.json"
+          python -m backend.repository scan . --offline --exclude-path tests/fixtures/repositories --output "$RUNNER_TEMP/self.json"
           python - "$RUNNER_TEMP/self.json" <<'EOF'
           import json, sys
           report = json.load(open(sys.argv[1]))
           quality = report.get("quality", {}).get("findings", [])
           findings = report.get("findings", [])
+          coverage = report.get("scan", {}).get("coverage", {})
+          fixture_dependencies = [
+              item for item in report.get("dependencies", [])
+              if item.get("manifest", "").startswith("tests/fixtures/repositories/")
+          ]
+          if coverage.get("unsupported_manifests") != 0 or fixture_dependencies:
+              print("Self-scan included excluded parser fixtures or their unsupported manifests.")
+              sys.exit(1)
           for item in quality + findings:
               print(item.get("location", ""), item.get("title") or item.get("evidence", {}).get("message", ""))
           sys.exit(1 if quality or findings else 0)
