@@ -94,6 +94,13 @@ def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
         "guidance_source": guidance_source,
         "guidance_unavailable_reason": reason or None,
         "smallest_safe_fix": smallest_fix,
+        "smallest_safe_fix_status": "evidence-based" if smallest_fix else "not-available",
+        "smallest_safe_fix_unavailable_reason": (
+            None if smallest_fix else
+            "No scanner-verified compatible upgrade target is present; no minimum fix is inferred."
+            if finding.get("rule_id") == "REPO-DEP-001" else
+            "This rule does not provide a validated minimum change; consult the action and verification guidance."
+        ),
         "effort": _effort_estimate(evidence),
         "business_impact": _business_impact(evidence),
     }
