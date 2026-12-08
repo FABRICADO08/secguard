@@ -1,6 +1,7 @@
 """Exports in the shape `mx dump-mpr` produces for Mendix 10/11 projects."""
 
 import json
+from pathlib import Path
 
 from backend.platforms.mendix.parser import MendixModelParser
 from backend.repository.mendix import analyse_mendix
@@ -246,24 +247,8 @@ def _action_activity(activity_id, name, action_type, **action_fields):
 def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary():
     from backend.platforms.mendix.service import analyze_model
 
-    export = {
-        "units": [
-            _microflow_with_activities(False, ["Sales.Agent"], [
-                _action_activity(
-                    "activity-delete", "Delete customer", "Microflows$DeleteAction",
-                    object="Customer",
-                ),
-                _action_activity(
-                    "activity-java", "Hash secret", "Microflows$JavaActionCallAction",
-                    javaAction={
-                        "$Type": "JavaActions$JavaAction",
-                        "$QualifiedName": "Sales.HashSecret",
-                    },
-                ),
-            ])
-        ]
-    }
-
+    fixture = Path(__file__).parent / "fixtures/mendix/microflow_mutation_security.json"
+    export = json.loads(fixture.read_text(encoding="utf-8"))
     result = analyze_model(export)
     finding = next(item for item in result["findings"] if item["rule_id"] == "MXSEC-202")
     flow = result["model"]["microflows"][0]
@@ -273,6 +258,7 @@ def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary()
     assert finding["evidence"]["mutating_activities"][0]["operation"] == "delete_object"
     assert finding["evidence"]["mutating_activities"][0]["activity_id"] == "activity-delete"
     assert finding["evidence"]["java_action_calls"] == ["Sales.HashSecret"]
+    assert flow["security_sensitive_activities"][0]["operation"] == "delete_object"
     assert flow["java_action_source_analysis"] == "not_available_from_dump_mpr"
     assert flow["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
 
