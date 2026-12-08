@@ -110,7 +110,7 @@ def extract_microflow_activities(node: dict[str, Any]) -> list[dict[str, str]]:
     return activities
 
 
-__all__ = ["extract_microflow_activities"]
+__all__ = [\n    "extract_microflow_activities",\n    "mutating_bypass_finding",\n    "java_action_bypass_finding",\n]
 
 
 _MUTATING_OPERATIONS = {
