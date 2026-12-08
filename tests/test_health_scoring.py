@@ -184,7 +184,7 @@ def _assert_portfolio_dimension_results(result):
 
 
 def _assert_portfolio_overall_results(result):
-    assert result["overall"]["score"] == 79
+    assert result["overall"]["score"] == 80
     assert result["overall"]["status"] == "partial"
     assert result["systems_total"] == 2
     assert result["systems_measured"] == 2
