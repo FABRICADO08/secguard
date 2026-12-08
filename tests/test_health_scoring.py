@@ -174,6 +174,22 @@ def _portfolio_system(name, overall, security, open_source, maintainability):
     }
 
 
+def _assert_portfolio_dimension_results(result):
+    assert result["security"]["score"] == 70
+    assert result["security"]["status"] == "partial"
+    assert result["open_source"]["score"] == 80
+    assert result["open_source"]["status"] == "partial"
+    assert result["maintainability"]["score"] == 90
+
+
+def _assert_portfolio_overall_results(result):
+    assert result["overall"]["score"] == 79
+    assert result["overall"]["status"] == "partial"
+    assert result["systems_total"] == 2
+    assert result["systems_measured"] == 2
+    assert result["security"]["explanation"]["limitations"]
+
+
 def test_portfolio_health_averages_measured_dimensions_and_reports_gaps():
     from backend.repository.health import portfolio_health
 
@@ -194,17 +210,9 @@ def test_portfolio_health_averages_measured_dimensions_and_reports_gaps():
         ),
     ]
     result = portfolio_health(systems)
+    _assert_portfolio_dimension_results(result)
+    _assert_portfolio_overall_results(result)
 
-    assert result["security"]["score"] == 70
-    assert result["security"]["status"] == "partial"
-    assert result["open_source"]["score"] == 80
-    assert result["open_source"]["status"] == "partial"
-    assert result["maintainability"]["score"] == 90
-    assert result["overall"]["score"] == 79
-    assert result["overall"]["status"] == "partial"
-    assert result["systems_total"] == 2
-    assert result["systems_measured"] == 2
-    assert result["security"]["explanation"]["limitations"]
 
 def test_portfolio_health_does_not_invent_scores_when_every_system_is_unmeasured():
     from backend.repository.health import portfolio_health
