@@ -42,7 +42,23 @@ async function mockApi(page, withFinding = false) {
     platform: "Repository",
     status_code: 200,
     response_time_ms: 12,
-    security: { total_findings: 1, rules_evaluated: 10, risk_score: 25, risk_grade: "A" },
+    security: {
+      total_findings: 1, rules_evaluated: 10, risk_score: 25, risk_grade: "A",
+      recommendations: [{
+        rule_id: "SMOKE-001",
+        action: "Use parameterized queries for all user-controlled SQL values.",
+        recommendation: "Use parameterized queries for all user-controlled SQL values.",
+        rationale: "Untrusted input is currently concatenated into SQL text.",
+        priority: "P1",
+        priority_score: 90,
+        impact: { level: "high" },
+        effort: { level: "low" },
+        affected_scope: { count: 1, finding_count: 1, locations: ["src/example.py:12"], locations_omitted: 0 },
+        verification: { steps: ["Run SQL injection tests and verify payloads are treated as data."] },
+        guidance_basis: "rule-based-evidence",
+        finding_count: 1,
+      }],
+    },
     attack_surface: { pages: [], forms: [], scripts: [], endpoints: [], exposed_paths: [], libraries: [] },
     repository: {
       repository: { name: "owner/repo", url: "https://github.com/owner/repo" },
@@ -71,7 +87,24 @@ async function mockApi(page, withFinding = false) {
     ["/api/health", { status: "ok", service: "SecGuard test fixture", version: "test" }],
     ["/api/applications/smoke-app", { application, model_statistics: {} }],
     ["/api/applications/smoke-app/findings", { findings: [finding] }],
-    ["/api/applications/smoke-app/findings/smoke-finding", { finding, can_edit: false }],
+    ["/api/applications/smoke-app/findings/smoke-finding", {
+      finding,
+      remediation: {
+        action: "Use parameterized queries for all user-controlled SQL values.",
+        recommendation: "Use parameterized queries for all user-controlled SQL values.",
+        rationale: "Untrusted input is currently concatenated into SQL text.",
+        guidance_status: "available",
+        guidance_basis: "rule-based-evidence",
+        priority: "P1",
+        priority_score: 90,
+        impact: { level: "high" },
+        effort: { level: "low" },
+        affected_scope: { count: 1 },
+        verification: { steps: ["Run SQL injection tests and verify payloads are treated as data."] },
+        limitations: [],
+      },
+      can_edit: false,
+    }],
   ];
   const byPath = new Map(responses);
   await page.route("**/api/**", async route => {
@@ -116,6 +149,22 @@ for (const [path] of pages) {
     });
   }
 }
+
+test("application recommendations surface priority, action and verification", async ({ page }) => {
+  await mockApi(page, true);
+  await page.goto("/application.html?application=smoke-app");
+  await expect(page.getByText("P1")).toBeVisible();
+  await expect(page.getByText("Use parameterized queries for all user-controlled SQL values.")).toBeVisible();
+  await expect(page.getByText(/Run SQL injection tests/)).toBeVisible();
+});
+
+test("finding detail surfaces structured remediation and verification", async ({ page }) => {
+  await mockApi(page, true);
+  await page.goto("/finding-detail.html?application=smoke-app&finding=smoke-finding");
+  await expect(page.getByRole("heading", { name: "Remediation guidance" })).toBeVisible();
+  await expect(page.getByText("Use parameterized queries for all user-controlled SQL values.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "How to verify" })).toBeVisible();
+});
 
 test("mobile navigation drawer opens and closes with Escape", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
