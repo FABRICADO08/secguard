@@ -1,4 +1,9 @@
-import json\nfrom pathlib import Path\n\nimport pytest\n\nfrom backend.platforms.outsystems.analyzer import (
+import json
+from pathlib import Path
+
+import pytest
+
+from backend.platforms.outsystems.analyzer import (
     OutSystemsSecurityAnalyzer,
 )
 from backend.platforms.outsystems.parser import OutSystemsModelParser
