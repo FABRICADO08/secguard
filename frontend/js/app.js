@@ -108,7 +108,7 @@ function setBusy(busy) {
 
 
 function recommendationActionHtml(recommendation, action) {
-    if (recommendation.guidance_status === "unavailable") {
+    if (recommendation.guidance_status === "unavailable" || !action) {
         return `<div class="notice notice--warning">
             Action guidance unavailable:
             ${escapeHtml(recommendation.guidance_unavailable_reason || "No reviewed action is registered for this finding.")}
