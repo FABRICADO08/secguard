@@ -171,7 +171,7 @@ Findings are normalised (rule id, severity, confidence, category, CWE, OWASP, ev
 
 ### OutSystems export format
 
-`POST /api/outsystems/analyze` reads a JSON document describing the application's modules; keys are accepted in camelCase or PascalCase and unknown keys are ignored, so an export only has to carry the parts it knows about. See `tests/fixtures/outsystems_model.json` for a complete example.
+`POST /api/outsystems/analyze` accepts the normalized OutSystems model JSON contract (legacy unversioned, formatVersion 1 or 1.0); it does not parse native `.oml` files. Partial module exports are marked `partial`, unsupported declared versions are rejected, and site-property values are redacted from model summaries. See [OutSystems coverage and format support](docs/outsystems-security-coverage.md) and `tests/fixtures/outsystems_model.json` for examples.
 
 ```json
 {
