@@ -214,6 +214,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         self.exclude_paths: tuple[str, ...] = ()
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
+        self.source_security_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
         self.mendix_diagnostics: Path | None = None
         self.fetch = fetch
@@ -348,11 +349,15 @@ class RepositoryScanner(SupplyChainScannerMixin):
         mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics)
         findings.extend(mendix_findings)
         history_status: dict[str, Any] = {}
+        source_coverage: dict[str, Any] = {}
         findings.extend(
             code_security_finding(issue)
-            for issue in analyse_code_security(self.root, self.secret_history, history_status)
+            for issue in analyse_code_security(
+                self.root, self.secret_history, history_status, source_coverage
+            )
         )
         self.git_history_coverage = history_status
+        self.source_security_coverage = source_coverage
         quality = analyse_quality(self.root)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
@@ -365,6 +370,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         freshness = self._freshness_summary(records)
         scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
         _apply_history_coverage(scan, self.git_history_coverage)
+        _apply_source_security_coverage(scan, self.source_security_coverage)
         unsupported, has_supported_analysis = _unsupported_manifest_limitations(
             self.root, exclude_paths=self.exclude_paths
         )
