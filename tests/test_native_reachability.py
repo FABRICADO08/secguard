@@ -140,3 +140,8 @@ def test_go_reachability_evidence_includes_import_path_and_line(tmp_path):
     evidence = ReachabilityIndex(tmp_path).evidence(Dependency("github.com/acme/lib", GO, "v1.0.0"))
     assert evidence["status"] == IMPORTED
     assert evidence["matches"] == [{"path": "main.go", "line": 2, "symbol": "github.com/acme/lib/client"}]
+
+
+def test_native_reachability_evidence_reports_actual_line_number(index):
+    evidence = index.evidence(Dependency("Newtonsoft.Json", NUGET, "1.0.0"))
+    assert {"path": "src/Api/Program.cs", "line": 2, "symbol": "Newtonsoft.Json.Linq"} in evidence["matches"]
