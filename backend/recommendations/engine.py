@@ -133,6 +133,7 @@ def _safe_links(finding: dict[str, Any]) -> list[dict[str, str]]:
             label = ""
         try:
             parsed = urlsplit(value)
+            parsed.port
         except ValueError:
             continue
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or value in seen:
