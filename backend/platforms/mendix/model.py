@@ -347,6 +347,23 @@ class Microflow:
 
 
 # ============================================================
+# NANOFLOW
+# ============================================================
+
+@dataclass
+class Nanoflow:
+    """A client-side flow and its normalized action activity metadata."""
+
+    name: str
+
+    qualified_name: str = ""
+
+    module: str = ""
+
+    activities: List[Dict[str, Any]] = field(default_factory=list)
+
+
+# ============================================================
 # PAGE
 # ============================================================
 
@@ -406,6 +423,10 @@ class MendixModel:
         default_factory=list
     )
 
+    nanoflows: List[Nanoflow] = field(
+        default_factory=list
+    )
+
     pages: List[Page] = field(
         default_factory=list
     )
@@ -440,6 +461,9 @@ class MendixModel:
 
             "microflows":
                 len(self.microflows),
+
+            "nanoflows":
+                len(self.nanoflows),
 
             "pages":
                 len(self.pages),
@@ -654,6 +678,11 @@ class MendixModel:
             "microflows": [
                 microflow.__dict__
                 for microflow in self.microflows
+            ],
+
+            "nanoflows": [
+                nanoflow.__dict__
+                for nanoflow in self.nanoflows
             ],
 
             "pages": [
