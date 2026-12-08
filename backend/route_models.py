@@ -6,7 +6,7 @@ from flask import jsonify, request
 
 from backend.model.application import Application
 from backend.model.normalized import platform_model_statistics
-from backend.platforms.errors import EmptyModelError
+from backend.platforms.errors import EmptyModelError, UnsupportedModelVersionError
 from backend.platforms.mendix.findings import RULE_CATALOGUE as MENDIX_RULE_CATALOGUE
 from backend.platforms.mendix.service import EMPTY_MODEL as MENDIX_EMPTY_MODEL
 from backend.platforms.outsystems.findings import (
@@ -96,6 +96,8 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         result = analyzer(document)
     except EmptyModelError:
         return _model_error(empty_model, 400)
+    except UnsupportedModelVersionError as exc:
+        return _model_error(str(exc), 400)
     except ValueError:
         app.logger.exception("Invalid %s model", platform)
         return _model_error(f"The {platform} model could not be read.", 400)
@@ -118,7 +120,15 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         "rules_evaluated": len(catalogue),
         "rule_errors": [],
     }
-    application.status = "analyzed"
+    export_diagnostics = (
+        application.model.get("export_diagnostics", {})
+        if isinstance(application.model, dict) else {}
+    )
+    application.status = (
+        "partial"
+        if export_diagnostics.get("status") == "partial"
+        else "analyzed"
+    )
     application.update_timestamp()
     save_application(application.to_dict())
     save_findings(application.id, findings)
