@@ -190,16 +190,19 @@ def _merge_role_access(record: dict[str, Any], rule: Any) -> None:
 
 def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
     records: dict[tuple[str, str], dict[str, Any]] = {}
-    for rule in model.access_rules:
-        entity = str(_field(rule, "entity", "") or "")
-        roles = _field(rule, "roles", []) or []
-        for role in roles:
-            role_name = str(role or "")
-            if not entity or not role_name:
-                continue
-            key = (entity, role_name)
-            record = records.setdefault(key, _new_role_access(entity, role_name))
-            _merge_role_access(record, rule)
+    for entity in model.entities:
+        entity_name = str(_field(entity, "qualified_name", "") or "")
+        for rule in _field(entity, "access_rules", []) or []:
+            roles = _field(rule, "roles", []) or []
+            for role in roles:
+                role_name = str(role or "")
+                if not entity_name or not role_name:
+                    continue
+                key = (entity_name, role_name)
+                record = records.setdefault(
+                    key, _new_role_access(entity_name, role_name)
+                )
+                _merge_role_access(record, rule)
     return [
         {
             **record,
@@ -210,11 +213,12 @@ def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
                 for name, rights in sorted(record["member_rights"].items())
             },
             "xpath_constraints": sorted(record["xpath_constraints"]),
-            "has_unrestricted_object_access": record["unrestricted_object_rule_count"] > 0,
+            "has_unrestricted_object_access": (
+                record["unrestricted_object_rule_count"] > 0
+            ),
         }
         for _key, record in sorted(records.items())
     ]
-
 
 
 def _has_system_user_generalization(
