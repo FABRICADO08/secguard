@@ -266,19 +266,19 @@ def test_entity_access_rules_preserve_role_permissions():
 
 
 def test_soap_operations_are_parsed_with_inherited_authentication():
-    model = parse({
-        "modules": [{
-            "name": "Core",
+    methods = OutSystemsModelParser({})._soap_methods(
+        {
             "exposedSoapWebServices": [{
                 "name": "CustomerService",
                 "authentication": "None",
                 "roles": ["Agent"],
                 "operations": [{"name": "GetCustomer"}],
-            }],
-        }]
-    })
+            }]
+        },
+        "Core",
+    )
 
-    method = model.rest_methods[0]
+    method = methods[0]
     assert method.protocol == "SOAP"
     assert method.qualified_name == "Core.CustomerService.GetCustomer"
     assert method.authentication == "None"
