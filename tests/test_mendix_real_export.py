@@ -1,6 +1,7 @@
 """Exports in the shape `mx dump-mpr` produces for Mendix 10/11 projects."""
 
 import json
+from pathlib import Path
 
 from backend.platforms.mendix.parser import MendixModelParser
 from backend.repository.mendix import analyse_mendix
@@ -217,3 +218,88 @@ def test_generalization_is_reported_without_inheriting_parent_access_rules():
     ]
     assert {item["entity"] for item in access} == {"Sales.BaseAccount"}
     assert not [item for item in access if item["entity"] == "Sales.CustomerAccount"]
+
+
+
+def _microflow_with_activities(apply_entity_access, roles, activities):
+    return {
+        "$Type": "Microflows$Microflow",
+        "$QualifiedName": "Sales.ACT_ManageCustomer",
+        "name": "ACT_ManageCustomer",
+        "applyEntityAccess": apply_entity_access,
+        "allowedModuleRoles": roles,
+        "objectCollection": {
+            "$Type": "Microflows$MicroflowObjectCollection",
+            "objects": activities,
+        },
+    }
+
+
+def _action_activity(activity_id, name, action_type, **action_fields):
+    return {
+        "$Type": "Microflows$ActionActivity",
+        "$ID": activity_id,
+        "name": name,
+        "action": {"$Type": action_type, **action_fields},
+    }
+
+
+def _assert_mutation_bypass_finding(finding):
+    assert finding["location"] == "Sales.ACT_ManageCustomer"
+    assert finding["evidence"]["allowed_module_roles"] == ["Sales.Agent"]
+    activity = finding["evidence"]["mutating_activities"][0]
+    assert activity["operation"] == "delete_object"
+    assert activity["activity_id"] == "activity-delete"
+
+
+def _assert_java_action_boundary_finding(finding):
+    call = finding["evidence"]["java_action_calls"][0]
+    assert call["java_action"] == "Sales.HashSecret"
+    assert call["activity_id"] == "activity-java"
+
+
+def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary():
+    from backend.platforms.mendix.service import analyze_model
+
+    fixture = Path(__file__).parent / "fixtures/mendix/microflow_mutation_security.json"
+    export = json.loads(fixture.read_text(encoding="utf-8"))
+    result = analyze_model(export)
+    findings = {item["rule_id"]: item for item in result["findings"]}
+    flow = result["model"]["microflows"][0]
+
+    _assert_mutation_bypass_finding(findings["MXSEC-202"])
+    _assert_java_action_boundary_finding(findings["MXSEC-203"])
+    assert flow["security_sensitive_activities"][0]["operation"] == "delete_object"
+    assert flow["java_action_source_analysis"] == "not_available_from_dump_mpr"
+    assert flow["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
+
+
+def test_microflow_mutation_rule_does_not_flag_entity_access_enabled_or_roleless_flows():
+    from backend.platforms.mendix.service import analyze_model
+
+    safe = _microflow_with_activities(True, ["Sales.Agent"], [
+        _action_activity("safe-delete", "Delete", "Microflows$DeleteAction"),
+    ])
+    roleless = _microflow_with_activities(False, [], [
+        _action_activity("roleless-delete", "Delete", "Microflows$DeleteAction"),
+    ])
+    roleless["$QualifiedName"] = "Sales.ACT_ManageCustomerRoleless"
+    result = analyze_model({"units": [safe, roleless]})
+
+    assert not [item for item in result["findings"] if item["rule_id"] == "MXSEC-202"]
+    assert len([item for item in result["findings"] if item["rule_id"] == "MXSEC-201"]) == 1
+
+
+
+def test_java_action_boundary_rule_requires_disabled_entity_access_and_role_scope():
+    from backend.platforms.mendix.service import analyze_model
+
+    java_activity = _action_activity(
+        "java-safe", "Call Java", "Microflows$JavaActionCallAction",
+        javaAction={"$QualifiedName": "Sales.HashSecret"},
+    )
+    safe = _microflow_with_activities(True, ["Sales.Agent"], [java_activity])
+    roleless = _microflow_with_activities(False, [], [java_activity])
+    result = analyze_model({"units": [safe, roleless]})
+
+    assert not [item for item in result["findings"] if item["rule_id"] == "MXSEC-203"]
