@@ -68,7 +68,7 @@ def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
     rule_action = clean_action(finding.get("recommendation")).casefold()
     if any(phrase in rule_action for phrase in ("do not upgrade", "avoid upgrading", "hold the current version")):
         return None
-    mentioned_versions = re.findall(r"(?<![\\w])\\d+\\.\\d+(?:\\.\\d+)?(?![\\w])", rule_action)
+    mentioned_versions = re.findall(r"(?<![\w])\d+\.\d+(?:\.\d+)?(?![\w])", rule_action)
     if mentioned_versions and target.casefold() not in rule_action:
         return None
     return {
@@ -95,7 +95,7 @@ def _smallest_fix_reason(finding: dict[str, Any], smallest_fix: dict[str, str] |
         action = clean_action(finding.get("recommendation")).casefold()
         if any(phrase in action for phrase in ("do not upgrade", "avoid upgrading", "hold the current version")):
             return "The rule action conflicts with an automatic upgrade; review the finding before changing versions."
-        versions = re.findall(r"(?<![\\w])\\d+\\.\\d+(?:\\.\\d+)?(?![\\w])", action)
+        versions = re.findall(r"(?<![\w])\d+\.\d+(?:\.\d+)?(?![\w])", action)
         if versions and str(evidence.get("upgrade_to")) not in action:
             return "The rule action and resolver target specify different versions; no safe fix is shown until reconciled."
     return "No scanner-verified compatible upgrade target is present; no minimum fix is inferred."
