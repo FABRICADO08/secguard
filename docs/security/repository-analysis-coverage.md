@@ -94,10 +94,10 @@ The repository scanner uses deterministic traversal, does not follow symlinks, a
 | Repository files visited | 50,000 | Fail scan with a resource-limit error |
 | Directory depth | 40 levels | Fail scan with a resource-limit error |
 | Individual dependency manifest | 10 MiB | Fail scan with a resource-limit error |
-| Individual source file for source-security analysis | 1 MiB | Skip that source file for code/secret/IaC analysis. The current report does not yet expose a per-file skipped-source count or limitation; operators must not interpret skipped files as analysed cleanly. |
+| Individual source file for source-security analysis | 1 MiB | Skip that source file for code/secret/IaC analysis, record the relative path and count under `scan.coverage.source_security`, and mark the scan `partial` with a source-security limitation. |
 | Git-history secret scan | Opt-in; 1,000 commits / 120 seconds | Record disabled or partial coverage according to the selected mode and stop within the bound |
 
-Tests exercise file-count and directory-depth failures, oversized-source non-reporting, malformed manifests, shallow/limited/timed-out history states, and explicit unsupported coverage. The lack of a per-file oversized-source coverage counter is a known reporting gap, not a claim that the file was analysed. A hard traversal or manifest limit is a failed scan, never a clean empty inventory.
+Tests exercise file-count and directory-depth failures, oversized-source skip reporting, malformed manifests, shallow/limited/timed-out history states, and explicit unsupported coverage. A hard traversal or manifest limit is a failed scan, never a clean empty inventory.
 
 ## Test ownership
 
