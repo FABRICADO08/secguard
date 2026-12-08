@@ -162,7 +162,9 @@ def test_smallest_safe_fix_requires_a_scanner_verified_compatible_target():
         },
     )
 
-    safe_item, breaking_item = build_recommendations([safe, breaking])
+    items = build_recommendations([safe, breaking])
+    safe_item = next(item for item in items if item["smallest_safe_fix"])
+    breaking_item = next(item for item in items if not item["smallest_safe_fix"])
 
     assert safe_item["smallest_safe_fix"]["version"] == "2.32.4"
     assert safe_item["smallest_safe_fix_status"] == "evidence-based"
