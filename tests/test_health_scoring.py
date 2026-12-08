@@ -186,3 +186,24 @@ def test_portfolio_health_does_not_invent_scores_when_every_system_is_unmeasured
     assert result["security"]["score"] is None
     assert result["systems_total"] == 1
     assert result["systems_measured"] == 0
+
+
+
+def test_freshness_is_not_applicable_when_repository_has_no_dependencies():
+    result = health_summary(
+        [],
+        {"known": 0, "freshness_index": None},
+        CLEAN_METRICS,
+        {
+            "status": "completed",
+            "coverage": {
+                "dependencies": 0,
+                "advisory_status": "not_applicable",
+                "source_security": {"files_skipped": 0},
+            },
+        },
+    )
+
+    assert result["open_source"]["status"] == "measured"
+    assert result["open_source"]["score"] == 100
+    assert result["open_source"]["explanation"]["limitations"] == []
