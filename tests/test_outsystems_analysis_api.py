@@ -317,10 +317,9 @@ def test_anonymous_entity_write_access_has_a_distinct_finding(client):
                 "name": "Customer",
                 "public": True,
                 "exposeReadOnly": False,
-                "accessRules": [{
-                    "role": "Anonymous",
-                    "permissions": {"read": True, "create": True, "update": True},
-                }],
+                "rolePermissions": {
+                    "Anonymous": {"read": True, "create": True, "update": True}
+                },
             }],
         }]
     }
@@ -341,10 +340,9 @@ def test_authenticated_entity_write_role_does_not_trigger_anonymous_rule(client)
                 "name": "Customer",
                 "public": True,
                 "exposeReadOnly": False,
-                "accessRules": [{
-                    "role": "Agent",
-                    "permissions": {"read": True, "update": True},
-                }],
+                "rolePermissions": {
+                    "Agent": {"read": True, "update": True}
+                },
             }],
         }]
     }
