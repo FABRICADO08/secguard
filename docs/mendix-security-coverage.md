@@ -23,10 +23,10 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | Entities and attributes | Parse entity identity, generalization, attributes and metadata | Mendix access rules are explicitly not inherited from generalizations; each entity must be evaluated against its own rules |
 | Entity access | Parse CRUD, member access, role references and XPath restrictions; aggregate additive rules into an entity/module-role access matrix; run MXSEC-101, MXSEC-102 and MXSEC-106 | Application user-role to module-role mapping is not represented in the current normalized export; System.User platform-enforced access is a special case |
 | Associations | Parse association endpoints and delete behavior; run MXSEC-401 | Version-specific and unresolved references need broader fixtures |
-| Microflows | Parse identity, module, allowed module roles and entity-access setting; MXSEC-201 detects a disabled entity-access flag without a module-role allow-list | Activities and explicit object-level authorization inside the flow are not yet inspected |
+| Microflows | Parse identity, module, allowed module roles, entity-access setting and object activities; MXSEC-201 flags bypass without role allow-list; MXSEC-202 flags role-restricted bypass with create/change/delete/commit activities | Static model data cannot prove that object-level authorization is enforced inside expressions or called flows |
 | Pages | Parse page identity, module and allowed module roles | Dedicated page exposure rules are not yet implemented |
 | Nanoflows | Not normalized yet | Client-side flow structures and security implications require supported export fixtures |
-| Java actions | No source-level Java-action analysis | Metadata boundaries must be established before any source security claim |
+| Java actions | Extract Java-action call references from microflow activities and expose them in the model summary | Java source and its authorization checks are not available from dump-mpr JSON; calls are surfaced for manual review, not declared vulnerable |
 | MxBuild | Versioned export workflow, timeout, failure and unavailable-tool diagnostics | Native build validation and compatibility matrix need versioned real-world fixtures |
 
 ## Rule catalogue
@@ -36,7 +36,7 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | MXSEC-101 | High / context-adjusted | Broad entity write/delete permissions and available XPath restrictions |
 | MXSEC-102 | High | Sensitive entity without explicit access rules |
 | MXSEC-106 | High | Sensitive attributes exposed by member-level access |
-| MXSEC-201 | High | Server microflow identity, entity-access setting and module-role allow-list |
+| MXSEC-201 | High | Server microflow identity, entity-access setting and module-role allow-list |\n| MXSEC-202 | High | Role-restricted microflow identity, entity-access bypass and concrete mutating activity IDs/types |
 | MXSEC-401 | Medium | Association cascading-delete behavior |
 
 ## Supported versions and confidence
@@ -52,4 +52,4 @@ A tested-version compatibility matrix is not claimed until sanitized fixtures fr
 - Add sanitized version-tagged exports and assert parser compatibility.
 - Resolve inherited entity access and module-role relationships using authoritative export semantics.
 - Add positive and negative fixtures for page visibility, nanoflows and Java-action metadata boundaries.
-- Inspect microflow activities and validate security-sensitive operations without assuming that a disabled entity-access flag alone proves exploitability.
+- Expand page visibility and nanoflow coverage with version-tagged fixtures.\n- Add supported Java-action metadata fixtures and establish a source-analysis boundary.
