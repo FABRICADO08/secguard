@@ -111,3 +111,77 @@ def extract_microflow_activities(node: dict[str, Any]) -> list[dict[str, str]]:
 
 
 __all__ = ["extract_microflow_activities"]
+
+
+_MUTATING_OPERATIONS = {
+    "create_object", "change_object", "delete_object", "commit_object"
+}
+
+
+def _flow_value(flow: Any, name: str, default: Any = None) -> Any:
+    if isinstance(flow, dict):
+        return flow.get(name, default)
+    return getattr(flow, name, default)
+
+
+def _flow_roles(flow: Any) -> list[str]:
+    roles = _flow_value(flow, "allowed_module_roles", []) or []
+    if isinstance(roles, str):
+        return [roles] if roles.strip() else []
+    return [str(role) for role in roles if str(role).strip()]
+
+
+def _mutating_activities(flow: Any) -> list[dict[str, Any]]:
+    activities = _flow_value(flow, "activities", []) or []
+    return [
+        activity for activity in activities
+        if _flow_value(activity, "operation", "") in _MUTATING_OPERATIONS
+    ]
+
+
+def _activity_evidence(activities: list[dict[str, Any]]) -> list[dict[str, str]]:
+    fields = ("activity_id", "name", "operation", "action_type", "target_entity")
+    return [
+        {key: str(_flow_value(activity, key, "") or "") for key in fields}
+        for activity in activities
+    ]
+
+
+def mutating_bypass_finding(flow: Any) -> dict[str, Any] | None:
+    """Flag role-restricted server flows that bypass entity access for mutations."""
+    if _flow_value(flow, "apply_entity_access", True) is not False:
+        return None
+    roles = _flow_roles(flow)
+    activities = _mutating_activities(flow)
+    name = str(_flow_value(flow, "qualified_name") or _flow_value(flow, "name") or "")
+    if not roles or not activities or not name:
+        return None
+    module = str(_flow_value(flow, "module") or name.split(".", 1)[0])
+    all_activities = _flow_value(flow, "activities", []) or []
+    java_calls = [
+        str(_flow_value(activity, "java_action", "") or "")
+        for activity in all_activities
+        if _flow_value(activity, "operation", "") == "call_java_action"
+        and _flow_value(activity, "java_action", "")
+    ]
+    return {
+        "rule_id": "MXSEC-202",
+        "severity": "high",
+        "title": "Role-restricted microflow bypasses entity access for data mutation",
+        "microflow": name,
+        "module": module,
+        "roles": roles,
+        "evidence": {
+            "apply_entity_access": False,
+            "allowed_module_roles": roles,
+            "mutating_activities": _activity_evidence(activities),
+            "java_action_calls": java_calls,
+            "object_level_authorization_verified": False,
+        },
+        "recommendation": (
+            "Enable entity access where possible. If the flow must bypass it, "
+            "enforce and test object-level authorization before every create, "
+            "change, delete or commit operation. Review called Java actions "
+            "separately because their source is not available in this model export."
+        ),
+    }
