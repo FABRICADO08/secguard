@@ -319,6 +319,44 @@ function applicationRow(repository) {
 }
 
 
+function portfolioHealthCard(health) {
+    if (!health) {
+        return "";
+    }
+    const dimensions = [
+        ["overall", "Overall health"],
+        ["security", "Security"],
+        ["open_source", "Open source"],
+        ["maintainability", "Maintainability"],
+    ];
+    return `
+        <section class="card" aria-label="Portfolio health scores">
+            <div class="card__head">
+                <h2>Portfolio health</h2>
+                <span class="muted">${Number(health.systems_measured || 0)} of ${Number(health.systems_total || 0)} systems measured</span>
+            </div>
+            <div class="applications-metrics">
+                ${dimensions.map(([key, label]) => {
+                    const aspect = health[key] || {};
+                    const score = aspect.score === null || aspect.score === undefined
+                        ? "Not measured"
+                        : `${Number(aspect.score)}/100 · Grade ${escapeHtml(aspect.grade || "-")}`;
+                    const status = titleCase(aspect.status || "unavailable");
+                    const limitations = (aspect.explanation || {}).limitations || [];
+                    return `
+                        <article class="metric-card">
+                            <span class="metric-card__label">${escapeHtml(label)}</span>
+                            <strong class="metric-card__value">${score}</strong>
+                            <span class="metric-card__hint">${escapeHtml(status)}${limitations.length ? ` · ${limitations.length} limitation(s)` : ""}</span>
+                        </article>
+                    `;
+                }).join("")}
+            </div>
+        </section>
+    `;
+}
+
+
 function render(data, settings) {
     const scanned = data.repositories.filter(item => item.latest_scan);
 
@@ -378,6 +416,8 @@ function render(data, settings) {
                     <span class="metric-card__hint">Among applications with measured objectives</span>
                 </article>
             </div>
+
+            ${portfolioHealthCard(data.health)}
 
             <div id="scanNotice" aria-live="polite"></div>
 
