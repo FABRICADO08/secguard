@@ -46,16 +46,16 @@ SecGuard reports source-level quality metrics separately from the maintainabilit
 | Metric | Definition |
 | --- | --- |
 | Files / code lines / languages | Count of recognised source files, non-comment code lines and source files by language. |
-| Functions | Number of recognised function or method units. Python functions are parsed with the AST; supported brace languages use static structural parsing. |
-| Average / maximum cyclomatic complexity | McCabe decision count per function; Python uses AST decision nodes and boolean branches. Other supported brace languages use a language-neutral branch estimate. |
-| Complex functions / complex-code ratio | Functions whose cyclomatic complexity exceeds 10, and their share of total function lines. |
+| Functions | Number of Python functions/methods recognised by the AST. Supported brace languages contribute parsed units to the maintainability rating, but are not included in the Python-only raw function/complexity counters. |
+| Average / maximum cyclomatic complexity | Python-only McCabe decision count per AST function, including decision nodes, boolean branches and comprehensions. |
+| Complex functions / complex-code ratio | Python-only functions whose cyclomatic complexity exceeds 10, and their share of total Python function lines. |
 | Duplicated lines / duplication ratio | Repeated normalised source blocks and their share of analysed code lines. |
 | Docstring coverage | Documented Python classes/functions divided by documentable Python classes/functions. A missing denominator is reported as `null`, not 100%. |
 | Type-annotation coverage | Annotated Python function parameters/returns divided by annotatable parameters/returns. A missing denominator is `null`. |
 | README / API specification | Presence of a README and detected API specification files; a web API without a detected specification is a separate signal. |
 | Technical debt minutes | A deterministic, rule-ID-based remediation-effort estimate. It is a relative prioritisation heuristic, not a delivery-time promise. |
 
-Python receives AST-based checks for complexity, unused names, unreachable statements, docstrings and annotations. JavaScript, TypeScript, Java, Kotlin, Go, Ruby, PHP, C#, Scala, Swift, Rust, C and C++ receive supported language-neutral structural measures. These checks do not perform full compiler type analysis or whole-program dataflow.
+Python receives AST-based checks for complexity, unused names, unreachable statements, docstrings and annotations. JavaScript, TypeScript, Java, Kotlin, Go, Ruby, PHP, C#, Scala, Swift, Rust, C and C++ contribute source-line/duplication metrics; supported brace languages also contribute parsed function/method units to the maintainability rating. The raw Python function and cyclomatic counters are not cross-language equivalents. These checks do not perform full compiler type analysis or whole-program dataflow.
 
 ### Maintainability rating
 
@@ -68,7 +68,7 @@ The maintainability rating is a 0.5–5.5 star scale. It averages the properties
 | Unit size | Distribution of function/method lines across moderate (>15), high (>30) and very-high (>60) size bands. |
 | Unit complexity | Distribution of function/method complexity across moderate (>5), high (>10) and very-high (>25) bands. |
 | Unit interfacing | Distribution of function/method parameter counts across >2, >4 and >6 parameter bands. |
-| Module coupling | Fan-in (number of other analysed files importing a file), weighted by file lines; omitted when imports cannot be resolved. |
+| Module coupling | Fan-in (number of other analysed files importing a file), weighted by file lines; the current local-import graph resolves Python and JavaScript/TypeScript imports. Omitted when no local imports can be resolved. |
 | Component balance | Gini inequality of lines across inferred components; a single component or more than 20 components incurs a one-star adjustment. |
 
 The four profile-based properties use the documented per-band percentage limits in `backend/repository/maintainability.py`; scalar properties use linear 5.5-to-0.5 star thresholds. The formulas and thresholds are code-owned and regression-tested. Changing them requires corresponding boundary tests and an update to this document.
@@ -94,10 +94,10 @@ The repository scanner uses deterministic traversal, does not follow symlinks, a
 | Repository files visited | 50,000 | Fail scan with a resource-limit error |
 | Directory depth | 40 levels | Fail scan with a resource-limit error |
 | Individual dependency manifest | 10 MiB | Fail scan with a resource-limit error |
-| Individual source file for source-security analysis | 1 MiB | Skip that source file for code/secret/IaC analysis; it is not treated as clean evidence |
+| Individual source file for source-security analysis | 1 MiB | Skip that source file for code/secret/IaC analysis. The current report does not yet expose a per-file skipped-source count or limitation; operators must not interpret skipped files as analysed cleanly. |
 | Git-history secret scan | Opt-in; 1,000 commits / 120 seconds | Record disabled or partial coverage according to the selected mode and stop within the bound |
 
-Tests exercise file-count and directory-depth failures, oversized source handling, malformed manifests, shallow/limited/timed-out history states, and explicit unsupported coverage. A hard traversal or manifest limit is a failed scan, never a clean empty inventory.
+Tests exercise file-count and directory-depth failures, oversized-source non-reporting, malformed manifests, shallow/limited/timed-out history states, and explicit unsupported coverage. The lack of a per-file oversized-source coverage counter is a known reporting gap, not a claim that the file was analysed. A hard traversal or manifest limit is a failed scan, never a clean empty inventory.
 
 ## Test ownership
 
