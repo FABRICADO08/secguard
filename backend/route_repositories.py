@@ -11,6 +11,7 @@ from backend.portfolio.applications import (
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
+from backend.repository.health import portfolio_health
 from backend.route_license_policies import apply_current_policy
 from backend.request_validation import json_object_body
 from backend.repository.sbom import cyclonedx, spdx
@@ -392,7 +393,17 @@ def _repository_portfolio_payload(items):
         if item["latest_scan"] is not None:
             item["latest_scan"]["objectives"] = evaluate(objectives, item["latest_scan"])
     items.sort(key=lambda item: (item["latest_scan"] is None, str(item["name"]).lower()))
-    return {"success": True, "github_enabled": github_auth.enabled(), "objectives": objectives, "repositories": items}
+    health = portfolio_health([
+        {"name": item.get("display_name") or item.get("name"), "health": (item.get("latest_scan") or {}).get("health")}
+        for item in items if item.get("latest_scan")
+    ])
+    return {
+        "success": True,
+        "github_enabled": github_auth.enabled(),
+        "objectives": objectives,
+        "repositories": items,
+        "health": health,
+    }
 
 
 def _register_repositories_route(app):
