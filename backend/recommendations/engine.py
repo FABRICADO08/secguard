@@ -256,12 +256,23 @@ def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> N
         target["effort_unavailable_reason"] = "Grouped findings do not share one supported effort estimate."
     current_impact = target.get("impact") or {}
     incoming_impact = incoming.get("impact") or {}
-    if incoming_impact.get("risk_score", 0) > current_impact.get("risk_score", 0):
-        target["impact"] = incoming_impact
+    current_impact["risk_score"] = max(
+        current_impact.get("risk_score", 0),
+        incoming_impact.get("risk_score", 0),
+    )
+    impact_rank = {"low": 0, "medium": 1, "high": 2, "critical": 3}
+    current_business = current_impact.get("business_impact")
+    incoming_business = incoming_impact.get("business_impact")
+    if impact_rank.get(str(incoming_business).lower(), -1) > impact_rank.get(
+        str(current_business).lower(), -1
+    ):
+        current_impact["business_impact"] = incoming_business
     target["severity"] = max(
         (target["severity"], incoming["severity"]),
         key=lambda value: SEVERITY_RANK.get(str(value).lower(), 0),
     )
+    current_impact["severity"] = target["severity"]
+    target["impact"] = current_impact
 
 
 def _recommendation_key(item: dict[str, Any]) -> tuple[str, str, str]:
