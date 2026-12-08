@@ -644,8 +644,10 @@ def _has_supported_analysis(root: Path, files: list[Path]) -> bool:
     return False
 
 
-def _unsupported_manifest_limitations(root: Path) -> tuple[list[dict[str, str]], bool]:
-    files = list(iter_files(root))
+def _unsupported_manifest_limitations(
+    root: Path, exclude_paths: tuple[str, ...] = ()
+) -> tuple[list[dict[str, str]], bool]:
+    files = list(iter_files(root, exclude_paths=exclude_paths))
     return _unsupported_manifest_entries(root, files), _has_supported_analysis(root, files)
 
 
