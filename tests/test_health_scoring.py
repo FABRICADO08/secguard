@@ -137,3 +137,52 @@ def test_unavailable_scan_is_explicitly_partial_in_health_results():
     assert result["security"]["status"] == "partial"
     assert result["open_source"]["status"] == "partial"
     assert any("unsupported" in item for item in result["overall"]["explanation"]["limitations"])
+
+
+
+def test_portfolio_health_averages_latest_measured_dimensions_and_reports_gaps():
+    from backend.repository.health import portfolio_health
+
+    result = portfolio_health([
+        {
+            "name": "api",
+            "health": {
+                "overall": {"score": 70, "status": "measured", "explanation": {"drivers": [{"label": "API risk", "impact": -10}]}},
+                "security": {"score": 60, "status": "measured", "explanation": {"drivers": []}},
+                "open_source": {"score": 80, "status": "measured", "explanation": {"drivers": []}},
+                "maintainability": {"score": 90, "status": "measured", "explanation": {"drivers": []}},
+            },
+        },
+        {
+            "name": "worker",
+            "health": {
+                "overall": {"score": 90, "status": "partial", "explanation": {"drivers": []}},
+                "security": {"score": 80, "status": "partial", "explanation": {"drivers": []}},
+                "open_source": {"score": None, "status": "unavailable", "explanation": {"drivers": []}},
+                "maintainability": {"score": 90, "status": "measured", "explanation": {"drivers": []}},
+            },
+        },
+    ])
+
+    assert result["security"]["score"] == 70
+    assert result["security"]["status"] == "partial"
+    assert result["open_source"]["score"] == 80
+    assert result["open_source"]["status"] == "partial"
+    assert result["maintainability"]["score"] == 90
+    assert result["overall"]["score"] == 90
+    assert result["overall"]["status"] == "partial"
+    assert result["systems_total"] == 2
+    assert result["systems_measured"] == 2
+    assert result["security"]["explanation"]["limitations"]
+
+
+def test_portfolio_health_does_not_invent_scores_when_every_system_is_unmeasured():
+    from backend.repository.health import portfolio_health
+
+    result = portfolio_health([{"name": "unknown", "health": {}}])
+
+    assert result["overall"]["score"] is None
+    assert result["overall"]["status"] == "unavailable"
+    assert result["security"]["score"] is None
+    assert result["systems_total"] == 1
+    assert result["systems_measured"] == 0
