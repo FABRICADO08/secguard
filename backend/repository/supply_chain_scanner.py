@@ -164,27 +164,25 @@ class SupplyChainScannerMixin:
         if not runtime:
             return None
         maintainers = info.maintainers
-        contributors = activity.contributors if activity else None
-        observed_count = maintainers if maintainers is not None else contributors
-        if observed_count is None or observed_count > 2:
+        # Contributor counts are not publisher/maintainer counts. Only trusted
+        # registry metadata can support this narrowly-scoped signal.
+        if maintainers != 1:
             return None
-        source = "registry" if maintainers is not None else "upstream repository"
         count_evidence = {
             **evidence,
             "registry_maintainers": maintainers,
-            "upstream_contributors": contributors,
-            "maintainer_count": observed_count,
-            "maintainer_count_source": source,
-            "maintainer_concentration_threshold": 2,
+            "maintainer_count": maintainers,
+            "maintainer_count_source": "registry",
+            "maintainer_count_threshold": 1,
         }
         return make_finding(
             "REPO-DEP-007",
             "informational",
-            f"{dependency.name} has only {observed_count} observed maintainer(s) in {source} metadata.",
-            "A maintainer base of two or fewer is an operational resilience and account-security signal, not evidence of malicious intent. Review release ownership, independent review and account recovery controls.",
+            f"{dependency.name} has exactly one maintainer account in registry metadata.",
+            "A single registry maintainer creates a bus-factor and publisher-account concentration risk. Review release ownership, independent review and account recovery controls; this signal does not imply malicious intent.",
             _location(dependency),
             count_evidence,
-            confidence=CONFIRMED,
+            confidence=TENTATIVE,
         )
 
     def _emit_maintenance_findings(self, dependency, info, activity, evidence, runtime):
