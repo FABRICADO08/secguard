@@ -297,15 +297,19 @@ def test_bicep_hardened_and_unresolved_values_are_not_flagged():
     assert infrastructure_issues("tests/fixtures/main.bicep", BICEP) == []
 
 
-def test_bicep_suppression_and_report_pipeline(tmp_path):
+def test_bicep_suppression_is_respected():
     suppressed_bicep = "resource storage 'Microsoft.Storage/storageAccounts@2023-01-01' = {\n  properties: {\n    allowBlobPublicAccess: true // secguard-ignore\n  }\n}\n"
     assert infrastructure_issues("infra/main.bicep", suppressed_bicep) == []
+
+
+def test_bicep_findings_flow_through_report_sarif_and_storage(tmp_path):
     (tmp_path / "main.bicep").write_text(BICEP)
     report = scan_repository(tmp_path, {"name": "acme/azure-infra"})
     findings = [item for item in report["findings"] if item["rule_id"].startswith("REPO-IAC-01")]
-    assert {item["rule_id"] for item in findings} >= {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"}
+    expected = {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"}
+    assert expected <= {item["rule_id"] for item in findings}
     assert all(item["recommendation"] for item in findings)
     sarif_rules = {item["id"] for item in to_sarif(report)["runs"][0]["tool"]["driver"]["rules"]}
-    assert {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"} <= sarif_rules
+    assert expected <= sarif_rules
     _, stored = application_from_report(report)
-    assert {item["rule_id"] for item in stored} >= {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"}
+    assert expected <= {item["rule_id"] for item in stored}
