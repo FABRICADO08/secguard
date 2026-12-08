@@ -103,6 +103,7 @@ def command_scan(arguments: argparse.Namespace) -> int:
     if mendix_diagnostics:
         options["mendix_diagnostics"] = Path(mendix_diagnostics).resolve()
     _configure_secret_history(arguments, options)
+    options["exclude_paths"] = tuple(arguments.exclude_path)
 
     try:
         report = scan_repository(root, _repository_metadata(arguments, root), **options)
