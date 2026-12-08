@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.platforms.errors import UnsupportedModelVersionError
+
 from backend.platforms.outsystems.model import (
     Attribute,
     ConsumedApi,
@@ -116,7 +118,7 @@ class OutSystemsModelParser:
             _get(self.document, "formatVersion", "format_version", "FormatVersion")
         ) or "legacy-unversioned"
         if export_version not in {"legacy-unversioned", "1", "1.0"}:
-            raise ValueError(
+            raise UnsupportedModelVersionError(
                 f"Unsupported OutSystems export format version '{export_version}'. "
                 "Supported format versions: 1 and 1.0."
             )
