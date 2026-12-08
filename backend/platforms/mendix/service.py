@@ -189,21 +189,23 @@ def _merge_role_access(record: dict[str, Any], rule: Any) -> None:
         record["unrestricted_object_rule_count"] += 1
 
 
-def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
-    records: dict[tuple[str, str], dict[str, Any]] = {}
-    for entity in model.entities:
-        entity_name = str(_field(entity, "qualified_name", "") or "")
-        for rule in _field(entity, "access_rules", []) or []:
-            roles = _field(rule, "roles", []) or []
-            for role in roles:
-                role_name = str(role or "")
-                if not entity_name or not role_name:
-                    continue
-                key = (entity_name, role_name)
-                record = records.setdefault(
-                    key, _new_role_access(entity_name, role_name)
-                )
-                _merge_role_access(record, rule)
+def _add_entity_role_rule(
+    records: dict[tuple[str, str], dict[str, Any]],
+    entity_name: str,
+    rule: Any,
+    role: Any,
+) -> None:
+    role_name = str(role or "")
+    if not entity_name or not role_name:
+        return
+    key = (entity_name, role_name)
+    record = records.setdefault(key, _new_role_access(entity_name, role_name))
+    _merge_role_access(record, rule)
+
+
+def _serialize_role_access(
+    records: dict[tuple[str, str], dict[str, Any]]
+) -> list[dict[str, Any]]:
     return [
         {
             **record,
@@ -220,6 +222,16 @@ def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
         }
         for _key, record in sorted(records.items())
     ]
+
+
+def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
+    records: dict[tuple[str, str], dict[str, Any]] = {}
+    for entity in model.entities:
+        entity_name = str(_field(entity, "qualified_name", "") or "")
+        for rule in _field(entity, "access_rules", []) or []:
+            for role in _field(rule, "roles", []) or []:
+                _add_entity_role_rule(records, entity_name, rule, role)
+    return _serialize_role_access(records)
 
 
 def _has_system_user_generalization(
