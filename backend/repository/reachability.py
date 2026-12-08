@@ -146,7 +146,15 @@ NATIVE_MATCHERS = {
 
 
 
-def _python_references(source: str, name: str) -> list[tuple[str, int]]:
+def _python_candidates(name: str) -> tuple[str, ...]:
+    return tuple(PYTHON_IMPORT_NAMES.get(name) or (
+        name.replace("-", "_"),
+        name.removeprefix("python-").replace("-", "_"),
+        name.replace("-", "."),
+    ))
+
+
+def _python_symbols(source: str) -> list[tuple[str, int]]:
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
@@ -157,9 +165,16 @@ def _python_references(source: str, name: str) -> list[tuple[str, int]]:
             symbols.extend((alias.name, node.lineno) for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
             symbols.append((node.module, node.lineno))
-    candidates = PYTHON_IMPORT_NAMES.get(name) or [name.replace("-", "_"), name.removeprefix("python-").replace("-", "_"), name.replace("-", ".")]
-    return [(symbol, line) for symbol, line in symbols if any(symbol == candidate or symbol.startswith(candidate + ".") for candidate in candidates)]
+    return symbols
 
+
+def _python_references(source: str, name: str) -> list[tuple[str, int]]:
+    candidates = _python_candidates(name)
+    return [
+        (symbol, line)
+        for symbol, line in _python_symbols(source)
+        if any(symbol == candidate or symbol.startswith(candidate + ".") for candidate in candidates)
+    ]
 
 def _javascript_references(source: str, name: str) -> list[tuple[str, int]]:
     matched = []
@@ -181,8 +196,7 @@ def _go_references(source: str, package: str) -> list[tuple[str, int]]:
     ]
 
 
-def _native_references(path: Path, source: str, dependency: Dependency) -> list[tuple[str, int]]:
-    kind, matcher = NATIVE_MATCHERS[dependency.ecosystem]
+def _native_pattern(kind: str, path: Path):
     patterns = {
         "dotnet": (native._DOTNET_IMPORT, native.DOTNET_SUFFIXES),
         "jvm": (native._JVM_IMPORT, native.JVM_SUFFIXES),
@@ -191,18 +205,26 @@ def _native_references(path: Path, source: str, dependency: Dependency) -> list[
         "apple": (native._SWIFT_IMPORT, (".swift",)),
     }
     if kind == "apple" and path.suffix != ".swift":
-        pattern, suffixes = native._OBJC_IMPORT, (".m", ".mm", ".h")
-    else:
-        pattern, suffixes = patterns[kind]
+        return native._OBJC_IMPORT, (".m", ".mm", ".h")
+    return patterns[kind]
+
+
+def _native_references(path: Path, source: str, dependency: Dependency) -> list[tuple[str, int]]:
+    kind, matcher = NATIVE_MATCHERS[dependency.ecosystem]
+    pattern, suffixes = _native_pattern(kind, path)
     if path.suffix not in suffixes:
         return []
     package = dependency.alias if dependency.ecosystem == CARGO and dependency.alias else dependency.name
+    return _collect_native_matches(source, pattern, matcher, package, kind)
+
+
+def _collect_native_matches(source: str, pattern, matcher, package: str, kind: str) -> list[tuple[str, int]]:
     matched = []
     for match in pattern.finditer(source):
         symbol = next((group for group in match.groups() if group), "")
         candidate = symbol.lower() if kind == "apple" else symbol
         if candidate and matcher(package, {candidate}) is True:
-            matched.append((symbol, source.count("\n", 0, match.start()) + 1))
+            matched.append((symbol, source.count("\\n", 0, match.start()) + 1))
     return matched
 
 class ReachabilityIndex:
