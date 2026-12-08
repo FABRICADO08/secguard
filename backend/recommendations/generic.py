@@ -60,6 +60,12 @@ def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
     target = str(evidence.get("upgrade_to") or "").strip()
     if not package or not target or evidence.get("breaking_upgrade") is not False:
         return None
+    rule_action = clean_action(finding.get("recommendation")).casefold()
+    if any(phrase in rule_action for phrase in ("do not upgrade", "avoid upgrading", "hold the current version")):
+        return None
+    mentioned_versions = re.findall(r"(?<![\\w])\\d+\\.\\d+(?:\\.\\d+)?(?![\\w])", rule_action)
+    if mentioned_versions and target.casefold() not in rule_action:
+        return None
     return {
         "action": (
             f"Upgrade {package} to {target}, update the lockfile, "
@@ -69,6 +75,25 @@ def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
         "version": target,
         "basis": "scanner-resolved compatible upgrade that clears known advisories",
     }
+
+
+def _smallest_fix_reason(finding: dict[str, Any], smallest_fix: dict[str, str] | None) -> str | None:
+    if smallest_fix:
+        return None
+    if finding.get("rule_id") != "REPO-DEP-001":
+        return "This rule does not provide a validated minimum change; consult the action and verification guidance."
+    raw_evidence = finding.get("evidence")
+    evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
+    if evidence.get("breaking_upgrade") is True:
+        return "The resolver marks the available upgrade as breaking; no automatic minimum fix is offered."
+    if evidence.get("upgrade_to") and clean_action(finding.get("recommendation")):
+        action = clean_action(finding.get("recommendation")).casefold()
+        if any(phrase in action for phrase in ("do not upgrade", "avoid upgrading", "hold the current version")):
+            return "The rule action conflicts with an automatic upgrade; review the finding before changing versions."
+        versions = re.findall(r"(?<![\\w])\\d+\\.\\d+(?:\\.\\d+)?(?![\\w])", action)
+        if versions and str(evidence.get("upgrade_to")) not in action:
+            return "The rule action and resolver target specify different versions; no safe fix is shown until reconciled."
+    return "No scanner-verified compatible upgrade target is present; no minimum fix is inferred."
 
 
 def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
@@ -95,12 +120,7 @@ def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
         "guidance_unavailable_reason": reason or None,
         "smallest_safe_fix": smallest_fix,
         "smallest_safe_fix_status": "evidence-based" if smallest_fix else "not-available",
-        "smallest_safe_fix_unavailable_reason": (
-            None if smallest_fix else
-            "No scanner-verified compatible upgrade target is present; no minimum fix is inferred."
-            if finding.get("rule_id") == "REPO-DEP-001" else
-            "This rule does not provide a validated minimum change; consult the action and verification guidance."
-        ),
+        "smallest_safe_fix_unavailable_reason": _smallest_fix_reason(finding, smallest_fix),
         "effort": _effort_estimate(evidence),
         "business_impact": _business_impact(evidence),
     }
