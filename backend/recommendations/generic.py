@@ -75,6 +75,13 @@ def _action_conflicts_with_upgrade(finding: dict[str, Any], target: str) -> bool
     return bool(versions and target.casefold() not in action)
 
 
+def _rule_action_conflicts_with_resolver(finding: dict[str, Any]) -> bool:
+    if finding.get("rule_id") != "REPO-DEP-001":
+        return False
+    _, target, breaking = _upgrade_evidence(finding)
+    return bool(target and breaking is False and _action_conflicts_with_upgrade(finding, target))
+
+
 def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
     if finding.get("rule_id") != "REPO-DEP-001":
         return None
@@ -117,6 +124,8 @@ def _action_details(
     finding: dict[str, Any], source: str, smallest_fix: dict[str, str] | None
 ) -> tuple[str, str | None]:
     rule_action = clean_action(finding.get("recommendation"))
+    if rule_action and _rule_action_conflicts_with_resolver(finding):
+        return "", None
     if rule_action:
         return rule_action, source
     if smallest_fix:
@@ -124,9 +133,15 @@ def _action_details(
     return "", None
 
 
-def _guidance_status(action: str) -> tuple[str, str | None]:
+def _guidance_status(finding: dict[str, Any], action: str) -> tuple[str, str | None]:
     if action:
         return "actionable", None
+    if _rule_action_conflicts_with_resolver(finding):
+        return (
+            "unavailable",
+            "The rule-authored action conflicts with the dependency resolver target. "
+            "No action is presented until the rule guidance is reconciled.",
+        )
     return (
         "unavailable",
         "No reviewed, rule-specific remediation action is available for this finding. "
@@ -141,7 +156,7 @@ def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
     evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
     smallest_fix = _smallest_safe_fix(finding)
     action, guidance_source = _action_details(finding, source, smallest_fix)
-    status, unavailable_reason = _guidance_status(action)
+    status, unavailable_reason = _guidance_status(finding, action)
     return {
         "action": action or None,
         "guidance_status": status,
