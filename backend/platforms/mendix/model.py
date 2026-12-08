@@ -282,6 +282,12 @@ class Module:
         default_factory=list
     )
 
+    microflows: List[Microflow] = field(default_factory=list)
+
+    nanoflows: List[Nanoflow] = field(default_factory=list)
+
+    pages: List[Page] = field(default_factory=list)
+
     documentation: str = ""
 
     # --------------------------------------------------------
