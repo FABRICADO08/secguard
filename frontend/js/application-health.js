@@ -38,7 +38,7 @@ function aspectCard(title, aspect, caption) {
                         ${value.score === undefined ? "-" : Number(value.score)}
                     </div>
                     ${value.stars === undefined ? "" : ratingMarkup(value.stars)}
-                    <div class="kpi__label">${escapeHtml(caption)}</div>
+                    <div class="kpi__label">${escapeHtml(caption)} · ${escapeHtml(titleCase(value.status || "unknown"))}</div>
                 </div>
             </div>
         </section>
@@ -392,7 +392,7 @@ function paintSupplyChain(findings) {
 }
 
 
-function render(application, access) {
+function render(application, access, healthHistory = []) {
     const report = application.repository || {};
     const meta = report.repository || {};
     const health = report.health || {};
@@ -486,6 +486,9 @@ function render(application, access) {
             ${aspectCard("Maintainability", maintainabilityAspect(health.maintainability, report.maintainability),
                 `${(quality.findings || []).length} issues`)}
         </div>
+
+        ${healthExplanationCard(health)}
+        ${healthHistoryCard(healthHistory)}
 
         <div id="maintainability">
             ${maintainabilityCard(report.maintainability)}
@@ -850,7 +853,11 @@ async function load() {
             return;
         }
 
-        render(data.application, await repositoryAccess(me, data.application));
+        const access = await repositoryAccess(me, data.application);
+        const historyData = await getJson(
+            `/api/applications/${encodeURIComponent(applicationId)}/health-history`
+        ).catch(() => ({ history: [] }));
+        render(data.application, access, historyData.history || []);
     } catch (error) {
         view.innerHTML = `
             <div class="notice notice--error">

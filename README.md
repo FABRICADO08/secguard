@@ -111,6 +111,7 @@ The interface redesign starts with an approved mock-up ([#210](https://github.co
 | `POST /api/mendix/analyze` | Analyze a Mendix model export. Authenticated, rate limited. |
 | `POST /api/outsystems/analyze` | Analyze an OutSystems application export. Authenticated, rate limited. |
 | `DELETE /api/applications/<id>` | Delete a stored application and its findings. Authenticated. |
+| `GET /api/repositories` | Registered repository portfolio, latest scan summaries and aggregated security, open-source, maintainability and overall health with measurement status. |
 | `GET /api/applications` | Stored applications with their risk summary. |
 | `GET /api/applications/<id>` | Full application record. |
 | `GET /api/applications/<id>/findings` | Findings, filterable by `severity`, `category`, `platform` and `rule_id`. |
@@ -125,6 +126,7 @@ The interface redesign starts with an approved mock-up ([#210](https://github.co
 | `POST /api/repository/scans` | Store a report from the repository scanner (GitHub Action or CLI). Authenticated, rate limited. |
 | `GET /api/applications/<id>/sbom?format=cyclonedx\|spdx` | SBOM of a scanned repository. |
 | `GET /api/applications/<id>/quality` | Maintainability metrics, hotspots, quality findings and the health score. |
+| `GET /api/applications/<id>/health-history` | Chronological per-scan health scores, positive signals, negative drivers, coverage limitations and commit provenance. |
 
 ## Interface
 
@@ -137,7 +139,7 @@ The frontend is a static application served from the Flask root. Every page rend
 | `/portfolio-open-source.html` | Open source health across the portfolio: every third-party library from the latest scan of each GitHub-connected system, the systems and versions that use it, its advisories, version lag and licence, filterable by vulnerable, outdated or licence-risk libraries, with CSV export; plus each system's open source rating, vulnerable and outdated library counts and libyears. |
 | `/index.html` | Start a scan of one of your GitHub-connected applications (Mendix projects in the repository are analysed by that scan), or upload an OutSystems model export. URL scans and Mendix uploads remain available through `POST /api/discover` and `POST /api/mendix/analyze`. |
 | `/application.html` | System overview: metadata, scan metrics, attack-surface counts, technologies and scan history. |
-| `/application-health.html` | Per-application quality workspace with an at-a-glance health score and focused sections for security insights, open-source health, dependency freshness and licences, maintainability, code quality and dependency inventory. Navigation retains the selected application context. |
+| `/application-health.html` | Per-application quality workspace with explainable security, open-source, maintainability and overall scores, positive/negative contributors, scan-coverage limitations and chronological score history, alongside dependency and code-quality details. Navigation retains the selected application context. |
 | `/system-security.html` | System security: rating, severity split with deltas against the previous scan, activity, and findings grouped by OWASP Top 10, category, severity or platform. |
 | `/findings.html` | All findings of a system, or one group of the chosen grouping. |
 | `/finding-detail.html` | A single finding with its evidence, recommendation and references. |
