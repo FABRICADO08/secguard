@@ -193,6 +193,7 @@ def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
         "guidance_source": guidance.get("guidance_source"),
         "guidance_unavailable_reason": guidance.get("guidance_unavailable_reason"),
         "smallest_safe_fix": guidance.get("smallest_safe_fix"),
+        "smallest_safe_fix_count": int(bool(guidance.get("smallest_safe_fix"))),
         "smallest_safe_fix_status": guidance.get("smallest_safe_fix_status"),
         "smallest_safe_fix_unavailable_reason": guidance.get("smallest_safe_fix_unavailable_reason"),
         "verification_step": verification,
@@ -212,6 +213,7 @@ def _recommendation(finding: dict[str, Any]) -> dict[str, Any]:
 
 def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> None:
     target["finding_count"] += incoming["finding_count"]
+    target["smallest_safe_fix_count"] += incoming["smallest_safe_fix_count"]
     target["finding_ids"] = sorted(set(target["finding_ids"] + incoming["finding_ids"]))
     target["affected_scope"] = list({
         tuple(sorted(scope.items())): scope
@@ -238,12 +240,16 @@ def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> N
         if fix and fix not in fixes:
             fixes.append(fix)
     target["smallest_safe_fix"] = fixes[0] if len(fixes) == 1 else None
-    if len(fixes) > 1:
-        target["smallest_safe_fix_status"] = "multiple-evidence-based"
-        target["smallest_safe_fix_unavailable_reason"] = None
-    elif fixes:
+    if target["smallest_safe_fix_count"] == target["finding_count"]:
         target["smallest_safe_fix_status"] = "evidence-based"
         target["smallest_safe_fix_unavailable_reason"] = None
+    elif target["smallest_safe_fix_count"]:
+        target["smallest_safe_fix_status"] = "partially-available"
+        target["smallest_safe_fix_unavailable_reason"] = (
+            "A verified minimum change is available for only some grouped findings."
+        )
+    else:
+        target["smallest_safe_fix_status"] = "not-available"
     if target.get("effort") != incoming.get("effort"):
         target["effort"] = None
         target["effort_status"] = "not-estimated"
