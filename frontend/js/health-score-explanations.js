@@ -6,8 +6,14 @@ function healthHistoryCard(history) {
     }
     const score = (entry, key) => {
         const value = ((entry.health || {})[key] || {}).score;
-        return value === null || value === undefined ? "—" : `${Number(value)}/100`;
+        return value === null || value === undefined ? null : Number(value);
     };
+    const rows = history.map((entry, index) => {
+        const current = score(entry, "overall");
+        const previous = index ? score(history[index - 1], "overall") : null;
+        const delta = current === null || previous === null ? null : current - previous;
+        return { entry, delta };
+    }).reverse();
     return `
         <section class="card" id="health-history">
             <div class="card__head">
@@ -15,18 +21,18 @@ function healthHistoryCard(history) {
                 <span class="muted">${history.length} stored scan(s)</span>
             </div>
             ${table(
-                ["Scan date", "Overall", "Security", "Open source", "Maintainability", "Coverage"],
-                history.slice().reverse().map(entry => `
+                ["Scan date", "Overall", "Change", "Security", "Open source", "Maintainability", "Coverage"],
+                rows.map(({ entry, delta }) => `
                     <tr>
                         <td data-label="Scan date">${escapeHtml(formatDateTime(entry.scan_date))}</td>
-                        <td data-label="Overall">${escapeHtml(score(entry, "overall"))}</td>
-                        <td data-label="Security">${escapeHtml(score(entry, "security"))}</td>
-                        <td data-label="Open source">${escapeHtml(score(entry, "open_source"))}</td>
-                        <td data-label="Maintainability">${escapeHtml(score(entry, "maintainability"))}</td>
+                        <td data-label="Overall">${score(entry, "overall") ?? "—"}</td>
+                        <td data-label="Change">${delta === null ? "—" : `${delta > 0 ? "+" : ""}${delta}`}</td>
+                        <td data-label="Security">${score(entry, "security") ?? "—"}</td>
+                        <td data-label="Open source">${score(entry, "open_source") ?? "—"}</td>
+                        <td data-label="Maintainability">${score(entry, "maintainability") ?? "—"}</td>
                         <td data-label="Coverage">${escapeHtml((entry.health || {}).overall?.status || "unknown")}</td>
                     </tr>
-                `),
-                "No health history is available."
+                `)
             )}
         </section>
     `;
