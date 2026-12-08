@@ -367,9 +367,13 @@ def test_soap_method_without_authentication_is_reported_even_with_roles(client):
     }
     response = analyze(client, document)
 
+    payload = response.get_json()
     assert locations(response, "OSSEC-102") == {
         "Core.CustomerService.GetCustomer"
     }
+    assert payload["model_statistics"]["soap_methods"] == 1
+    assert payload["model_statistics"]["rest_methods"] == 0
+    assert payload["application"]["model"]["soap_methods"][0]["protocol"] == "SOAP"
 
 
 def test_safe_secret_site_property_defaults_are_not_reported(client):
