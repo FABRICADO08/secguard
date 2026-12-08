@@ -13,7 +13,7 @@ This matrix describes implemented parser and scanner behavior. It is intentional
 | Parse export | Parse the per-project JSON export and run normalized model checks | `analysis_completed` or `invalid_export` |
 | Incomplete coverage | Preserve each project's status and mark the repository scan partial | `analysis_partial` or the specific failure state |
 
-The action writes per-project JSON Lines diagnostics and the scanner includes them in each project's `mxbuild` report object. Diagnostic status values are allow-listed and string fields are length-bounded. Export command stderr is not copied into the report because third-party tooling may print sensitive project or environment data.
+The action writes per-project JSON Lines diagnostics and the scanner includes them in each project's `mxbuild` report object. Diagnostic status values are allow-listed and string fields are length-bounded. Export command stderr is not copied into the report because third-party tooling may print sensitive project or environment data. After the report and artifacts are produced, the action removes extracted MxBuild distributions and intermediate model exports while retaining the final report, SARIF and SBOM outputs.
 
 ## Model analysis coverage
 
@@ -47,7 +47,7 @@ The repository action reads the version stored in each `.mpr` file and selects t
 
 Mendix documents that ordinary entity access rules are not inherited from generalizations. The scanner therefore reports each entity's explicit access rules and does not copy parent permissions to specializations. System.User is a documented exception: platform-enforced User-management access applies to specializations. Application user-role to module-role assignments are not currently exposed in the normalized model, so the scanner reports module-role access without claiming to resolve application-level role membership.
 
-A tested-version compatibility matrix is not claimed until sanitized fixtures from each supported Studio Pro/MxBuild version run in CI. Unknown, malformed, partial or unsupported exports must remain incomplete and must never be represented as a clean model scan.
+The MxBuild adapter currently has parser fixtures for 10.24.1 and 11.0.0 version-output shapes, including explicit rejection outside a configured allow-list. These are version-parser tests, not proof that the full dump-mpr model schema is compatible with both Studio Pro releases. A production compatibility matrix is not claimed until sanitized exports from each supported Studio Pro/MxBuild version run in CI. Unknown, malformed, partial or unsupported exports must remain incomplete and must never be represented as a clean model scan.
 
 ## Required follow-up coverage
 
