@@ -57,6 +57,7 @@ def _model_entities(model: MendixModel) -> list[dict[str, Any]]:
             "name": _field(entity, "name", ""),
             "qualified_name": _field(entity, "qualified_name", ""),
             "module": _field(entity, "module", ""),
+            "generalization": _field(entity, "generalization", ""),
             "attribute_count": len(_field(entity, "attributes", [])),
             "access_rule_count": len(_field(entity, "access_rules", [])),
         }
@@ -122,6 +123,148 @@ def _model_access_rules(model: MendixModel) -> list[dict[str, Any]]:
     ]
 
 
+
+def _permission_names(value: Any) -> set[str]:
+    compact = str(value or "").strip().lower().replace(" ", "").replace(",", "")
+    if compact in {"readwrite", "full"}:
+        return {"read", "write"}
+    if compact in {"read", "readonly"}:
+        return {"read"}
+    if compact == "write":
+        return {"write"}
+    return set()
+
+
+def _new_role_access(entity: str, role: str) -> dict[str, Any]:
+    return {
+        "entity": entity,
+        "module_role": role,
+        "rule_ids": [],
+        "access_rule_count": 0,
+        "entity_rights": {"create": False, "delete": False},
+        "default_member_rights": set(),
+        "member_rights": {},
+        "xpath_constraints": set(),
+        "unrestricted_object_rule_count": 0,
+    }
+
+
+def _merge_entity_rights(record: dict[str, Any], rule: Any) -> None:
+    rights = record["entity_rights"]
+    rights["create"] |= bool(_field(rule, "allow_create", False))
+    rights["delete"] |= bool(_field(rule, "allow_delete", False))
+
+
+def _merge_member_rights(record: dict[str, Any], rule: Any) -> bool:
+    has_rights = False
+    for member in _field(rule, "member_accesses", []) or []:
+        name = str(member.get("attribute") or member.get("association") or "")
+        rights = _permission_names(member.get("access_rights"))
+        has_rights |= bool(rights)
+        if name and rights:
+            record["member_rights"].setdefault(name, set()).update(rights)
+    return has_rights
+
+
+def _merge_role_access(record: dict[str, Any], rule: Any) -> None:
+    record["access_rule_count"] += 1
+    rule_id = str(_field(rule, "id", "") or "")
+    if rule_id:
+        record["rule_ids"].append(rule_id)
+    _merge_entity_rights(record, rule)
+    default_rights = _permission_names(
+        _field(rule, "default_member_access_rights", "")
+    )
+    record["default_member_rights"].update(default_rights)
+    xpath = str(_field(rule, "xpath_constraint", "") or "").strip()
+    if xpath:
+        record["xpath_constraints"].add(xpath)
+    member_access = _merge_member_rights(record, rule)
+    object_access = (
+        bool(_field(rule, "allow_delete", False))
+        or bool(default_rights)
+        or member_access
+    )
+    if object_access and not xpath:
+        record["unrestricted_object_rule_count"] += 1
+
+
+def _add_entity_role_rule(
+    records: dict[tuple[str, str], dict[str, Any]],
+    entity_name: str,
+    rule: Any,
+    role: Any,
+) -> None:
+    role_name = str(role or "")
+    if not entity_name or not role_name:
+        return
+    key = (entity_name, role_name)
+    record = records.setdefault(key, _new_role_access(entity_name, role_name))
+    _merge_role_access(record, rule)
+
+
+def _serialize_role_access(
+    records: dict[tuple[str, str], dict[str, Any]]
+) -> list[dict[str, Any]]:
+    return [
+        {
+            **record,
+            "rule_ids": sorted(record["rule_ids"]),
+            "default_member_rights": sorted(record["default_member_rights"]),
+            "member_rights": {
+                name: sorted(rights)
+                for name, rights in sorted(record["member_rights"].items())
+            },
+            "xpath_constraints": sorted(record["xpath_constraints"]),
+            "has_unrestricted_object_access": (
+                record["unrestricted_object_rule_count"] > 0
+            ),
+        }
+        for _key, record in sorted(records.items())
+    ]
+
+
+def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
+    records: dict[tuple[str, str], dict[str, Any]] = {}
+    for entity in model.entities:
+        entity_name = str(_field(entity, "qualified_name", "") or "")
+        for rule in _field(entity, "access_rules", []) or []:
+            for role in _field(rule, "roles", []) or []:
+                _add_entity_role_rule(records, entity_name, rule, role)
+    return _serialize_role_access(records)
+
+
+def _has_system_user_generalization(
+    entity: Any, entities: dict[str, Any]
+) -> bool:
+    parent = str(_field(entity, "generalization", "") or "")
+    visited = set()
+    while parent:
+        if parent == "System.User":
+            return True
+        if parent in visited:
+            return False
+        visited.add(parent)
+        parent_entity = entities.get(parent)
+        if parent_entity is None:
+            return False
+        parent = str(_field(parent_entity, "generalization", "") or "")
+    return False
+
+
+def _system_user_specializations(model: MendixModel) -> list[str]:
+    entities = {
+        str(_field(entity, "qualified_name", "") or ""): entity
+        for entity in model.entities
+        if _field(entity, "qualified_name", "")
+    }
+    return sorted(
+        str(_field(entity, "qualified_name", "") or "")
+        for entity in model.entities
+        if _has_system_user_generalization(entity, entities)
+    )
+
+
 def model_summary(model: MendixModel) -> dict[str, Any]:
     """
     JSON-safe projection of the parsed model.
@@ -142,6 +285,11 @@ def model_summary(model: MendixModel) -> dict[str, Any]:
         "roles": [],
         "module_roles": _identity(model.module_roles),
         "access_rules": _model_access_rules(model),
+        "entity_role_access": _model_entity_role_access(model),
+        "security_semantics": {
+            "entity_access_rules_inherited": False,
+            "system_user_specializations": _system_user_specializations(model),
+        },
         "apis": [],
     }
 
