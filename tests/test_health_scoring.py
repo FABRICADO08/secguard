@@ -1,4 +1,4 @@
-from backend.repository.health import SCORING_VERSION, health_summary
+from backend.repository.health import SCORING_VERSION, grade, health_summary
 
 
 CLEAN_METRICS = {
@@ -207,3 +207,10 @@ def test_freshness_is_not_applicable_when_repository_has_no_dependencies():
     assert result["open_source"]["status"] == "measured"
     assert result["open_source"]["score"] == 100
     assert result["open_source"]["explanation"]["limitations"] == []
+
+
+
+def test_health_grade_thresholds_are_stable_at_every_boundary():
+    assert [grade(score) for score in (100, 90, 89, 80, 79, 70, 69, 60, 59, 0)] == [
+        "A", "A", "B", "B", "C", "C", "D", "D", "F", "F"
+    ]
