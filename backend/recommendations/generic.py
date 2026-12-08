@@ -17,6 +17,11 @@ _GENERIC_ACTION_PREFIXES = (
     "remediate appropriately",
     "follow security best practices",
     "review the evidence and",
+    "no recommendation is available",
+    "no remediation is available",
+    "no safe fix is available",
+    "manual review required",
+    "review manually",
 )
 _PLACEHOLDER_ACTIONS = {"", "-", "n/a", "na", "todo", "tbd", "unknown"}
 
