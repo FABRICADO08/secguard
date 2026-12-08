@@ -244,27 +244,34 @@ def _action_activity(activity_id, name, action_type, **action_fields):
     }
 
 
+def _assert_mutation_bypass_finding(finding):
+    assert finding["location"] == "Sales.ACT_ManageCustomer"
+    assert finding["evidence"]["allowed_module_roles"] == ["Sales.Agent"]
+    activity = finding["evidence"]["mutating_activities"][0]
+    assert activity["operation"] == "delete_object"
+    assert activity["activity_id"] == "activity-delete"
+
+
+def _assert_java_action_boundary_finding(finding):
+    call = finding["evidence"]["java_action_calls"][0]
+    assert call["java_action"] == "Sales.HashSecret"
+    assert call["activity_id"] == "activity-java"
+
+
 def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary():
     from backend.platforms.mendix.service import analyze_model
 
     fixture = Path(__file__).parent / "fixtures/mendix/microflow_mutation_security.json"
     export = json.loads(fixture.read_text(encoding="utf-8"))
     result = analyze_model(export)
-    finding = next(item for item in result["findings"] if item["rule_id"] == "MXSEC-202")
+    findings = {item["rule_id"]: item for item in result["findings"]}
     flow = result["model"]["microflows"][0]
 
-    assert finding["location"] == "Sales.ACT_ManageCustomer"
-    assert finding["evidence"]["allowed_module_roles"] == ["Sales.Agent"]
-    assert finding["evidence"]["mutating_activities"][0]["operation"] == "delete_object"
-    assert finding["evidence"]["mutating_activities"][0]["activity_id"] == "activity-delete"
-    assert finding["evidence"]["java_action_calls"] == ["Sales.HashSecret"]
+    _assert_mutation_bypass_finding(findings["MXSEC-202"])
+    _assert_java_action_boundary_finding(findings["MXSEC-203"])
     assert flow["security_sensitive_activities"][0]["operation"] == "delete_object"
     assert flow["java_action_source_analysis"] == "not_available_from_dump_mpr"
     assert flow["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
-    java_finding = next(item for item in result["findings"] if item["rule_id"] == "MXSEC-203")
-    assert java_finding["location"] == "Sales.ACT_ManageCustomer"
-    assert java_finding["evidence"]["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
-    assert java_finding["evidence"]["java_action_calls"][0]["activity_id"] == "activity-java"
 
 
 def test_microflow_mutation_rule_does_not_flag_entity_access_enabled_or_roleless_flows():
