@@ -89,3 +89,29 @@ def test_openapi_documents_every_registered_api_route_and_method():
         "Flask API routes or methods missing from openapi.yaml:\n"
         + "\n".join(f"{method} {path}" for method, path in missing)
     )
+
+
+def _assert_iac_coverage_matrix(coverage):
+    platforms = ("Dockerfile / Containerfile", "Kubernetes YAML", "Terraform", "GitHub Actions", "Azure Bicep")
+    rule_ids = ("REPO-IAC-001", "REPO-IAC-005", "REPO-IAC-008", "REPO-IAC-012", "REPO-IAC-016", "REPO-IAC-018")
+    assert all(platform in coverage for platform in platforms)
+    assert all(rule_id in coverage for rule_id in rule_ids)
+
+
+def _assert_reachability_matrix(ecosystems):
+    assert "Reachability capability" in ecosystems
+    assert all(f"`{state}`" in ecosystems for state in ("imported", "not-imported", "transitive", "unknown"))
+
+
+def _assert_quality_metric_definitions(coverage):
+    metrics = ("unit_size", "unit_complexity", "unit_interfacing", "module_coupling", "component_balance")
+    assert all(f"`{metric}`" in coverage for metric in metrics)
+    assert "per-file skipped-source count" in coverage
+
+
+def test_repository_analysis_coverage_documents_supported_iac_and_metric_limits():
+    coverage = (DOCS / "security" / "repository-analysis-coverage.md").read_text(encoding="utf-8")
+    ecosystems = (DOCS / "security" / "package-ecosystem-support.md").read_text(encoding="utf-8")
+    _assert_iac_coverage_matrix(coverage)
+    _assert_reachability_matrix(ecosystems)
+    _assert_quality_metric_definitions(coverage)

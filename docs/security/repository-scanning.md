@@ -1,5 +1,7 @@
 # Repository scanning limits and execution policy
 
+For parser and analysis capability details, see the [package ecosystem and reachability matrix](package-ecosystem-support.md) and the [repository analysis coverage guide](repository-analysis-coverage.md), which documents IaC rule coverage, quality metrics and known limitations.
+
 SecGuard repository scans are executed by the repository's GitHub Actions runner. The installed workflow checks out the complete `main` history, recursively checks out submodules, and supports scheduled, manual and `main`-push triggers. Pull-request and non-main-branch runs are intentionally disabled; all scan triggers call the same pinned SecGuard action.
 
 ## Supported onboarding
