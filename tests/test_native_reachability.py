@@ -107,3 +107,19 @@ def test_typosquats_in_newer_ecosystems(ecosystem, name, target):
 ])
 def test_genuine_or_owner_controlled_names_are_not_typosquats(ecosystem, name):
     assert typosquat_target(ecosystem, name) is None
+
+
+def test_reachability_evidence_includes_source_path_line_and_symbol(index):
+    evidence = index.evidence(Dependency("Newtonsoft.Json", NUGET, "1.0.0"))
+    assert evidence["status"] == IMPORTED
+    assert evidence["method"] == "static-import-analysis"
+    assert {"path": "src/Api/Program.cs", "line": 2, "symbol": "Newtonsoft.Json.Linq"} in evidence["matches"]
+    assert evidence["unknown_reason"] is None
+    assert "does not prove" in evidence["limitations"][0]
+
+
+def test_unknown_reachability_has_machine_readable_reason(index):
+    evidence = index.evidence(Dependency("github.com/example/charts-kit", SWIFT, "1.0.0"))
+    assert evidence["status"] == UNKNOWN
+    assert evidence["unknown_reason"] == "ecosystem_mapping_is_ambiguous_or_not_supported_for_this_package"
+    assert evidence["matches"] == []
