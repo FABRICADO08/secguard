@@ -369,7 +369,9 @@ class RepositoryScanner(SupplyChainScannerMixin):
         freshness = self._freshness_summary(records)
         scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
         _apply_history_coverage(scan, self.git_history_coverage)
-        unsupported, has_supported_analysis = _unsupported_manifest_limitations(self.root)
+        unsupported, has_supported_analysis = _unsupported_manifest_limitations(
+            self.root, exclude_paths=self.exclude_paths
+        )
         _apply_manifest_coverage(scan, unsupported, has_supported_analysis, mendix, records)
         return self._report_payload(prepared, analysis, freshness, scan)
 
