@@ -7,7 +7,7 @@ from typing import Any
 
 def _repository_verification(rule_id: str, evidence: dict[str, Any]) -> dict[str, str] | None:
     if rule_id == "REPO-DEP-001":
-        version = str(evidence.get("upgrade_to") or evidence.get("minimum_fix") or "").strip()
+        version = str(evidence.get("upgrade_to") or "").strip()
         target = f" at {version} or a later supported release" if version else ""
         return {
             "step": (
