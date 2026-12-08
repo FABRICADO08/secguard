@@ -276,6 +276,7 @@ def test_microflow_mutation_rule_does_not_flag_entity_access_enabled_or_roleless
     roleless = _microflow_with_activities(False, [], [
         _action_activity("roleless-delete", "Delete", "Microflows$DeleteAction"),
     ])
+    roleless["$QualifiedName"] = "Sales.ACT_ManageCustomerRoleless"
     result = analyze_model({"units": [safe, roleless]})
 
     assert not [item for item in result["findings"] if item["rule_id"] == "MXSEC-202"]
