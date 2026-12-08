@@ -25,6 +25,91 @@ function maintainabilityAspect(aspect, maintainability) {
 }
 
 
+function healthHistoryCard(history) {
+    if (!Array.isArray(history) || !history.length) {
+        return "";
+    }
+    const score = (entry, key) => {
+        const value = ((entry.health || {})[key] || {}).score;
+        return value === null || value === undefined ? "—" : `${Number(value)}/100`;
+    };
+    return `
+        <section class="card" id="health-history">
+            <div class="card__head">
+                <h2>Health score history</h2>
+                <span class="muted">${history.length} stored scan(s)</span>
+            </div>
+            ${table(
+                ["Scan date", "Overall", "Security", "Open source", "Maintainability", "Coverage"],
+                history.slice().reverse().map(entry => `
+                    <tr>
+                        <td data-label="Scan date">${escapeHtml(formatDateTime(entry.scan_date))}</td>
+                        <td data-label="Overall">${escapeHtml(score(entry, "overall"))}</td>
+                        <td data-label="Security">${escapeHtml(score(entry, "security"))}</td>
+                        <td data-label="Open source">${escapeHtml(score(entry, "open_source"))}</td>
+                        <td data-label="Maintainability">${escapeHtml(score(entry, "maintainability"))}</td>
+                        <td data-label="Coverage">${escapeHtml((entry.health || {}).overall?.status || "unknown")}</td>
+                    </tr>
+                `),
+                "No health history is available."
+            )}
+        </section>
+    `;
+}
+
+
+function healthExplanationCard(health) {
+    const aspects = [
+        ["overall", "Overall health"],
+        ["security", "Security"],
+        ["open_source", "Open source"],
+        ["maintainability", "Maintainability"],
+    ];
+    const sections = aspects.map(([key, label]) => {
+        const aspect = health[key] || {};
+        const explanation = aspect.explanation || {};
+        const drivers = Array.isArray(explanation.drivers) ? explanation.drivers : [];
+        const limitations = Array.isArray(explanation.limitations) ? explanation.limitations : [];
+        const driverRows = drivers.length
+            ? drivers.map(driver => `
+                <li>
+                    <strong>${escapeHtml(driver.label || driver.rule_id || "Score driver")}</strong>
+                    <span class="muted">${Number(driver.impact || 0).toFixed(1)} points</span>
+                    ${driver.location ? `<div class="row-meta">${escapeHtml(driver.location)}</div>` : ""}
+                </li>
+            `).join("")
+            : '<li class="muted">No negative score drivers were recorded.</li>';
+        const limitationRows = limitations.map(item =>
+            `<li class="muted">${escapeHtml(item)}</li>`
+        ).join("");
+        return `
+            <div class="grid-two">
+                <div>
+                    <h3>${escapeHtml(label)} · ${escapeHtml(titleCase(aspect.status || "unknown"))}</h3>
+                    <p class="muted">${escapeHtml(explanation.formula || "Scoring formula unavailable for this historical report.")}</p>
+                    <ul class="metric-list">${driverRows}</ul>
+                </div>
+                <div>
+                    <h3>Coverage and limitations</h3>
+                    ${limitationRows
+                        ? `<ul class="metric-list">${limitationRows}</ul>`
+                        : '<p class="muted">No scoring limitations recorded.</p>'}
+                </div>
+            </div>
+        `;
+    }).join("");
+    return `
+        <section class="card" id="health-explanations">
+            <div class="card__head">
+                <h2>Why these scores?</h2>
+                <span class="muted">Scoring version ${escapeHtml(health.scoring_version || "legacy")}</span>
+            </div>
+            ${sections}
+        </section>
+    `;
+}
+
+
 function aspectCard(title, aspect, caption) {
     const value = aspect || {};
 
@@ -392,7 +477,7 @@ function paintSupplyChain(findings) {
 }
 
 
-function render(application, access) {
+function render(application, access, healthHistory = []) {
     const report = application.repository || {};
     const meta = report.repository || {};
     const health = report.health || {};
@@ -486,6 +571,9 @@ function render(application, access) {
             ${aspectCard("Maintainability", maintainabilityAspect(health.maintainability, report.maintainability),
                 `${(quality.findings || []).length} issues`)}
         </div>
+
+        ${healthExplanationCard(health)}
+        ${healthHistoryCard(healthHistory)}
 
         <div id="maintainability">
             ${maintainabilityCard(report.maintainability)}
@@ -850,7 +938,11 @@ async function load() {
             return;
         }
 
-        render(data.application, await repositoryAccess(me, data.application));
+        const access = await repositoryAccess(me, data.application);
+        const historyData = await getJson(
+            `/api/applications/${encodeURIComponent(applicationId)}/health-history`
+        ).catch(() => ({ history: [] }));
+        render(data.application, access, historyData.history || []);
     } catch (error) {
         view.innerHTML = `
             <div class="notice notice--error">
