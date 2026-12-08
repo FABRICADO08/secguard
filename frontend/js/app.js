@@ -137,15 +137,21 @@ function recommendationFixHtml(recommendation) {
 }
 
 
-function recommendationVerificationHtml(verification) {
-    if (!verification.step) {
+function recommendationVerificationHtml(verification, verificationSteps) {
+    const steps = verificationSteps?.length
+        ? verificationSteps
+        : verification?.step ? [verification] : [];
+    if (!steps.length) {
         return "";
     }
-    return `<div><strong>How to verify</strong>
-        <p>${escapeHtml(verification.step)}</p>
-        <p class="muted">Expected result: ${escapeHtml(verification.expected_result || "The finding is no longer present after re-scan.")}</p>
-        <p class="muted">Verification source: ${escapeHtml(verification.source || "rule-family checklist")} · ${escapeHtml(verification.method || "targeted verification")}</p>
-    </div>`;
+    const content = steps.map(step => `
+        <div>
+            <p>${escapeHtml(step.step)}</p>
+            <p class="muted">Expected result: ${escapeHtml(step.expected_result || "The finding is no longer present after re-scan.")}</p>
+            <p class="muted">Verification source: ${escapeHtml(step.source || "rule-family checklist")} · ${escapeHtml(step.method || "targeted verification")}</p>
+        </div>
+    `).join("");
+    return `<div><strong>How to verify</strong>${content}</div>`;
 }
 
 
@@ -217,7 +223,7 @@ function recommendationCard(recommendation) {
             </p>
             ${recommendationActionHtml(recommendation, action)}
             ${recommendationFixHtml(recommendation)}
-            ${recommendationVerificationHtml(verification)}
+            ${recommendationVerificationHtml(verification, recommendation.verification_steps)}
             ${recommendationMetaHtml(recommendation)}
             ${recommendationScopeHtml(recommendation)}
             ${recommendationPriorityHtml(recommendation)}
