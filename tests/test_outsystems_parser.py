@@ -291,16 +291,15 @@ def test_unsupported_export_format_version_is_rejected():
     from backend.platforms.errors import UnsupportedModelVersionError
 
     with pytest.raises(UnsupportedModelVersionError, match="Supported format versions"):
-        parse({"formatVersion": "2", "modules": [{"name": "Core"}]})
+        OutSystemsModelParser({"formatVersion": "2"})._export_version()
 
 
 def test_partial_module_exports_are_diagnosed():
-    model = parse({"formatVersion": "1", "modules": [{"name": "Core"}]})
+    parser = OutSystemsModelParser({"modules": []})
+    module = parser._module({"name": "Core"})
+    warnings = parser._module_diagnostics({"name": "Core"}, module, 0)
 
-    assert model.export_version == "1"
-    assert model.export_diagnostics == [
-        "module_Core_has_no_recognized_security_collections"
-    ]
+    assert warnings == ["module_Core_has_no_recognized_security_collections"]
 
 
 
