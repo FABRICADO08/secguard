@@ -132,6 +132,21 @@ def _anonymous_write_rules(entity: Entity) -> list[Any]:
     ]
 
 
+def _anonymous_write_evidence(rules: list[Any]) -> dict[str, Any]:
+    return {
+        "roles": [rule.role for rule in rules],
+        "write_permissions": [
+            {
+                "role": rule.role,
+                "create": rule.can_create,
+                "update": rule.can_update,
+                "delete": rule.can_delete,
+            }
+            for rule in rules
+        ],
+    }
+
+
 def _anonymous_entity_write_finding(entity: Entity) -> dict[str, Any] | None:
     if not entity.is_public or entity.expose_read_only:
         return None
@@ -152,18 +167,7 @@ def _anonymous_entity_write_finding(entity: Entity) -> dict[str, Any] | None:
             "role and route mutations through server actions that validate "
             "ownership and input."
         ),
-        "evidence": {
-            "roles": [rule.role for rule in rules],
-            "write_permissions": [
-                {
-                    "role": rule.role,
-                    "create": rule.can_create,
-                    "update": rule.can_update,
-                    "delete": rule.can_delete,
-                }
-                for rule in rules
-            ],
-        },
+        "evidence": _anonymous_write_evidence(rules),
     }
 
 
