@@ -125,6 +125,8 @@ def test_recommendations_are_sorted_by_evidence_based_priority():
     assert recommendations[0]["rule_id"] == "GEN-002"
     assert recommendations[0]["priority"] == "P0"
     assert recommendations[0]["priority_label"] == "Immediate"
+    assert recommendations[0]["priority_factors"]["severity"] == "high"
+    assert recommendations[0]["priority_factors"]["confidence"] == "confirmed"
     assert recommendations[0]["priority_factors"]["exposure"]["confirmed"] is True
     assert recommendations[0]["priority_factors"]["asset_criticality"]["value"] == "critical"
     assert recommendations[0]["priority_factors"]["remediation_available"] is True
