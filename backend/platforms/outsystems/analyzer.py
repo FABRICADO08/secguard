@@ -34,6 +34,16 @@ SECRET_PATTERNS = (
     r"connection.?string",
 )
 
+SAFE_SECRET_NAME_PATTERNS = (
+    r"token.?expiry",
+    r"token.?lifetime",
+    r"password.?policy",
+    r"password.?length",
+    r"key.?length",
+)
+
+ANONYMOUS_ROLES = frozenset({"anonymous", "everyone", "all users", "all"})
+
 PERSONAL_PATTERNS = (
     r"e.?mail",
     r"phone",
@@ -52,6 +62,23 @@ PERSONAL_PATTERNS = (
     r"iban",
     r"salary",
 )
+
+
+def _safe_default_value(value: str) -> bool:
+    normalized = str(value or "").strip().lower()
+    if not normalized:
+        return True
+    if normalized in {
+        "none", "null", "false", "true", "0", "1", "changeme",
+        "change-me", "replace-me", "replace_me", "placeholder", "todo",
+        "not-set", "unset", "n/a",
+    }:
+        return True
+    if re.fullmatch(r"[-+]?\\d+(?:\\.\\d+)?", normalized):
+        return True
+    return bool(
+        re.fullmatch(r"(?:\\$\\{[^}]+\\}|#\\{[^}]+\\}|env:[^\\s]+|vault://[^\\s]+)", normalized)
+    )
 
 
 def _matches(value: str, patterns: tuple[str, ...]) -> str:
@@ -137,7 +164,7 @@ class OutSystemsSecurityAnalyzer:
     def _rest_method(self, method: RestMethod) -> list[dict[str, Any]]:
         authentication = method.authentication.strip().lower()
 
-        if authentication not in OPEN_AUTHENTICATION or method.roles:
+        if authentication not in OPEN_AUTHENTICATION:
             return []
 
         return [
@@ -147,7 +174,7 @@ class OutSystemsSecurityAnalyzer:
                 "location": method.qualified_name,
                 "module": method.module,
                 "risk":
-                    f"Exposed REST method '{method.qualified_name}' "
+                    f"Exposed {method.protocol} method '{method.qualified_name}' "
                     "requires no authentication, so anyone who can "
                     "reach the environment can call it directly, "
                     "bypassing the screens that normally guard it.",
@@ -159,35 +186,76 @@ class OutSystemsSecurityAnalyzer:
                     "http_method": method.http_method,
                     "authentication": method.authentication,
                     "roles": method.roles,
+                    "protocol": method.protocol,
                 },
             }
         ]
 
     def _entity(self, entity: Entity) -> list[dict[str, Any]]:
-        if not entity.is_public or entity.expose_read_only:
-            return []
-
-        return [
-            {
+        findings = []
+        write_roles = [
+            rule.role for rule in entity.access_rules
+            if rule.can_create or rule.can_update or rule.can_delete
+        ]
+        if entity.is_public and not entity.expose_read_only:
+            findings.append({
                 "rule_id": "OSSEC-103",
                 "severity": "medium",
                 "location": entity.qualified_name,
                 "module": entity.module,
-                "risk":
-                    f"Entity '{entity.qualified_name}' is public with "
-                    "write access, so any consuming module can create, "
-                    "update and delete its records without going "
-                    "through this module's validation.",
-                "recommendation":
-                    "Set 'Expose Read Only' on the entity and publish "
-                    "server actions for the writes consumers need, so "
-                    "the owning module keeps its invariants.",
+                "risk": (
+                    f"Entity '{entity.qualified_name}' is public with write "
+                    "access, so consuming modules can modify its records "
+                    "without going through the owning module's server actions."
+                ),
+                "recommendation": (
+                    "Set 'Expose Read Only' where consumers only need reads, "
+                    "or expose narrowly scoped server actions for writes so "
+                    "the owning module retains validation and invariants."
+                ),
                 "evidence": {
                     "public": entity.is_public,
                     "expose_read_only": entity.expose_read_only,
+                    "roles_with_write_access": write_roles,
                 },
-            }
-        ]
+            })
+        if entity.is_public and not entity.expose_read_only:
+            anonymous_write_roles = [
+                rule.role for rule in entity.access_rules
+                if rule.role.strip().lower() in ANONYMOUS_ROLES
+                and (rule.can_create or rule.can_update or rule.can_delete)
+            ]
+            if anonymous_write_roles:
+                findings.append({
+                    "rule_id": "OSSEC-108",
+                    "severity": "high",
+                    "location": entity.qualified_name,
+                    "module": entity.module,
+                    "risk": (
+                        f"Public entity '{entity.qualified_name}' grants "
+                        "create, update or delete access to an anonymous "
+                        "or everyone role."
+                    ),
+                    "recommendation": (
+                        "Remove anonymous write permissions. Require an "
+                        "authenticated role and route mutations through "
+                        "server actions that validate ownership and input."
+                    ),
+                    "evidence": {
+                        "roles": anonymous_write_roles,
+                        "write_permissions": [
+                            {
+                                "role": rule.role,
+                                "create": rule.can_create,
+                                "update": rule.can_update,
+                                "delete": rule.can_delete,
+                            }
+                            for rule in entity.access_rules
+                            if rule.role in anonymous_write_roles
+                        ],
+                    },
+                })
+        return findings
 
     def _attribute(
         self,
@@ -230,10 +298,12 @@ class OutSystemsSecurityAnalyzer:
         self,
         site_property: SiteProperty,
     ) -> list[dict[str, Any]]:
-        if not site_property.default_value:
+        if not site_property.default_value or _safe_default_value(site_property.default_value):
             return []
 
         if not _matches(site_property.name, SECRET_PATTERNS):
+            return []
+        if _matches(site_property.name, SAFE_SECRET_NAME_PATTERNS):
             return []
 
         return [
