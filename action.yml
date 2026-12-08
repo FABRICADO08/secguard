@@ -233,6 +233,7 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
       run: |
         tree="$RUNNER_TEMP/secguard-base"
         prefix="$(git rev-parse --show-prefix)"
@@ -240,8 +241,13 @@ runs:
           echo "::warning::SecGuard gate skipped: base commit $BASE_SHA is not available. Use actions/checkout with fetch-depth: 0."
           exit 0
         fi
-        python -m backend.repository scan "$tree/$prefix" --name "$GITHUB_REPOSITORY" --commit "$BASE_SHA" \
-          --output "$RUNNER_TEMP/secguard-base.json"
+        args=(scan "$tree/$prefix" --name "$GITHUB_REPOSITORY" --commit "$BASE_SHA"
+              --output "$RUNNER_TEMP/secguard-base.json")
+        IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
+        for excluded_path in "${excluded_paths[@]}"; do
+          if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
+        done
+        python -m backend.repository "${args[@]}"
         git worktree remove --force "$tree"
         echo "report=$RUNNER_TEMP/secguard-base.json" >> "$GITHUB_OUTPUT"
 
