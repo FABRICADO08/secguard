@@ -101,7 +101,7 @@ runs:
         echo "model=$exports" >> "$GITHUB_OUTPUT"
         echo "diagnostics=$diagnostics" >> "$GITHUB_OUTPUT"
         record_status() {
-          python -c 'import json,sys; item={"path":sys.argv[1],"status":sys.argv[2],"version":sys.argv[3],"reason":sys.argv[4],"exit_code":int(sys.argv[5]) if sys.argv[5] else None}; f=open(sys.argv[6],"a",encoding="utf-8"); f.write(json.dumps(item)+"\\n"); f.close()' \
+          python -c 'import json,sys; item={"path":sys.argv[1],"status":sys.argv[2],"version":sys.argv[3],"reason":sys.argv[4],"exit_code":int(sys.argv[5]) if sys.argv[5] else None}; f=open(sys.argv[6],"a",encoding="utf-8"); f.write(json.dumps(item)+"\n"); f.close()' \
             "$1" "$2" "$3" "$4" "$5" "$diagnostics"
         }
         for project in "${projects[@]}"; do
