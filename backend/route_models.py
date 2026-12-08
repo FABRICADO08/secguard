@@ -96,8 +96,12 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         result = analyzer(document)
     except EmptyModelError:
         return _model_error(empty_model, 400)
-    except UnsupportedModelVersionError as exc:
-        return _model_error(str(exc), 400)
+    except UnsupportedModelVersionError:
+        return _model_error(
+            "Unsupported OutSystems export format version. "
+            "Supported format versions: 1 and 1.0.",
+            400,
+        )
     except ValueError:
         app.logger.exception("Invalid %s model", platform)
         return _model_error(f"The {platform} model could not be read.", 400)
