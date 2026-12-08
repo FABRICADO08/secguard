@@ -95,34 +95,61 @@ runs:
         mapfile -t projects < <(python -m backend.repository mendix-projects .)
         if [ ${#projects[@]} -eq 0 ]; then exit 0; fi
         exports="$RUNNER_TEMP/secguard/mendix"
+        diagnostics="$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl"
         mkdir -p "$exports"
+        : > "$diagnostics"
         echo "model=$exports" >> "$GITHUB_OUTPUT"
+        echo "diagnostics=$diagnostics" >> "$GITHUB_OUTPUT"
+        record_status() {
+          python -c 'import json,sys; item={"path":sys.argv[1],"status":sys.argv[2],"version":sys.argv[3],"reason":sys.argv[4],"exit_code":int(sys.argv[5]) if sys.argv[5] else None}; f=open(sys.argv[6],"a",encoding="utf-8"); f.write(json.dumps(item)+"\\n"); f.close()' \
+            "$1" "$2" "$3" "$4" "$5" "$diagnostics"
+        }
         for project in "${projects[@]}"; do
           version="$SECGUARD_MENDIX_VERSION"
           if [ -z "$version" ]; then
             version=$(python -c 'import sqlite3, sys; print(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("SELECT _ProductVersion FROM _MetaData").fetchone()[0])' "$project" 2>/dev/null || true)
           fi
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$ ]]; then
-            echo "::warning::Could not read the Mendix version of $project; set the mendix-version input."
+            reason="Could not read the Mendix version; set the mendix-version input."
+            echo "::warning::$project: $reason"
+            record_status "$project" unsupported_version "" "$reason" ""
             continue
           fi
           IFS=. read -r major minor _ <<< "$version"
           if (( major < 10 || (major == 10 && minor < 4) )); then
-            echo "::warning::$project uses Mendix $version; mx dump-mpr needs Mendix 10.4 or later, so it was not analysed."
+            reason="mx dump-mpr needs Mendix 10.4 or later."
+            echo "::warning::$project uses Mendix $version; $reason"
+            record_status "$project" unsupported_version "$version" "$reason" ""
             continue
           fi
           tools="$RUNNER_TEMP/mxbuild-$version"
           if [ ! -x "$tools/modeler/mx" ]; then
             mkdir -p "$tools"
-            if ! curl -fsSL "https://cdn.mendix.com/runtime/mxbuild-$version.tar.gz" | tar -xz -C "$tools"; then
-              echo "::warning::Could not download MxBuild $version; $project was not analysed."
+            if ! curl --connect-timeout 15 --max-time 180 -fsSL "https://cdn.mendix.com/runtime/mxbuild-$version.tar.gz" | tar -xz -C "$tools"; then
+              reason="Could not download MxBuild $version."
+              echo "::warning::$project: $reason"
+              record_status "$project" tool_unavailable "$version" "$reason" ""
               continue
             fi
           fi
           mkdir -p "$exports/$(dirname "$project")"
-          if ! "$tools/modeler/mx" dump-mpr "$project" > "$exports/$project.json"; then
+          set +e
+          timeout --signal=TERM 300 "$tools/modeler/mx" dump-mpr "$project" > "$exports/$project.json" 2> "$RUNNER_TEMP/secguard/mendix-export.err"
+          export_status=$?
+          set -e
+          if [ "$export_status" -ne 0 ]; then
             rm -f "$exports/$project.json"
-            echo "::warning::mx dump-mpr failed for $project; it was not analysed."
+            if [ "$export_status" -eq 124 ] || [ "$export_status" -eq 137 ]; then
+              state=build_timeout
+              reason="mx dump-mpr exceeded the 300 second time limit."
+            else
+              state=build_failed
+              reason="mx dump-mpr exited with status $export_status."
+            fi
+            echo "::warning::$project: $reason"
+            record_status "$project" "$state" "$version" "$reason" "$export_status"
+          else
+            record_status "$project" analysis_completed "$version" "mx dump-mpr completed." "$export_status"
           fi
         done
 
@@ -138,6 +165,7 @@ runs:
         SECGUARD_FAIL_ON: ${{ inputs.fail-on }}
         SECGUARD_APPLICATION_NAME: ${{ inputs.application-name }}
         SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
+        SECGUARD_MENDIX_DIAGNOSTICS: ${{ steps.mendix.outputs.diagnostics }}
       run: |
         out="$RUNNER_TEMP/secguard"
         mkdir -p "$out"
