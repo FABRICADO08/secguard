@@ -26,6 +26,17 @@ class Attribute:
 
 
 @dataclass
+class EntityAccessRule:
+    """Role-specific entity permissions represented in an export."""
+
+    role: str
+    can_read: bool = False
+    can_create: bool = False
+    can_update: bool = False
+    can_delete: bool = False
+
+
+@dataclass
 class Entity:
     """An entity and its exposure and attribute metadata."""
 
@@ -34,6 +45,7 @@ class Entity:
     is_public: bool = False
     expose_read_only: bool = False
     attributes: list[Attribute] = field(default_factory=list)
+    access_rules: list[EntityAccessRule] = field(default_factory=list)
 
     @property
     def qualified_name(self) -> str:
@@ -74,6 +86,7 @@ class RestMethod:
     http_method: str = ""
     authentication: str = ""
     roles: list[str] = field(default_factory=list)
+    protocol: str = "REST"
 
     @property
     def qualified_name(self) -> str:
@@ -162,6 +175,8 @@ class OutSystemsModel:
     """Flattened view of an OutSystems application export."""
 
     name: str = ""
+    export_version: str = "legacy-unversioned"
+    export_diagnostics: list[str] = field(default_factory=list)
     modules: list[Module] = field(default_factory=list)
     entities: list[Entity] = field(default_factory=list)
     screens: list[Screen] = field(default_factory=list)
@@ -191,6 +206,7 @@ __all__ = [
     "Attribute",
     "ConsumedApi",
     "Entity",
+    "EntityAccessRule",
     "Module",
     "OutSystemsModel",
     "Query",
