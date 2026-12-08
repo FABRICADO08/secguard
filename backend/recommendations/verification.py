@@ -63,6 +63,15 @@ def _repository_verification(rule_id: str, evidence: dict[str, Any]) -> dict[str
             "method": "tls-certificate-validation-test",
             "expected_result": "Invalid, expired and hostname-mismatched certificates are rejected.",
         }
+    if rule_id == "REPO-SEC-008":
+        return {
+            "step": (
+                "Run the application with its production configuration and verify debug "
+                "routes, verbose exception pages and development-only diagnostics are disabled."
+            ),
+            "method": "production-configuration-rescan",
+            "expected_result": "Production mode is active and debug information is not exposed.",
+        }
     if rule_id.startswith(("REPO-SEC-", "REPO-SECRET-")):
         return {
             "step": (
@@ -75,26 +84,106 @@ def _repository_verification(rule_id: str, evidence: dict[str, Any]) -> dict[str
     return None
 
 
+def _mendix_verification(rule_id: str) -> dict[str, str]:
+    if rule_id in {"MXSEC-201", "MXSEC-202"}:
+        return {
+            "step": (
+                "Re-scan the Mendix model, invoke the affected microflow as each allowed "
+                "module role, and test object-level ownership checks against records the "
+                "caller must not access or mutate."
+            ),
+            "method": "mendix-microflow-role-and-object-authorization-tests",
+            "expected_result": "Only intended roles can invoke the flow and object-level checks reject unauthorized records.",
+        }
+    if rule_id == "MXSEC-203":
+        return {
+            "step": (
+                "Review the referenced Java action source, then test its database access, "
+                "authorization and object-ownership checks from the calling microflow."
+            ),
+            "method": "mendix-java-action-source-review-and-tests",
+            "expected_result": "The Java action enforces authorization and ownership before data access or mutation.",
+        }
+    if rule_id == "MXSEC-401":
+        return {
+            "step": (
+                "In a disposable non-production dataset, delete a source object and verify "
+                "whether related target records are retained or removed exactly as intended."
+            ),
+            "method": "mendix-association-delete-behaviour-test",
+            "expected_result": "Related records follow the approved retention and deletion policy.",
+        }
+    if rule_id == "MXSEC-106":
+        return {
+            "step": (
+                "Re-scan the model and inspect sensitive-attribute visibility and exports "
+                "as every affected role, including API and page access paths."
+            ),
+            "method": "mendix-sensitive-attribute-role-tests",
+            "expected_result": "Only approved roles can read or export the sensitive attributes.",
+        }
+    return {
+        "step": (
+            "Import the updated Mendix model and test the affected entity or page in a "
+            "non-production environment using every affected role, including anonymous access."
+        ),
+        "method": "mendix-model-rescan-and-role-tests",
+        "expected_result": "Only the intended roles can perform the affected operation or access the data.",
+    }
+
+
+def _outsystems_verification(rule_id: str) -> dict[str, str]:
+    if rule_id == "OSSEC-104":
+        return {
+            "step": (
+                "Re-export and re-scan the OutSystems model, confirm the default property "
+                "contains no secret, rotate the credential and verify the deployment secret store supplies it."
+            ),
+            "method": "outsystems-secret-rescan-and-rotation",
+            "expected_result": "No secret remains in the exported default and the credential has been rotated.",
+        }
+    if rule_id == "OSSEC-105":
+        return {
+            "step": (
+                "Verify encryption or tokenisation in a non-production environment and "
+                "test that only approved roles can read the sensitive attribute."
+            ),
+            "method": "outsystems-sensitive-data-encryption-tests",
+            "expected_result": "Sensitive values are protected at rest and access is restricted.",
+        }
+    if rule_id == "OSSEC-106":
+        return {
+            "step": (
+                "Test the Advanced SQL action with quote, delimiter and unexpected input "
+                "values; verify all user-controlled values are bound parameters."
+            ),
+            "method": "outsystems-parameter-binding-regression-tests",
+            "expected_result": "Untrusted input cannot change SQL query structure.",
+        }
+    if rule_id == "OSSEC-107":
+        return {
+            "step": (
+                "Call the consumed API over HTTPS and verify certificate and hostname "
+                "validation; confirm the application rejects invalid certificates."
+            ),
+            "method": "outsystems-https-certificate-validation-tests",
+            "expected_result": "The integration uses HTTPS and rejects invalid or mismatched certificates.",
+        }
+    return {
+        "step": (
+            "Re-export the OutSystems model, re-run analysis, and test the affected "
+            "screen, API or entity using anonymous and authenticated roles."
+        ),
+        "method": "outsystems-model-rescan-and-role-tests",
+        "expected_result": "The affected operation is available only to intended roles.",
+    }
+
+
 def _platform_verification(rule_id: str) -> dict[str, str] | None:
     if rule_id.startswith("MXSEC-"):
-        return {
-            "step": (
-                "Import the updated Mendix model and test the affected entity, microflow "
-                "or page in a non-production environment using every affected role, "
-                "including anonymous access where applicable."
-            ),
-            "method": "mendix-model-rescan-and-role-tests",
-            "expected_result": "Only the intended roles can perform the affected operation or access the data.",
-        }
+        return _mendix_verification(rule_id)
     if rule_id.startswith("OSSEC-"):
-        return {
-            "step": (
-                "Re-export the OutSystems model, re-run analysis, and test the affected "
-                "screen, API or entity using anonymous and authenticated roles."
-            ),
-            "method": "outsystems-model-rescan-and-role-tests",
-            "expected_result": "The affected operation is available only to intended roles.",
-        }
+        return _outsystems_verification(rule_id)
     return None
 
 
