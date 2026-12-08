@@ -334,15 +334,16 @@ def test_anonymous_entity_write_access_has_a_distinct_finding(client):
 
 def test_authenticated_entity_write_role_does_not_trigger_anonymous_rule(client):
     document = {
-        "modules": [{
-            "name": "Core",
-            "entities": [{
-                "name": "Customer",
-                "public": True,
-                "exposeReadOnly": False,
-                "rolePermissions": {
-                    "Agent": {"read": True, "update": True}
-                },
+        "Modules": [{
+            "Name": "Core",
+            "Entities": [{
+                "Name": "Customer",
+                "Public": True,
+                "ExposeReadOnly": False,
+                "AccessRules": [{
+                    "Role": "Agent",
+                    "Permissions": {"Read": True, "Update": True},
+                }],
             }],
         }]
     }
