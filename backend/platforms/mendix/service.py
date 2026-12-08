@@ -145,7 +145,7 @@ def _new_role_access(entity: str, role: str) -> dict[str, Any]:
         "default_member_rights": set(),
         "member_rights": {},
         "xpath_constraints": set(),
-        "unrestricted_rule_count": 0,
+        "unrestricted_object_rule_count": 0,
     }
 
 
@@ -162,13 +162,16 @@ def _merge_role_access(record: dict[str, Any], rule: Any) -> None:
     xpath = str(_field(rule, "xpath_constraint", "") or "").strip()
     if xpath:
         record["xpath_constraints"].add(xpath)
-    else:
-        record["unrestricted_rule_count"] += 1
+    object_access = bool(_field(rule, "allow_delete", False))
+    object_access |= bool(_permission_names(_field(rule, "default_member_access_rights", "")))
     for member in _field(rule, "member_accesses", []) or []:
         name = str(member.get("attribute") or member.get("association") or "")
-        if name:
-            rights = record["member_rights"].setdefault(name, set())
-            rights.update(_permission_names(member.get("access_rights")))
+        rights = _permission_names(member.get("access_rights"))
+        object_access |= bool(rights)
+        if name and rights:
+            record["member_rights"].setdefault(name, set()).update(rights)
+    if object_access and not xpath:
+        record["unrestricted_object_rule_count"] += 1
 
 
 def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
@@ -193,7 +196,7 @@ def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
                 for name, rights in sorted(record["member_rights"].items())
             },
             "xpath_constraints": sorted(record["xpath_constraints"]),
-            "has_unrestricted_rule": record["unrestricted_rule_count"] > 0,
+            "has_unrestricted_object_access": record["unrestricted_object_rule_count"] > 0,
         }
         for _key, record in sorted(records.items())
     ]
