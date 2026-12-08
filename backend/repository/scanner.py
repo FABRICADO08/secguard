@@ -337,7 +337,9 @@ class RepositoryScanner(SupplyChainScannerMixin):
             "repository": str(repository.get("name") or self.root.name),
         }
         category = licensing.evaluate(repository["license"]).category if repository["license"] else licensing.UNKNOWN
-        dependencies, manifest_limitations = discover_dependencies_with_limitations(self.root)
+        dependencies, manifest_limitations = discover_dependencies_with_limitations(
+            self.root, exclude_paths=self.exclude_paths
+        )
         for dependency in dependencies:
             self._resolve_range(dependency)
         vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)
