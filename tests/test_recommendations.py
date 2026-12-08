@@ -306,6 +306,26 @@ def test_supported_web_and_repository_rule_families_have_verification(rule_id, e
     assert item["verification_step"]["expected_result"]
 
 
+@pytest.mark.parametrize(
+    ("rule_id", "expected_method"),
+    [
+        ("MXSEC-202", "mendix-microflow-role-and-object-authorization-tests"),
+        ("MXSEC-203", "mendix-java-action-source-review-and-tests"),
+        ("MXSEC-401", "mendix-association-delete-behaviour-test"),
+        ("OSSEC-104", "outsystems-secret-rescan-and-rotation"),
+        ("OSSEC-105", "outsystems-sensitive-data-encryption-tests"),
+        ("OSSEC-106", "outsystems-parameter-binding-regression-tests"),
+        ("OSSEC-107", "outsystems-https-certificate-validation-tests"),
+        ("REPO-SEC-008", "production-configuration-rescan"),
+    ],
+)
+def test_platform_and_repository_verification_matches_finding_semantics(rule_id, expected_method):
+    item = build_recommendations([
+        finding(rule_id, "Apply the reviewed platform-specific remediation.")
+    ])[0]
+    assert item["verification_step"]["method"] == expected_method
+
+
 def test_action_quality_rejects_placeholders_and_non_text_values():
     assert clean_action("TODO") == ""
     assert clean_action("Review the finding evidence.") == ""
