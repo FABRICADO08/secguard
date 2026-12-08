@@ -11,6 +11,7 @@ from backend.portfolio.applications import (
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report
+from backend.repository.health import portfolio_health
 from backend.route_license_policies import apply_current_policy
 from backend.request_validation import json_object_body
 from backend.repository.sbom import cyclonedx, spdx
@@ -49,20 +50,21 @@ def _scan_summary(application: dict | None) -> dict | None:
     """Select the fields used for a repository's latest-scan summary."""
     if not application:
         return None
-    return {
+    summary = {
         key: application.get(key)
         for key in (
             "id",
             "updated_at",
             "status",
             "scan",
-            "health",
             "maintainability",
             "severity_counts",
             "total_findings",
             "risk_grade",
         )
     }
+    summary["health"] = (application.get("repository") or {}).get("health")
+    return summary
 
 
 def _writable_repository(user, owner, name, sign_in_error, access_error):
@@ -257,6 +259,82 @@ def _register_supply_chain_route(app):
         })
 
 
+
+def _repository_history_access_error(application):
+    if application.get("platform") != "Repository":
+        return jsonify({
+            "success": False,
+            "error": "Health history is only available for repository scans.",
+        }), 409
+    if not github_auth.enabled():
+        return None
+    user = github_auth.current_user()
+    if user is None:
+        return jsonify({
+            "success": False,
+            "error": "Sign in with GitHub to view scan history.",
+        }), 401
+    repository_name = github_auth.repository_name(application).lower()
+    if repository_name not in github_auth.readable_keys(user):
+        return jsonify({
+            "success": False,
+            "error": "Repository is not accessible to your signed-in GitHub account.",
+        }), 404
+    return None
+
+
+def _repository_health_history_record(
+    application_id: str, repository_name: str
+) -> dict | None:
+    record = load_application(application_id)
+    if github_auth.repository_name(record).lower() != repository_name:
+        return None
+    report = record.get("repository") or {}
+    health = report.get("health")
+    if not isinstance(health, dict):
+        return None
+    return {
+        "application_id": record.get("id"),
+        "scan_date": record.get("updated_at") or record.get("created_at") or "",
+        "status": (report.get("scan") or {}).get("status")
+            or record.get("status", "unknown"),
+        "commit": (report.get("repository") or {}).get("commit") or "",
+        "health": health,
+    }
+
+
+def _repository_health_history_records(repository_name: str) -> list[dict]:
+    candidates = [
+        item for item in list_applications()
+        if item.get("platform") == "Repository"
+    ]
+    history = [
+        entry
+        for item in candidates
+        if (entry := _repository_health_history_record(
+            str(item.get("id") or ""), repository_name
+        )) is not None
+    ]
+    return sorted(history, key=lambda item: str(item["scan_date"]))
+
+
+def _register_repository_health_history_route(app):
+    @app.get("/api/applications/<application_id>/health-history")
+    @rate_limited
+    def repository_health_history(application_id: str):
+        if not application_exists(application_id):
+            return jsonify({
+                "success": False,
+                "error": "Application not found.",
+            }), 404
+        selected = load_application(application_id)
+        error = _repository_history_access_error(selected)
+        if error:
+            return error
+        repository_name = github_auth.repository_name(selected).lower()
+        history = _repository_health_history_records(repository_name)
+        return jsonify({"success": True, "history": history})
+
 def _register_quality_route(app):
     @app.get("/api/applications/<application_id>/quality")
     def repository_quality(application_id: str):
@@ -392,7 +470,17 @@ def _repository_portfolio_payload(items):
         if item["latest_scan"] is not None:
             item["latest_scan"]["objectives"] = evaluate(objectives, item["latest_scan"])
     items.sort(key=lambda item: (item["latest_scan"] is None, str(item["name"]).lower()))
-    return {"success": True, "github_enabled": github_auth.enabled(), "objectives": objectives, "repositories": items}
+    health = portfolio_health([
+        {"name": item.get("display_name") or item.get("name"), "health": (item.get("latest_scan") or {}).get("health")}
+        for item in items if item.get("latest_scan")
+    ])
+    return {
+        "success": True,
+        "github_enabled": github_auth.enabled(),
+        "objectives": objectives,
+        "repositories": items,
+        "health": health,
+    }
 
 
 def _register_repositories_route(app):
@@ -616,6 +704,7 @@ def register_routes(app, compatibility):
     _register_ingest_route(app, compatibility)
     _register_sbom_route(app)
     _register_quality_route(app)
+    _register_repository_health_history_route(app)
     _register_supply_chain_route(app)
     _register_repositories_route(app)
     _register_application_management_routes(app)
