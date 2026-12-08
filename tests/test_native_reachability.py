@@ -8,7 +8,7 @@ from backend.repository.reachability import (
     ReachabilityIndex,
 )
 from backend.repository.typosquat import typosquat_target
-from backend.repository.versions import CARGO, COCOAPODS, MAVEN, NUGET, PUB, SWIFT
+from backend.repository.versions import CARGO, COCOAPODS, GO, MAVEN, NPM, NUGET, PUB, SWIFT
 
 SOURCES = {
     "src/Api/Program.cs": "global using System.Text;\nusing Newtonsoft.Json.Linq;\nusing Serilog;\nusing Amazon.S3.Model;\nusing Amazon.Runtime;\n",
@@ -107,3 +107,41 @@ def test_typosquats_in_newer_ecosystems(ecosystem, name, target):
 ])
 def test_genuine_or_owner_controlled_names_are_not_typosquats(ecosystem, name):
     assert typosquat_target(ecosystem, name) is None
+
+
+def test_reachability_evidence_includes_source_path_line_and_symbol(index):
+    evidence = index.evidence(Dependency("Newtonsoft.Json", NUGET, "1.0.0"))
+    assert evidence["status"] == IMPORTED
+    assert evidence["method"] == "static-import-analysis"
+    assert {"path": "src/Api/Program.cs", "line": 2, "symbol": "Newtonsoft.Json.Linq"} in evidence["matches"]
+    assert evidence["unknown_reason"] is None
+    assert "does not prove" in evidence["limitations"][0]
+
+
+def test_unknown_reachability_has_machine_readable_reason(index):
+    evidence = index.evidence(Dependency("github.com/example/charts-kit", SWIFT, "1.0.0"))
+    assert evidence["status"] == UNKNOWN
+    assert evidence["unknown_reason"] == "ecosystem_mapping_is_ambiguous_or_not_supported_for_this_package"
+    assert evidence["matches"] == []
+
+
+def test_javascript_reachability_evidence_uses_actual_line_number(tmp_path):
+    source = tmp_path / "src" / "app.js"
+    source.parent.mkdir(parents=True)
+    source.write_text("// header\nimport lodash from 'lodash';\n", encoding="utf-8")
+    evidence = ReachabilityIndex(tmp_path).evidence(Dependency("lodash", NPM, "4.0.0"))
+    assert evidence["status"] == IMPORTED
+    assert evidence["matches"] == [{"path": "src/app.js", "line": 2, "symbol": "lodash"}]
+
+
+def test_go_reachability_evidence_includes_import_path_and_line(tmp_path):
+    source = tmp_path / "main.go"
+    source.write_text('package main\nimport "github.com/acme/lib/client"\n', encoding="utf-8")
+    evidence = ReachabilityIndex(tmp_path).evidence(Dependency("github.com/acme/lib", GO, "v1.0.0"))
+    assert evidence["status"] == IMPORTED
+    assert evidence["matches"] == [{"path": "main.go", "line": 2, "symbol": "github.com/acme/lib/client"}]
+
+
+def test_native_reachability_evidence_reports_actual_line_number(index):
+    evidence = index.evidence(Dependency("Newtonsoft.Json", NUGET, "1.0.0"))
+    assert {"path": "src/Api/Program.cs", "line": 2, "symbol": "Newtonsoft.Json.Linq"} in evidence["matches"]
