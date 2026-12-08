@@ -75,6 +75,7 @@ When you add a repository, SecGuard requires its default branch to be `main`, th
 
 - [Architecture and scan data flow](docs/architecture.md)
 - [Live rule catalogue and rule-authoring guidance](docs/rule-catalogue.md)
+- [Recommendation actionability, priority, safe-fix and verification contract](docs/recommendation-quality.md)
 - [Contributor setup and pull-request checklist](docs/contributing.md)
 - [Production deployment and rollback](docs/deployment.md)
 - [Operations: backup, restore, retention and deletion](docs/operations.md)
@@ -140,9 +141,9 @@ The frontend is a static application served from the Flask root. Every page rend
 | `/index.html` | Start a scan of one of your GitHub-connected applications (Mendix projects in the repository are analysed by that scan), or upload an OutSystems model export. URL scans and Mendix uploads remain available through `POST /api/discover` and `POST /api/mendix/analyze`. |
 | `/application.html` | System overview: metadata, scan metrics, attack-surface counts, technologies and scan history. |
 | `/application-health.html` | Per-application quality workspace with explainable security, open-source, maintainability and overall scores, positive/negative contributors, scan-coverage limitations and chronological score history, alongside dependency and code-quality details. Navigation retains the selected application context. |
-| `/system-security.html` | System security: rating, severity split with deltas against the previous scan, activity, and findings grouped by OWASP Top 10, category, severity or platform. |
+| `/system-security.html` | System security: rating, severity split with deltas against the previous scan, activity, findings grouped by OWASP Top 10, category, severity or platform, and prioritized remediation actions with verification steps. |
 | `/findings.html` | All findings of a system, or one group of the chosen grouping. |
-| `/finding-detail.html` | A single finding with its evidence, recommendation and references. |
+| `/finding-detail.html` | A single finding with its evidence, actionable/unavailable guidance, priority rationale, verification steps and references. |
 | `/attack-surface.html` | Pages, endpoints, forms, scripts, exposed paths and disclosed libraries. |
 | `/settings.html` | API token used for the authenticated endpoints, and service health. |
 
