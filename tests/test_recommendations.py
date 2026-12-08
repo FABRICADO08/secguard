@@ -28,6 +28,26 @@ def finding(
     return value
 
 
+def dependency_finding(action, package, target, breaking):
+    return finding(
+        "REPO-DEP-001",
+        action,
+        severity="high",
+        evidence={
+            "package": package,
+            "upgrade_to": target,
+            "breaking_upgrade": breaking,
+        },
+    )
+
+
+def recommendation_with_fix(items, available):
+    for item in items:
+        if bool(item["smallest_safe_fix"]) is available:
+            return item
+    raise AssertionError("Expected recommendation fix availability was not found")
+
+
 def test_identical_recommendations_are_collapsed_and_keep_scope():
     recommendations = build_recommendations(
         [
@@ -146,30 +166,15 @@ def test_priority_does_not_infer_public_exposure_or_asset_criticality():
 
 
 def test_smallest_safe_fix_requires_a_scanner_verified_compatible_target():
-    safe = finding(
-        "REPO-DEP-001",
-        "Upgrade requests to 2.32.4 or later.",
-        severity="high",
-        evidence={
-            "package": "requests",
-            "upgrade_to": "2.32.4",
-            "breaking_upgrade": False,
-        },
+    safe = dependency_finding(
+        "Upgrade requests to 2.32.4 or later.", "requests", "2.32.4", False
     )
-    breaking = finding(
-        "REPO-DEP-001",
-        "Review a major upgrade for compatibility.",
-        severity="high",
-        evidence={
-            "package": "requests",
-            "upgrade_to": "3.0.0",
-            "breaking_upgrade": True,
-        },
+    breaking = dependency_finding(
+        "Review a major upgrade for compatibility.", "requests", "3.0.0", True
     )
-
     items = build_recommendations([safe, breaking])
-    safe_item = next(item for item in items if item["smallest_safe_fix"])
-    breaking_item = next(item for item in items if not item["smallest_safe_fix"])
+    safe_item = recommendation_with_fix(items, True)
+    breaking_item = recommendation_with_fix(items, False)
 
     assert safe_item["smallest_safe_fix"]["version"] == "2.32.4"
     assert safe_item["smallest_safe_fix_status"] == "evidence-based"
