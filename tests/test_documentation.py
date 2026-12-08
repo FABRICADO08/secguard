@@ -115,3 +115,17 @@ def test_repository_analysis_coverage_documents_supported_iac_and_metric_limits(
     _assert_iac_coverage_matrix(coverage)
     _assert_reachability_matrix(ecosystems)
     _assert_quality_metric_definitions(coverage)
+
+
+def test_openapi_documents_structured_finding_remediation():
+    specification = (ROOT / "openapi.yaml").read_text(encoding="utf-8")
+    for field in (
+        "FindingDetailSuccess",
+        "RemediationRecommendation",
+        "VerificationGuidance",
+        "priority_score",
+        "priority_factors",
+        "smallest_safe_fix",
+        "guidance_basis",
+    ):
+        assert field in specification
