@@ -15,6 +15,9 @@ inputs:
   application-name:
     description: Name of the application in SecGuard (for example "Customer Portal"). Defaults to the repository name.
     default: ""
+  exclude-paths:
+    description: Comma-separated repository-relative directories excluded from dependency inventory and unsupported-manifest coverage.
+    default: ""
   server-url:
     description: SecGuard server URL. When set, the report is uploaded there.
     default: ""
