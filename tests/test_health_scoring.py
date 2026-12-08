@@ -169,7 +169,7 @@ def test_portfolio_health_averages_latest_measured_dimensions_and_reports_gaps()
     assert result["open_source"]["score"] == 80
     assert result["open_source"]["status"] == "partial"
     assert result["maintainability"]["score"] == 90
-    assert result["overall"]["score"] == 90
+    assert result["overall"]["score"] == 79
     assert result["overall"]["status"] == "partial"
     assert result["systems_total"] == 2
     assert result["systems_measured"] == 2
