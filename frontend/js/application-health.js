@@ -426,16 +426,12 @@ function render(application, access) {
     view.innerHTML = `
         <div id="scanNotice"></div>
 
-        <nav class="system-tabs" aria-label="Application analysis sections">
-            <a href="/application.html?application=${encodeURIComponent(applicationId)}">Overview</a>
-            <a href="/system-security.html?application=${encodeURIComponent(applicationId)}">Security</a>
+        <nav class="system-tabs" aria-label="On this page">
             <a href="#scan-coverage">Scan coverage</a>
             <a href="#open-source">Open Source</a>
             <a href="#maintainability">Maintainability</a>
             <a href="#dependencies">Dependencies &amp; Licences</a>
             <a href="#code-quality">Code Quality</a>
-            <a href="/attack-surface.html?application=${encodeURIComponent(applicationId)}">Attack Surface</a>
-            <a href="/findings.html?application=${encodeURIComponent(applicationId)}">Findings</a>
         </nav>
 
         <section class="card">
