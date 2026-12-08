@@ -236,7 +236,7 @@ def _collect_native_matches(source: str, pattern, matcher, package: str, kind: s
         symbol = next((group for group in match.groups() if group), "")
         candidate = symbol.lower() if kind == "apple" else symbol
         if candidate and matcher(package, {candidate}) is True:
-            matched.append((symbol, source.count("\\n", 0, match.start()) + 1))
+            matched.append((symbol, source.count("\n", 0, match.start()) + 1))
     return matched
 
 class ReachabilityIndex:
