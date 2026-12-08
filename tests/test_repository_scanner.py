@@ -215,6 +215,12 @@ def test_reachability(repo):
     assert index.status(Dependency("lodash", NPM, "4.17.15")) == IMPORTED
     assert index.status(Dependency("@types/node", NPM, "1.0.0")) == UNKNOWN
 
+    evidence = index.evidence(Dependency("flask", PYPI, "3.1.0"))
+    assert evidence["matches"] == [{"path": "app.py", "line": 2, "symbol": "flask"}]
+    assert evidence["unknown_reason"] is None
+    unknown = index.evidence(Dependency("@types/node", NPM, "1.0.0"))
+    assert unknown["unknown_reason"] == "type_declarations_do_not_have_runtime_imports"
+
 
 def test_vulnerabilities_are_deduplicated_and_get_minimum_fix(report):
     _assert_jinja_vulnerability(report)

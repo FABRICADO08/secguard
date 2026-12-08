@@ -273,7 +273,8 @@ class RepositoryScanner(SupplyChainScannerMixin):
         advisories: list[dict[str, Any]],
     ) -> tuple[dict[str, Any], tuple[list[dict[str, Any]], list[dict[str, Any]]]]:
         info = self.info(dependency)
-        reach = self.reachability.status(dependency)
+        reach_evidence = self.reachability.evidence(dependency)
+        reach = str(reach_evidence["status"])
         verdict = licensing.evaluate(info.license if info else "")
         freshness = _freshness(dependency, info)
         activity = self.activity(info.repository) if info else None
@@ -285,13 +286,15 @@ class RepositoryScanner(SupplyChainScannerMixin):
             "purl": package_url,
             **_license_fields(info, verdict, dependency.ecosystem, self.today.isoformat()),
             "reachability": reach,
+            "reachability_evidence": reach_evidence,
             "upstream": activity.__dict__ if activity else None,
             "freshness": freshness,
             "vulnerabilities": [item.id for item in found],
             "remediation": fix.to_dict() if fix else None,
         }
         vulnerability_findings = self._vulnerability_findings(
-            dependency, found, fix, reach, package_url, advisories
+            dependency, found, fix, reach,
+            {"package_url": package_url, "advisories": advisories, "reachability_evidence": reach_evidence},
         )
         evaluated, policy_findings = evaluate_dependencies(
             [record], [self.license_policy], self.repository_context, self.today
@@ -458,7 +461,10 @@ class RepositoryScanner(SupplyChainScannerMixin):
 
     # ------------------------------------------------------------------
 
-    def _vulnerability_findings(self, dependency, found, fix, reach, package_url, advisories):
+    def _vulnerability_findings(self, dependency, found, fix, reach, context):
+        package_url = context["package_url"]
+        advisories = context["advisories"]
+        reach_evidence = context["reachability_evidence"]
         results = []
 
         for vulnerability in found:
@@ -488,6 +494,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
                         "non_breaking_upgrade": fix.non_breaking_target if fix else "",
                         "breaking_upgrade": fix.breaking if fix else False,
                         "reachability": reach,
+                        "reachability_evidence": reach_evidence,
                         "scope": dependency.scope,
                         "direct": dependency.direct,
                         "manifest": dependency.manifest,
