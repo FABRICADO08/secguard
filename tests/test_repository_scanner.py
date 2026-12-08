@@ -272,12 +272,17 @@ def test_supply_chain_and_license_findings(report):
 def _assert_maintainer_concentration_findings(report):
     finding = next(
         item for item in report["findings"]
-        if item["rule_id"] == "REPO-DEP-007" and item["evidence"]["package"] == "lodash"
+        if item["rule_id"] == "REPO-DEP-007" and item["evidence"]["package"] == "left-pad"
     )
-    assert finding["evidence"]["maintainer_count"] == 2
+    assert finding["evidence"]["maintainer_count"] == 1
     assert finding["evidence"]["maintainer_count_source"] == "registry"
-    assert finding["evidence"]["maintainer_concentration_threshold"] == 2
+    assert finding["evidence"]["maintainer_count_threshold"] == 1
     assert finding["severity"] == "informational"
+    assert finding["confidence"] == "tentative"
+    assert not any(
+        item["rule_id"] == "REPO-DEP-007" and item["evidence"]["package"] == "lodash"
+        for item in report["findings"]
+    )
 
 
 def _assert_typosquat_findings(report):
