@@ -75,17 +75,8 @@ def assert_recommendation_contract(security):
     findings = security["findings"]
     assert isinstance(recommendations, list)
     assert sum(item["finding_count"] for item in recommendations) == len(findings)
-    assert recommendations == sorted(
-        recommendations,
-        key=lambda item: (
-            -item["priority_score"],
-            item["rule_id"],
-            item.get("action") or "",
-        ),
-    ) or all(
-        recommendations[index]["priority_score"] >= recommendations[index + 1]["priority_score"]
-        for index in range(len(recommendations) - 1)
-    )
+    scores = [item["priority_score"] for item in recommendations]
+    assert scores == sorted(scores, reverse=True)
     for item in recommendations:
         assert item["guidance_status"] in {"actionable", "unavailable"}
         assert item["priority"] in {"P0", "P1", "P2", "P3"}
