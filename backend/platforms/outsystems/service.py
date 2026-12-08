@@ -9,9 +9,9 @@ from backend.platforms.outsystems.model import OutSystemsModel
 from backend.platforms.outsystems.parser import OutSystemsModelParser
 
 EMPTY_MODEL = (
-    "No OutSystems model elements were found. Upload an export "
-    "containing modules with entities, screens, exposed REST "
-    "APIs, site properties or queries."
+    "No OutSystems model elements were found. Upload a supported JSON export "
+    "containing modules with entities, screens, exposed REST/SOAP APIs, "
+    "site properties or queries."
 )
 
 
@@ -22,7 +22,12 @@ def _modules_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "kind": module.kind,
             "entity_count": len(module.entities),
             "screen_count": len(module.screens),
-            "rest_method_count": len(module.rest_methods),
+            "rest_method_count": sum(
+                method.protocol == "REST" for method in module.rest_methods
+            ),
+            "soap_method_count": sum(
+                method.protocol == "SOAP" for method in module.rest_methods
+            ),
             "role_count": len(module.roles),
         }
         for module in model.modules
@@ -134,7 +139,14 @@ def model_summary(model: OutSystemsModel) -> dict[str, Any]:
         "modules": _modules_summary(model),
         "entities": _entities_summary(model),
         "screens": _screens_summary(model),
-        "rest_methods": _rest_methods_summary(model),
+        "rest_methods": [
+            item for item in _rest_methods_summary(model)
+            if item["protocol"] == "REST"
+        ],
+        "soap_methods": [
+            item for item in _rest_methods_summary(model)
+            if item["protocol"] == "SOAP"
+        ],
         "consumed_apis": _consumed_apis_summary(model),
         "site_properties": _site_properties_summary(model),
         "queries": _queries_summary(model),
