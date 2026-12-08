@@ -188,13 +188,14 @@ class OutSystemsModelParser:
 
     def parse(self) -> OutSystemsModel:
         model = self._new_model()
+        self._parse_modules(model)
+        return model
+
+    def _parse_modules(self, model: OutSystemsModel) -> None:
         for index, raw in enumerate(self._raw_modules()):
             module = self._module(raw)
-            model.export_diagnostics.extend(
-                self._module_diagnostics(raw, module, index)
-            )
+            model.export_diagnostics.extend(self._module_diagnostics(raw, module, index))
             self._append_module(model, module)
-        return model
 
     def _export_version(self) -> str:
         version = _text(
@@ -316,45 +317,38 @@ class OutSystemsModelParser:
 
     def _entity(self, raw: dict[str, Any], module: str) -> Entity:
         name = _text(_get(raw, "name", "Name"))
-
         return Entity(
             name=name,
             module=module,
-            is_public=_bool(
-                _get(raw, "public", "Public", "isPublic", "IsPublic")
-            ),
-            expose_read_only=_bool(
-                _get(
-                    raw,
-                    "exposeReadOnly",
-                    "expose_read_only",
-                    "ExposeReadOnly",
-                )
-            ),
+            is_public=self._entity_public(raw),
+            expose_read_only=self._entity_read_only(raw),
             access_rules=self._entity_access_rules(raw),
-            attributes=[
-                Attribute(
-                    name=_text(_get(item, "name", "Name")),
-                    module=module,
-                    entity=name,
-                    data_type=_text(
-                        _get(item, "dataType", "data_type", "DataType")
-                    ),
-                    is_encrypted=_bool(
-                        _get(
-                            item,
-                            "isEncrypted",
-                            "is_encrypted",
-                            "IsEncrypted",
-                            "encrypted",
-                            "Encrypted",
-                        )
-                    ),
-                )
-                for item in _items(raw, "attributes", "Attributes")
-            ],
+            attributes=self._entity_attributes(raw, module, name),
         )
 
+    @staticmethod
+    def _entity_public(raw: dict[str, Any]) -> bool:
+        return _bool(_get(raw, "public", "Public", "isPublic", "IsPublic"))
+
+    @staticmethod
+    def _entity_read_only(raw: dict[str, Any]) -> bool:
+        return _bool(_get(raw, "exposeReadOnly", "expose_read_only", "ExposeReadOnly"))
+
+    @staticmethod
+    def _entity_attributes(raw: dict[str, Any], module: str, entity: str) -> list[Attribute]:
+        return [
+            Attribute(
+                name=_text(_get(item, "name", "Name")),
+                module=module,
+                entity=entity,
+                data_type=_text(_get(item, "dataType", "data_type", "DataType")),
+                is_encrypted=_bool(_get(
+                    item, "isEncrypted", "is_encrypted", "IsEncrypted",
+                    "encrypted", "Encrypted",
+                )),
+            )
+            for item in _items(raw, "attributes", "Attributes")
+        ]
 
     def _entity_access_rules(self, raw: dict[str, Any]) -> list[EntityAccessRule]:
         rules = []
