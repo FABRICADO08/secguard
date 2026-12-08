@@ -118,6 +118,7 @@ function recommendationCard(recommendation) {
     const impact = recommendation.impact || {};
     const effort = recommendation.effort;
     const fix = recommendation.smallest_safe_fix;
+    const fixes = recommendation.smallest_safe_fixes || (fix ? [fix] : []);
     const scope = (recommendation.affected_scope || []).map(item =>
         Object.entries(item || {})
             .map(([key, value]) => `${escapeHtml(key)}: ${escapeHtml(value)}`)
@@ -155,8 +156,13 @@ function recommendationCard(recommendation) {
                     Action guidance unavailable:
                     ${escapeHtml(recommendation.guidance_unavailable_reason || "No reviewed action is registered for this finding.")}
                 </div>`}
-            ${fix?.action
-                ? `<p><strong>Smallest verified fix</strong><br>${escapeHtml(fix.action)}</p>`
+            ${fixes.length
+                ? `<div><strong>Smallest verified fix${fixes.length > 1 ? "es" : ""}</strong>
+                    <ul>${fixes.map(item => `<li>${escapeHtml(item.action)}</li>`).join("")}</ul>
+                    ${recommendation.smallest_safe_fix_status === "partially-available"
+                        ? '<p class="muted">Verified fixes are available for only some grouped findings.</p>'
+                        : ""}
+                </div>`
                 : `<p class="muted"><strong>Smallest safe fix:</strong> ${escapeHtml(fixReason)}</p>`}
             ${verification.step
                 ? `<p><strong>How to verify</strong><br>${escapeHtml(verification.step)}</p>`
