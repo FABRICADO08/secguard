@@ -293,7 +293,8 @@ class RepositoryScanner(SupplyChainScannerMixin):
             "remediation": fix.to_dict() if fix else None,
         }
         vulnerability_findings = self._vulnerability_findings(
-            dependency, found, fix, reach, package_url, advisories, reach_evidence
+            dependency, found, fix, reach,
+            {"package_url": package_url, "advisories": advisories, "reachability_evidence": reach_evidence},
         )
         evaluated, policy_findings = evaluate_dependencies(
             [record], [self.license_policy], self.repository_context, self.today
@@ -460,7 +461,10 @@ class RepositoryScanner(SupplyChainScannerMixin):
 
     # ------------------------------------------------------------------
 
-    def _vulnerability_findings(self, dependency, found, fix, reach, package_url, advisories, reach_evidence):
+    def _vulnerability_findings(self, dependency, found, fix, reach, context):
+        package_url = context["package_url"]
+        advisories = context["advisories"]
+        reach_evidence = context["reachability_evidence"]
         results = []
 
         for vulnerability in found:
