@@ -477,7 +477,7 @@ def _repository_portfolio_payload(items):
     items.sort(key=lambda item: (item["latest_scan"] is None, str(item["name"]).lower()))
     health = portfolio_health([
         {"name": item.get("display_name") or item.get("name"), "health": (item.get("latest_scan") or {}).get("health")}
-        for item in items if item.get("latest_scan")
+        for item in items
     ])
     return {
         "success": True,
