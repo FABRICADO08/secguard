@@ -74,10 +74,10 @@ def _safe_default_value(value: str) -> bool:
         "not-set", "unset", "n/a",
     }:
         return True
-    if re.fullmatch(r"[-+]?\\d+(?:\\.\\d+)?", normalized):
+    if re.fullmatch(r"[-+]?\d+(?:\.\d+)?", normalized):
         return True
     return bool(
-        re.fullmatch(r"(?:\\$\\{[^}]+\\}|#\\{[^}]+\\}|env:[^\\s]+|vault://[^\\s]+)", normalized)
+        re.fullmatch(r"(?:\$\{[^}]+\}|#\{[^}]+\}|env:[^\s]+|vault://[^\s]+)", normalized)
     )
 
 
