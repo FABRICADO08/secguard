@@ -69,7 +69,16 @@ function healthExplanationCard(health) {
         const aspect = health[key] || {};
         const explanation = aspect.explanation || {};
         const drivers = Array.isArray(explanation.drivers) ? explanation.drivers : [];
+        const strengths = Array.isArray(explanation.strengths) ? explanation.strengths : [];
         const limitations = Array.isArray(explanation.limitations) ? explanation.limitations : [];
+        const strengthRows = strengths.map(strength => `
+            <li>
+                <strong>${escapeHtml(strength.label || "Positive signal")}</strong>
+                ${strength.detail ? `<div class="row-meta">${escapeHtml(strength.detail)}</div>` : ""}
+                ${strength.system ? `<div class="row-meta">${escapeHtml(strength.system)}</div>` : ""}
+                ${strength.dimension ? `<div class="row-meta">${escapeHtml(strength.dimension)}</div>` : ""}
+            </li>
+        `).join("");
         const driverRows = drivers.length
             ? drivers.map(driver => `
                 <li>
@@ -88,6 +97,10 @@ function healthExplanationCard(health) {
                     <h3>${escapeHtml(label)} · ${escapeHtml(titleCase(aspect.status || "unknown"))}</h3>
                     <p class="muted">${escapeHtml(explanation.formula || "Scoring formula unavailable for this historical report.")}</p>
                     <ul class="metric-list">${driverRows}</ul>
+                    <h3>Positive signals</h3>
+                    ${strengthRows
+                        ? `<ul class="metric-list">${strengthRows}</ul>`
+                        : '<p class="muted">No positive signals recorded for this dimension.</p>'}
                 </div>
                 <div>
                     <h3>Coverage and limitations</h3>
