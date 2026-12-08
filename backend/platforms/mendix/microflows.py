@@ -185,3 +185,56 @@ def mutating_bypass_finding(flow: Any) -> dict[str, Any] | None:
             "separately because their source is not available in this model export."
         ),
     }
+
+
+
+def java_action_bypass_finding(flow: Any) -> dict[str, Any] | None:
+    """Surface Java action calls whose caller has disabled entity access."""
+    if _flow_value(flow, "apply_entity_access", True) is not False:
+        return None
+    roles = _flow_roles(flow)
+    if not roles:
+        return None
+    activities = _flow_value(flow, "activities", []) or []
+    calls = [
+        activity for activity in activities
+        if _flow_value(activity, "operation", "") == "call_java_action"
+        and _flow_value(activity, "java_action", "")
+    ]
+    if not calls:
+        return None
+    name = str(_flow_value(flow, "qualified_name") or _flow_value(flow, "name") or "")
+    if not name:
+        return None
+    java_actions = sorted({
+        str(_flow_value(activity, "java_action"))
+        for activity in calls
+    })
+    return {
+        "rule_id": "MXSEC-203",
+        "severity": "medium",
+        "title": "Java action is called from a microflow that bypasses entity access",
+        "microflow": name,
+        "module": str(_flow_value(flow, "module") or name.split(".", 1)[0]),
+        "roles": roles,
+        "java_actions": java_actions,
+        "evidence": {
+            "apply_entity_access": False,
+            "allowed_module_roles": roles,
+            "java_action_calls": [
+                {
+                    "activity_id": str(_flow_value(activity, "activity_id", "") or ""),
+                    "activity_name": str(_flow_value(activity, "name", "") or ""),
+                    "java_action": str(_flow_value(activity, "java_action") or ""),
+                }
+                for activity in calls
+            ],
+            "java_action_source_analysis": "not_available_from_dump_mpr",
+        },
+        "recommendation": (
+            "Review each referenced Java action's source for direct database access, "
+            "authorization checks and object-level ownership validation. The model "
+            "export identifies the call site but cannot prove whether the Java "
+            "implementation enforces authorization."
+        ),
+    }
