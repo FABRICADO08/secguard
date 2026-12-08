@@ -87,64 +87,63 @@ def test_platform_system_module_findings_are_left_out(tmp_path):
 
 
 
-def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
-    export = {
-        "units": [
-            {
-                "$Type": "DomainModels$Entity",
-                "$ID": "entity-secret",
-                "$QualifiedName": "Sales.CustomerSecret",
-                "name": "CustomerSecret",
-                "attributes": [],
-                "accessRules": [
-                    {
-                        "$Type": "DomainModels$AccessRule",
-                        "$ID": "rule-create",
-                        "moduleRoles": ["Sales.Agent"],
-                        "allowCreate": True,
-                        "allowDelete": False,
-                        "defaultMemberAccessRights": "Read",
-                        "xPathConstraint": "",
-                    },
-                    {
-                        "$Type": "DomainModels$AccessRule",
-                        "$ID": "rule-delete",
-                        "moduleRoles": ["Sales.Agent"],
-                        "allowCreate": False,
-                        "allowDelete": True,
-                        "defaultMemberAccessRights": "Read",
-                        "xPathConstraint": "[Status = 'Open']",
-                        "memberAccesses": [
-                            {
-                                "$Type": "DomainModels$MemberAccess",
-                                "attribute": "secret-id",
-                                "accessRights": "ReadWrite",
-                            }
-                        ],
-                    },
-                    {
-                        "$Type": "DomainModels$AccessRule",
-                        "$ID": "rule-other-role",
-                        "moduleRoles": ["Sales.Auditor"],
-                        "allowCreate": False,
-                        "allowDelete": False,
-                        "defaultMemberAccessRights": "Read",
-                        "xPathConstraint": "[Status = 'Closed']",
-                    },
-                ],
-            }
-        ]
+def _additive_access_export():
+    return {
+        "units": [{
+            "$Type": "DomainModels$Entity",
+            "$ID": "entity-secret",
+            "$QualifiedName": "Sales.CustomerSecret",
+            "name": "CustomerSecret",
+            "attributes": [],
+            "accessRules": [
+                {
+                    "$Type": "DomainModels$AccessRule",
+                    "$ID": "rule-create",
+                    "moduleRoles": ["Sales.Agent"],
+                    "allowCreate": True,
+                    "allowDelete": False,
+                    "defaultMemberAccessRights": "Read",
+                    "xPathConstraint": "",
+                },
+                {
+                    "$Type": "DomainModels$AccessRule",
+                    "$ID": "rule-delete",
+                    "moduleRoles": ["Sales.Agent"],
+                    "allowCreate": False,
+                    "allowDelete": True,
+                    "defaultMemberAccessRights": "Read",
+                    "xPathConstraint": "[Status = 'Open']",
+                    "memberAccesses": [{
+                        "$Type": "DomainModels$MemberAccess",
+                        "attribute": "secret-id",
+                        "accessRights": "ReadWrite",
+                    }],
+                },
+                {
+                    "$Type": "DomainModels$AccessRule",
+                    "$ID": "rule-other-role",
+                    "moduleRoles": ["Sales.Auditor"],
+                    "allowCreate": False,
+                    "allowDelete": False,
+                    "defaultMemberAccessRights": "Read",
+                    "xPathConstraint": "[Status = 'Closed']",
+                },
+            ],
+        }]
     }
 
+
+def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
     from backend.platforms.mendix.service import analyze_model
 
-    result = analyze_model(export)
+    result = analyze_model(_additive_access_export())
     access = {
         (item["entity"], item["module_role"]): item
         for item in result["model"]["entity_role_access"]
     }
-
     agent = access[("Sales.CustomerSecret", "Sales.Agent")]
+    auditor = access[("Sales.CustomerSecret", "Sales.Auditor")]
+
     assert agent["access_rule_count"] == 2
     assert agent["entity_rights"] == {"create": True, "delete": True}
     assert agent["default_member_rights"] == ["read"]
@@ -152,8 +151,6 @@ def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
     assert agent["xpath_constraints"] == ["[Status = 'Open']"]
     assert agent["has_unrestricted_object_access"] is True
     assert agent["rule_ids"] == ["rule-create", "rule-delete"]
-
-    auditor = access[("Sales.CustomerSecret", "Sales.Auditor")]
     assert auditor["access_rule_count"] == 1
     assert auditor["entity_rights"] == {"create": False, "delete": False}
     assert auditor["has_unrestricted_object_access"] is False
