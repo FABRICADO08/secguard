@@ -23,6 +23,7 @@ const view = renderShell({
 */
 
 const TREND_POINTS = 12;
+const COLUMN_COUNT = 8;
 const FILTERS = [
     ["all", "All systems", () => true],
     ["attention", "Needs attention", system => acuteCount(system) > 0],
@@ -344,7 +345,7 @@ function render(summary) {
             ? matching.map(systemRow).join("")
             : `
                 <tr>
-                    <td colspan="8" class="empty">
+                    <td colspan="${COLUMN_COUNT}" class="empty">
                         No system matches this search.
                     </td>
                 </tr>
