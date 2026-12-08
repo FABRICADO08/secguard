@@ -264,3 +264,10 @@ runs:
       if: ${{ steps.scan.outputs.status != '0' }}
       shell: bash
       run: exit 1
+
+    - name: Clean up temporary Mendix export tools
+      if: ${{ always() }}
+      shell: bash
+      run: |
+        rm -rf "$RUNNER_TEMP/secguard/mendix" "$RUNNER_TEMP"/mxbuild-*
+        rm -f "$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl" "$RUNNER_TEMP/secguard/mendix-export.err"
