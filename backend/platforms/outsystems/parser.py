@@ -153,9 +153,11 @@ class OutSystemsModelParser:
             recognized = (
                 "entities", "Entities", "screens", "Screens", "pages", "Pages",
                 "exposedRestApis", "exposed_rest_apis", "ExposedRestApis",
-                "restApis", "exposedSoapApis", "exposedSoapWebServices",
-                "soapServices", "consumedRestApis", "consumed_rest_apis",
-                "ConsumedRestApis", "consumedApis", "siteProperties", "site_properties",
+                "restApis", "RestApis", "exposedSoapApis", "ExposedSoapApis",
+                "exposedSoapWebServices", "ExposedSoapWebServices",
+                "soapServices", "SoapServices", "soapApis", "SoapApis",
+                "consumedRestApis", "consumed_rest_apis", "ConsumedRestApis",
+                "consumedApis", "ConsumedApis", "siteProperties", "site_properties",
                 "SiteProperties", "queries", "Queries",
             )
             if not any(key in raw for key in recognized):
@@ -225,6 +227,7 @@ class OutSystemsModelParser:
                 "consumed_rest_apis",
                 "ConsumedRestApis",
                 "consumedApis",
+                "ConsumedApis",
             )
         ]
 
@@ -395,6 +398,7 @@ class OutSystemsModelParser:
             "exposed_rest_apis",
             "ExposedRestApis",
             "restApis",
+            "RestApis",
         ):
             api_name = _text(_get(api, "name", "Name"))
 
@@ -442,9 +446,13 @@ class OutSystemsModelParser:
         for api in _items(
             raw,
             "exposedSoapApis",
+            "ExposedSoapApis",
             "exposedSoapWebServices",
+            "ExposedSoapWebServices",
             "soapServices",
+            "SoapServices",
             "soapApis",
+            "SoapApis",
         ):
             api_name = _text(_get(api, "name", "Name"))
             api_authentication = _text(
