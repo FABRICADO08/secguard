@@ -209,13 +209,9 @@ class RepositoryScanner(SupplyChainScannerMixin):
         github_fetch: Fetcher | None = None,
         today: datetime | None = None,
         mendix_model: Path | None = None,
-        exclude_paths: tuple[str, ...] = (),
     ) -> None:
         self.root = Path(root).resolve()
-        self.exclude_paths = tuple(
-            str(path).strip("/").replace("\\", "/")
-            for path in exclude_paths if str(path).strip("/")
-        )
+        self.exclude_paths: tuple[str, ...] = ()
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
@@ -783,8 +779,13 @@ def _scan_coverage(
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", None)
     mendix_diagnostics = options.pop("mendix_diagnostics", None)
+    exclude_paths = options.pop("exclude_paths", ())
     root = Path(root).resolve()
     scanner = RepositoryScanner(root, **options)
+    scanner.exclude_paths = tuple(
+        str(path).strip("/").replace("\\", "/")
+        for path in exclude_paths if str(path).strip("/")
+    )
     scanner.secret_history = secret_history
     scanner.mendix_diagnostics = Path(mendix_diagnostics) if mendix_diagnostics else None
     return scanner.run(repository)
