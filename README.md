@@ -84,6 +84,7 @@ When you add a repository, SecGuard requires its default branch to be `main`, th
 - [Dependency and workflow supply-chain policy](docs/security/dependency-management.md)
 - [Security response process](docs/security/response.md)
 - [SecGuard CycloneDX SBOM](docs/security/sbom.md)
+- [Remediation recommendation model and prioritization](docs/security/remediation-recommendations.md)
 - [Vulnerability disclosure policy](SECURITY.md)
 
 ## Roadmap
