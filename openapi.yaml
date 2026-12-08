@@ -814,6 +814,7 @@ components:
         recommendation: { type: [string, "null"], description: Backwards-compatible action text. }
         rationale: { type: string }
         guidance_status: { type: string, enum: [available, unavailable] }
+        action_source: { type: string, enum: [finding.recommendation, none] }
         guidance_reason: { type: string }
         guidance_basis: { type: string, enum: [heuristic, rule-based-evidence, unverified] }
         priority: { type: string, enum: [P1, P2, P3, P4] }
