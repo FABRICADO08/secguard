@@ -23,7 +23,9 @@ _PLACEHOLDER_ACTIONS = {"", "-", "n/a", "na", "todo", "tbd", "unknown"}
 
 def clean_action(value: Any) -> str:
     """Return reviewed, non-placeholder action text or an empty string."""
-    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    if not isinstance(value, str):
+        return ""
+    text = re.sub(r"\s+", " ", value).strip()
     lowered = text.casefold()
     if lowered in _PLACEHOLDER_ACTIONS:
         return ""
