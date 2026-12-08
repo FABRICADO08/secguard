@@ -75,9 +75,14 @@ def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
     """Build a compatible guidance payload without inventing missing fixes."""
     raw_evidence = finding.get("evidence")
     evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
-    action = clean_action(finding.get("recommendation"))
+    rule_action = clean_action(finding.get("recommendation"))
     smallest_fix = _smallest_safe_fix(finding)
+    action = rule_action or str((smallest_fix or {}).get("action") or "")
     available = bool(action)
+    guidance_source = (
+        source if rule_action else
+        "evidence-based-fix-resolver" if smallest_fix else None
+    )
     reason = "" if available else (
         "No reviewed, rule-specific remediation action is available for this finding. "
         "Review the evidence and consult the owning platform or rule maintainer; "
@@ -86,7 +91,7 @@ def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
     return {
         "action": action or None,
         "guidance_status": "actionable" if available else "unavailable",
-        "guidance_source": source if available else None,
+        "guidance_source": guidance_source,
         "guidance_unavailable_reason": reason or None,
         "smallest_safe_fix": smallest_fix,
         "effort": _effort_estimate(evidence),
