@@ -86,36 +86,48 @@ def security_health(findings: list[dict[str, Any]]) -> int:
     return _clamp(100 - application_risk_score(exploitable))
 
 
+def _open_source_finding_penalty(finding: dict[str, Any]) -> tuple[float, dict[str, Any] | None]:
+    rule = str(finding.get("rule_id") or "")
+    severity = str(finding.get("severity") or "low")
+    multiplier = (
+        0.5 if rule == "REPO-DEP-001"
+        else 0.6 if rule.startswith("REPO-LIC-") or rule in {
+            "REPO-DEP-002", "REPO-DEP-003", "REPO-DEP-004"
+        }
+        else 0
+    )
+    impact = (
+        1.5 if rule == "REPO-DEP-005"
+        else _DEPENDENCY_PENALTY.get(severity, 3) * multiplier
+    )
+    if not impact:
+        return 0.0, None
+    return impact, {
+        "label": str(finding.get("title") or rule),
+        "rule_id": rule,
+        "severity": severity,
+        "impact": -round(impact, 2),
+        "location": str(finding.get("location") or ""),
+    }
+
+
 def _open_source_penalties(
     findings: list[dict[str, Any]], freshness: dict[str, Any]
 ) -> tuple[float, list[dict[str, Any]], list[str]]:
     penalty = 0.0
-    drivers: list[dict[str, Any]] = []
-    limitations: list[str] = []
+    drivers = []
+    limitations = []
     for finding in findings:
-        rule = str(finding.get("rule_id") or "")
-        severity = str(finding.get("severity") or "low")
-        impact = 0.0
-        if rule == "REPO-DEP-001":
-            impact = _DEPENDENCY_PENALTY.get(severity, 3) * 0.5
-        elif rule.startswith("REPO-LIC-") or rule in (
-            "REPO-DEP-002", "REPO-DEP-003", "REPO-DEP-004"
-        ):
-            impact = _DEPENDENCY_PENALTY.get(severity, 3) * 0.6
-        elif rule == "REPO-DEP-005":
-            impact = 1.5
-        if impact:
-            penalty += impact
-            drivers.append({
-                "label": str(finding.get("title") or rule),
-                "rule_id": rule,
-                "severity": severity,
-                "impact": -round(impact, 2),
-                "location": str(finding.get("location") or ""),
-            })
-
+        impact, driver = _open_source_finding_penalty(finding)
+        penalty += impact
+        if driver:
+            drivers.append(driver)
     index = freshness.get("freshness_index")
-    if index is not None:
+    if index is None:
+        limitations.append(
+            "Dependency freshness was not measurable; no freshness penalty was applied."
+        )
+    else:
         impact = max(0.0, (100 - float(index)) * 0.2)
         penalty += impact
         if impact:
@@ -126,11 +138,8 @@ def _open_source_penalties(
                 "impact": -round(impact, 2),
                 "location": "",
             })
-    else:
-        limitations.append("Dependency freshness was not measurable; no freshness penalty was applied.")
     drivers.sort(key=lambda item: item["impact"])
     return penalty, drivers[:10], limitations
-
 
 def open_source_health(findings: list[dict[str, Any]], freshness: dict[str, Any]) -> int:
     penalty, _drivers, _limitations = _open_source_penalties(findings, freshness)
@@ -193,100 +202,141 @@ def maintainability_health(metrics: dict[str, Any]) -> int:
     return _clamp(100 - penalty)
 
 
-def _coverage_limitations(coverage: dict[str, Any]) -> dict[str, list[str]]:
-    security: list[str] = []
-    open_source: list[str] = []
-    status = str(coverage.get("status") or "")
-    details = coverage.get("coverage") or {}
-    source = details.get("source_security") or {}
-    if int(source.get("files_skipped") or 0):
-        security.append(
-            f"{int(source['files_skipped'])} source file(s) were skipped by the source-security size limit."
-        )
-    if status in {"unsupported", "failed", "cancelled"}:
-        security.append(f"Repository scan status is {status}; the security score is based on incomplete analysis.")
-        open_source.append(f"Repository scan status is {status}; dependency coverage is incomplete.")
-    advisory = str(details.get("advisory_status") or "")
-    if advisory not in {"available", "not_applicable"}:
-        security.append(f"Advisory coverage is {advisory or 'unknown'}.")
-        open_source.append(f"Advisory coverage is {advisory or 'unknown'}.")
-    unresolved = int(details.get("unresolved_dependencies") or 0)
+def _source_security_limitations(coverage: dict[str, Any]) -> list[str]:
+    source = coverage.get("source_security") or {}
+    skipped = int(source.get("files_skipped") or 0)
+    if not skipped:
+        return []
+    return [
+        f"{skipped} source file(s) were skipped by the source-security size limit."
+    ]
+
+
+def _scan_status_limitations(status: str) -> tuple[list[str], list[str]]:
+    if status not in {"unsupported", "failed", "cancelled"}:
+        return [], []
+    return (
+        [f"Repository scan status is {status}; security analysis is incomplete."],
+        [f"Repository scan status is {status}; dependency coverage is incomplete."],
+    )
+
+
+def _advisory_limitations(status: str) -> tuple[list[str], list[str]]:
+    if status in {"available", "not_applicable"}:
+        return [], []
+    reason = f"Advisory coverage is {status or 'unknown'}."
+    return [reason], [reason]
+
+
+def _dependency_limitations(coverage: dict[str, Any]) -> list[str]:
+    limitations = []
+    unresolved = int(coverage.get("unresolved_dependencies") or 0)
+    unsupported = int(coverage.get("unsupported_manifests") or 0)
     if unresolved:
-        open_source.append(f"{unresolved} dependency version(s) could not be resolved.")
-    unsupported = int(details.get("unsupported_manifests") or 0)
+        limitations.append(f"{unresolved} dependency version(s) could not be resolved.")
     if unsupported:
-        open_source.append(f"{unsupported} unsupported manifest(s) were not fully analysed.")
-    return {"security": security, "open_source": open_source}
+        limitations.append(f"{unsupported} unsupported manifest(s) were not fully analysed.")
+    return limitations
 
 
-def health_summary(
+def _coverage_limitations(coverage: dict[str, Any]) -> dict[str, list[str]]:
+    details = coverage.get("coverage") or {}
+    status = str(coverage.get("status") or "")
+    advisory = str(details.get("advisory_status") or "")
+    status_security, status_open = _scan_status_limitations(status)
+    advisory_security, advisory_open = _advisory_limitations(advisory)
+    return {
+        "security": (
+            _source_security_limitations(details)
+            + status_security
+            + advisory_security
+        ),
+        "open_source": (
+            status_open
+            + advisory_open
+            + _dependency_limitations(details)
+        ),
+    }
+
+def _security_aspect(
+    findings: list[dict[str, Any]], limitations: list[str]
+) -> dict[str, Any]:
+    exploitable = [
+        finding for finding in findings
+        if finding.get("rule_id") in ("REPO-DEP-001", "REPO-SUP-001", "REPO-SUP-002")
+        or str(finding.get("rule_id") or "").startswith(
+            ("MXSEC-", "REPO-SEC-", "REPO-IAC-")
+        )
+    ]
+    return _aspect(
+        security_health(findings),
+        status="partial" if limitations else "measured",
+        limitations=limitations,
+        drivers=_finding_drivers(exploitable),
+        formula=(
+            "100 minus the aggregated risk score of repository, platform, "
+            "code-security and IaC findings."
+        ),
+    )
+
+
+def _open_source_aspect(
     findings: list[dict[str, Any]],
     freshness: dict[str, Any],
-    metrics: dict[str, Any],
-    coverage: dict[str, Any] | None = None,
+    coverage: dict[str, Any],
+    limitations: list[str],
 ) -> dict[str, Any]:
-    """Return scores, deterministic drivers and explicit measurement limitations."""
-    coverage = coverage or {}
-    coverage_limits = _coverage_limitations(coverage)
-
-    exploitable = [
-        finding
-        for finding in findings
-        if finding.get("rule_id") in ("REPO-DEP-001", "REPO-SUP-001", "REPO-SUP-002")
-        or str(finding.get("rule_id") or "").startswith(("MXSEC-", "REPO-SEC-", "REPO-IAC-"))
-    ]
-    security_score = security_health(findings)
-    security_status = "partial" if coverage_limits["security"] else "measured"
-    security = _aspect(
-        security_score,
-        status=security_status,
-        limitations=coverage_limits["security"],
-        drivers=_finding_drivers(exploitable),
-        formula="100 minus the aggregated risk score of repository, platform, code-security and IaC findings.",
-    )
-
-    open_penalty, open_drivers, open_limits = _open_source_penalties(findings, freshness)
-    coverage_metrics = coverage.get("coverage") or {}
-    if (
-        "dependencies" in coverage_metrics
-        and int(coverage_metrics.get("dependencies") or 0) == 0
+    penalty, drivers, measured_limits = _open_source_penalties(findings, freshness)
+    details = coverage.get("coverage") or {}
+    no_dependencies = (
+        "dependencies" in details
+        and int(details.get("dependencies") or 0) == 0
         and int(freshness.get("known") or 0) == 0
-    ):
-        open_limits = [
-            item for item in open_limits
+    )
+    if no_dependencies:
+        measured_limits = [
+            item for item in measured_limits
             if not item.startswith("Dependency freshness was not measurable")
         ]
-    open_limits = coverage_limits["open_source"] + open_limits
-    open_source = _aspect(
-        100 - min(open_penalty, 100),
-        status="partial" if open_limits else "measured",
-        limitations=open_limits,
-        drivers=open_drivers,
-        formula="100 minus severity-weighted dependency, licence, maintenance and freshness penalties.",
+    all_limits = limitations + measured_limits
+    return _aspect(
+        100 - min(penalty, 100),
+        status="partial" if all_limits else "measured",
+        limitations=all_limits,
+        drivers=drivers,
+        formula=(
+            "100 minus severity-weighted dependency, licence, maintenance "
+            "and freshness penalties."
+        ),
     )
 
-    maintain_penalty, maintain_drivers, maintain_limits = _maintainability_penalties(metrics)
-    maintainability = _aspect(
-        100 - maintain_penalty,
-        status="partial" if maintain_limits else "measured",
-        limitations=maintain_limits,
-        drivers=maintain_drivers,
-        formula="100 minus documented complexity, duplication, documentation and API-specification penalties.",
+
+def _maintainability_aspect(metrics: dict[str, Any]) -> dict[str, Any]:
+    penalty, drivers, limitations = _maintainability_penalties(metrics)
+    return _aspect(
+        100 - penalty,
+        status="partial" if limitations else "measured",
+        limitations=limitations,
+        drivers=drivers,
+        formula=(
+            "100 minus documented complexity, duplication, documentation "
+            "and API-specification penalties."
+        ),
     )
 
-    aspects = {
-        "security": security,
-        "open_source": open_source,
-        "maintainability": maintainability,
-    }
-    weighted = sum(aspects[name]["score"] * weight for name, weight in WEIGHTS.items())
-    overall_score = min(weighted, security_score + 20)
-    overall_limits = [
+
+def _overall_aspect(aspects: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    weighted = sum(
+        aspects[name]["score"] * weight
+        for name, weight in WEIGHTS.items()
+    )
+    score = min(weighted, aspects["security"]["score"] + 20)
+    limitations = [
         f"{name.replace('_', ' ').title()} score has partial coverage."
         for name, aspect in aspects.items()
         if aspect["status"] != "measured"
     ]
-    overall_drivers = [
+    drivers = [
         {
             "label": name.replace("_", " ").title(),
             "rule_id": name.upper(),
@@ -297,20 +347,39 @@ def health_summary(
         for name, aspect in aspects.items()
         if aspect["score"] != 100
     ]
-    overall = _aspect(
-        overall_score,
-        status="partial" if overall_limits else "measured",
-        limitations=overall_limits,
-        drivers=overall_drivers,
-        formula="40% security + 30% open-source + 30% maintainability, capped at security score + 20.",
+    return _aspect(
+        score,
+        status="partial" if limitations else "measured",
+        limitations=limitations,
+        drivers=drivers,
+        formula=(
+            "40% security + 30% open-source + 30% maintainability, "
+            "capped at security score + 20."
+        ),
     )
+
+
+def health_summary(
+    findings: list[dict[str, Any]],
+    freshness: dict[str, Any],
+    metrics: dict[str, Any],
+    coverage: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return scores, deterministic drivers and explicit measurement limitations."""
+    coverage = coverage or {}
+    limitations = _coverage_limitations(coverage)
+    aspects = {
+        "security": _security_aspect(findings, limitations["security"]),
+        "open_source": _open_source_aspect(
+            findings, freshness, coverage, limitations["open_source"]
+        ),
+        "maintainability": _maintainability_aspect(metrics),
+    }
     return {
         "scoring_version": SCORING_VERSION,
-        "overall": overall,
+        "overall": _overall_aspect(aspects),
         **aspects,
     }
-
-
 
 def portfolio_health(systems: list[dict[str, Any]]) -> dict[str, Any]:
     """Aggregate latest per-system repository health without hiding missing scores."""
