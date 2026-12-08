@@ -148,35 +148,75 @@ def _activity_evidence(activities: list[dict[str, Any]]) -> list[dict[str, str]]
     ]
 
 
-def mutating_bypass_finding(flow: Any) -> dict[str, Any] | None:
-    """Flag role-restricted server flows that bypass entity access for mutations."""
-    if _flow_value(flow, "apply_entity_access", True) is not False:
-        return None
-    roles = _flow_roles(flow)
-    activities = _mutating_activities(flow)
-    name = str(_flow_value(flow, "qualified_name") or _flow_value(flow, "name") or "")
-    if not roles or not activities or not name:
-        return None
-    module = str(_flow_value(flow, "module") or name.split(".", 1)[0])
-    all_activities = _flow_value(flow, "activities", []) or []
-    java_calls = [
-        str(_flow_value(activity, "java_action", "") or "")
-        for activity in all_activities
+def _flow_name(flow: Any) -> str:
+    return str(
+        _flow_value(flow, "qualified_name")
+        or _flow_value(flow, "name")
+        or ""
+    )
+
+
+def _flow_module(flow: Any, name: str) -> str:
+    return str(_flow_value(flow, "module") or name.split(".", 1)[0])
+
+
+def _flow_bypasses_entity_access(flow: Any) -> bool:
+    return _flow_value(flow, "apply_entity_access", True) is False
+
+
+def _java_action_calls(flow: Any) -> list[Any]:
+    activities = _flow_value(flow, "activities", []) or []
+    return [
+        activity for activity in activities
         if _flow_value(activity, "operation", "") == "call_java_action"
         and _flow_value(activity, "java_action", "")
     ]
+
+
+def _unrestricted_microflow_finding(flow: Any) -> dict[str, Any] | None:
+    if not _flow_bypasses_entity_access(flow) or _flow_roles(flow):
+        return None
+    name = _flow_name(flow)
+    if not name:
+        return None
+    return {
+        "rule_id": "MXSEC-201",
+        "severity": "high",
+        "title": "Microflow bypasses entity access without a role restriction",
+        "microflow": name,
+        "module": _flow_module(flow, name),
+        "roles": [],
+        "evidence": {
+            "apply_entity_access": False,
+            "allowed_module_roles": [],
+            "access_scope": "unrestricted_by_module_role_allow_list",
+        },
+        "recommendation": (
+            "Enable entity access where possible. If bypass is required, "
+            "restrict the microflow to the minimum module roles and enforce "
+            "authorization and object-level checks inside the flow."
+        ),
+    }
+
+
+def _mutating_bypass_payload(
+    flow: Any, roles: list[str], activities: list[dict[str, Any]], name: str
+) -> dict[str, Any]:
     return {
         "rule_id": "MXSEC-202",
         "severity": "high",
         "title": "Role-restricted microflow bypasses entity access for data mutation",
         "microflow": name,
-        "module": module,
+        "module": _flow_module(flow, name),
         "roles": roles,
         "evidence": {
             "apply_entity_access": False,
             "allowed_module_roles": roles,
             "mutating_activities": _activity_evidence(activities),
-            "java_action_calls": java_calls,
+            "java_action_calls": [
+                str(_flow_value(item, "java_action", "") or "")
+                for item in _java_action_calls(flow)
+            ],
             "object_level_authorization_verified": False,
         },
         "recommendation": (
@@ -188,24 +228,21 @@ def mutating_bypass_finding(flow: Any) -> dict[str, Any] | None:
     }
 
 
-def java_action_bypass_finding(flow: Any) -> dict[str, Any] | None:
-    """Surface Java action calls whose caller has disabled entity access."""
-    if _flow_value(flow, "apply_entity_access", True) is not False:
+def mutating_bypass_finding(flow: Any) -> dict[str, Any] | None:
+    """Flag role-restricted server flows that bypass entity access for mutations."""
+    if not _flow_bypasses_entity_access(flow):
         return None
     roles = _flow_roles(flow)
-    if not roles:
+    activities = _mutating_activities(flow)
+    name = _flow_name(flow)
+    if not roles or not activities or not name:
         return None
-    activities = _flow_value(flow, "activities", []) or []
-    calls = [
-        activity for activity in activities
-        if _flow_value(activity, "operation", "") == "call_java_action"
-        and _flow_value(activity, "java_action", "")
-    ]
-    if not calls:
-        return None
-    name = str(_flow_value(flow, "qualified_name") or _flow_value(flow, "name") or "")
-    if not name:
-        return None
+    return _mutating_bypass_payload(flow, roles, activities, name)
+
+
+def _java_action_bypass_payload(
+    flow: Any, roles: list[str], calls: list[Any], name: str
+) -> dict[str, Any]:
     java_actions = sorted({
         str(_flow_value(activity, "java_action"))
         for activity in calls
@@ -215,7 +252,7 @@ def java_action_bypass_finding(flow: Any) -> dict[str, Any] | None:
         "severity": "medium",
         "title": "Java action is called from a microflow that bypasses entity access",
         "microflow": name,
-        "module": str(_flow_value(flow, "module") or name.split(".", 1)[0]),
+        "module": _flow_module(flow, name),
         "roles": roles,
         "java_actions": java_actions,
         "evidence": {
@@ -238,6 +275,34 @@ def java_action_bypass_finding(flow: Any) -> dict[str, Any] | None:
             "implementation enforces authorization."
         ),
     }
+
+
+def java_action_bypass_finding(flow: Any) -> dict[str, Any] | None:
+    """Surface Java action calls whose caller has disabled entity access."""
+    if not _flow_bypasses_entity_access(flow):
+        return None
+    roles = _flow_roles(flow)
+    calls = _java_action_calls(flow)
+    name = _flow_name(flow)
+    if not roles or not calls or not name:
+        return None
+    return _java_action_bypass_payload(flow, roles, calls, name)
+
+
+def analyze_microflows(microflows: list[Any]) -> list[dict[str, Any]]:
+    """Run the microflow-specific checks without coupling them to the main analyzer."""
+    findings = []
+    finders = (
+        _unrestricted_microflow_finding,
+        mutating_bypass_finding,
+        java_action_bypass_finding,
+    )
+    for flow in microflows:
+        for finder in finders:
+            finding = finder(flow)
+            if finding is not None:
+                findings.append(finding)
+    return findings
 
 
 __all__ = [
