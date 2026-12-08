@@ -102,6 +102,7 @@ def build_recommendations(
         recommendations,
         key=lambda entry: (
             -entry["priority_score"],
+            not entry["priority_factors"]["remediation_available"],
             -severity_rank(entry["severity"]),
             -entry["finding_count"],
             entry["rule_id"],
