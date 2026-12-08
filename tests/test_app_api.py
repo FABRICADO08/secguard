@@ -149,6 +149,18 @@ def test_single_finding_is_returned(client, stored_application):
     assert payload["finding"]["rule_id"] == "GEN-HDR-001"
 
 
+def test_single_finding_includes_structured_remediation(client, stored_application):
+    payload = client.get(
+        "/api/applications/app-1/findings/finding-1"
+    ).get_json()
+
+    remediation = payload["remediation"]
+    assert remediation["guidance_status"] == "unavailable"
+    assert remediation["guidance_reason"]
+    assert remediation["priority"] in {"P1", "P2", "P3", "P4"}
+    assert remediation["verification"]["steps"]
+
+
 def test_unknown_finding_returns_404(client, stored_application):
     response = client.get("/api/applications/app-1/findings/nope")
 
