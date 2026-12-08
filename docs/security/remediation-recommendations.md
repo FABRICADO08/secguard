@@ -6,7 +6,7 @@ SecGuard keeps a recommendation attached to the finding and also exposes a de-du
 
 | Field | Meaning |
 | --- | --- |
-| `action` / `recommendation` | Concrete remediation action from the finding's rule metadata. `recommendation` remains for API compatibility. |
+| `action` / `recommendation` | Concrete remediation action copied from the finding; `action_source` identifies that provenance. `recommendation` remains for API compatibility. |
 | `rationale` | Finding description explaining why the control matters. |
 | `priority`, `priority_score`, `priority_factors` | Deterministic urgency and the inputs used to calculate it. |
 | `impact` | Normalized finding severity. |
