@@ -1,1 +1,125 @@
-"""Module placeholder. Implement this component in the next development stage."""
+"""Structured remediation metadata derived only from finding evidence."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from backend.risk.confidence import confidence_multiplier, normalize_confidence
+from backend.risk.scoring import finding_score
+from backend.risk.severity import highest_severity, normalize_severity, severity_rank
+from backend.recommendations.verification import verification_for
+
+
+def _risk_score(finding: dict[str, Any]) -> int:
+    risk = finding.get("risk") or {}
+    value = risk.get("score")
+    if isinstance(value, (int, float)):
+        return max(0, min(100, round(value)))
+    return finding_score(finding.get("severity"), finding.get("confidence"))
+
+
+def _explicit_exposure(finding: dict[str, Any]) -> bool:
+    evidence = finding.get("evidence") or {}
+    keys = ("exposure", "network_exposure", "public_access", "publicly_accessible", "internet_exposed")
+    for key in keys:
+        value = evidence.get(key, finding.get(key))
+        if value is True or str(value or "").strip().lower() in {
+            "public", "internet", "internet-facing", "external"
+        }:
+            return True
+    return False
+
+
+def _critical_asset(finding: dict[str, Any]) -> bool:
+    evidence = finding.get("evidence") or {}
+    value = evidence.get("asset_criticality", finding.get("asset_criticality"))
+    return str(value or "").strip().lower() in {"critical", "high"}
+
+
+def _priority(score: int) -> str:
+    if score >= 85:
+        return "P1"
+    if score >= 65:
+        return "P2"
+    if score >= 40:
+        return "P3"
+    return "P4"
+
+
+def _guidance_basis(finding: dict[str, Any]) -> str:
+    confidence = normalize_confidence(finding.get("confidence"))
+    if confidence == "tentative":
+        return "heuristic"
+    if finding.get("evidence"):
+        return "rule-based-evidence"
+    return "unverified"
+
+
+def _empty_effort() -> dict[str, str]:
+    return {
+        "level": "not-estimated",
+        "reason": "No reviewed effort estimate is registered for this rule.",
+    }
+
+
+def _smallest_safe_fix() -> dict[str, str]:
+    return {
+        "status": "not-provided",
+        "reason": "No evidence-backed, rule-specific minimal patch is registered.",
+    }
+
+
+def build_guidance(finding: dict[str, Any]) -> dict[str, Any]:
+    """Create structured guidance for one finding without inventing a fix."""
+    action = str(finding.get("recommendation") or "").strip()
+    return {
+        "action": action or None,
+        "rationale": str(finding.get("description") or finding.get("title") or "").strip(),
+        "guidance_status": "available" if action else "unavailable",
+        "guidance_reason": "" if action else (
+            "No rule-specific remediation action is registered. Review the evidence manually; "
+            "do not infer a fix from the finding title alone."
+        ),
+        "guidance_basis": _guidance_basis(finding),
+        "verification": verification_for(finding),
+        "impact": {
+            "level": normalize_severity(finding.get("severity")),
+            "basis": "normalized finding severity",
+        },
+        "effort": _empty_effort(),
+        "smallest_safe_fix": _smallest_safe_fix(),
+        "references": list(dict.fromkeys(
+            str(item) for item in (finding.get("references") or []) if str(item).strip()
+        )),
+        "priority_inputs": {
+            "risk_score": _risk_score(finding),
+            "severity": normalize_severity(finding.get("severity")),
+            "confidence": normalize_confidence(finding.get("confidence")),
+            "public_exposure": _explicit_exposure(finding),
+            "critical_asset": _critical_asset(finding),
+        },
+    }
+
+
+def aggregate_priority(
+    findings: list[dict[str, Any]],
+    unique_locations: int,
+) -> tuple[str, int, dict[str, Any]]:
+    """Prioritize deterministically using existing risk and explicit scope signals."""
+    risk_score = max((_risk_score(item) for item in findings), default=0)
+    scope_bonus = min(10, max(0, unique_locations - 1) * 2)
+    exposure = any(_explicit_exposure(item) for item in findings)
+    critical_asset = any(_critical_asset(item) for item in findings)
+    exposure_bonus = 10 if exposure else 0
+    criticality_bonus = 10 if critical_asset else 0
+    score = min(100, risk_score + scope_bonus + exposure_bonus + criticality_bonus)
+    factors = {
+        "base_risk_score": risk_score,
+        "unique_locations": unique_locations,
+        "scope_bonus": scope_bonus,
+        "public_exposure": exposure,
+        "exposure_bonus": exposure_bonus,
+        "critical_asset": critical_asset,
+        "criticality_bonus": criticality_bonus,
+    }
+    return _priority(score), score, factors
