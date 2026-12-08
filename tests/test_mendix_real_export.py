@@ -142,6 +142,8 @@ def _additive_access_export():
 def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
     from backend.platforms.mendix.service import analyze_model
 
+    parsed = MendixModelParser(_additive_access_export()).parse()
+    assert parsed.entities[0].access_rules[1].member_accesses
     result = analyze_model(_additive_access_export())
     access = {
         (item["entity"], item["module_role"]): item
