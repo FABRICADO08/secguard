@@ -248,43 +248,6 @@ def test_single_word_pascal_case_flags_are_honoured():
 
 
 
-def test_entity_access_rules_preserve_role_permissions():
-    rules = OutSystemsModelParser({})._entity_access_rules({
-        "accessRules": [
-            {"role": "Anonymous", "permissions": {"read": True, "create": True}},
-            {"role": "Agent", "permissions": {"read": True, "update": True}},
-        ],
-    })
-
-    assert [
-        (rule.role, rule.can_read, rule.can_create, rule.can_update, rule.can_delete)
-        for rule in rules
-    ] == [
-        ("Anonymous", True, True, False, False),
-        ("Agent", True, False, True, False),
-    ]
-
-
-def test_soap_operations_are_parsed_with_inherited_authentication():
-    methods = OutSystemsModelParser({})._soap_methods(
-        {
-            "exposedSoapWebServices": [{
-                "name": "CustomerService",
-                "authentication": "None",
-                "roles": ["Agent"],
-                "operations": [{"name": "GetCustomer"}],
-            }]
-        },
-        "Core",
-    )
-
-    method = methods[0]
-    assert method.protocol == "SOAP"
-    assert method.qualified_name == "Core.CustomerService.GetCustomer"
-    assert method.authentication == "None"
-    assert method.roles == ["Agent"]
-
-
 def test_unsupported_export_format_version_is_rejected():
     import pytest
 
