@@ -209,8 +209,13 @@ class RepositoryScanner(SupplyChainScannerMixin):
         github_fetch: Fetcher | None = None,
         today: datetime | None = None,
         mendix_model: Path | None = None,
+        exclude_paths: tuple[str, ...] = (),
     ) -> None:
         self.root = Path(root).resolve()
+        self.exclude_paths = tuple(
+            str(path).strip("/").replace("\\", "/")
+            for path in exclude_paths if str(path).strip("/")
+        )
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
