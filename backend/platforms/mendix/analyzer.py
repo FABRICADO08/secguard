@@ -1,6 +1,7 @@
 from typing import Any, Dict, List, Set
 
 from backend.platforms.mendix.analyzer_checks import MendixAnalyzerChecks
+from backend.platforms.mendix.microflows import mutating_bypass_finding
 
 
 class MendixSecurityAnalyzer(MendixAnalyzerChecks):
@@ -101,6 +102,7 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
         self._check_sensitive_attributes()
         self._check_associations()
         self._check_unprotected_microflows()
+        self._check_mutating_bypass_microflows()
 
         return self.findings
 
@@ -149,6 +151,12 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
         for flow in self._get(self.model, "microflows", []) or []:
             finding = self._unprotected_microflow_finding(flow)
             if finding:
+                self.findings.append(finding)
+
+    def _check_mutating_bypass_microflows(self) -> None:
+        for flow in self._get(self.model, "microflows", []) or []:
+            finding = mutating_bypass_finding(flow)
+            if finding is not None:
                 self.findings.append(finding)
 
     # ------------------------------------------------------------------
