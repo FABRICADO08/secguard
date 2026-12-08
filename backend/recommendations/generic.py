@@ -29,7 +29,7 @@ def clean_action(value: Any) -> str:
         return ""
     if any(lowered.startswith(prefix) for prefix in _GENERIC_ACTION_PREFIXES):
         return ""
-    if len(text) < 12 or "todo" in lowered:
+    if len(text) < 8 or "todo" in lowered:
         return ""
     return text
 
@@ -52,7 +52,8 @@ def _business_impact(evidence: dict[str, Any]) -> str | None:
 def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
     if finding.get("rule_id") != "REPO-DEP-001":
         return None
-    evidence = finding.get("evidence") or {}
+    raw_evidence = finding.get("evidence")
+    evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
     package = str(evidence.get("package") or "").strip()
     target = str(evidence.get("upgrade_to") or "").strip()
     if not package or not target or evidence.get("breaking_upgrade") is not False:
@@ -70,7 +71,8 @@ def _smallest_safe_fix(finding: dict[str, Any]) -> dict[str, str] | None:
 
 def guidance_payload(finding: dict[str, Any], source: str) -> dict[str, Any]:
     """Build a compatible guidance payload without inventing missing fixes."""
-    evidence = finding.get("evidence") or {}
+    raw_evidence = finding.get("evidence")
+    evidence = raw_evidence if isinstance(raw_evidence, dict) else {}
     action = clean_action(finding.get("recommendation"))
     smallest_fix = _smallest_safe_fix(finding)
     available = bool(action)
