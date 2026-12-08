@@ -390,8 +390,13 @@ def portfolio_health(systems: list[dict[str, Any]]) -> dict[str, Any]:
             formula="Weighted mean of available dimension averages (40% security, 30% open source, 30% maintainability; weights renormalised when a dimension is unavailable), capped at security + 20.",
         )
     result["systems_total"] = total
-    result["systems_measured"] = max(
-        (int(result[name]["score"] is not None) for name in aspects), default=0
+    result["systems_measured"] = sum(
+        any(
+            isinstance((item.get("health") or {}).get(name), dict)
+            and isinstance((item.get("health") or {}).get(name, {}).get("score"), (int, float))
+            for name in aspects
+        )
+        for item in systems
     )
     result["scoring_version"] = SCORING_VERSION
     return result
