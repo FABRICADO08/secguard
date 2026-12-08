@@ -1,7 +1,7 @@
 from typing import Any, Dict, List, Set
 
 from backend.platforms.mendix.analyzer_checks import MendixAnalyzerChecks
-from backend.platforms.mendix.microflows import mutating_bypass_finding
+from backend.platforms.mendix.microflows import (\n    java_action_bypass_finding,\n    mutating_bypass_finding,\n)
 
 
 class MendixSecurityAnalyzer(MendixAnalyzerChecks):
@@ -103,6 +103,7 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
         self._check_associations()
         self._check_unprotected_microflows()
         self._check_mutating_bypass_microflows()
+        self._check_java_action_bypass_microflows()
 
         return self.findings
 
@@ -156,6 +157,12 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
     def _check_mutating_bypass_microflows(self) -> None:
         for flow in self._get(self.model, "microflows", []) or []:
             finding = mutating_bypass_finding(flow)
+            if finding is not None:
+                self.findings.append(finding)
+
+    def _check_java_action_bypass_microflows(self) -> None:
+        for flow in self._get(self.model, "microflows", []) or []:
+            finding = java_action_bypass_finding(flow)
             if finding is not None:
                 self.findings.append(finding)
 
