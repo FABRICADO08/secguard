@@ -253,8 +253,8 @@ def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary()
     finding = next(item for item in result["findings"] if item["rule_id"] == "MXSEC-202")
     flow = result["model"]["microflows"][0]
 
-    assert finding["microflow"] == "Sales.ACT_ManageCustomer"
-    assert finding["roles"] == ["Sales.Agent"]
+    assert finding["location"] == "Sales.ACT_ManageCustomer"
+    assert finding["evidence"]["allowed_module_roles"] == ["Sales.Agent"]
     assert finding["evidence"]["mutating_activities"][0]["operation"] == "delete_object"
     assert finding["evidence"]["mutating_activities"][0]["activity_id"] == "activity-delete"
     assert finding["evidence"]["java_action_calls"] == ["Sales.HashSecret"]
@@ -262,8 +262,8 @@ def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary()
     assert flow["java_action_source_analysis"] == "not_available_from_dump_mpr"
     assert flow["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
     java_finding = next(item for item in result["findings"] if item["rule_id"] == "MXSEC-203")
-    assert java_finding["microflow"] == "Sales.ACT_ManageCustomer"
-    assert java_finding["java_actions"] == ["Sales.HashSecret"]
+    assert java_finding["location"] == "Sales.ACT_ManageCustomer"
+    assert java_finding["evidence"]["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
     assert java_finding["evidence"]["java_action_calls"][0]["activity_id"] == "activity-java"
 
 
