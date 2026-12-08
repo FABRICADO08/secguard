@@ -9,7 +9,7 @@ from backend.recommendations.generic import generic_guidance
 from backend.recommendations.mendix import mendix_guidance
 from backend.recommendations.verification import verification_guidance
 from backend.risk.confidence import finding_score, normalize_confidence
-from backend.risk.severity import SEVERITY_RANK
+from backend.risk.severity import severity_rank
 
 
 _CRITICALITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
@@ -269,7 +269,7 @@ def _merge_recommendation(target: dict[str, Any], incoming: dict[str, Any]) -> N
         current_impact["business_impact"] = incoming_business
     target["severity"] = max(
         (target["severity"], incoming["severity"]),
-        key=lambda value: SEVERITY_RANK.get(str(value).lower(), 0),
+        key=severity_rank,
     )
     current_impact["severity"] = target["severity"]
     target["impact"] = current_impact
@@ -303,7 +303,7 @@ def build_recommendations(findings: list[dict[str, Any]]) -> list[dict[str, Any]
         grouped.values(),
         key=lambda item: (
             -item["priority_score"],
-            -SEVERITY_RANK.get(str(item["severity"]).lower(), 0),
+            -severity_rank(item["severity"]),
             -item["finding_count"],
             item["rule_id"],
             item.get("action") or "",
