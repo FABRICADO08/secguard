@@ -306,3 +306,104 @@ def test_rule_catalogue_includes_the_outsystems_rules(client):
     assert outsystems == set(OUTSYSTEMS_RULE_CATALOGUE)
     assert any(rule["platform"] == "Mendix" for rule in rules)
     assert any(rule["platform"] == "Generic" for rule in rules)
+
+
+
+def test_anonymous_entity_write_access_has_a_distinct_finding(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "entities": [{
+                "name": "Customer",
+                "public": True,
+                "exposeReadOnly": False,
+                "accessRules": [{
+                    "role": "Anonymous",
+                    "permissions": {"read": True, "create": True, "update": True},
+                }],
+            }],
+        }]
+    }
+    response = analyze(client, document)
+
+    assert locations(response, "OSSEC-108") == {"Core.Customer"}
+    finding = next(
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-108"
+    )
+    assert finding["evidence"]["roles"] == ["Anonymous"]
+
+
+def test_authenticated_entity_write_role_does_not_trigger_anonymous_rule(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "entities": [{
+                "name": "Customer",
+                "public": True,
+                "exposeReadOnly": False,
+                "accessRules": [{
+                    "role": "Agent",
+                    "permissions": {"read": True, "update": True},
+                }],
+            }],
+        }]
+    }
+    response = analyze(client, document)
+
+    assert locations(response, "OSSEC-108") == set()
+
+
+def test_soap_method_without_authentication_is_reported_even_with_roles(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "exposedSoapWebServices": [{
+                "name": "CustomerService",
+                "authentication": "None",
+                "roles": ["Agent"],
+                "operations": [{"name": "GetCustomer"}],
+            }],
+        }]
+    }
+    response = analyze(client, document)
+
+    assert locations(response, "OSSEC-102") == {
+        "Core.CustomerService.GetCustomer"
+    }
+
+
+def test_safe_secret_site_property_defaults_are_not_reported(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "siteProperties": [
+                {"name": "ApiKey", "defaultValue": "replace-me"},
+                {"name": "ApiKey", "defaultValue": "${API_KEY}"},
+                {"name": "TokenExpiryMinutes", "defaultValue": "30"},
+            ],
+        }]
+    }
+    response = analyze(client, document)
+
+    assert locations(response, "OSSEC-104") == set()
+
+
+def test_partial_export_is_reported_and_application_is_not_marked_clean(client):
+    response = analyze(client, {"formatVersion": "1", "modules": [{"name": "Core"}]})
+    payload = response.get_json()
+
+    assert response.status_code == 200
+    assert payload["application"]["status"] == "partial"
+    assert payload["application"]["model"]["export_diagnostics"]["status"] == "partial"
+    assert payload["application"]["model"]["export_diagnostics"]["warnings"]
+
+
+def test_unsupported_export_version_is_actionable(client):
+    response = analyze(
+        client,
+        {"formatVersion": "99", "modules": [{"name": "Core", "entities": []}]},
+    )
+
+    assert response.status_code == 400
+    assert "Unsupported OutSystems export format version" in response.get_json()["error"]
+    assert "Supported format versions" in response.get_json()["error"]
