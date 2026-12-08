@@ -70,6 +70,26 @@ def allow_local_targets(monkeypatch):
     )
 
 
+def _assert_recommendation_guidance(item):
+    if item["guidance_status"] == "actionable":
+        assert item["action"]
+        assert item["recommendation"] == item["action"]
+        return
+    assert item["action"] is None
+    assert item["guidance_unavailable_reason"]
+
+
+def _assert_recommendation_priority(item):
+    assert item["priority"] in {"P0", "P1", "P2", "P3"}
+    assert 0 <= item["priority_score"] <= 100
+
+
+def _assert_recommendation_verification(item):
+    assert item["verification_step"]["step"]
+    assert item["verification_step"]["expected_result"]
+    assert all(link["url"].startswith("https://") for link in item["guidance_links"])
+
+
 def assert_recommendation_contract(security):
     recommendations = security["recommendations"]
     findings = security["findings"]
@@ -79,14 +99,6 @@ def assert_recommendation_contract(security):
     assert scores == sorted(scores, reverse=True)
     for item in recommendations:
         assert item["guidance_status"] in {"actionable", "unavailable"}
-        assert item["priority"] in {"P0", "P1", "P2", "P3"}
-        assert 0 <= item["priority_score"] <= 100
-        assert item["verification_step"]["step"]
-        assert item["verification_step"]["expected_result"]
-        if item["guidance_status"] == "actionable":
-            assert item["action"]
-            assert item["recommendation"] == item["action"]
-        else:
-            assert item["action"] is None
-            assert item["guidance_unavailable_reason"]
-        assert all(link["url"].startswith("https://") for link in item["guidance_links"])
+        _assert_recommendation_priority(item)
+        _assert_recommendation_guidance(item)
+        _assert_recommendation_verification(item)
