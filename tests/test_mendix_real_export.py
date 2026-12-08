@@ -94,7 +94,13 @@ def _additive_access_export():
             "$ID": "entity-secret",
             "$QualifiedName": "Sales.CustomerSecret",
             "name": "CustomerSecret",
-            "attributes": [],
+            "attributes": [{
+                "$Type": "DomainModels$Attribute",
+                "$ID": "secret-id",
+                "$QualifiedName": "Sales.CustomerSecret.Secret",
+                "name": "Secret",
+                "type": {"$Type": "DomainModels$StringAttributeType"},
+            }],
             "accessRules": [
                 {
                     "$Type": "DomainModels$AccessRule",
@@ -147,7 +153,7 @@ def test_role_access_matrix_combines_additive_rules_per_entity_and_role():
     assert agent["access_rule_count"] == 2
     assert agent["entity_rights"] == {"create": True, "delete": True}
     assert agent["default_member_rights"] == ["read"]
-    assert agent["member_rights"] == {"secret-id": ["read", "write"]}
+    assert agent["member_rights"] == {"Sales.CustomerSecret.Secret": ["read", "write"]}
     assert agent["xpath_constraints"] == ["[Status = 'Open']"]
     assert agent["has_unrestricted_object_access"] is True
     assert agent["rule_ids"] == ["rule-create", "rule-delete"]
