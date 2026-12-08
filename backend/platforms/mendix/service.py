@@ -202,6 +202,30 @@ def _model_entity_role_access(model: MendixModel) -> list[dict[str, Any]]:
     ]
 
 
+
+def _system_user_specializations(model: MendixModel) -> list[str]:
+    entities = {
+        str(_field(entity, "qualified_name", "") or ""): entity
+        for entity in model.entities
+        if _field(entity, "qualified_name", "")
+    }
+    specializations = []
+    for entity in model.entities:
+        name = str(_field(entity, "qualified_name", "") or "")
+        parent = str(_field(entity, "generalization", "") or "")
+        visited = set()
+        while parent and parent not in visited:
+            if parent == "System.User":
+                specializations.append(name)
+                break
+            visited.add(parent)
+            parent_entity = entities.get(parent)
+            if parent_entity is None:
+                break
+            parent = str(_field(parent_entity, "generalization", "") or "")
+    return sorted(set(specializations))
+
+
 def model_summary(model: MendixModel) -> dict[str, Any]:
     """
     JSON-safe projection of the parsed model.
@@ -223,6 +247,10 @@ def model_summary(model: MendixModel) -> dict[str, Any]:
         "module_roles": _identity(model.module_roles),
         "access_rules": _model_access_rules(model),
         "entity_role_access": _model_entity_role_access(model),
+        "security_semantics": {
+            "entity_access_rules_inherited": False,
+            "system_user_specializations": _system_user_specializations(model),
+        },
         "apis": [],
     }
 
