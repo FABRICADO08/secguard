@@ -253,6 +253,7 @@ paths:
       - $ref: "#/components/parameters/ApplicationId"
     get:
       summary: Get an application and its model statistics
+      description: The stored security object includes prioritized recommendations. Each recommendation follows the Recommendation schema, including actionability, priority factors, verification and evidence-backed fixes.
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "404": { $ref: "#/components/responses/Error" }
@@ -803,6 +804,51 @@ components:
       properties:
         model: { type: object, additionalProperties: true }
         name: { type: string }
+    Recommendation:
+      type: object
+      required: [rule_id, recommendation, finding_count, guidance_status, priority, priority_score, verification_step]
+      properties:
+        rule_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        category: { type: string }
+        severity: { type: string }
+        recommendation: { type: string, description: Backwards-compatible action text; empty only when no reviewed action exists. }
+        action: { type: [string, "null"] }
+        guidance_status: { type: string, enum: [actionable, unavailable] }
+        guidance_source: { type: [string, "null"] }
+        guidance_unavailable_reason: { type: [string, "null"] }
+        priority: { type: string, enum: [P0, P1, P2, P3] }
+        priority_label: { type: string }
+        priority_score: { type: integer, minimum: 0, maximum: 100 }
+        priority_reasons: { type: array, items: { type: string } }
+        priority_factors: { type: object, additionalProperties: true }
+        finding_count: { type: integer, minimum: 1 }
+        finding_ids: { type: array, items: { type: string } }
+        affected_scope: { type: array, items: { type: object, additionalProperties: true } }
+        smallest_safe_fix: { type: [object, "null"], additionalProperties: true }
+        smallest_safe_fixes: { type: array, items: { type: object, additionalProperties: true } }
+        smallest_safe_fix_status: { type: string }
+        smallest_safe_fix_unavailable_reason: { type: [string, "null"] }
+        verification_step:
+          type: object
+          required: [step, method, expected_result, source]
+          properties:
+            step: { type: string }
+            method: { type: string }
+            expected_result: { type: string }
+            source: { type: string }
+        guidance_links:
+          type: array
+          items:
+            type: object
+            properties:
+              url: { type: string, format: uri }
+              label: { type: string }
+              source: { type: string }
+        effort: { type: [object, "null"], additionalProperties: true }
+        effort_status: { type: string }
+        impact: { type: object, additionalProperties: true }
     Error:
       type: object
       properties:
