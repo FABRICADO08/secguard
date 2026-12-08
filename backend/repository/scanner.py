@@ -675,6 +675,32 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
     scan["status"] = "partial"
 
 
+def _apply_source_security_coverage(
+    scan: dict[str, Any], source_coverage: dict[str, Any] | None
+) -> None:
+    coverage = source_coverage or {
+        "status": "completed",
+        "files_skipped": 0,
+        "max_file_bytes": 1024 * 1024,
+        "skipped_paths": [],
+        "skipped_paths_omitted": 0,
+    }
+    scan["coverage"]["source_security"] = coverage
+    skipped = int(coverage.get("files_skipped") or 0)
+    if not skipped:
+        return
+    scan["limitations"].append({
+        "platform": "Source security",
+        "path": "",
+        "reason": (
+            f"{skipped} source file(s) exceeded the "
+            f"{coverage.get('max_file_bytes', 0)}-byte analysis limit and were skipped. "
+            "Code, secret and infrastructure checks are incomplete for those files."
+        ),
+    })
+    scan["status"] = "partial"
+
+
 def _unresolved_dependency_limitations(records: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [{
         "platform": str(record.get("ecosystem") or "Dependencies"),
