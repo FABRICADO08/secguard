@@ -32,6 +32,7 @@ def _run(records):
         lambda key: [_finding(key)],
         lambda key: records,
         lambda application: application["repository"],
+        {"max_critical": 0},
     )
     return add_oversight(_summary(), sources, teams, TODAY)
 
@@ -59,3 +60,10 @@ def test_only_findings_past_their_deadline_are_overdue():
     assert [system["overdue"] for system in result["systems"]] == [1, 0]
     assert result["totals"]["overdue"] == 1
     assert next(team for team in result["teams"] if team["id"] == "web")["overdue"] == 1
+
+
+def test_each_system_is_measured_against_the_objectives():
+    result = _run({})
+    objectives = result["systems"][0]["objectives"]
+    assert objectives["met"] is False
+    assert objectives["results"][0]["actual"] == 1

@@ -29,6 +29,7 @@ from backend.rules.engine import default_rules
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized, require_api_token
 from backend.storage import retention
+from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
 from backend.storage import triage as triage_store
 from backend.storage.findings import load_findings
@@ -301,7 +302,11 @@ def _register_workflow_route(app):
 
 def _with_oversight(summary: dict) -> dict:
     sources = Sources(
-        load_application, load_findings, triage_store.load_system, github_auth.repository_name
+        load_application,
+        load_findings,
+        triage_store.load_system,
+        github_auth.repository_name,
+        objective_store.load(),
     )
     return add_oversight(summary, sources, team_store.load())
 

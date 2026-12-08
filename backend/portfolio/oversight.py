@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 from typing import Any, NamedTuple
 
 from backend.portfolio import triage
+from backend.portfolio.objectives import evaluate
 from backend.risk.severity import empty_severity_counts
 
 SEVERITIES = tuple(empty_severity_counts())
@@ -19,6 +20,7 @@ class Sources(NamedTuple):
     findings: Callable[[str], list[dict[str, Any]]]
     records: Callable[[str], dict[str, dict[str, Any]]]
     repository: Callable[[dict[str, Any]], str]
+    objectives: dict[str, Any]
 
 
 def _teams_of(repository: str, teams: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -65,6 +67,8 @@ def add_oversight(
         members = _teams_of(sources.repository(application).lower(), teams)
         system["team_ids"] = [team["id"] for team in members]
         system["teams"] = [team.get("name", "") for team in members]
+        scan = {**application, "severity_counts": system["severity_counts"]}
+        system["objectives"] = evaluate(sources.objectives, scan)
         system["overdue"] = _overdue_count(
             application, sources.findings(str(system["id"])), sources.records, today
         )

@@ -166,6 +166,40 @@ function fixFirstCard(findings) {
 }
 
 
+function objectiveRow(result) {
+    const state = result.met === null
+        ? '<span class="muted">Not measured</span>'
+        : result.met
+            ? '<span class="pill pill--met">Met</span>'
+            : '<span class="pill pill--missed">Missed</span>';
+
+    return `
+        <div class="attention__item">
+            <span class="row-title">${escapeHtml(result.label)} ${escapeHtml(result.target)}</span>
+            <span class="row-meta">Now ${escapeHtml(result.actual ?? "-")} · ${state}</span>
+        </div>
+    `;
+}
+
+
+/* The portfolio objectives this system is measured against; hidden when none are set. */
+function objectivesCard(system) {
+    const results = system && system.objectives ? system.objectives.results : [];
+
+    if (!results.length) {
+        return "";
+    }
+
+    return `
+        <section class="card">
+            <div class="card__head"><h2>Objectives</h2><a class="chip" href="/applications.html">Edit objectives</a></div>
+            <p class="card__subtitle">Targets every system in the portfolio is measured against.</p>
+            ${results.map(objectiveRow).join("")}
+        </section>
+    `;
+}
+
+
 function summaryTop(application, findings, system) {
     const security = application.security || {};
 
@@ -182,6 +216,8 @@ function summaryTop(application, findings, system) {
             </section>
             ${fixFirstCard(findings)}
         </div>
+
+        ${objectivesCard(system)}
     `;
 }
 
