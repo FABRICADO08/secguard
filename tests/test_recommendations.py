@@ -240,6 +240,7 @@ def test_smallest_safe_fixes_are_not_collapsed_when_targets_differ():
     assert item["smallest_safe_fix"] is None
     assert item["smallest_safe_fix_status"] == "evidence-based"
     assert len(item["smallest_safe_fixes"]) == 2
+    assert len(item["verification_steps"]) == 2
 
 
 def test_effort_impact_and_references_are_only_exposed_when_supported():
