@@ -214,6 +214,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         self.exclude_paths: tuple[str, ...] = ()
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
+        self.source_security_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
         self.mendix_diagnostics: Path | None = None
         self.fetch = fetch
@@ -348,11 +349,15 @@ class RepositoryScanner(SupplyChainScannerMixin):
         mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics)
         findings.extend(mendix_findings)
         history_status: dict[str, Any] = {}
+        source_coverage: dict[str, Any] = {}
         findings.extend(
             code_security_finding(issue)
-            for issue in analyse_code_security(self.root, self.secret_history, history_status)
+            for issue in analyse_code_security(
+                self.root, self.secret_history, history_status, source_coverage
+            )
         )
         self.git_history_coverage = history_status
+        self.source_security_coverage = source_coverage
         quality = analyse_quality(self.root)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
@@ -365,6 +370,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         freshness = self._freshness_summary(records)
         scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
         _apply_history_coverage(scan, self.git_history_coverage)
+        _apply_source_security_coverage(scan, self.source_security_coverage)
         unsupported, has_supported_analysis = _unsupported_manifest_limitations(
             self.root, exclude_paths=self.exclude_paths
         )
@@ -666,6 +672,32 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
     else:
         reason = "Git-history secret scanning could not complete."
     scan["limitations"].append({"platform": "Secret history", "path": "", "reason": reason})
+    scan["status"] = "partial"
+
+
+def _apply_source_security_coverage(
+    scan: dict[str, Any], source_coverage: dict[str, Any] | None
+) -> None:
+    coverage = source_coverage or {
+        "status": "completed",
+        "files_skipped": 0,
+        "max_file_bytes": 1024 * 1024,
+        "skipped_paths": [],
+        "skipped_paths_omitted": 0,
+    }
+    scan["coverage"]["source_security"] = coverage
+    skipped = int(coverage.get("files_skipped") or 0)
+    if not skipped:
+        return
+    scan["limitations"].append({
+        "platform": "Source security",
+        "path": "",
+        "reason": (
+            f"{skipped} source file(s) exceeded the "
+            f"{coverage.get('max_file_bytes', 0)}-byte analysis limit and were skipped. "
+            "Code, secret and infrastructure checks are incomplete for those files."
+        ),
+    })
     scan["status"] = "partial"
 
 

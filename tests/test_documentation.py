@@ -106,7 +106,7 @@ def _assert_reachability_matrix(ecosystems):
 def _assert_quality_metric_definitions(coverage):
     metrics = ("unit_size", "unit_complexity", "unit_interfacing", "module_coupling", "component_balance")
     assert all(f"`{metric}`" in coverage for metric in metrics)
-    assert "per-file skipped-source count" in coverage
+    assert "scan.coverage.source_security" in coverage and "mark the scan `partial`" in coverage
 
 
 def test_repository_analysis_coverage_documents_supported_iac_and_metric_limits():

@@ -354,6 +354,22 @@ def test_secret_in_an_oversized_file_is_not_reported_as_removed(tmp_path, monkey
 
 
 
+def test_oversized_source_skip_is_exposed_in_coverage(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.repository.code_security.MAX_SOURCE_BYTES", 10)
+    _repository_with_removed_secret(tmp_path, "settings.env")
+    coverage = {}
+
+    assert analyse_code_security(tmp_path, source_coverage=coverage) == []
+    assert coverage == {
+        "status": "partial",
+        "files_skipped": 1,
+        "max_file_bytes": 10,
+        "skipped_paths": ["settings.env"],
+        "skipped_paths_omitted": 0,
+    }
+
+
+
 def test_git_history_secret_values_never_enter_scan_report(tmp_path):
     target = _repository_with_removed_secret(tmp_path, "settings.env")
     target.write_text("AWS=${AWS_ACCESS_KEY_ID}\n")
