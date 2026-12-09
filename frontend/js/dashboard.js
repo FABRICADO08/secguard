@@ -15,6 +15,53 @@ const view = renderShell({
     `,
 });
 
+view.classList.add("portfolio-overview");
+
+function portfolioHeading() {
+    return `
+        <header class="portfolio-heading">
+            <div>
+                <p class="portfolio-heading__eyebrow">PORTFOLIO / OVERVIEW</p>
+                <h1>Portfolio overview</h1>
+                <p>Understand your security posture across all your systems.</p>
+            </div>
+            <a class="portfolio-heading__link" href="/portfolio-security.html">Explore security <span aria-hidden="true">→</span></a>
+        </header>
+    `;
+}
+
+function emptyPortfolio() {
+    return `
+        ${portfolioHeading()}
+        <div class="portfolio-empty-grid">
+            <section class="card portfolio-welcome">
+                <p class="portfolio-heading__eyebrow">YOUR SECURITY WORKSPACE</p>
+                <h2>Start with a clear view of your portfolio.</h2>
+                <p>Connect a system and run a scan to see its security rating, findings, and progress here.</p>
+                <div class="portfolio-welcome__actions">
+                    <a class="button" href="/applications.html">Add a system</a>
+                    <a class="button button--ghost" href="/index.html">Run a scan</a>
+                </div>
+            </section>
+            <section class="card portfolio-next">
+                <div class="card__head"><h2>Getting started</h2></div>
+                <div class="portfolio-next__step"><span>1</span><div><strong>Connect a system</strong><p>Add a repository to your workspace.</p></div></div>
+                <div class="portfolio-next__step"><span>2</span><div><strong>Run your first scan</strong><p>Discover findings and assess your security posture.</p></div></div>
+                <div class="portfolio-next__step"><span>3</span><div><strong>Track your progress</strong><p>Review ratings and prioritize what needs attention.</p></div></div>
+            </section>
+        </div>
+        <section class="card portfolio-preview" aria-label="Portfolio metrics">
+            <div class="card__head"><div><h2>Portfolio at a glance</h2><p class="card__subtitle">Metrics will appear after your first analysis.</p></div></div>
+            <div class="portfolio-preview__metrics">
+                <div><span>Systems</span><strong>—</strong><small>Awaiting analysis</small></div>
+                <div><span>Open findings</span><strong>—</strong><small>Awaiting analysis</small></div>
+                <div><span>Critical + high</span><strong>—</strong><small>Awaiting analysis</small></div>
+                <div><span>Security rating</span><strong>—</strong><small>Awaiting analysis</small></div>
+            </div>
+        </section>
+    `;
+}
+
 
 /*
 |--------------------------------------------------------------------------
@@ -281,6 +328,7 @@ function render(summary) {
         totals.severity_counts.critical + totals.severity_counts.high;
 
     view.innerHTML = `
+        ${portfolioHeading()}
         <div class="kpi-grid">
 
             <section class="card span-3">
@@ -460,7 +508,7 @@ async function load() {
         const summary = await getJson("/api/portfolio/summary");
 
         if (!summary.systems.length) {
-            view.innerHTML = portfolioEmptyState();
+            view.innerHTML = emptyPortfolio();
 
             return;
         }

@@ -440,3 +440,35 @@ button, input, select, textarea { font: inherit; }
 .search__empty { padding: 10px; color: var(--ink-muted); font-size: 13px; }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 720px) { .search { flex: 1 1 100%; order: 3; } }
+
+/* Portfolio workspace theme */
+:root {
+    --surface: #ffffff;
+    --surface-muted: #f3f6f8;
+    --surface-sunken: #e8eef2;
+    --border: #dce4e9;
+    --border-strong: #bacbd4;
+    --ink: #192f3c;
+    --ink-muted: #526b79;
+    --ink-faint: #607987;
+    --accent: #087b91;
+    --accent-dark: #07596a;
+    --accent-soft: #e6f3f5;
+    --radius: 6px;
+    --shadow: 0 2px 8px rgba(25, 47, 60, .04);
+}
+body, .main { background: var(--surface-muted); color: var(--ink); }
+.nav { background: #193643; border-right: 0; padding: 20px 14px; }
+.nav__head { padding: 0 8px 18px; border-bottom: 1px solid rgba(255,255,255,.14); }
+.nav__brand { color: #fff; font-size: 17px; letter-spacing: -.02em; }
+.nav__group { color: #b5ccd4; font-size: 11px; padding: 24px 10px 8px; }
+.nav__link { color: #e1ecef; border-radius: 5px; font-size: 14px; }
+.nav__link:hover { background: rgba(255,255,255,.1); color: #fff; }
+.nav__link.is-active { background: #e6f3f5; box-shadow: inset 3px 0 0 #38b4c4; color: #07596a; }
+.nav__close { color: #fff; }
+.topbar { background: var(--surface); border-color: var(--border); box-shadow: none; }
+.breadcrumbs { font-size: 13px; }
+.chip, .search input { border-radius: 5px; }
+.content { max-width: 1680px; }
+.nav__link:focus-visible, .nav__brand:focus-visible, .chip:focus-visible { outline-color: #38b4c4; }
+@media (max-width: 640px) { .topbar__tools { flex-wrap: wrap; } }
