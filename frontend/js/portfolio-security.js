@@ -17,6 +17,43 @@ const view = renderShell({
 
 let summary = null;
 
+view.classList.add("portfolio-overview", "portfolio-security");
+
+function securityHeading() {
+    return `
+        <header class="portfolio-heading">
+            <div>
+                <p class="portfolio-heading__eyebrow">PORTFOLIO / SECURITY</p>
+                <h1>Security overview</h1>
+                <p>Track findings, understand risk, and focus on the systems that need attention.</p>
+            </div>
+            <a class="portfolio-heading__link" href="/dashboard.html">Portfolio overview <span aria-hidden="true">→</span></a>
+        </header>
+    `;
+}
+
+function emptySecurity() {
+    return `
+        ${securityHeading()}
+        <div class="portfolio-empty-grid">
+            <section class="card portfolio-welcome">
+                <p class="portfolio-heading__eyebrow">SECURITY INSIGHTS</p>
+                <h2>See where your security risks stand.</h2>
+                <p>Once a system has been analyzed, this view will show your findings trends and severity breakdown.</p>
+                <div class="portfolio-welcome__actions">
+                    <a class="button" href="/applications.html">Add a system</a>
+                    <a class="button button--ghost" href="/index.html">Run a scan</a>
+                </div>
+            </section>
+            <section class="card portfolio-next">
+                <div class="card__head"><h2>What you can track</h2></div>
+                <div class="security-insight"><strong>Findings over time</strong><p>See new, existing, and resolved findings across your portfolio.</p></div>
+                <div class="security-insight"><strong>Risk by severity</strong><p>Identify critical and high findings that need attention.</p></div>
+                <div class="security-insight"><strong>System ratings</strong><p>Compare security posture across analyzed systems.</p></div>
+            </section>
+        </div>
+    `;
+}
 
 function trendChart(trend) {
     const months = trend.slice(-periodMonths());
@@ -136,11 +173,12 @@ function render() {
     const totals = summary.totals;
 
     view.innerHTML = `
+        ${securityHeading()}
         <section class="card">
 
             <div class="card__head">
                 <h2>Findings trend</h2>
-                <span class="muted">${escapeHtml(periodLabel())}</span>
+                <span class="muted" id="trendPeriod">${escapeHtml(periodLabel())}</span>
             </div>
 
             <div class="grid-two">
@@ -230,10 +268,11 @@ function render() {
 
 
 window.addEventListener("periodchange", () => {
-    if (summary) {
-        document.getElementById("trendChart").innerHTML = trendChart(
-            summary.trend
-        );
+    const chart = document.getElementById("trendChart");
+
+    if (summary && chart) {
+        chart.innerHTML = trendChart(summary.trend);
+        document.getElementById("trendPeriod").textContent = periodLabel();
     }
 });
 
@@ -245,7 +284,7 @@ async function load() {
         summary = await getJson("/api/portfolio/summary");
 
         if (!summary.systems.length) {
-            view.innerHTML = portfolioEmptyState();
+            view.innerHTML = emptySecurity();
 
             return;
         }

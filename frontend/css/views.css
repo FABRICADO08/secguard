@@ -1520,3 +1520,13 @@ table.data tbody tr:last-child td { border-bottom: 0; }
 .button:not(.button--ghost):not(.button--danger):hover { background: var(--accent); border-color: var(--accent); color: var(--surface); }
 .button--ghost { color: var(--accent-dark); background: var(--surface); border-color: var(--border-strong); }
 .button--ghost:hover { color: var(--accent-dark); background: var(--accent-soft); border-color: var(--accent); }
+
+.security-insight { padding: 12px 0; }
+.security-insight + .security-insight { border-top: 1px solid var(--border); }
+.security-insight strong { color: var(--ink); }
+.security-insight p { margin: 4px 0 0; color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
+.applications-page .card, .applications-page .metric-card, .applications-page .workflow-step { border-color: var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.applications-page .eyebrow { color: var(--accent-dark); }
+.applications-page .workflow-step__number, .applications-page .workflow-step .workflow-step__number, .applications-page .section-icon { background: var(--accent-soft); color: var(--accent-dark); }
+.applications-page .workflow-step.is-current { border-color: var(--accent); background: var(--surface); }
+.applications-page .add-application-card { background: var(--surface); border-top: 4px solid var(--accent); }
