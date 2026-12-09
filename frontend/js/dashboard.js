@@ -178,6 +178,47 @@ function systemRow(system) {
 }
 
 
+function addSystemCard() {
+    return `
+        <section class="card" id="add-system">
+            <div class="card__head"><h2>Add a system</h2></div>
+            <p class="card__subtitle">Connect a GitHub repository to start monitoring it.</p>
+            <form id="addSystemForm" class="toolbar">
+                <div class="field">
+                    <label for="systemUrl">GitHub repository URL</label>
+                    <input type="url" id="systemUrl" placeholder="https://github.com/owner/repository" required autocomplete="url">
+                </div>
+                <button class="button" type="submit" id="addSystemButton">Add system</button>
+            </form>
+            <div id="addSystemNotice" aria-live="polite"></div>
+        </section>
+    `;
+}
+
+
+async function submitAddSystem(event) {
+    event.preventDefault();
+
+    const input = document.getElementById("systemUrl");
+    const button = document.getElementById("addSystemButton");
+    const notice = document.getElementById("addSystemNotice");
+
+    button.disabled = true;
+    notice.innerHTML = "";
+
+    try {
+        const result = await registerRepository(input.value.trim());
+
+        notice.innerHTML = registrationNoticeHtml(result);
+        input.value = "";
+    } catch (error) {
+        notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
+    }
+
+    button.disabled = false;
+}
+
+
 /* Met or missed against the shared objectives; a dash when none could be measured. */
 function objectivesPill(status) {
     if (!status || status.met === null || status.met === undefined) {
@@ -294,12 +335,14 @@ function render(summary) {
 
         ${teamCard(summary.teams || [])}
 
+        ${addSystemCard()}
+
         <section class="card">
 
             ${systemsCardHeader(
                 `<div class="filter-chips" role="group" aria-label="Filter systems">${filterChips()}</div>
                  <a class="chip" href="/portfolio-security.html">Security view</a>
-                 <a class="chip" href="/applications.html">Add system</a>`
+                 <a class="chip" href="#add-system">Add system</a>`
             )}
 
             <div class="table-wrap">
@@ -353,6 +396,7 @@ function render(summary) {
     };
 
     search.addEventListener("input", paint);
+    document.getElementById("addSystemForm").addEventListener("submit", submitAddSystem);
 
     view.querySelector(".filter-chips").addEventListener("click", event => {
         const chip = event.target.closest("[data-filter]");

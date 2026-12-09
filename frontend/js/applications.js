@@ -522,42 +522,8 @@ function render(data, settings) {
         button.disabled = true;
         notice.innerHTML = "";
         try {
-            const response = await apiFetch("/api/repositories/register", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ url: input.value.trim() }),
-            });
-            const result = await response.json();
-            if (!response.ok || !result.success) {
-                throw new Error(result.error || "Could not add this application.");
-            }
-            const capabilities = [];
-            if (result.daily_schedule) {
-                capabilities.push("daily scans are configured (workflow schedule detected)");
-            } else {
-                capabilities.push("daily scans are not configured");
-            }
-            if (result.manual_dispatch) {
-                capabilities.push("manual scans are enabled");
-            } else {
-                capabilities.push("manual scans need the workflow_dispatch trigger");
-            }
-            const workflowReady = result.workflow_installed && result.daily_schedule && result.manual_dispatch && result.oidc_upload && result.main_checkout;
-            notice.innerHTML = workflowReady
-                ? `<div class="notice notice--success" role="status">
-                    <strong>Application connected.</strong>
-                    ${result.workflow_created ? "SecGuard installed its scan workflow." : "The existing SecGuard workflow was preserved."}
-                    Daily scans are scheduled for 08:00 SAST. GitHub OIDC securely authenticates report uploads—no repository secret setup is required.
-                    ${result.first_scan_started
-                        ? " Your first scan has been queued now."
-                        : " The application is registered, but the first scan could not be queued. Use Run scan or inspect the workflow."}
-                    <a href="${escapeHtml(result.scan_actions_url || "")}" target="_blank" rel="noopener">View scan workflow</a>
-                    ${result.first_scan_started ? '<span id="firstScanProgress">Waiting for the first report…</span>' : ""}
-                </div>`
-                : `<div class="notice notice--warning" role="status">
-                    <strong>Application connected with setup warnings.</strong>
-                    ${capabilities.join("; ")}. Review the workflow configuration before relying on scheduled scans.
-                </div>`;
+            const result = await registerRepository(input.value.trim());
+            notice.innerHTML = registrationNoticeHtml(result);
             input.value = "";
             const [freshData, freshSettings] = await Promise.all([
                 getJson("/api/repositories"),
