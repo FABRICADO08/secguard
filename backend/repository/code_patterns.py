@@ -28,6 +28,12 @@ PATTERNS: tuple[tuple[frozenset[str], str, re.Pattern[str], str, str], ...] = tu
          "`node-serialize` can execute functions embedded in serialized data.", FIRM),
         (JS, "REPO-SEC-007", r"rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED[\"'\]]*\s*=\s*[\"']?0",
          "TLS certificate validation is disabled.", FIRM),
+        (JS, "REPO-SEC-009",
+         r"\b(?:fetch|axios\.(?:get|post|put|patch|delete|request)|got|request|https?\.request)\s*\(\s*(?:req|request)\.(?:query|params|body|headers)\b",
+         "Request-controlled data is passed directly to an outbound HTTP URL argument.", TENTATIVE),
+        (JS, "REPO-SEC-010",
+         r"\b(?:nunjucks\.renderString|ejs\.render|pug\.render|Handlebars\.compile|Mustache\.render)\s*\(\s*(?:req|request)\.(?:query|params|body)\b",
+         "Request-controlled data is compiled as server-side template source.", TENTATIVE),
         (JVM, "REPO-SEC-001",
          r"\b(?:executeQuery|executeUpdate|execute|addBatch|prepareStatement|createQuery|createNativeQuery|queryForList|queryForObject|query)\s*\(\s*\"[^\"]*"
          + SQL + r"[^\"]*\"\s*\+",
@@ -38,6 +44,12 @@ PATTERNS: tuple[tuple[frozenset[str], str, re.Pattern[str], str, str], ...] = tu
          "Java native or polymorphic deserialization can instantiate attacker-chosen classes.", TENTATIVE),
         (JVM, "REPO-SEC-007", r"NoopHostnameVerifier|ALLOW_ALL_HOSTNAME_VERIFIER|TrustAllStrategy",
          "TLS hostname or certificate validation is disabled.", FIRM),
+        (JVM, "REPO-SEC-009",
+         r"(?:new\s+URL|\.openConnection|(?:getForObject|getForEntity|exchange))\s*\([^)]*(?:request\.getParameter|request\.getHeader|@RequestParam)",
+         "Request-controlled data is used to construct an outbound HTTP destination.", TENTATIVE),
+        (JVM, "REPO-SEC-010",
+         r"(?:Velocity\.evaluate|TemplateEngine\.process)\s*\([^)]*(?:request\.getParameter|request\.getHeader|@RequestParam)",
+         "Request-controlled data is passed as server-side template source.", TENTATIVE),
         (frozenset({"C#"}), "REPO-SEC-001",
          r"new\s+(?:Sql|OleDb|Odbc|MySql|Npgsql|Sqlite)Command\s*\(\s*(?:\$\"[^\"]*\{|\"[^\"]*\"\s*\+)|\.(?:FromSqlRaw|ExecuteSqlRaw|ExecuteSqlRawAsync)\s*\(\s*(?:\$\"|\"[^\"]*\"\s*\+)",
          "SQL statement built with interpolation or concatenation is passed to a command.", FIRM),
@@ -49,6 +61,12 @@ PATTERNS: tuple[tuple[frozenset[str], str, re.Pattern[str], str, str], ...] = tu
         (frozenset({"C#"}), "REPO-SEC-007",
          r"(?:ServerCertificateValidationCallback|ServerCertificateCustomValidationCallback)\s*=.*=>\s*true|DangerousAcceptAnyServerCertificateValidator",
          "TLS certificate validation is disabled.", FIRM),
+        (frozenset({"C#"}), "REPO-SEC-009",
+         r"(?:GetAsync|PostAsync|SendAsync|WebRequest\.Create)\s*\(\s*Request\.(?:Query|Form|Headers)",
+         "Request-controlled data is passed directly to an outbound HTTP destination.", TENTATIVE),
+        (frozenset({"C#"}), "REPO-SEC-010",
+         r"(?:RunCompile|Compile)\s*\([^)]*Request\.(?:Query|Form)",
+         "Request-controlled data is compiled as server-side template source.", TENTATIVE),
         (frozenset({"Go"}), "REPO-SEC-001",
          r"\.(?:Query|QueryRow|Exec|QueryContext|QueryRowContext|ExecContext)\s*\([^)]*(?:fmt\.Sprintf\s*\(\s*\"[^\"]*" + SQL + r"|\"[^\"]*" + SQL + r"[^\"]*\"\s*\+)",
          "SQL statement built with fmt.Sprintf or concatenation is passed to a query call.", FIRM),
@@ -56,6 +74,12 @@ PATTERNS: tuple[tuple[frozenset[str], str, re.Pattern[str], str, str], ...] = tu
          r"exec\.Command(?:Context)?\s*\([^)]*\"(?:sh|bash|cmd|/bin/sh|/bin/bash)\"\s*,\s*\"(?:-c|/c)\"\s*,\s*(?!\"[^\"]*\"\s*\))",
          "Shell command built at runtime is passed to `sh -c`.", FIRM),
         (frozenset({"Go"}), "REPO-SEC-007", r"InsecureSkipVerify\s*:\s*true", "TLS certificate validation is disabled.", FIRM),
+        (frozenset({"Go"}), "REPO-SEC-009",
+         r"(?:http\.(?:Get|Post|Head)|client\.(?:Get|Post))\s*\(\s*(?:r|req)\.URL\.Query\(\)\.Get\(",
+         "Request-controlled data is passed directly to an outbound HTTP URL argument.", TENTATIVE),
+        (frozenset({"Go"}), "REPO-SEC-010",
+         r"template\.(?:New|Must)\s*\([^)]*\)\.Parse\s*\(\s*(?:r|req)\.FormValue\(",
+         "Request-controlled data is parsed as server-side template source.", TENTATIVE),
         (frozenset({"PHP"}), "REPO-SEC-001",
          r"(?:->query|mysqli?_query|pg_query)\s*\([^;]*[\"'][^\"']*" + SQL + r"[^\"']*(?:\$\w|[\"']\s*\.)",
          "SQL statement built from variables is passed to a query call.", FIRM),
@@ -66,6 +90,12 @@ PATTERNS: tuple[tuple[frozenset[str], str, re.Pattern[str], str, str], ...] = tu
         (frozenset({"PHP"}), "REPO-SEC-004", r"\bunserialize\s*\(\s*\$", "`unserialize` on variable data can instantiate objects.", FIRM),
         (frozenset({"PHP"}), "REPO-SEC-007", r"CURLOPT_SSL_VERIFY(?:PEER|HOST)\s*,\s*(?:false|0)\b",
          "TLS certificate validation is disabled.", FIRM),
+        (frozenset({"PHP"}), "REPO-SEC-009",
+         r"(?:curl_init|file_get_contents|fopen|wp_remote_get|wp_remote_post)\s*\(\s*\$_(?:GET|POST|REQUEST)\b",
+         "Request-controlled data is passed directly to an outbound URL or stream.", TENTATIVE),
+        (frozenset({"PHP"}), "REPO-SEC-010",
+         r"(?:createTemplate|renderString)\s*\(\s*\$_(?:GET|POST|REQUEST)\b",
+         "Request-controlled data is compiled as server-side template source.", TENTATIVE),
         (frozenset({"Ruby"}), "REPO-SEC-001", r"\.(?:where|find_by_sql|execute|order|joins)\s*\(?\s*\"[^\"]*#\{",
          "SQL fragment built with string interpolation.", FIRM),
         (frozenset({"Ruby"}), "REPO-SEC-002", r"\b(?:system|exec|spawn)\s*\(?\s*\"[^\"]*#\{|`[^`]*#\{|%x\{[^}]*#\{",
@@ -73,6 +103,12 @@ PATTERNS: tuple[tuple[frozenset[str], str, re.Pattern[str], str, str], ...] = tu
         (frozenset({"Ruby"}), "REPO-SEC-004", r"\bMarshal\.load\b|\bYAML\.load\s*\((?![^)]*permitted)",
          "This deserializer can instantiate arbitrary objects.", FIRM),
         (frozenset({"Ruby"}), "REPO-SEC-007", r"VERIFY_NONE", "TLS certificate validation is disabled.", FIRM),
+        (frozenset({"Ruby"}), "REPO-SEC-009",
+         r"(?:URI\.open|Net::HTTP\.(?:get|post)|open)\s*\(?\s*params\s*\[",
+         "Request-controlled data is passed directly to an outbound HTTP destination.", TENTATIVE),
+        (frozenset({"Ruby"}), "REPO-SEC-010",
+         r"ERB\.new\s*\(?\s*params\s*\[|render\s+inline:\s*params\s*\[",
+         "Request-controlled data is compiled as server-side template source.", TENTATIVE),
     )
 )
 
@@ -89,6 +125,21 @@ def pattern_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
             continue
         for _, rule_id, pattern, message, confidence in rules:
             if pattern.search(line):
-                issues.append(SecurityIssue(rule_id, path, number, message, snippet(line), confidence))
+                details = {}
+                if rule_id == "REPO-SEC-009":
+                    details = {
+                        "source": "request query/parameter/body",
+                        "sink": "outbound HTTP destination",
+                        "analysis": "same-line source-to-sink heuristic",
+                    }
+                elif rule_id == "REPO-SEC-010":
+                    details = {
+                        "source": "request query/parameter/body",
+                        "sink": "server-side template compiler",
+                        "analysis": "same-line source-to-sink heuristic",
+                    }
+                issues.append(
+                    SecurityIssue(rule_id, path, number, message, snippet(line), confidence, details)
+                )
                 break
     return issues
