@@ -7,6 +7,7 @@ from backend.platforms.outsystems.analyzer import OutSystemsSecurityAnalyzer
 from backend.platforms.outsystems.findings import to_findings
 from backend.platforms.outsystems.model import OutSystemsModel
 from backend.platforms.outsystems.parser import OutSystemsModelParser
+from backend.platforms.outsystems.urls import redact_endpoint
 
 EMPTY_MODEL = (
     "No OutSystems model elements were found. Upload a supported JSON export "
@@ -93,7 +94,7 @@ def _consumed_apis_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "name": api.name,
             "qualified_name": api.qualified_name,
             "module": api.module,
-            "base_url": api.base_url,
+            "base_url": redact_endpoint(api.base_url),
             "protocol": api.protocol,
         }
         for api in model.consumed_apis
