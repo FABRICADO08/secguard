@@ -25,7 +25,8 @@ USER_INPUT_ROOTS = (
     "request.args", "request.form", "request.values", "request.query_params",
     "request.headers", "request.json", "request.data", "request.get_json",
     "request.get_data", "request.cookies", "request.GET", "request.POST",
-    "req.query", "req.params", "req.body", "req.headers",
+    "request.url", "request.base_url", "request.host", "request.host_url",
+    "req.query", "req.params", "req.body", "req.headers", "req.hostname", "req.originalUrl",
 )
 SSRF_SINKS = frozenset({
     "requests.get", "requests.post", "requests.put", "requests.patch",
