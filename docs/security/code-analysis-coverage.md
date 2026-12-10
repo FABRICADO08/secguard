@@ -30,7 +30,7 @@ The table describes implemented pattern coverage, not full language or framework
 
 ## Source and sink evidence
 
-Python SSRF analysis is intra-procedural. It tracks simple assignments and aliases from known request-controlled sources (for example Flask request arguments/forms and common request query/body objects) to explicit outbound HTTP client sinks. The finding records source line/API, sink line/API and the analysis method. It does not perform interprocedural, reflection-aware or whole-program taint analysis.
+Python SSRF analysis is intra-procedural. It tracks simple assignments and aliases from known request-controlled sources (for example Flask request arguments/forms, request URL/host metadata and common request query/body objects) to explicit outbound HTTP client sinks. The finding records source line/API, sink line/API and the analysis method. It does not perform interprocedural, reflection-aware or whole-program taint analysis.
 
 Python template injection checks explicit dynamic template compilation/rendering sinks such as `render_template_string`, Jinja `Template` / `Environment.from_string`, Mako `Template` and Django `Template`. A direct request source is labelled firm; a runtime template expression without an identified request source is tentative.
 
