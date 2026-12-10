@@ -2,7 +2,17 @@ import hashlib
 import json
 import subprocess
 import time
+from pathlib import Path
 
+import pytest
+
+from backend.recommendations.verification import verification_guidance
+from backend.repository.findings import (
+    CODE_SECURITY_RECOMMENDATIONS,
+    CODE_SECURITY_SEVERITY,
+    RULE_CATALOGUE,
+    code_security_finding,
+)
 from backend.repository.code_patterns import pattern_issues
 from backend.repository.code_python import python_issues
 from backend.repository.code_security import analyse_code_security
@@ -40,6 +50,155 @@ def handler(user, cursor, app):
         ("REPO-SEC-001", 5), ("REPO-SEC-002", 7), ("REPO-SEC-002", 8), ("REPO-SEC-003", 10),
         ("REPO-SEC-004", 11), ("REPO-SEC-004", 12), ("REPO-SEC-007", 14), ("REPO-SEC-008", 15),
     ]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "language"),
+    [
+        (".js", "JavaScript"),
+        (".go", "Go"),
+        (".java", "Java"),
+        (".cs", "C#"),
+        (".php", "PHP"),
+        (".rb", "Ruby"),
+    ],
+)
+def test_request_sink_rules_have_language_specific_source_sink_fixtures(suffix, language):
+    fixture = Path(__file__).parent / "fixtures" / "code_security" / f"request_sinks{suffix}"
+    issues = pattern_issues(fixture.name, fixture.read_text(encoding="utf-8"), language)
+
+    assert rules(issues) == [("REPO-SEC-009", 1), ("REPO-SEC-010", 2)]
+    assert issues[0].details["analysis"] == "same-line source-to-sink heuristic"
+    assert issues[0].details["source_line"] == issues[0].details["sink_line"] == 1
+    assert issues[0].details["sink"] == "outbound HTTP destination"
+    assert issues[1].details["source_line"] == issues[1].details["sink_line"] == 2
+    assert issues[1].details["sink"] == "server-side template compiler"
+
+
+def test_ssrf_patterns_cover_additional_http_client_url_arguments():
+    samples = [
+        ("Java", "client.uri(request.getParameter(\"url\"));"),
+        ("Go", 'http.NewRequest("GET", r.URL.Query().Get("url"), nil)'),
+        ("Ruby", "Net::HTTP.get(URI(params[:url]))"),
+    ]
+    for language, source in samples:
+        issues = pattern_issues("sample", source, language)
+        assert rules(issues) == [("REPO-SEC-009", 1)]
+
+
+def _python_source_sink_fixture_issues():
+    fixture = Path(__file__).parent / "fixtures" / "code_security" / "request_sinks.py.txt"
+    return python_issues(fixture.name, fixture.read_text(encoding="utf-8"))
+
+
+def _assert_ssrf_fixture_evidence(issues):
+    ssrf = next(item for item in issues if item.rule_id == "REPO-SEC-009")
+    assert ssrf.confidence == "tentative"
+    assert ssrf.details["source_line"] == 5
+    assert ssrf.details["source_api"].endswith("request.args.get")
+    assert ssrf.details["sink_line"] == 6
+    assert ssrf.details["sink"] == "requests.get"
+    normalized = code_security_finding(ssrf)
+    assert normalized["confidence"] == "tentative"
+    assert normalized["evidence"]["source_line"] == 5
+    assert normalized["evidence"]["sink"] == "requests.get"
+
+
+def _assert_template_fixture_evidence(issues):
+    template = next(item for item in issues if item.rule_id == "REPO-SEC-010")
+    assert template.confidence == "firm"
+    assert template.details["source_line"] == 9
+    assert template.details["sink"] == "flask.render_template_string"
+
+
+def test_unregistered_languages_are_not_claimed_as_source_security_coverage():
+    source = "fetch(req.query.url); nunjucks.renderString(req.body.template);"
+    assert not pattern_issues("sample.rs", source, "Rust")
+    assert not pattern_issues("sample.swift", source, "Swift")
+
+
+def test_python_ssrf_and_template_injection_include_source_sink_evidence():
+    issues = _python_source_sink_fixture_issues()
+    assert rules(issues) == [("REPO-SEC-009", 6), ("REPO-SEC-010", 10)]
+    _assert_ssrf_fixture_evidence(issues)
+    _assert_template_fixture_evidence(issues)
+
+
+def test_python_ssrf_uses_the_url_argument_for_request_style_clients():
+    source = '''from flask import request
+import requests
+import httpx
+
+def first():
+    requests.request("GET", request.args.get("url"))
+
+def second():
+    httpx.request("GET", request.args.get("url"))
+'''
+    issues = [item for item in python_issues("multiarg.py", source) if item.rule_id == "REPO-SEC-009"]
+
+    assert [item.line for item in issues] == [5, 8]
+    assert all(item.details["source_api"].endswith("request.args.get") for item in issues)
+
+
+def test_python_ssrf_detects_keyword_url_arguments():
+    source = '''from flask import request
+import requests
+
+def first():
+    requests.get(url=request.args.get("url"))
+
+def second():
+    requests.request(method="GET", url=request.args.get("url"))
+'''
+    issues = [item for item in python_issues("keyword.py", source) if item.rule_id == "REPO-SEC-009"]
+
+    assert [item.line for item in issues] == [5, 8]
+
+
+def test_python_ssrf_static_allowlisted_destinations_are_not_flagged():
+    source = '''from flask import request
+import requests
+
+def safe():
+    allowed_endpoint = "https://api.example.com"
+    requests.get(allowed_endpoint)
+    requests.get("https://api.example.com", params=request.args)
+'''
+    assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-009"]
+
+
+def test_source_sink_rules_honor_reviewed_line_suppressions():
+    python = "requests.get(request.args.get('url'))  # secguard-ignore: reviewed destination allow-list\n"
+    javascript = "fetch(req.query.url); // secguard-ignore: reviewed destination allow-list\n"
+
+    assert not [item for item in python_issues("safe.py", python) if item.rule_id == "REPO-SEC-009"]
+    assert not pattern_issues("safe.js", javascript, "JavaScript")
+
+
+def test_static_template_files_and_context_values_are_not_template_injection():
+    source = '''from flask import request, render_template, render_template_string
+
+def safe():
+    render_template("page.html", value=request.args.get("value"))
+    render_template_string("Hello {{ name }}")
+    constant_template = "Hello {{ name }}"
+    render_template_string(constant_template)
+'''
+    assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-010"]
+
+
+def test_ssrf_and_template_rules_have_catalogue_recommendations_and_verification():
+    for rule_id in ("REPO-SEC-009", "REPO-SEC-010"):
+        assert rule_id in RULE_CATALOGUE
+        assert RULE_CATALOGUE[rule_id]["cwe"].startswith("CWE-")
+        assert RULE_CATALOGUE[rule_id]["owasp"]
+        assert CODE_SECURITY_SEVERITY[rule_id] == "high"
+        assert CODE_SECURITY_RECOMMENDATIONS[rule_id]
+        guidance = verification_guidance({"rule_id": rule_id})
+        assert guidance["source"] == "repository-rule-family"
+        assert guidance["step"]
+        assert guidance["expected_result"]
 
 
 def test_django_debug_setting_and_unparsable_files():

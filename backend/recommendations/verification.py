@@ -85,6 +85,31 @@ def _repo_debug() -> dict[str, str]:
     }
 
 
+def _repo_ssrf() -> dict[str, str]:
+    return {
+        "step": (
+            "Re-run the source scan, then test direct and redirected requests to loopback, "
+            "private, link-local and cloud-metadata addresses, IPv4/IPv6 literals and "
+            "non-HTTP schemes. Verify hostname allow-list checks are applied after DNS "
+            "resolution and every redirect is revalidated."
+        ),
+        "method": "ssrf-destination-and-redirect-negative-tests",
+        "expected_result": "Untrusted destinations, private address ranges and redirect escapes are blocked.",
+    }
+
+
+def _repo_template_injection() -> dict[str, str]:
+    return {
+        "step": (
+            "Submit template expressions such as {{7*7}} through every affected input. "
+            "Verify they are rendered as literal data, templates are loaded from trusted "
+            "files, and any user-authored template feature runs in a restricted sandbox."
+        ),
+        "method": "server-template-injection-regression-tests",
+        "expected_result": "Untrusted input cannot control template source or invoke template capabilities.",
+    }
+
+
 def _repo_source_security() -> dict[str, str]:
     return {
         "step": (
@@ -103,6 +128,8 @@ _REPOSITORY_EXACT = {
     "REPO-IAC-003": lambda _: _repo_secret(),
     "REPO-SEC-007": lambda _: _repo_tls(),
     "REPO-SEC-008": lambda _: _repo_debug(),
+    "REPO-SEC-009": lambda _: _repo_ssrf(),
+    "REPO-SEC-010": lambda _: _repo_template_injection(),
 }
 _REPOSITORY_PREFIXES = (
     ("REPO-DEP-", lambda _: _repo_dependency_general()),

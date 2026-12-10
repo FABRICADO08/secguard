@@ -36,7 +36,7 @@ See the [generic rule coverage inventory](security/generic-rule-coverage.md) for
 | OutSystems | `OSSEC-101`–`OSSEC-107` | Screen/REST access, entity writes, site-property secrets, sensitive attributes, SQL and transport |
 | Repository dependencies and supply chain | `REPO-DEP-*`, `REPO-SUP-*` | Vulnerabilities, deprecation, maintenance, version lag, maintainers, typosquatting and package adoption |
 | Repository licensing | `REPO-LIC-001`–`REPO-LIC-006` | Missing/unknown, weak/strong/network copyleft, non-commercial and dual-licence risks |
-| Repository source security | `REPO-SEC-001`–`REPO-SEC-008` | SQL/OS/code injection, unsafe deserialization, secrets in source/history, TLS validation and debug mode |
+| Repository source security | `REPO-SEC-001`–`REPO-SEC-010` | SQL/OS/code/template injection, unsafe deserialization, SSRF, secrets in source/history, TLS validation and debug mode |
 | Repository infrastructure | `REPO-IAC-001`–`REPO-IAC-018` | Docker, Kubernetes, Terraform, Azure Bicep and GitHub Actions configuration |
 | Repository maintainability | `REPO-MNT-001`–`REPO-MNT-011`, `REPO-MNT-013` | Complexity, size, dead/duplicate code, documentation and API specification quality |
 
