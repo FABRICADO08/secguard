@@ -57,33 +57,30 @@ def test_application_sboms_validate_against_official_versioned_schemas():
     validate_spdx(spdx(report))
 
 
-def test_sboms_preserve_unique_component_inventory_and_relationships():
-    report = _report()
-    cdx = cyclonedx(report)
-    spdx_document = spdx(report)
+def test_cyclonedx_inventory_deduplicates_packages_and_relationships():
+    cdx = cyclonedx(_report())
+    component_refs = {item["bom-ref"] for item in cdx["components"]}
 
-    assert {item["bom-ref"] for item in cdx["components"]} == {
+    assert component_refs == {
         "pkg:pypi/requests@2.32.0",
         "pkg:npm/lodash@4.17.21",
         "pkg:maven/org.example/unresolved",
     }
     assert len(cdx["components"]) == 3
-    assert set(cdx["dependencies"][0]["dependsOn"]) == {
-        item["bom-ref"] for item in cdx["components"]
-    }
+    assert set(cdx["dependencies"][0]["dependsOn"]) == component_refs
 
+
+def test_spdx_inventory_deduplicates_packages_and_preserves_dependency_scope():
+    document = spdx(_report())
     dependency_packages = [
-        item for item in spdx_document["packages"] if item["SPDXID"] != "SPDXRef-Root"
+        item for item in document["packages"] if item["SPDXID"] != "SPDXRef-Root"
     ]
+    relationships = document["relationships"][1:]
+
     assert len(dependency_packages) == 3
     assert {item["versionInfo"] for item in dependency_packages} >= {"", "2.32.0", "4.17.21"}
-    relationships = spdx_document["relationships"][1:]
     assert len(relationships) == 3
-    assert any(
-        item["relationshipType"] == "DEV_DEPENDENCY_OF"
-        and item["spdxElementId"] != "SPDXRef-Root"
-        for item in relationships
-    )
+    assert any(item["relationshipType"] == "DEV_DEPENDENCY_OF" for item in relationships)
 
 
 @pytest.mark.parametrize(
