@@ -6,6 +6,8 @@ from flask import jsonify, request
 
 from backend.config import settings
 from backend.notifications import alerts, service as notification_service
+
+log = logging.getLogger(__name__)
 from backend.portfolio.applications import application_name as _application_name
 from backend.portfolio.applications import (
     latest_repository_scans as _latest_repository_scans,
@@ -173,7 +175,10 @@ def _register_ingest_route(app, compatibility):
         save_application(application.to_dict())
         save_findings(application.id, findings)
         ticket_sync.sync_in_background(application.to_dict(), findings)
-        notification_service.observe_application_scan(application.to_dict(), previous_application)
+        try:
+            notification_service.observe_application_scan(application.to_dict(), previous_application)
+        except Exception as error:
+            log.warning("SecGuard objective notification processing failed: %s", type(error).__name__)
         if alerts.enabled():
             alerts.notify_new_findings(
                 _application_name(key, application.to_dict()), application.id, previous, findings
