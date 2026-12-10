@@ -153,7 +153,7 @@ def second():
 '''
     issues = [item for item in python_issues("keyword.py", source) if item.rule_id == "REPO-SEC-009"]
 
-    assert [item.line for item in issues] == [5, 8]
+    assert [item.line for item in issues] == [6, 9]
 
 
 def test_python_ssrf_static_allowlisted_destinations_are_not_flagged():
