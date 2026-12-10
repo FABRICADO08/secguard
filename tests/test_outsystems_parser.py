@@ -280,3 +280,46 @@ def test_versioned_json_export_fixtures_are_recognized(fixture_name, expected_ve
     assert model.export_version == expected_version
     assert model.modules
     assert model.export_diagnostics == []
+
+
+def test_scalar_roles_and_inline_parameters_are_preserved():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "roles": "Agent",
+            "screens": [{"name": "Dashboard", "roles": "Agent"}],
+            "queries": [
+                {
+                    "name": "Search",
+                    "kind": "Advanced SQL",
+                    "expandInline": "OrderBy",
+                },
+                {
+                    "name": "Filter",
+                    "kind": "Advanced SQL",
+                    "expandInline": {"SortColumn": True, "SafeValue": False},
+                },
+            ],
+        }]
+    })
+
+    assert model.roles == ["Agent"]
+    assert model.screens[0].roles == ["Agent"]
+    assert model.queries[0].inline_parameters == ["OrderBy"]
+    assert model.queries[1].inline_parameters == ["SortColumn"]
+
+
+def test_consumed_soap_services_are_parsed_with_protocol():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "consumedSoapWebServices": [
+                {"name": "LegacyBilling", "url": "http://soap.internal/service"}
+            ],
+        }]
+    })
+
+    assert len(model.consumed_apis) == 1
+    assert model.consumed_apis[0].protocol == "SOAP"
+    assert model.consumed_apis[0].base_url == "http://soap.internal/service"
+    assert model.export_diagnostics == []
