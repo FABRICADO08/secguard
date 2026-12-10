@@ -58,7 +58,7 @@ MODULE_SECURITY_COLLECTIONS = (
     "soapServices", "SoapServices", "soapApis", "SoapApis",
     "consumedRestApis", "consumed_rest_apis", "ConsumedRestApis",
     "consumedSoapApis", "consumed_soap_apis", "ConsumedSoapApis",
-    "consumedSoapWebServices", "ConsumedSoapWebServices",
+    "consumedSoapWebServices", "consumed_soap_web_services", "ConsumedSoapWebServices",
     "consumedApis", "ConsumedApis", "siteProperties", "site_properties",
     "SiteProperties", "queries", "Queries",
 )
@@ -325,7 +325,7 @@ class OutSystemsModelParser:
                 base_url=_text(
                     _get(item, "baseUrl", "base_url", "BaseUrl", "url", "Url")
                 ),
-                protocol=protocol,
+                protocol=_text(_get(item, "protocol", "Protocol")) or protocol,
             )
             for protocol, keys in collections
             for item in _items(raw, *keys)
