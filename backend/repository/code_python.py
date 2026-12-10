@@ -20,6 +20,28 @@ DESERIALIZERS = frozenset(
     }
 )
 HTTP_CALLS = frozenset({"get", "post", "put", "patch", "delete", "head", "options", "request", "Client", "AsyncClient", "stream"})
+USER_INPUT_ROOTS = (
+    "request.args", "request.form", "request.values", "request.query_params",
+    "request.headers", "request.json", "request.data", "request.get_json",
+    "request.get_data", "request.cookies", "request.GET", "request.POST",
+    "req.query", "req.params", "req.body", "req.headers",
+)
+SSRF_SINKS = frozenset({
+    "requests.get", "requests.post", "requests.put", "requests.patch",
+    "requests.delete", "requests.request", "requests.Session.get",
+    "requests.Session.post", "httpx.get", "httpx.post", "httpx.put",
+    "httpx.patch", "httpx.delete", "httpx.request", "httpx.Client.get",
+    "httpx.Client.post", "urllib.request.urlopen", "urllib3.PoolManager.request",
+    "aiohttp.ClientSession.get", "aiohttp.ClientSession.post",
+    "http.client.HTTPConnection.request",
+})
+URL_SANITIZERS = frozenset({
+    "validate_url", "validate_external_url", "sanitize_url", "allowlisted_url", "safe_url",
+})
+TEMPLATE_SINKS = frozenset({
+    "flask.render_template_string", "render_template_string", "jinja2.Template",
+    "jinja2.Environment.from_string", "mako.template.Template", "django.template.Template",
+})
 
 MESSAGES = {
     "REPO-SEC-001": "SQL statement built from {how} is passed to `{call}`; untrusted input in it can change the query.",
@@ -28,6 +50,8 @@ MESSAGES = {
     "REPO-SEC-004": "`{call}` deserializes data in a format that can execute code while loading.",
     "REPO-SEC-007": "`{call}` is called with `verify=False`, which disables TLS certificate validation.",
     "REPO-SEC-008": "`{call}` enables debug mode, which exposes an interactive debugger and stack traces.",
+    "REPO-SEC-009": "Request-controlled data reaches the URL argument of `{call}`; validate the destination against an explicit host and network allow-list.",
+    "REPO-SEC-010": "Runtime-controlled template source reaches `{call}`; user input must be template data, not template code.",
 }
 
 
@@ -158,6 +182,177 @@ def _transport(call: ast.Call, name: str) -> tuple[str, dict[str, str]] | None:
 CHECKS = (_sql, _command, _code, _deserialization, _transport)
 
 
+def _is_user_input_name(name: str) -> bool:
+    normalized = name.lower()
+    return any(
+        normalized == root
+        or normalized.startswith(root + ".")
+        or normalized.endswith("." + root)
+        or normalized.endswith("." + root + ".get")
+        for root in USER_INPUT_ROOTS
+    )
+
+
+def _user_input_node(node: ast.AST, aliases: dict[str, str]) -> bool:
+    if isinstance(node, ast.Call):
+        return _is_user_input_name(call_name(node, aliases))
+    if isinstance(node, ast.Subscript):
+        return _is_user_input_name(_dotted(node.value))
+    if isinstance(node, ast.Attribute):
+        return _is_user_input_name(_dotted(node))
+    return False
+
+
+def _url_sanitizer(node: ast.AST, aliases: dict[str, str]) -> bool:
+    return isinstance(node, ast.Call) and call_name(node, aliases).rsplit(".", 1)[-1] in URL_SANITIZERS
+
+
+def _expression_source(
+    node: ast.AST | None,
+    aliases: dict[str, str],
+    tainted: dict[str, tuple[int, str]],
+) -> tuple[int, str] | None:
+    if node is None or _url_sanitizer(node, aliases):
+        return None
+    for child in ast.walk(node):
+        if _user_input_node(child, aliases):
+            if isinstance(child, ast.Call):
+                return child.lineno, call_name(child, aliases)
+            if isinstance(child, ast.Subscript):
+                return child.lineno, _dotted(child.value)
+            return getattr(child, "lineno", 0), _dotted(child)
+        if isinstance(child, ast.Name) and child.id in tainted:
+            return tainted[child.id]
+    return None
+
+
+def _target_names(node: ast.AST) -> set[str]:
+    if isinstance(node, ast.Name):
+        return {node.id}
+    if isinstance(node, (ast.Tuple, ast.List)):
+        return set().union(*(_target_names(item) for item in node.elts))
+    return set()
+
+
+def _scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef):
+    stack = list(reversed(scope.body))
+    while stack:
+        node = stack.pop()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            continue
+        yield node
+        stack.extend(reversed(list(ast.iter_child_nodes(node))))
+
+
+def _assignment_taint(
+    node: ast.AST, aliases: dict[str, str], tainted: dict[str, tuple[int, str]]
+) -> None:
+    if isinstance(node, ast.Assign):
+        targets, value = node.targets, node.value
+    elif isinstance(node, ast.AnnAssign):
+        targets, value = [node.target], node.value
+    elif isinstance(node, ast.AugAssign):
+        targets, value = [node.target], node.value
+    else:
+        return
+    source = _expression_source(value, aliases, tainted)
+    for target in targets:
+        for name in _target_names(target):
+            if source:
+                tainted[name] = source
+            else:
+                tainted.pop(name, None)
+
+
+def _ssrf_issue(
+    call: ast.Call,
+    name: str,
+    path: str,
+    lines: list[str],
+    source: tuple[int, str],
+) -> SecurityIssue:
+    line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
+    return SecurityIssue(
+        "REPO-SEC-009",
+        path,
+        call.lineno,
+        f"Request-controlled data from {source[1]} reaches the URL argument of {name}.",
+        snippet(line),
+        TENTATIVE,
+        {
+            "source_line": source[0],
+            "source_api": source[1],
+            "sink_line": call.lineno,
+            "sink": name,
+            "analysis": "intra-procedural source-to-sink heuristic",
+        },
+    )
+
+
+def _template_issue(
+    call: ast.Call,
+    name: str,
+    path: str,
+    lines: list[str],
+    source: tuple[int, str] | None,
+) -> SecurityIssue:
+    line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
+    return SecurityIssue(
+        "REPO-SEC-010",
+        path,
+        call.lineno,
+        f"Runtime template source reaches {name}; keep untrusted values in the template context.",
+        snippet(line),
+        FIRM if source else TENTATIVE,
+        {
+            "source_line": source[0] if source else call.lineno,
+            "source_api": source[1] if source else "runtime template expression",
+            "sink_line": call.lineno,
+            "sink": name,
+            "analysis": "intra-procedural template source-to-sink heuristic",
+        },
+    )
+
+
+def _scope_security_issues(
+    scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef,
+    path: str,
+    lines: list[str],
+    aliases: dict[str, str],
+) -> list[SecurityIssue]:
+    tainted: dict[str, tuple[int, str]] = {}
+    issues: list[SecurityIssue] = []
+    nodes = sorted(_scope_nodes(scope), key=lambda item: getattr(item, "lineno", 0))
+    for node in nodes:
+        _assignment_taint(node, aliases, tainted)
+        if not isinstance(node, ast.Call):
+            continue
+        name = call_name(node, aliases)
+        argument = _first_argument(node)
+        source = _expression_source(argument, aliases, tainted)
+        line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
+        if name in SSRF_SINKS and source and not suppressed(line):
+            issues.append(_ssrf_issue(node, name, path, lines, source))
+        if name in TEMPLATE_SINKS and argument is not None and runtime_value(argument) and not suppressed(line):
+            issues.append(_template_issue(node, name, path, lines, source))
+    return issues
+
+
+def _source_sink_issues(
+    tree: ast.Module, path: str, lines: list[str], aliases: dict[str, str]
+) -> list[SecurityIssue]:
+    scopes: list[ast.Module | ast.FunctionDef | ast.AsyncFunctionDef] = [tree]
+    scopes.extend(
+        node for node in ast.walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+    return [
+        issue
+        for scope in scopes
+        for issue in _scope_security_issues(scope, path, lines, aliases)
+    ]
+
+
 def _django_debug(tree: ast.Module, path: str, lines: list[str]) -> list[SecurityIssue]:
     if not path.endswith("settings.py"):
         return []
@@ -179,6 +374,7 @@ def python_issues(path: str, text: str) -> list[SecurityIssue]:
     lines = text.splitlines()
     aliases = _aliases(tree)
     issues = _django_debug(tree, path, lines)
+    issues.extend(_source_sink_issues(tree, path, lines, aliases))
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):
             continue
