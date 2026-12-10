@@ -1,5 +1,7 @@
 """HTTP routes for repository scans, health, and GitHub workflow actions."""
 
+import re
+
 from flask import jsonify, request
 
 from backend.config import settings
@@ -682,6 +684,26 @@ def _register_scan_status_route(app):
         return jsonify({"success": True, "run": run})
 
 
+def _register_required_check_status_route(app):
+    @app.get("/api/repositories/<owner>/<name>/required-check-status")
+    @rate_limited
+    def repository_required_check_status(owner: str, name: str):
+        user = github_auth.current_user()
+        if user is None:
+            return jsonify({"success": False, "error": "Sign in with GitHub to inspect required checks."}), 401
+        repository = user.repositories.get(f"{owner}/{name}".lower())
+        if repository is None:
+            return jsonify({"success": False, "error": "Repository is not accessible to your signed-in GitHub account."}), 404
+        sha = str(request.args.get("sha") or "").strip()
+        if not re.fullmatch(r"[0-9a-fA-F]{40}", sha):
+            return jsonify({"success": False, "error": "Provide a full 40-character commit SHA in the sha query parameter."}), 400
+        try:
+            diagnostic = github_auth.required_check_status(user, repository, sha.lower())
+        except github_auth.requests.RequestException:
+            return jsonify({"success": False, "error": "Could not retrieve GitHub required-check status."}), 502
+        return jsonify({"success": True, "commit": sha.lower(), "diagnostic": diagnostic})
+
+
 def _register_rename_route(app):
     @app.put("/api/repositories/<owner>/<name>/name")
     def rename_repository_application(owner: str, name: str):
@@ -728,4 +750,5 @@ def register_routes(app, compatibility):
     _register_refresh_route(app)
     _register_scan_route(app)
     _register_scan_status_route(app)
+    _register_required_check_status_route(app)
     _register_rename_route(app)

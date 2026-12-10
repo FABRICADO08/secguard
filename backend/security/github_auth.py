@@ -30,6 +30,7 @@ from flask import (
 )
 
 from backend.config import settings
+from backend.security.github_checks import REQUIRED_CHECK_NAME, diagnose_required_check
 from backend.portfolio.teams import granted
 from backend.storage import sessions as session_store
 from backend.storage import teams as team_store
@@ -531,6 +532,58 @@ def workflow_scan_status(user: GitHubUser, repository: dict[str, Any]) -> dict[s
         return None
     jobs = _workflow_run_jobs(user, owner_repo, int(run["id"]))
     return _workflow_run_payload(run, jobs)
+
+
+def _check_runs_for_sha(user: GitHubUser, owner_repo: str, sha: str) -> list[dict[str, Any]]:
+    response = _api(
+        "GET", f"/repos/{owner_repo}/commits/{sha}/check-runs", user.token,
+        params={"per_page": 100},
+    )
+    if response.status_code == 404:
+        return []
+    response.raise_for_status()
+    return response.json().get("check_runs") or []
+
+
+def _pr_workflow_runs_for_sha(user: GitHubUser, owner_repo: str, sha: str) -> list[dict[str, Any]]:
+    response = _api(
+        "GET", f"/repos/{owner_repo}/actions/workflows/secguard-pr.yml/runs", user.token,
+        params={"head_sha": sha, "per_page": 10},
+    )
+    if response.status_code == 404:
+        return []
+    response.raise_for_status()
+    return response.json().get("workflow_runs") or []
+
+
+def _run_id_from_check(check: dict[str, Any]) -> int | None:
+    parts = urlsplit(str(check.get("details_url") or "")).path.strip("/").split("/")
+    try:
+        return int(parts[parts.index("runs") + 1])
+    except (ValueError, IndexError):
+        return None
+
+
+def required_check_status(
+    user: GitHubUser,
+    repository: dict[str, Any],
+    sha: str,
+) -> dict[str, Any]:
+    """Inspect a commit's SecGuard PR gate without changing repository rulesets."""
+    owner_repo = repository["name"]
+    checks = _check_runs_for_sha(user, owner_repo, sha)
+    matching = [
+        item for item in checks
+        if item.get("name") == REQUIRED_CHECK_NAME
+        and (not (item.get("app") or {}).get("slug") or (item.get("app") or {}).get("slug") == "github-actions")
+    ]
+    if matching:
+        latest = max(matching, key=lambda item: str(item.get("started_at") or item.get("created_at") or ""))
+        run_id = _run_id_from_check(latest)
+        jobs = _workflow_run_jobs(user, owner_repo, run_id) if run_id else []
+        return diagnose_required_check(checks, [], jobs)
+    workflow_runs = _pr_workflow_runs_for_sha(user, owner_repo, sha)
+    return diagnose_required_check(checks, workflow_runs)
 
 
 def dispatch_workflow(user: GitHubUser, repository: dict[str, Any]) -> requests.Response:
