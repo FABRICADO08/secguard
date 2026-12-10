@@ -24,6 +24,7 @@ CONFIGURATION = "configuration"
 A06 = "A06:2021 Vulnerable and Outdated Components"
 A08 = "A08:2021 Software and Data Integrity Failures"
 A03 = "A03:2021 Injection"
+A10 = "A10:2021 Server-Side Request Forgery (SSRF)"
 A05 = "A05:2021 Security Misconfiguration"
 A07 = "A07:2021 Identification and Authentication Failures"
 A02 = "A02:2021 Cryptographic Failures"
@@ -55,6 +56,8 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
     "REPO-SEC-006": {"title": "Secret in git history", "category": INFORMATION_DISCLOSURE, "cwe": "CWE-798", "owasp": A07},
     "REPO-SEC-007": {"title": "TLS certificate validation disabled", "category": TRANSPORT, "cwe": "CWE-295", "owasp": A07},
     "REPO-SEC-008": {"title": "Debug mode enabled", "category": CONFIGURATION, "cwe": "CWE-489", "owasp": A05},
+    "REPO-SEC-009": {"title": "Server-side request forgery", "category": INPUT_VALIDATION, "cwe": "CWE-918", "owasp": A10},
+    "REPO-SEC-010": {"title": "Server-side template injection", "category": INPUT_VALIDATION, "cwe": "CWE-1336", "owasp": A03},
     "REPO-IAC-001": {"title": "Container runs as root", "category": CONFIGURATION, "cwe": "CWE-250", "owasp": A05},
     "REPO-IAC-002": {"title": "Container base image is not pinned", "category": SUPPLY_CHAIN, "cwe": "CWE-1357", "owasp": A08},
     "REPO-IAC-003": {"title": "Secret baked into container image", "category": INFORMATION_DISCLOSURE, "cwe": "CWE-798", "owasp": A07},
@@ -129,6 +132,8 @@ CODE_SECURITY_RECOMMENDATIONS = {
     "REPO-SEC-006": "Revoke and rotate the secret: removing it from the code does not remove it from git history. Rewrite history only after rotating.",
     "REPO-SEC-007": "Keep certificate validation on; trust a private CA by adding it to the trust store instead of disabling verification.",
     "REPO-SEC-008": "Turn debug mode off in deployed configuration and drive it from an environment variable that defaults to off.",
+    "REPO-SEC-009": "Do not pass untrusted URLs directly to HTTP clients. Enforce an explicit hostname allow-list, resolve and block private/loopback/link-local addresses, restrict schemes, and re-check redirect destinations.",
+    "REPO-SEC-010": "Keep template source in trusted files and pass untrusted values only as template context. Do not compile user-controlled template strings; use a sandbox and strict capability allow-list if user-authored templates are required.",
 }
 
 CODE_SECURITY_SEVERITY = {
@@ -138,6 +143,7 @@ CODE_SECURITY_SEVERITY = {
     "REPO-IAC-013": "high", "REPO-IAC-014": "high", "REPO-IAC-015": "low", "REPO-IAC-016": "high", "REPO-IAC-017": "high", "REPO-IAC-018": "medium",
     "REPO-SEC-001": "high", "REPO-SEC-002": "high", "REPO-SEC-003": "high", "REPO-SEC-004": "high",
     "REPO-SEC-005": "high", "REPO-SEC-006": "high", "REPO-SEC-007": "medium", "REPO-SEC-008": "medium",
+    "REPO-SEC-009": "high", "REPO-SEC-010": "high",
 }
 
 QUALITY_SEVERITY = {
