@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,7 +38,7 @@ class OfflineSnapshot:
             raise OfflineBundleError(f"Expected bundle schema {SCHEMA}.")
         supplied = str(document.get("sha256") or "")
         expected = bundle_digest(document)
-        if not supplied or not hashlib.compare_digest(supplied, expected):
+        if not supplied or not hmac.compare_digest(supplied, expected):
             raise OfflineBundleError("Offline bundle SHA-256 checksum does not match its contents.")
         generated = document.get("generated_at")
         try:
