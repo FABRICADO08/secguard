@@ -182,3 +182,43 @@ def test_repository_report_carries_the_rating(tmp_path):
 
     assert 0.5 <= report["maintainability"]["rating"] <= 5.5
     assert application.repository["maintainability"] == report["maintainability"]
+
+
+
+def test_hotspots_exclude_test_files_and_configured_test_patterns():
+    report = QualityReport(
+        functions=[
+            FunctionMetrics("src/service.py", "production", 1, 80, 30, 0, 2),
+            FunctionMetrics("tests/test_service.py", "test_file", 1, 90, 35, 0, 1),
+            FunctionMetrics("specs/service_spec.py", "spec_file", 1, 85, 32, 0, 1),
+        ],
+        test_path_patterns=("specs/**",),
+    )
+
+    assert [item["name"] for item in report.hotspots()] == ["production"]
+
+
+def test_hotspots_exclude_test_functions_inside_production_files():
+    report = QualityReport(
+        functions=[
+            FunctionMetrics("src/service.py", "production", 1, 80, 30, 0, 2),
+            FunctionMetrics("src/service.py", "test_generated_case", 100, 90, 35, 0, 1),
+        ],
+        test_functions={("src/service.py", 100)},
+    )
+
+    assert [item["name"] for item in report.hotspots()] == ["production"]
+
+
+def test_refactoring_plan_does_not_reintroduce_test_hotspots():
+    report = QualityReport(
+        functions=[
+            FunctionMetrics("src/service.py", "production", 1, 80, 30, 0, 2),
+            FunctionMetrics("tests/test_service.py", "test_file", 1, 90, 35, 0, 1),
+            FunctionMetrics("src/service.py", "test_generated_case", 100, 90, 35, 0, 1),
+        ],
+        file_lines={"src/service.py": 180, "tests/test_service.py": 90},
+        test_functions={("src/service.py", 100)},
+    )
+
+    assert {item["name"] for item in report.refactoring_plan()["candidates"]} == {"production"}
