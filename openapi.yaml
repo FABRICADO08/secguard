@@ -743,6 +743,81 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/notifications/preferences:
+    get:
+      summary: Read workspace notification subscriptions and configured channels
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Update workspace notification subscriptions and digest frequency
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                events: { type: object, additionalProperties: { type: boolean } }
+                channels: { type: object, additionalProperties: { type: boolean } }
+                digest_frequency: { type: string, enum: [off, daily, weekly] }
+                dedupe_window_minutes: { type: integer, minimum: 5, maximum: 1440 }
+                overdue_after_days: { type: integer, minimum: 1, maximum: 365 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/notifications/deliveries:
+    get:
+      summary: List recent notification delivery status (administrators only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/notifications/test:
+    post:
+      summary: Send a test notification through configured channels
+      security:
+        - cookieAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel: { type: string, enum: [slack, teams, email] }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/notifications/scan-failure:
+    post:
+      summary: Receive a scan failure from a trusted GitHub Actions OIDC identity
+      security:
+        - bearerAuth: []
+      responses:
+        "202": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/notifications/worker:
+    post:
+      summary: Process due notification digests and delivery retries
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
   /api/alerts:
     get:
       summary: Read alert delivery configuration (administrators only)
