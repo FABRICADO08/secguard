@@ -244,6 +244,42 @@ def _application_objectives(application: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _observe_objective_result(
+    result: dict[str, Any],
+    previous_by_id: dict[str, bool | None],
+    app_state: dict[str, Any],
+    application: dict[str, Any],
+    current_time: datetime,
+) -> int:
+    objective_id = result["id"]
+    if result["met"] is True or result["met"] is None:
+        app_state.pop(objective_id, None)
+        return 0
+    entry = dict(app_state.get(objective_id) or {})
+    entry.setdefault("first_missed_at", current_time.isoformat())
+    app_state[objective_id] = entry
+    if previous_by_id.get(objective_id) is not True:
+        return 0
+    application_id = str(application.get("id") or "")
+    name = str(application.get("name") or application_id)
+    message = Message(
+        title=f"SecGuard: objective regression in {name}",
+        lines=[
+            f"{result['label']}: target {result['target']}; current value {result['actual']}.",
+            "A previously met portfolio objective is now missed.",
+        ],
+        link=f"{settings.PUBLIC_URL}/application-health.html?application={application_id}"
+        if settings.PUBLIC_URL else "",
+    )
+    return enqueue_event(
+        "objective_regression",
+        message,
+        dedupe_key=f"{application_id}:{objective_id}",
+        event_id=f"{application_id}:{objective_id}:{application.get('updated_at', '')}",
+        now=current_time,
+    )
+
+
 def observe_application_scan(
     application: dict[str, Any],
     previous: dict[str, Any] | None,
@@ -251,42 +287,20 @@ def observe_application_scan(
     now: datetime | None = None,
 ) -> int:
     """Track objective state, queue regressions and start overdue timers."""
-    current_time = now or datetime.now(timezone.utc)
     application_id = str(application.get("id") or "")
-    if not application_id:
-        return 0
     objectives = objective_store.load()
-    if not objectives:
+    if not application_id or not objectives:
         return 0
+    current_time = now or datetime.now(timezone.utc)
     current_results = evaluate(objectives, _application_objectives(application))["results"]
-    previous_results = evaluate(objectives, _application_objectives(previous or {}))["results"] if previous else []
+    previous_results = evaluate(objectives, _application_objectives(previous))["results"] if previous else []
     previous_by_id = {item["id"]: item["met"] for item in previous_results}
     state = portfolio_settings.load(OBJECTIVE_STATE_KEY)
     app_state = dict(state.get(application_id) or {})
-    queued = 0
-    name = str(application.get("name") or application_id)
-    for result in current_results:
-        objective_id = result["id"]
-        if result["met"] is True or result["met"] is None:
-            app_state.pop(objective_id, None)
-            continue
-        entry = dict(app_state.get(objective_id) or {})
-        if not entry.get("first_missed_at"):
-            entry["first_missed_at"] = current_time.isoformat()
-        app_state[objective_id] = entry
-        if previous_by_id.get(objective_id) is True:
-            message = Message(
-                title=f"SecGuard: objective regression in {name}",
-                lines=[f"{result['label']}: target {result['target']}; current value {result['actual']}.",
-                       "A previously met portfolio objective is now missed."],
-                link=f"{settings.PUBLIC_URL}/application-health.html?application={application_id}" if settings.PUBLIC_URL else "",
-            )
-            queued += enqueue_event(
-                "objective_regression", message,
-                dedupe_key=f"{application_id}:{objective_id}",
-                event_id=f"{application_id}:{objective_id}:{application.get('updated_at', '')}",
-                now=current_time,
-            )
+    queued = sum(
+        _observe_objective_result(result, previous_by_id, app_state, application, current_time)
+        for result in current_results
+    )
     state[application_id] = app_state
     portfolio_settings.save(OBJECTIVE_STATE_KEY, state)
     return queued
