@@ -183,9 +183,12 @@ def _register_ingest_route(app, compatibility):
         except Exception as error:
             log.warning("SecGuard objective notification processing failed: %s", type(error).__name__)
         if alerts.enabled():
-            alerts.notify_new_findings(
-                _application_name(key, application.to_dict()), application.id, previous, findings
-            )
+            try:
+                alerts.notify_new_findings(
+                    _application_name(key, application.to_dict()), application.id, previous, findings
+                )
+            except Exception as error:
+                log.warning("SecGuard finding notification processing failed: %s", type(error).__name__)
         return jsonify(
             {
                 "success": True,
