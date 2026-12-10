@@ -222,6 +222,7 @@ def test_action_failure_callback_is_oidc_scoped_and_does_not_upload_logs():
     assert 'os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN"' in callback
     assert "HTTPRedirectHandler" in callback
     assert "/api/notifications/scan-failure" in callback
+    assert 'server_parts.scheme != "https"' in callback
     assert "SECGUARD_API_TOKEN" not in callback
     assert "GITHUB_RUN_ID" not in callback
 
