@@ -112,11 +112,16 @@ def verify_request(token: str, audience: str) -> dict[str, Any] | None:
         return None
 
 
-def request_is_trusted_scan() -> bool:
+def request_claims() -> dict[str, Any] | None:
+    """Return verified claims for a trusted main-branch SecGuard workflow request."""
     header = request.headers.get("Authorization", "")
     if not header.lower().startswith("bearer "):
-        return False
+        return None
     token = header[7:].strip()
     if not token or token.startswith("sgk_"):
-        return False
-    return verify_request(token, request.host_url.rstrip("/")) is not None
+        return None
+    return verify_request(token, request.host_url.rstrip("/"))
+
+
+def request_is_trusted_scan() -> bool:
+    return request_claims() is not None
