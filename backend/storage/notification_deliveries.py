@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from backend.storage import db, scans
 
+
 @dataclass(frozen=True)
 class EnqueueRequest:
     event_type: str
