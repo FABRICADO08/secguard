@@ -411,6 +411,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
             "quality": {
                 "metrics": quality.metrics(),
                 "hotspots": quality.hotspots(),
+                "refactoring": quality.refactoring_plan(),
                 "findings": quality_findings,
             },
             "findings": findings,

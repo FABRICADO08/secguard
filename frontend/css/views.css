@@ -1561,4 +1561,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 .rating__stars svg { display: block; flex: 0 0 16px; width: 16px; height: 16px; fill: currentColor; }
 .rating__stars span { display: inline-flex; gap: 2px; color: var(--resolved); }
 .page-heading .eyebrow { color: var(--accent-dark); }
+.refactoring-effort { padding: 12px 14px; background: var(--surface-muted); border-radius: var(--radius); color: var(--ink); }
+.refactoring-heading { margin-top: 24px; }
+.refactoring-heading h3 { margin: 0; }
+.refactoring-heading + .card__subtitle { margin-bottom: 14px; }
 @media (max-width: 720px) { .portfolio-heading { align-items: flex-start; flex-direction: column; } .card__header { align-items: stretch; } }

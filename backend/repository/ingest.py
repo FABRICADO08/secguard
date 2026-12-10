@@ -172,6 +172,7 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
     application.repository["quality"] = {
         "metrics": quality.get("metrics") or {},
         "hotspots": quality.get("hotspots") or [],
+        "refactoring": quality.get("refactoring") if isinstance(quality.get("refactoring"), dict) else None,
         "findings": quality["findings"],
     }
     if mendix:
