@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 from jsonschema import ValidationError
 
-from backend.repository.sbom import cyclonedx, spdx
+from backend.repository.sbom import cyclonedx, purl, spdx
+from backend.repository.versions import ECOSYSTEMS
 from backend.repository.sbom_validation import validate_cyclonedx, validate_spdx
 
 
@@ -53,6 +54,27 @@ def _report():
 
 def test_application_sboms_validate_against_official_versioned_schemas():
     report = _report()
+    validate_cyclonedx(cyclonedx(report))
+    validate_spdx(spdx(report))
+
+
+@pytest.mark.parametrize("ecosystem", ECOSYSTEMS)
+def test_each_supported_ecosystem_produces_schema_valid_sboms(ecosystem):
+    name = "org.example:example" if ecosystem == "Maven" else "example"
+    package_url = purl(ecosystem, name, "1.2.3")
+    assert package_url.startswith("pkg:")
+    report = {
+        "repository": {"name": "acme/ecosystem-fixture"},
+        "scan": {"status": "complete", "limitations": []},
+        "dependencies": [{
+            "ecosystem": ecosystem,
+            "name": name,
+            "version": "1.2.3",
+            "purl": package_url,
+            "scope": "runtime",
+        }],
+    }
+
     validate_cyclonedx(cyclonedx(report))
     validate_spdx(spdx(report))
 
