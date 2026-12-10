@@ -165,3 +165,19 @@ def test_repository_report_upload_rejects_untrusted_oidc(client, monkeypatch):
         environ_overrides={"REMOTE_ADDR": "203.0.113.10"},
     )
     assert response.status_code == 401
+
+
+def test_request_claims_exposes_verified_claims_for_failure_notifications(monkeypatch):
+    from flask import Flask
+
+    claims = _claims(run_id="123", run_attempt="2", run_number="9")
+    monkeypatch.setattr(github_oidc, "verify_request", lambda token, audience: claims)
+    app = Flask(__name__)
+
+    with app.test_request_context(
+        "/api/notifications/scan-failure",
+        base_url="https://secguard.example",
+        headers={"Authorization": f"Bearer {JWT}"},
+    ):
+        assert github_oidc.request_claims() == claims
+
