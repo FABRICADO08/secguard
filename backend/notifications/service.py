@@ -306,11 +306,82 @@ def observe_application_scan(
     return queued
 
 
+def _queue_overdue_result(
+    application: dict[str, Any],
+    result: dict[str, Any],
+    entry: dict[str, Any],
+    threshold: timedelta,
+    preferences_data: dict[str, Any],
+    now: datetime,
+) -> tuple[dict[str, Any], int]:
+    if result["met"] is True or result["met"] is None:
+        return {}, 0
+    first = entry.get("first_missed_at")
+    if not first or entry.get("overdue_notified"):
+        return entry, 0
+    try:
+        missed_at = datetime.fromisoformat(str(first).replace("Z", "+00:00"))
+    except ValueError:
+        log.warning("Ignoring invalid overdue-objective timestamp for %s.", application.get("id"))
+        return entry, 0
+    if now - missed_at < threshold:
+        return entry, 0
+    application_id = str(application.get("id") or "")
+    name = str(application.get("name") or application_id)
+    days = preferences_data["overdue_after_days"]
+    message = Message(
+        title=f"SecGuard: overdue objective in {name}",
+        lines=[
+            f"{result['label']} has remained unmet for at least {days} days.",
+            f"Target: {result['target']}; latest value: {result['actual']}.",
+        ],
+        link=f"{settings.PUBLIC_URL}/application-health.html?application={application_id}"
+        if settings.PUBLIC_URL else "",
+    )
+    added = enqueue_event(
+        "overdue_objective",
+        message,
+        dedupe_key=f"{application_id}:{result['id']}",
+        event_id=f"{application_id}:{result['id']}:{first}",
+        now=now,
+    )
+    if added:
+        entry["overdue_notified"] = True
+    return entry, added
+
+
+def _queue_overdue_for_application(
+    application: dict[str, Any],
+    objectives: dict[str, Any],
+    state: dict[str, Any],
+    preferences_data: dict[str, Any],
+    now: datetime,
+) -> tuple[dict[str, Any], int]:
+    application_id = str(application.get("id") or "")
+    app_state = dict(state.get(application_id) or {})
+    threshold = timedelta(days=preferences_data["overdue_after_days"])
+    queued = 0
+    for result in evaluate(objectives, application)["results"]:
+        entry, added = _queue_overdue_result(
+            application,
+            result,
+            dict(app_state.get(result["id"]) or {}),
+            threshold,
+            preferences_data,
+            now,
+        )
+        if result["met"] is True or result["met"] is None:
+            app_state.pop(result["id"], None)
+        elif added:
+            app_state[result["id"]] = entry
+        queued += added
+    return app_state, queued
+
+
 def _queue_overdue_objectives(now: datetime) -> int:
     prefs = preferences()
     if not prefs["events"].get("overdue_objective"):
         return 0
-    threshold = timedelta(days=prefs["overdue_after_days"])
     objectives = objective_store.load()
     if not objectives:
         return 0
@@ -320,40 +391,11 @@ def _queue_overdue_objectives(now: datetime) -> int:
         application_id = str(application.get("id") or "")
         if not application_id:
             continue
-        app_state = dict(state.get(application_id) or {})
-        results = evaluate(objectives, application)["results"]
-        for result in results:
-            entry = dict(app_state.get(result["id"]) or {})
-            if result["met"] is True or result["met"] is None:
-                app_state.pop(result["id"], None)
-                continue
-            first = entry.get("first_missed_at")
-            if not first or entry.get("overdue_notified"):
-                continue
-            try:
-                missed_at = datetime.fromisoformat(str(first).replace("Z", "+00:00"))
-            except ValueError:
-                log.warning("Ignoring invalid overdue-objective timestamp for %s.", application_id)
-                continue
-            if now - missed_at < threshold:
-                continue
-            message = Message(
-                title=f"SecGuard: overdue objective in {application.get('name') or application_id}",
-                lines=[f"{result['label']} has remained unmet for at least {prefs['overdue_after_days']} days.",
-                       f"Target: {result['target']}; latest value: {result['actual']}."],
-                link=f"{settings.PUBLIC_URL}/application-health.html?application={application_id}" if settings.PUBLIC_URL else "",
-            )
-            added = enqueue_event(
-                "overdue_objective", message,
-                dedupe_key=f"{application_id}:{result['id']}",
-                event_id=f"{application_id}:{result['id']}:{first}",
-                now=now,
-            )
-            if added:
-                entry["overdue_notified"] = True
-                app_state[result["id"]] = entry
-                queued += added
+        app_state, added = _queue_overdue_for_application(
+            application, objectives, state, prefs, now
+        )
         state[application_id] = app_state
+        queued += added
     portfolio_settings.save(OBJECTIVE_STATE_KEY, state)
     return queued
 
