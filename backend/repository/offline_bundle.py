@@ -30,35 +30,40 @@ class OfflineBundleError(ValueError):
     """The supplied offline metadata bundle is invalid or untrusted."""
 
 
+def _validated_bundle(document: dict[str, Any]):
+    if document.get("schema") != SCHEMA:
+        raise OfflineBundleError(f"Expected bundle schema {SCHEMA}.")
+    supplied = str(document.get("sha256") or "")
+    if not supplied or not hmac.compare_digest(supplied, bundle_digest(document)):
+        raise OfflineBundleError("Offline bundle SHA-256 checksum does not match its contents.")
+    try:
+        moment = datetime.fromisoformat(str(document.get("generated_at")).replace("Z", "+00:00"))
+    except (TypeError, ValueError) as error:
+        raise OfflineBundleError("Offline bundle generated_at must be an ISO-8601 timestamp.") from error
+    if moment.tzinfo is None:
+        raise OfflineBundleError("Offline bundle generated_at must include a timezone.")
+    get_responses = document.get("get") or {}
+    post_responses = document.get("post") or {}
+    if not isinstance(get_responses, dict) or not isinstance(post_responses, dict):
+        raise OfflineBundleError("Bundle get and post sections must be JSON objects.")
+    return moment, get_responses, post_responses
+
+
 class OfflineSnapshot:
     """Read-only GET/POST response store; never falls back to the network."""
 
     def __init__(self, document: dict[str, Any], max_age_days: int = 30) -> None:
-        if document.get("schema") != SCHEMA:
-            raise OfflineBundleError(f"Expected bundle schema {SCHEMA}.")
-        supplied = str(document.get("sha256") or "")
-        expected = bundle_digest(document)
-        if not supplied or not hmac.compare_digest(supplied, expected):
-            raise OfflineBundleError("Offline bundle SHA-256 checksum does not match its contents.")
-        generated = document.get("generated_at")
-        try:
-            moment = datetime.fromisoformat(str(generated).replace("Z", "+00:00"))
-        except (TypeError, ValueError) as error:
-            raise OfflineBundleError("Offline bundle generated_at must be an ISO-8601 timestamp.") from error
-        if moment.tzinfo is None:
-            raise OfflineBundleError("Offline bundle generated_at must include a timezone.")
-        age = (datetime.now(timezone.utc) - moment.astimezone(timezone.utc)).total_seconds() / 86400
-        if age < -1:
+        moment, self.get_responses, self.post_responses = _validated_bundle(document)
+        self.age_days = max(
+            (datetime.now(timezone.utc) - moment.astimezone(timezone.utc)).total_seconds() / 86400,
+            0.0,
+        )
+        if self.age_days > max_age_days + 1:
             raise OfflineBundleError("Offline bundle timestamp is in the future.")
-        self.age_days = max(age, 0.0)
         self.max_age_days = max_age_days
         self.stale = self.age_days > max_age_days
         self.source = str(document.get("source") or "unspecified")
         self.generated_at = moment.astimezone(timezone.utc).isoformat()
-        self.get_responses = document.get("get") or {}
-        self.post_responses = document.get("post") or {}
-        if not isinstance(self.get_responses, dict) or not isinstance(self.post_responses, dict):
-            raise OfflineBundleError("Bundle get and post sections must be JSON objects.")
         self.missing_get: set[str] = set()
         self.missing_post: set[str] = set()
         self.hit_get = 0
