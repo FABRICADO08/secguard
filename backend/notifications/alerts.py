@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from typing import Any
 
 from backend.config import settings
@@ -28,6 +29,18 @@ def application_link(application_id: str) -> str:
     return f"{settings.PUBLIC_URL}/application-health.html?application={application_id}"
 
 
+def _safe_finding_title(value: object) -> str:
+    """Keep rule summaries useful while removing common credential-shaped values."""
+    title = re.sub(r"[\\r\\n\\t]+", " ", str(value or "Security finding"))
+    title = re.sub(
+        r"(?i)\\b(password|passwd|secret|token|api[_-]?key|authorization|client[_-]?secret)\\b\\s*[:=]\\s*[^\\s,;]+",
+        r"\\1=[REDACTED]",
+        title,
+    )
+    title = re.sub(r"(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", title)
+    return title[:160]
+
+
 def new_findings_message(
     name: str,
     application_id: str,
@@ -46,9 +59,9 @@ def new_findings_message(
     when = "in its first scan" if previous is None else "since the previous scan"
     lines = [f"{name} has {len(added)} new {scope} {noun} {when}:"]
     # Do not forward scanner evidence, source snippets, URLs or paths to third-party channels.
-    # Stable rule identifiers and severity provide triage context without exposing finding content.
+    # Rule titles are sanitized; stable rule identifiers provide a fallback triage reference.
     lines += [
-        f"- [{str(finding.get('severity', '')).upper()}] {str(finding.get('rule_id') or 'SECURITY-FINDING')}"
+        f"- [{str(finding.get('severity', '')).upper()}] {_safe_finding_title(finding.get('title'))} ({str(finding.get('rule_id') or 'SECURITY-FINDING')})"
         for finding in added[:MAX_LISTED]
     ]
     if len(added) > MAX_LISTED:
