@@ -106,6 +106,14 @@ def safe():
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-009"]
 
 
+def test_source_sink_rules_honor_reviewed_line_suppressions():
+    python = "requests.get(request.args.get('url'))  # secguard-ignore: reviewed destination allow-list\n"
+    javascript = "fetch(req.query.url); // secguard-ignore: reviewed destination allow-list\n"
+
+    assert not [item for item in python_issues("safe.py", python) if item.rule_id == "REPO-SEC-009"]
+    assert not pattern_issues("safe.js", javascript, "JavaScript")
+
+
 def test_static_template_files_and_context_values_are_not_template_injection():
     source = '''from flask import request, render_template, render_template_string
 
