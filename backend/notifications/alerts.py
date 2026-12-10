@@ -70,9 +70,8 @@ def notify_new_findings(
     previous: list[dict[str, Any]] | None,
     current: list[dict[str, Any]],
 ) -> bool:
-    """Queue the alert for delivery; True when one was sent."""
+    """Queue the alert for delivery; True when at least one channel accepted it."""
     message = new_findings_message(name, application_id, previous, current)
     if message is None:
         return False
-    _dispatch(message)
-    return True
+    return bool(_dispatch(message))
