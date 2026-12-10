@@ -15,29 +15,47 @@ JWKS_URL = f"{ISSUER}/.well-known/jwks"
 DOCUMENT = "github_oidc_trust"
 
 
-def trust_repository(repository: str, user: str) -> None:
-    key = repository.strip().lower()
-    if not key or not user:
+def sync_registered_repositories(
+    registered: set[str], eligible: set[str], user: str
+) -> None:
+    """Backfill OIDC trust for a user's existing registrations and revoke stale access."""
+    if not user:
         return
     data = portfolio_settings.load(DOCUMENT)
     repositories = dict(data.get("repositories") or {})
-    users = set(repositories.get(key) or [])
-    users.add(user.lower())
-    repositories[key] = sorted(users)
-    portfolio_settings.save(DOCUMENT, {"repositories": repositories})
+    owner = user.lower()
+    changed = False
+    for repository in registered:
+        key = str(repository or "").strip().lower()
+        if not key:
+            continue
+        users = set(repositories.get(key) or [])
+        if key in {item.lower() for item in eligible}:
+            users.add(owner)
+        else:
+            users.discard(owner)
+        if users:
+            updated = sorted(users)
+            if repositories.get(key) != updated:
+                repositories[key] = updated
+                changed = True
+        elif key in repositories:
+            repositories.pop(key, None)
+            changed = True
+    if changed:
+        portfolio_settings.save(DOCUMENT, {"repositories": repositories})
+
+
+def trust_repository(repository: str, user: str) -> None:
+    key = repository.strip().lower()
+    if key:
+        sync_registered_repositories({key}, {key}, user)
 
 
 def untrust_repository(repository: str, user: str) -> None:
     key = repository.strip().lower()
-    data = portfolio_settings.load(DOCUMENT)
-    repositories = dict(data.get("repositories") or {})
-    users = set(repositories.get(key) or [])
-    users.discard(user.lower())
-    if users:
-        repositories[key] = sorted(users)
-    else:
-        repositories.pop(key, None)
-    portfolio_settings.save(DOCUMENT, {"repositories": repositories})
+    if key:
+        sync_registered_repositories({key}, set(), user)
 
 
 def _trusted(repository: str) -> bool:
