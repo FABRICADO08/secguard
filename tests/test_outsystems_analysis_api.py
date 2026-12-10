@@ -504,3 +504,14 @@ def test_consumed_soap_api_over_http_is_reported_with_protocol(client):
     assert finding["evidence"]["protocol"] == "SOAP"
     assert finding["evidence"]["base_url"] == "http://soap.internal/service"
     assert response.get_json()["application"]["model"]["consumed_apis"][0]["protocol"] == "SOAP"
+
+
+def test_outsystems_coverage_documentation_matches_registered_rules():
+    documentation = (
+        Path(__file__).resolve().parents[1] / "docs" / "outsystems-security-coverage.md"
+    ).read_text(encoding="utf-8")
+
+    for rule_id in OUTSYSTEMS_RULE_CATALOGUE:
+        assert f"| {rule_id} |" in documentation
+    assert "Consumed REST/SOAP APIs" in documentation
+    assert "fingerprint-only" in documentation
