@@ -243,12 +243,19 @@ def test_digest_without_a_scan_inside_or_before_the_week(client, tmp_path):
     assert digest_rows()[0]["new_high"] == 0
 
 
-def test_failed_delivery_returns_502(client, monkeypatch):
+def test_failed_manual_digest_remains_queued_for_retry(client, monkeypatch):
     monkeypatch.setattr(settings, "SLACK_WEBHOOK_URL", "https://hooks.slack.test/x")
-    monkeypatch.setattr("backend.route_reports.send", lambda message: {"slack": "failed (ConnectionError)"})
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.enqueue_event",
+        lambda *args, **kwargs: 1,
+    )
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.drain_pending",
+        lambda **kwargs: {"sent": 0, "retry": 1, "dead": 0, "suppressed": 0, "deferred": 0},
+    )
     response = client.post("/api/reports/digest")
-    assert response.status_code == 502 and response.get_json()["success"] is False
-
+    assert response.status_code == 202
+    assert response.get_json()["deliveries"]["retry"] == 1
 
 def test_notification_preferences_and_delivery_status_endpoints(client, monkeypatch):
     monkeypatch.setattr("backend.route_reports.notification_service.preferences", lambda: service_preferences())
