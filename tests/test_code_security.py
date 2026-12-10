@@ -157,6 +157,8 @@ def safe():
 def test_ssrf_and_template_rules_have_catalogue_recommendations_and_verification():
     for rule_id in ("REPO-SEC-009", "REPO-SEC-010"):
         assert rule_id in RULE_CATALOGUE
+        assert RULE_CATALOGUE[rule_id]["cwe"].startswith("CWE-")
+        assert RULE_CATALOGUE[rule_id]["owasp"]
         assert CODE_SECURITY_SEVERITY[rule_id] == "high"
         assert CODE_SECURITY_RECOMMENDATIONS[rule_id]
         guidance = verification_guidance({"rule_id": rule_id})
