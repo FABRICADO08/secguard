@@ -107,6 +107,144 @@ function setBusy(busy) {
 }
 
 
+function recommendationActionHtml(recommendation, action) {
+    if (recommendation.guidance_status === "unavailable" || !action) {
+        return `<div class="notice notice--warning">
+            Action guidance unavailable:
+            ${escapeHtml(recommendation.guidance_unavailable_reason || "No reviewed action is registered for this finding.")}
+        </div>`;
+    }
+    return action
+        ? `<p><strong>Recommended action</strong><br>${escapeHtml(action)}</p>`
+        : "";
+}
+
+
+function recommendationFixHtml(recommendation) {
+    const fix = recommendation.smallest_safe_fix;
+    const fixes = recommendation.smallest_safe_fixes || (fix ? [fix] : []);
+    if (!fixes.length) {
+        const reason = recommendation.smallest_safe_fix_unavailable_reason
+            || "No scanner-verified minimum change is available.";
+        return `<p class="muted"><strong>Smallest safe fix:</strong> ${escapeHtml(reason)}</p>`;
+    }
+    const rows = fixes.map(item => `<li>${escapeHtml(item.action)}</li>`).join("");
+    const partial = recommendation.smallest_safe_fix_status === "partially-available";
+    return `<div><strong>Smallest verified fix${fixes.length > 1 ? "es" : ""}</strong>
+        <ul>${rows}</ul>
+        ${partial ? '<p class="muted">Verified fixes are available for only some grouped findings.</p>' : ""}
+    </div>`;
+}
+
+
+function recommendationVerificationHtml(verification, verificationSteps) {
+    const steps = verificationSteps?.length
+        ? verificationSteps
+        : verification?.step ? [verification] : [];
+    if (!steps.length) {
+        return "";
+    }
+    const content = steps.map(step => `
+        <div>
+            <p>${escapeHtml(step.step)}</p>
+            <p class="muted">Expected result: ${escapeHtml(step.expected_result || "The finding is no longer present after re-scan.")}</p>
+            <p class="muted">Verification source: ${escapeHtml(step.source || "rule-family checklist")} · ${escapeHtml(step.method || "targeted verification")}</p>
+        </div>
+    `).join("");
+    return `<div><strong>How to verify</strong>${content}</div>`;
+}
+
+
+function recommendationMetaHtml(recommendation) {
+    const effort = recommendation.effort;
+    const impact = recommendation.impact || {};
+    const effortReason = recommendation.effort_unavailable_reason || "";
+    const source = recommendation.guidance_source || "not recorded";
+    return `<p class="muted">
+        Guidance source: ${escapeHtml(source)}
+        · Effort: ${escapeHtml(effort?.level || "not estimated")}
+        ${effort?.basis ? ` · ${escapeHtml(effort.basis)}` : ""}
+        ${effortReason ? ` · ${escapeHtml(effortReason)}` : ""}
+        · Impact: ${escapeHtml(impact.business_impact || impact.severity || "not assessed")}
+        · Risk score: ${Number(impact.risk_score || 0)}/100
+    </p>`;
+}
+
+
+function recommendationScopeHtml(recommendation) {
+    const scope = (recommendation.affected_scope || []).map(item =>
+        Object.entries(item || {})
+            .map(([key, value]) => `${escapeHtml(key)}: ${escapeHtml(value)}`)
+            .join(" · ")
+    ).filter(Boolean);
+    return scope.length
+        ? `<p class="muted"><strong>Affected scope:</strong> ${scope.join(" | ")}</p>`
+        : "";
+}
+
+
+function recommendationPriorityHtml(recommendation) {
+    const reasons = (recommendation.priority_reasons || []).map(reason =>
+        `<li>${escapeHtml(reason)}</li>`
+    ).join("");
+    const factors = recommendation.priority_factors || {};
+    const exposure = factors.exposure || {};
+    const criticality = factors.asset_criticality || {};
+    const details = [
+        `Base risk score: ${Number(factors.risk_score || 0)}/100`,
+        `Severity: ${factors.severity || "unknown"}`,
+        `Confidence: ${factors.confidence || "unknown"}`,
+        `Exposure bonus: +${Number(exposure.bonus || 0)}`,
+        `Asset criticality: ${criticality.value || "not supplied"} (+${Number(criticality.bonus || 0)})`,
+        `Reviewed remediation: ${factors.remediation_available ? "available" : "unavailable"} (+${Number(factors.remediation_bonus || 0)})`,
+        `Final priority score: ${Number(recommendation.priority_score || 0)}/100`,
+    ].map(value => `<li>${escapeHtml(value)}</li>`).join("");
+    return `<details><summary>Why this priority?</summary>
+        <ul>${reasons}</ul><strong>Scoring factors</strong><ul>${details}</ul>
+    </details>`;
+}
+
+
+function recommendationLinksHtml(recommendation) {
+    const links = (recommendation.guidance_links || []).map(link => `
+        <a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">
+            ${escapeHtml(link.label || link.url)}
+        </a>
+    `).join(" · ");
+    return links ? `<p class="muted"><strong>References:</strong> ${links}</p>` : "";
+}
+
+
+function recommendationCard(recommendation) {
+    const action = recommendation.action || recommendation.recommendation || "";
+    const priority = recommendation.priority || "P3";
+    const label = recommendation.priority_label || "Low";
+    const verification = recommendation.verification_step || {};
+    return `
+        <article class="card recommendation-card">
+            <div class="card__head">
+                <div>
+                    <strong>${escapeHtml(recommendation.rule_id || "Finding")}</strong>
+                    <p class="muted">${escapeHtml(recommendation.title || "")}</p>
+                </div>
+                <span class="pill">${escapeHtml(priority)} · ${escapeHtml(label)} · ${Number(recommendation.priority_score || 0)}/100</span>
+            </div>
+            <p class="muted">
+                ${escapeHtml(recommendation.severity || "unknown")} severity ·
+                ${Number(recommendation.finding_count || 1)} finding(s)
+            </p>
+            ${recommendationActionHtml(recommendation, action)}
+            ${recommendationFixHtml(recommendation)}
+            ${recommendationVerificationHtml(verification, recommendation.verification_steps)}
+            ${recommendationMetaHtml(recommendation)}
+            ${recommendationScopeHtml(recommendation)}
+            ${recommendationPriorityHtml(recommendation)}
+            ${recommendationLinksHtml(recommendation)}
+        </article>
+    `;
+}
+
+
 function showResults(data) {
     const application = data.application;
 
@@ -251,23 +389,7 @@ function showResults(data) {
                         Recommendations
                     </h2>
                     ${security.recommendations
-                        .map(
-                            recommendation => `
-                                <p>
-                                    <strong>${escapeHtml(
-                                        recommendation.rule_id
-                                    )}</strong>
-                                    ${escapeHtml(
-                                        recommendation.recommendation
-                                    )}
-                                    <span class="muted">
-                                        (${escapeHtml(
-                                            recommendation.finding_count ?? 1
-                                        )} finding(s))
-                                    </span>
-                                </p>
-                            `
-                        )
+                        .map(recommendationCard)
                         .join("")}
                 </div>`
             : ""}
