@@ -122,3 +122,8 @@ The shared Postgres-backed limiter uses atomic upserts and fails closed in produ
 - [x] Error-handling disposition recorded for each route.
 - [x] Each identified finding has a separate issue with severity.
 - [x] Every finding has a separate severity-labelled issue and its remediation is merged; all four issues are closed.
+
+
+## Azure App Service authentication boundary
+
+- App Service Easy Auth exclusions are only transport-level bypasses: the scan endpoints remain guarded by Flask `require_scope(SCAN)` (including trusted GitHub OIDC), and privacy export remains guarded by `require_api_token`.
