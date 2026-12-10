@@ -84,13 +84,13 @@ def test_ssrf_patterns_cover_additional_http_client_url_arguments():
         assert rules(issues) == [("REPO-SEC-009", 1)]
 
 
-def test_python_ssrf_and_template_injection_include_source_sink_evidence():
-    fixture = Path(__file__).parent / "fixtures" / "code_security" / "request_sinks.py"
-    issues = python_issues(fixture.name, fixture.read_text(encoding="utf-8"))
+def _python_source_sink_fixture_issues():
+    fixture = Path(__file__).parent / "fixtures" / "code_security" / "request_sinks.py.txt"
+    return python_issues(fixture.name, fixture.read_text(encoding="utf-8"))
 
-    assert rules(issues) == [("REPO-SEC-009", 6), ("REPO-SEC-010", 10)]
+
+def _assert_ssrf_fixture_evidence(issues):
     ssrf = next(item for item in issues if item.rule_id == "REPO-SEC-009")
-    template = next(item for item in issues if item.rule_id == "REPO-SEC-010")
     assert ssrf.confidence == "tentative"
     assert ssrf.details["source_line"] == 5
     assert ssrf.details["source_api"].endswith("request.args.get")
@@ -100,9 +100,20 @@ def test_python_ssrf_and_template_injection_include_source_sink_evidence():
     assert normalized["confidence"] == "tentative"
     assert normalized["evidence"]["source_line"] == 5
     assert normalized["evidence"]["sink"] == "requests.get"
+
+
+def _assert_template_fixture_evidence(issues):
+    template = next(item for item in issues if item.rule_id == "REPO-SEC-010")
     assert template.confidence == "firm"
     assert template.details["source_line"] == 9
     assert template.details["sink"] == "flask.render_template_string"
+
+
+def test_python_ssrf_and_template_injection_include_source_sink_evidence():
+    issues = _python_source_sink_fixture_issues()
+    assert rules(issues) == [("REPO-SEC-009", 6), ("REPO-SEC-010", 10)]
+    _assert_ssrf_fixture_evidence(issues)
+    _assert_template_fixture_evidence(issues)
 
 
 def test_python_ssrf_uses_the_url_argument_for_request_style_clients():
