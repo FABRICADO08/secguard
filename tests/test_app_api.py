@@ -132,6 +132,16 @@ def test_findings_are_returned_with_a_summary(client, stored_application):
     assert payload["summary"]["highest_severity"] == "high"
 
 
+def test_application_detail_includes_persisted_findings_and_remediation(client, stored_application):
+    payload = client.get("/api/applications/app-1").get_json()
+
+    security = payload["application"]["security"]
+    assert security["total_findings"] == 2
+    assert len(security["findings"]) == 2
+    assert len(security["recommendations"]) == 2
+    assert all(item["guidance_status"] == "unavailable" for item in security["recommendations"])
+
+
 def test_findings_can_be_filtered(client, stored_application):
     payload = client.get(
         "/api/applications/app-1/findings?severity=high"
