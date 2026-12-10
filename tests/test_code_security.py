@@ -94,6 +94,23 @@ def test_python_ssrf_and_template_injection_include_source_sink_evidence():
     assert template.details["sink"] == "flask.render_template_string"
 
 
+def test_python_ssrf_uses_the_url_argument_for_request_style_clients():
+    source = '''from flask import request
+import requests
+import httpx
+
+def first():
+    requests.request("GET", request.args.get("url"))
+
+def second():
+    httpx.request("GET", request.args.get("url"))
+'''
+    issues = [item for item in python_issues("multiarg.py", source) if item.rule_id == "REPO-SEC-009"]
+
+    assert [item.line for item in issues] == [5, 8]
+    assert all(item.details["source_api"].endswith("request.args.get") for item in issues)
+
+
 def test_python_ssrf_static_allowlisted_destinations_are_not_flagged():
     source = '''from flask import request
 import requests
