@@ -299,7 +299,7 @@ runs:
         import sys
         from urllib.error import URLError
         from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-        from urllib.request import Request, urlopen
+        from urllib.request import HTTPRedirectHandler, Request, build_opener
 
         server = os.environ.get("SECGUARD_SERVER", "").rstrip("/")
         token_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
@@ -307,13 +307,18 @@ runs:
         if not (server and token_url and request_token):
             print("::warning::SecGuard scan failure notification skipped: OIDC is unavailable.")
             sys.exit(0)
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = build_opener(NoRedirect)
         try:
             parts = urlsplit(token_url)
             query = dict(parse_qsl(parts.query, keep_blank_values=True))
             query["audience"] = server
             token_request_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
             token_request = Request(token_request_url, headers={"Authorization": f"Bearer {request_token}"})
-            with urlopen(token_request, timeout=10) as response:
+            with opener.open(token_request, timeout=10) as response:
                 oidc_token = json.load(response)["value"]
             notification = Request(
                 f"{server}/api/notifications/scan-failure",
@@ -321,7 +326,7 @@ runs:
                 headers={"Authorization": f"Bearer {oidc_token}", "Content-Type": "application/json"},
                 method="POST",
             )
-            with urlopen(notification, timeout=10) as response:
+            with opener.open(notification, timeout=10) as response:
                 print(f"SecGuard failure notification queued (HTTP {response.status}).")
         except (KeyError, OSError, ValueError, URLError) as error:
             print(f"::warning::SecGuard scan failure notification could not be delivered: {type(error).__name__}.")
