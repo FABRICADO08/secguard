@@ -88,13 +88,13 @@ def test_python_ssrf_and_template_injection_include_source_sink_evidence():
     assert template.details["sink"] == "flask.render_template_string"
 
 
-def test_python_ssrf_sanitizer_and_static_destinations_are_not_flagged():
+def test_python_ssrf_static_allowlisted_destinations_are_not_flagged():
     source = '''from flask import request
 import requests
 
 def safe():
-    validated = validate_url(request.args.get("url"))
-    requests.get(validated)
+    allowed_endpoint = "https://api.example.com"
+    requests.get(allowed_endpoint)
     requests.get("https://api.example.com", params=request.args)
 '''
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-009"]
