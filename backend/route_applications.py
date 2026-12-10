@@ -144,6 +144,12 @@ def _register_application_detail_routes(app):
             ), 404
         try:
             application = load_application(application_id)
+            application = dict(application)
+            security = dict(application.get("security") or {})
+            security["recommendations"] = build_recommendations(
+                security.get("findings") or []
+            )
+            application["security"] = security
             return jsonify(
                 {
                     "success": True,
