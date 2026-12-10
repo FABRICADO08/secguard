@@ -28,52 +28,66 @@ def canonical_package(name: str) -> str:
     return re.sub(r"[-_.]+", "-", str(name)).lower()
 
 
-def load_exceptions(path: Path, today: date | None = None) -> list[dict[str, str]]:
-    """Load and strictly validate advisory exceptions before any audit runs."""
-    today = today or datetime.now(timezone.utc).date()
+def _read_exception_payload(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise AuditError(f"Cannot read dependency-audit exceptions: {exc}") from exc
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise AuditError("Dependency-audit exceptions must use schema_version 1.")
+    return payload
+
+
+def _exception_fields(raw: Any, index: int) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        raise AuditError(f"Exception {index + 1} must be an object.")
+    required = ("id", "package", "reason", "owner", "expires")
+    item = {key: str(raw.get(key) or "").strip() for key in required}
+    missing = [key for key, value in item.items() if not value]
+    if missing:
+        raise AuditError(
+            f"Exception {index + 1} is missing required fields: {', '.join(missing)}."
+        )
+    if len(item["reason"]) < 10:
+        raise AuditError(f"Exception {index + 1} reason must contain at least 10 characters.")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{2,127}", item["id"]):
+        raise AuditError(f"Exception {index + 1} has an invalid advisory identifier.")
+    return item
+
+
+def _validate_exception_entry(
+    raw: Any, index: int, today: date, seen: set[tuple[str, str]]
+) -> dict[str, str]:
+    item = _exception_fields(raw, index)
+    try:
+        expiry = date.fromisoformat(item["expires"])
+    except ValueError as exc:
+        raise AuditError(f"Exception {index + 1} expiry must be YYYY-MM-DD.") from exc
+    if expiry < today:
+        raise AuditError(
+            f"Exception {item['id']} for {item['package']} expired on {item['expires']}."
+        )
+    item["id"] = item["id"].upper()
+    item["package"] = canonical_package(item["package"])
+    key = (item["package"], item["id"])
+    if key in seen:
+        raise AuditError(f"Duplicate exception for {item['package']} / {item['id']}.")
+    seen.add(key)
+    return item
+
+
+def load_exceptions(path: Path, today: date | None = None) -> list[dict[str, str]]:
+    """Load and strictly validate advisory exceptions before any audit runs."""
+    today = today or datetime.now(timezone.utc).date()
+    payload = _read_exception_payload(path)
     entries = payload.get("exceptions")
     if not isinstance(entries, list):
         raise AuditError("Dependency-audit exceptions must contain an exceptions array.")
-
-    validated: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
-    required = ("id", "package", "reason", "owner", "expires")
-    for index, raw in enumerate(entries):
-        if not isinstance(raw, dict):
-            raise AuditError(f"Exception {index + 1} must be an object.")
-        item = {key: str(raw.get(key) or "").strip() for key in required}
-        missing = [key for key, value in item.items() if not value]
-        if missing:
-            raise AuditError(
-                f"Exception {index + 1} is missing required fields: {', '.join(missing)}."
-            )
-        if len(item["reason"]) < 10:
-            raise AuditError(f"Exception {index + 1} reason must contain at least 10 characters.")
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{2,127}", item["id"]):
-            raise AuditError(f"Exception {index + 1} has an invalid advisory identifier.")
-        try:
-            expiry = date.fromisoformat(item["expires"])
-        except ValueError as exc:
-            raise AuditError(f"Exception {index + 1} expiry must be YYYY-MM-DD.") from exc
-        if expiry < today:
-            raise AuditError(
-                f"Exception {item['id']} for {item['package']} expired on {item['expires']}."
-            )
-        item["id"] = item["id"].upper()
-        item["package"] = canonical_package(item["package"])
-        key = (item["package"], item["id"])
-        if key in seen:
-            raise AuditError(f"Duplicate exception for {item['package']} / {item['id']}.")
-        seen.add(key)
-        validated.append(item)
-    return validated
-
+    return [
+        _validate_exception_entry(raw, index, today, seen)
+        for index, raw in enumerate(entries)
+    ]
 
 def lookup_osv_record(advisory_id: str, timeout: int = 10) -> dict[str, Any]:
     """Fetch optional severity metadata; the pip-audit OSV query remains authoritative."""
