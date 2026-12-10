@@ -8,7 +8,8 @@ import re
 
 WORKFLOW_PATH = ".github/workflows/secguard.yml"
 CHECKOUT_ACTION_SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
-SECGUARD_ACTION_SHA = "063bb704ee2ad683f3a19f6393e470501fb598c7"
+PREVIOUS_SECGUARD_ACTION_SHA = "063bb704ee2ad683f3a19f6393e470501fb598c7"
+SECGUARD_ACTION_SHA = "c017a832413f08279bc8c019003b25b67393985b"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
@@ -62,9 +63,14 @@ def _pin_default_action_references(content: str) -> str:
         rf"\1actions/checkout@{CHECKOUT_ACTION_SHA} # v4.2.2",
         content,
     )
+    content = re.sub(
+        rf"(?m)^(\\s*-\\s*uses:\\s*)FABRICADO08/secguard@(?:main|{PREVIOUS_SECGUARD_ACTION_SHA})\\s*$",
+        rf"\\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
+        content,
+    )
     return re.sub(
-        r"(?m)^(\s*-\s*uses:\s*)FABRICADO08/secguard@main\s*$",
-        rf"\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
+        r"(?m)^(\\s*server-url:\\s*)\\$\\{\\{\\s*vars\\.SECGUARD_URL\\s*\\}\\}\\s*$",
+        r"\\1${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}",
         content,
     )
 
