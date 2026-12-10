@@ -1,7 +1,8 @@
-# Legacy manual-only digest trigger. Scheduled digests are now controlled by notification preferences and the notification worker.
-# Repository secrets: SECGUARD_URL (e.g. https://secguard.example.com) and
-# SECGUARD_API_TOKEN (the server's API token).
-name: SecGuard manual digest
+# Legacy manual-only notification worker trigger.
+# Prefer secguard-notifications-worker.yml for the scheduled worker.
+# Repository secrets: SECGUARD_URL and SECGUARD_API_TOKEN.
+
+name: SecGuard notification worker (manual)
 
 on:
   workflow_dispatch:
@@ -9,14 +10,17 @@ on:
 permissions: {}
 
 jobs:
-  digest:
+  worker:
     runs-on: ubuntu-latest
     steps:
-      - name: Send digest
+      - name: Process due notification events and retries
         env:
           SECGUARD_URL: ${{ secrets.SECGUARD_URL }}
           SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_API_TOKEN }}
+        shell: bash
         run: |
-          curl --fail-with-body --silent --show-error -X POST \
+          set -euo pipefail
+          curl --fail-with-body --silent --show-error --max-time 45 \
+            -X POST \
             -H "X-API-Key: $SECGUARD_API_TOKEN" \
-            "$SECGUARD_URL/api/reports/digest"
+            "$SECGUARD_URL/api/notifications/worker"
