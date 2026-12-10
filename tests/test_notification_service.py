@@ -212,14 +212,16 @@ def test_action_failure_callback_is_oidc_scoped_and_does_not_upload_logs():
     root = Path(__file__).resolve().parents[1]
     action = (root / "action.yml").read_text(encoding="utf-8")
 
-    assert "Notify SecGuard of scan failure" in action
-    assert "github.ref == 'refs/heads/main'" in action
-    assert "steps.scan.outputs.scan_status != 'completed'" in action
-    assert "ACTIONS_ID_TOKEN_REQUEST_URL" in action
-    assert "HTTPRedirectHandler" in action
-    assert "/api/notifications/scan-failure" in action
-    assert "SECGUARD_API_TOKEN" not in action
-    assert "GITHUB_RUN_ID" not in action
+    start = action.index("- name: Notify SecGuard of scan failure")
+    end = action.index("- name: Clean up temporary Mendix export tools", start)
+    callback = action[start:end]
+    assert "github.ref == 'refs/heads/main'" in callback
+    assert "steps.scan.outputs.scan_status != 'completed'" in callback
+    assert "ACTIONS_ID_TOKEN_REQUEST_URL" in callback
+    assert "HTTPRedirectHandler" in callback
+    assert "/api/notifications/scan-failure" in callback
+    assert "SECGUARD_API_TOKEN" not in callback
+    assert "GITHUB_RUN_ID" not in callback
 
 def test_notification_worker_template_is_minimal_and_scheduled():
     root = Path(__file__).resolve().parents[1]
