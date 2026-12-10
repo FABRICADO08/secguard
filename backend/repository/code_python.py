@@ -347,6 +347,29 @@ def _template_issue(
     )
 
 
+def _ordered_scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AST]:
+    return sorted(
+        _scope_nodes(scope),
+        key=lambda item: (
+            getattr(item, "lineno", 0),
+            getattr(item, "col_offset", 0),
+        ),
+    )
+
+
+def _scope_node_issues(
+    node: ast.AST,
+    path: str,
+    lines: list[str],
+    aliases: dict[str, str],
+    tainted: dict[str, tuple[int, str]],
+) -> list[SecurityIssue]:
+    _assignment_taint(node, aliases, tainted)
+    if not isinstance(node, ast.Call):
+        return []
+    return _call_security_issues(node, path, lines, aliases, tainted)
+
+
 def _scope_security_issues(
     scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef,
     path: str,
@@ -355,12 +378,11 @@ def _scope_security_issues(
 ) -> list[SecurityIssue]:
     tainted: dict[str, tuple[int, str]] = {}
     issues: list[SecurityIssue] = []
-    nodes = sorted(_scope_nodes(scope), key=lambda item: (getattr(item, "lineno", 0), getattr(item, "col_offset", 0)))
-    for node in nodes:
-        _assignment_taint(node, aliases, tainted)
-        if isinstance(node, ast.Call):
-            issues.extend(_call_security_issues(node, path, lines, aliases, tainted))
+    for node in _ordered_scope_nodes(scope):
+        issues.extend(_scope_node_issues(node, path, lines, aliases, tainted))
     return issues
+
+
 
 def _source_sink_issues(
     tree: ast.Module, path: str, lines: list[str], aliases: dict[str, str]
