@@ -1,4 +1,5 @@
 """Syntax-tree security checks for first-party Python code."""
+from dataclasses import dataclass
 
 from __future__ import annotations
 
@@ -300,6 +301,13 @@ def _assignment_taint(
                 tainted.pop(name, None)
 
 
+@dataclass(frozen=True)
+class _SourceSinkContext:
+    path: str
+    lines: list[str]
+    source: tuple[int, str]
+
+
 _SOURCE_SINK_RULES = {
     "REPO-SEC-009": (
         "Request-controlled data from {source} reaches the URL argument of {sink}.",
@@ -318,10 +326,9 @@ def _source_sink_issue(
     rule_id: str,
     call: ast.Call,
     name: str,
-    path: str,
-    lines: list[str],
-    source: tuple[int, str],
+    context: _SourceSinkContext,
 ) -> SecurityIssue:
+    path, lines, source = context.path, context.lines, context.source
     message_template, confidence, analysis = _SOURCE_SINK_RULES[rule_id]
     line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
     return SecurityIssue(
@@ -348,7 +355,7 @@ def _ssrf_issue(
     lines: list[str],
     source: tuple[int, str],
 ) -> SecurityIssue:
-    return _source_sink_issue("REPO-SEC-009", call, name, path, lines, source)
+    return _source_sink_issue("REPO-SEC-009", call, name, _SourceSinkContext(path, lines, source))
 
 
 def _template_issue(
@@ -358,7 +365,7 @@ def _template_issue(
     lines: list[str],
     source: tuple[int, str],
 ) -> SecurityIssue:
-    return _source_sink_issue("REPO-SEC-010", call, name, path, lines, source)
+    return _source_sink_issue("REPO-SEC-010", call, name, _SourceSinkContext(path, lines, source))
 
 
 def _ordered_scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.AST]:
