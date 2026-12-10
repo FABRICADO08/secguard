@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import re
 
+from datetime import datetime, timezone
+
 from flask import Response, jsonify, request
 
-from backend.notifications import alerts
+from backend.config import settings
+from backend.notifications import alerts, service as notification_service
 from backend.notifications.channels import Message, configured, send
 from backend.portfolio.applications import application_name, latest_repository_scans
 from backend.portfolio.objectives import evaluate
 from backend.reports.digest import digest_message, digest_rows
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
-from backend.security import github_auth
+from backend.security import github_auth, github_oidc
+from backend.security.auth import SCAN, request_is_authorized
 from backend.security.rate_limit import rate_limited
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
@@ -47,6 +51,37 @@ def _deliver(message: Message):
     return jsonify({"success": success, "results": results}), 200 if success else 502
 
 
+def _register_scan_failure_route(app):
+    @app.post("/api/notifications/scan-failure")
+    @rate_limited
+    def notify_scan_failure():
+        claims = github_oidc.request_claims()
+        if claims is None:
+            return jsonify({"success": False, "error": "A trusted SecGuard GitHub Actions identity is required."}), 401
+        run_id = str(claims.get("run_id") or "")
+        if not run_id.isdigit():
+            return jsonify({"success": False, "error": "The GitHub workflow token has no valid run_id claim."}), 400
+        repository = str(claims.get("repository") or "")
+        attempt = str(claims.get("run_attempt") or "1")
+        run_number = str(claims.get("run_number") or run_id)
+        run_url = f"{settings.GITHUB_URL}/{repository}/actions/runs/{run_id}"
+        message = Message(
+            title=f"SecGuard: repository scan failed in {repository}",
+            lines=[
+                f"Workflow run #{run_number} (attempt {attempt}) failed on the trusted main-branch scan.",
+                "Open the GitHub Actions run for the failed step and remediation details.",
+            ],
+            link=run_url,
+        )
+        queued = notification_service.enqueue_event(
+            "scan_failure",
+            message,
+            dedupe_key=f"{repository}:{run_id}",
+            event_id=f"{repository}:{run_id}:{attempt}",
+        )
+        return jsonify({"success": True, "queued_deliveries": queued, "run_id": run_id}), 202
+
+
 def _register_alert_routes(app):
     @app.get("/api/alerts")
     def alert_settings():
@@ -76,7 +111,75 @@ def _register_alert_routes(app):
     def send_digest():
         if not can_edit():
             return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
-        return _deliver(digest_message(digest_rows()))
+        current = datetime.now(timezone.utc)
+        queued = notification_service.enqueue_event(
+            "weekly_digest",
+            digest_message(digest_rows()),
+            dedupe_key="manual-digest",
+            now=current,
+            force=True,
+        )
+        if not queued:
+            return jsonify({"success": False, "error": "No enabled notification channel is configured, or this digest was sent recently."}), 409
+        deliveries = notification_service.drain_pending(now=current)
+        return jsonify({"success": True, "queued_deliveries": queued, "deliveries": deliveries}), 202
+
+
+def _register_notification_routes(app):
+    @app.get("/api/notifications/preferences")
+    def notification_preferences():
+        if _signed_out() and not can_edit():
+            return jsonify({"success": False, "error": _SIGN_IN}), 401
+        return jsonify({
+            "success": True,
+            "preferences": notification_service.preferences(),
+            "channels_configured": configured(),
+            "min_severity": alerts.threshold(),
+            "can_edit": can_edit(),
+        })
+
+    @app.put("/api/notifications/preferences")
+    def update_notification_preferences():
+        if not can_edit():
+            return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
+        saved, problem = notification_service.update_preferences(request.get_json(silent=True))
+        if problem:
+            return jsonify({"success": False, "error": problem}), 400
+        return jsonify({"success": True, "preferences": saved})
+
+    @app.get("/api/notifications/deliveries")
+    def notification_deliveries():
+        if not can_edit():
+            return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
+        try:
+            limit = int(request.args.get("limit", "50"))
+        except ValueError:
+            return jsonify({"success": False, "error": "limit must be an integer."}), 400
+        return jsonify({"success": True, "deliveries": notification_service.delivery_status(limit)})
+
+    @app.post("/api/notifications/test")
+    @rate_limited
+    def test_notification_channel():
+        if not can_edit():
+            return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
+        payload = request.get_json(silent=True) or {}
+        channel = payload.get("channel")
+        if channel is not None and channel not in {"slack", "teams", "email"}:
+            return jsonify({"success": False, "error": "channel must be slack, teams or email."}), 400
+        results = notification_service.send_test(channel)
+        if not results:
+            return jsonify({"success": False, "error": _NO_CHANNEL, "results": {}}), 409
+        success = all(result == "sent" for result in results.values())
+        return jsonify({"success": success, "results": results}), 200 if success else 502
+
+    @app.post("/api/notifications/worker")
+    @rate_limited
+    def process_notification_worker():
+        if not request_is_authorized(SCAN):
+            return jsonify({"success": False, "error": "A valid SecGuard API token is required."}), 401
+        result = notification_service.process_worker()
+        success = result.get("errors", 0) == 0
+        return jsonify({"success": success, **result}), 200 if success else 502
 
 
 def _register_pdf_routes(app):
@@ -136,5 +239,7 @@ def _portfolio_rows(keys: list[str], latest: dict[str, dict]) -> list[dict]:
 
 
 def register_report_routes(app):
+    _register_scan_failure_route(app)
+    _register_notification_routes(app)
     _register_alert_routes(app)
     _register_pdf_routes(app)

@@ -37,7 +37,7 @@ def _count(findings: list[dict[str, Any]] | None, severity: str) -> int | None:
     return None if findings is None else sum(finding.get("severity") == severity for finding in findings)
 
 
-def _added_this_week(history: list[dict[str, Any]], cutoff: str) -> list[dict[str, Any]] | None:
+def _added_since(history: list[dict[str, Any]], cutoff: str) -> list[dict[str, Any]] | None:
     """High and critical findings of the latest scan absent from the newest scan before the cutoff."""
     earlier = [summary for summary in history if str(summary.get("updated_at") or "") <= cutoff]
     first_scan_this_week = str(history[0].get("updated_at") or "") > cutoff
@@ -48,13 +48,13 @@ def _added_this_week(history: list[dict[str, Any]], cutoff: str) -> list[dict[st
     return new_findings({"findings": _findings(history[-1]["id"])}, base, "high")
 
 
-def digest_rows(now: datetime | None = None) -> list[dict[str, Any]]:
-    """Per application: latest scan, objective status and findings new since a week ago."""
-    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=DAYS)).isoformat()
+def digest_rows(now: datetime | None = None, days: int = DAYS) -> list[dict[str, Any]]:
+    """Per application: latest scan, objective status and findings new in the requested period."""
+    cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).isoformat()
     objectives = objective_store.load()
     rows = []
     for key, history in sorted(_scans_by_repository().items()):
-        added = _added_this_week(history, cutoff)
+        added = _added_since(history, cutoff)
         rows.append(
             {
                 "name": application_name(key, history[-1]),
@@ -77,7 +77,7 @@ def _summary_line(rows: list[dict[str, Any]]) -> str:
     return f"{len(rows)} applications · {len(meeting)} of {len(measured)} meet the objectives"
 
 
-def _application_line(row: dict[str, Any]) -> str:
+def _application_line(row: dict[str, Any], period_label: str = "week") -> str:
     latest = row["latest"]
     counts = latest.get("severity_counts") or {}
     overall = (latest.get("health") or {}).get("overall") or {}
@@ -85,18 +85,18 @@ def _application_line(row: dict[str, Any]) -> str:
     stars = latest.get("maintainability")
     rating = f"{float(stars):.1f} stars" if stars is not None else "no rating"
     status = {True: "objectives met", False: "objectives missed", None: "objectives not measured"}[row["objectives"]["met"]]
-    new = "" if row["new_critical"] is None else f", +{row['new_critical']} critical / +{row['new_high']} high this week"
+    new = "" if row["new_critical"] is None else f", +{row['new_critical']} critical / +{row['new_high']} high this {period_label}"
     return f"- {row['name']}: {health}, {rating}, {counts.get('critical', 0)} critical, {counts.get('high', 0)} high, {status}{new}"
 
 
-def digest_message(rows: list[dict[str, Any]]) -> Message:
+def digest_message(rows: list[dict[str, Any]], period_label: str = "week") -> Message:
     new_critical = sum(row["new_critical"] or 0 for row in rows)
     new_high = sum(row["new_high"] or 0 for row in rows)
     lines = [
         _summary_line(rows),
-        f"Open: {_open(rows, 'critical')} critical, {_open(rows, 'high')} high · new this week: {new_critical} critical, {new_high} high",
+        f"Open: {_open(rows, 'critical')} critical, {_open(rows, 'high')} high · new this {period_label}: {new_critical} critical, {new_high} high",
         "",
     ]
-    lines += [_application_line(row) for row in rows] or ["No applications have been scanned yet."]
+    lines += [_application_line(row, period_label) for row in rows] or ["No applications have been scanned yet."]
     link = f"{settings.PUBLIC_URL}/applications.html" if settings.PUBLIC_URL else ""
-    return Message(title="SecGuard weekly digest", lines=lines, link=link)
+    return Message(title="SecGuard daily digest" if period_label == "day" else "SecGuard weekly digest", lines=lines, link=link)

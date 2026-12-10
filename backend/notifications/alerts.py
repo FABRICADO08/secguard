@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
-import threading
+import hashlib
+import json
+import logging
+import re
 from typing import Any
 
 from backend.config import settings
-from backend.notifications.channels import Message, configured, send
+from backend.notifications import service
+from backend.notifications.channels import Message, configured
 from backend.portfolio.objectives import SEVERITY_RANK, new_findings
 
 MAX_LISTED = 10
+
+
+log = logging.getLogger(__name__)
 
 
 def threshold() -> str:
@@ -21,6 +28,17 @@ def application_link(application_id: str) -> str:
         return ""
     return f"{settings.PUBLIC_URL}/application-health.html?application={application_id}"
 
+
+def _safe_finding_title(value: object) -> str:
+    """Keep rule summaries useful while removing common credential-shaped values."""
+    title = re.sub(r"[\r\n\t]+", " ", str(value or "Security finding"))
+    title = re.sub(
+        r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization|client[_-]?secret)\b\s*[:=]\s*[^\s,;]+",
+        r"\1=[REDACTED]",
+        title,
+    )
+    title = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", title)
+    return title[:160]
 
 def new_findings_message(
     name: str,
@@ -39,8 +57,10 @@ def new_findings_message(
     noun = "finding" if len(added) == 1 else "findings"
     when = "in its first scan" if previous is None else "since the previous scan"
     lines = [f"{name} has {len(added)} new {scope} {noun} {when}:"]
+    # Do not forward scanner evidence, source snippets, URLs or paths to third-party channels.
+    # Rule titles are sanitized; stable rule identifiers provide a fallback triage reference.
     lines += [
-        f"- [{str(finding.get('severity', '')).upper()}] {finding.get('title', '')} ({finding.get('location') or 'no location'})"
+        f"- [{str(finding.get('severity', '')).upper()}] {_safe_finding_title(finding.get('title'))} ({str(finding.get('rule_id') or 'SECURITY-FINDING')})"
         for finding in added[:MAX_LISTED]
     ]
     if len(added) > MAX_LISTED:
@@ -48,12 +68,31 @@ def new_findings_message(
     return Message(title=f"SecGuard: new {scope} {noun} in {name}", lines=lines, link=application_link(application_id))
 
 
-def _dispatch(message: Message) -> None:
-    threading.Thread(target=send, args=(message,), daemon=True).start()
+def _dispatch(message: Message) -> int:
+    payload = json.dumps(
+        {"title": message.title, "lines": message.lines, "link": message.link},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    dedupe_key = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    try:
+        return service.enqueue_event("new_findings", message, dedupe_key=dedupe_key)
+    except Exception as error:
+        log.warning("SecGuard notification enqueue failed: %s", type(error).__name__)
+        return 0
 
 
 def enabled() -> bool:
-    return any(configured().values())
+    try:
+        configured_channels = configured()
+        prefs = service.preferences()
+        return service.event_enabled("new_findings") and any(
+            configured_channels.get(channel) and prefs["channels"].get(channel)
+            for channel in configured_channels
+        )
+    except Exception as error:
+        log.warning("SecGuard notification preferences unavailable: %s", type(error).__name__)
+        return False
 
 
 def notify_new_findings(
@@ -62,9 +101,8 @@ def notify_new_findings(
     previous: list[dict[str, Any]] | None,
     current: list[dict[str, Any]],
 ) -> bool:
-    """Queue the alert for delivery; True when one was sent."""
+    """Queue the alert for delivery; True when at least one channel accepted it."""
     message = new_findings_message(name, application_id, previous, current)
     if message is None:
         return False
-    _dispatch(message)
-    return True
+    return bool(_dispatch(message))

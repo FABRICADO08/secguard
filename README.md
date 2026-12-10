@@ -298,7 +298,9 @@ Problems that already exist on the base branch never fail a pull request. Set `g
 
 ### Alerts, weekly digest and PDF reports
 
-When an uploaded scan adds findings at or above `SECGUARD_ALERT_MIN_SEVERITY` (default `critical`; `high`, `medium` and `low` also work) compared with that application's previous scan, SecGuard sends an alert to every configured channel. Findings are matched like the pull-request gate, so moved lines are not new. Configure the channels in the server environment; webhook URLs and SMTP passwords are credentials and are never shown in the UI.
+SecGuard supports subscriptions for new critical/high findings, trusted main-branch scan failures, objective regressions, overdue objectives and portfolio digests. Workspace administrators choose event types, configured channels and daily/weekly/off digest frequency in **Settings > Alerts and digest**. New findings are compared with the previous scan, so moved lines are not new. Configure provider credentials in the server environment; webhook URLs and SMTP passwords are never shown in the UI.
+
+The delivery queue deduplicates repeated events, retries failed deliveries with bounded backoff and exposes recent delivery status in Settings. Run `python -m backend.notifications worker` every five minutes on the server, or install `integrations/github/secguard-notifications-worker.yml` with repository secrets `SECGUARD_URL` and `SECGUARD_API_TOKEN`. See the [notification operations guide](docs/notifications.md) for event behaviour, channel capabilities, subscriptions, retries and secure setup.
 
 | Variable | Purpose |
 | --- | --- |
@@ -308,7 +310,7 @@ When an uploaded scan adds findings at or above `SECGUARD_ALERT_MIN_SEVERITY` (d
 | `SECGUARD_ALERT_EMAILS` | Comma-separated recipients |
 | `SECGUARD_PUBLIC_URL` | Base URL of this server, used for links in alerts and digests |
 
-**Settings > Alerts and digest** shows which channels are configured; administrators can send a test alert and the weekly digest from there (`POST /api/alerts/test`, `POST /api/reports/digest`). The digest lists every scanned application with its health, maintainability, open critical/high findings, objective status and the findings added in the last seven days. Schedule it with cron on the server (`python -m backend.reports digest`, `--dry-run` prints it) or from GitHub Actions with `integrations/github/secguard-digest.yml`.
+The Settings page also provides test delivery, an immediate manual digest and a recent delivery history. The digest lists application health, maintainability, open critical/high findings, objective status and findings added in the selected daily or weekly window.
 
 Alerts and the digest cover every GitHub-connected application on the server regardless of who can read its repository, so send them only to channels and addresses whose members may see the whole portfolio.
 

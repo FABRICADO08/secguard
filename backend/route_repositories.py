@@ -1,11 +1,12 @@
 """HTTP routes for repository scans, health, and GitHub workflow actions."""
 
+import logging
 import re
 
 from flask import jsonify, request
 
 from backend.config import settings
-from backend.notifications import alerts
+from backend.notifications import alerts, service as notification_service
 from backend.portfolio.applications import application_name as _application_name
 from backend.portfolio.applications import (
     latest_repository_scans as _latest_repository_scans,
@@ -32,6 +33,10 @@ from backend.storage.scans import (
     save_application,
 )
 from backend.tickets import sync as ticket_sync
+
+
+
+log = logging.getLogger(__name__)
 
 
 def _repository_report(application_id: str) -> dict | None:
@@ -128,12 +133,32 @@ def _rename_stored_applications(full_name, label):
             save_application(record)
 
 
+def _previous_application(key: str) -> dict | None:
+    """The last stored application record for a repository, before the current upload."""
+    previous = _latest_repository_scans().get(key)
+    return load_application(previous["id"]) if previous else None
+
+
 def _previous_findings(key: str) -> list[dict] | None:
     """Findings of the application's latest stored scan, or None before its first scan."""
-    previous = _latest_repository_scans().get(key)
-    if previous is None:
-        return None
-    return (load_application(previous["id"]).get("security") or {}).get("findings") or []
+    previous = _previous_application(key)
+    return (previous.get("security") or {}).get("findings") or [] if previous else None
+
+
+def _dispatch_scan_notifications(application, previous_application, previous, findings, key, enabled):
+    record = application.to_dict()
+    try:
+        notification_service.observe_application_scan(record, previous_application)
+    except Exception as error:
+        log.warning("SecGuard objective notification processing failed: %s", type(error).__name__)
+    if not enabled:
+        return
+    try:
+        alerts.notify_new_findings(
+            _application_name(key, record), application.id, previous, findings
+        )
+    except Exception as error:
+        log.warning("SecGuard finding notification processing failed: %s", type(error).__name__)
 
 
 def _register_ingest_route(app, compatibility):
@@ -164,14 +189,15 @@ def _register_ingest_route(app, compatibility):
             ), 400
         application.update_timestamp()
         key = github_auth.repository_name(application.to_dict()).lower()
-        previous = _previous_findings(key) if alerts.enabled() else None
+        previous_application = _previous_application(key)
+        notifications_enabled = alerts.enabled()
+        previous = (previous_application.get("security") or {}).get("findings") or [] if previous_application and notifications_enabled else None
         save_application(application.to_dict())
         save_findings(application.id, findings)
         ticket_sync.sync_in_background(application.to_dict(), findings)
-        if alerts.enabled():
-            alerts.notify_new_findings(
-                _application_name(key, application.to_dict()), application.id, previous, findings
-            )
+        _dispatch_scan_notifications(
+            application, previous_application, previous, findings, key, notifications_enabled
+        )
         return jsonify(
             {
                 "success": True,

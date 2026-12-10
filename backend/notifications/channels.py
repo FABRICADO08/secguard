@@ -83,18 +83,22 @@ def _email(message: Message) -> None:
 _SENDERS = {"slack": _slack, "teams": _teams, "email": _email}
 
 
+def send_channel(channel: str, message: Message) -> str:
+    """Send once through one configured channel without exposing credentials."""
+    if channel not in _SENDERS or not configured().get(channel):
+        return "suppressed (not configured)"
+    try:
+        _SENDERS[channel](message)
+    except (requests.RequestException, smtplib.SMTPException, OSError, ValueError) as error:
+        log.warning("SecGuard %s delivery failed: %s", channel, type(error).__name__)
+        return f"failed ({type(error).__name__})"
+    return "sent"
+
+
 def send(message: Message) -> dict[str, str]:
     """Send to each configured channel; report "sent" or the failure per channel."""
-    results = {}
-    for channel, enabled in configured().items():
-        if not enabled:
-            continue
-        try:
-            _SENDERS[channel](message)
-        except (requests.RequestException, smtplib.SMTPException, OSError, ValueError) as error:
-            # The webhook URL is a credential, so only the exception type is logged.
-            log.warning("SecGuard %s delivery failed: %s", channel, type(error).__name__)
-            results[channel] = f"failed ({type(error).__name__})"
-        else:
-            results[channel] = "sent"
-    return results
+    return {
+        channel: send_channel(channel, message)
+        for channel, enabled in configured().items()
+        if enabled
+    }

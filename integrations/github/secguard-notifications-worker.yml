@@ -1,0 +1,37 @@
+# Copy to .github/workflows/secguard-notifications-worker.yml.
+# Requires repository secrets SECGUARD_URL and SECGUARD_API_TOKEN.
+# The worker only processes queued notifications; it never starts or changes scans.
+
+name: SecGuard notification worker
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: secguard-notification-worker
+  cancel-in-progress: false
+
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Process due notifications and retries
+        env:
+          SECGUARD_URL: ${{ secrets.SECGUARD_URL }}
+          SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_API_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SECGUARD_URL" || -z "$SECGUARD_API_TOKEN" ]]; then
+            echo "::error::SECGUARD_URL and SECGUARD_API_TOKEN repository secrets are required."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error --max-time 45 \
+            -X POST \
+            -H "X-API-Key: $SECGUARD_API_TOKEN" \
+            "$SECGUARD_URL/api/notifications/worker"

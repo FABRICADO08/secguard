@@ -126,8 +126,13 @@ async function postAlertAction(url, status) {
         if (!response.ok && !data.results) {
             throw new Error(data.error || "Request failed.");
         }
+        if (data.queued_deliveries !== undefined) {
+            const deliveries = data.deliveries || {};
+            status.textContent = `Queued ${data.queued_deliveries}; sent ${deliveries.sent || 0}; retry ${deliveries.retry || 0}; deferred ${deliveries.deferred || 0}; dead ${deliveries.dead || 0}.`;
+            return;
+        }
 
-        status.textContent = Object.entries(data.results)
+        status.textContent = Object.entries(data.results || {})
             .map(([channel, result]) => `${CHANNEL_LABELS[channel] || channel}: ${result}`)
             .join(" · ");
     } catch (error) {
@@ -136,50 +141,137 @@ async function postAlertAction(url, status) {
 }
 
 
-function renderAlerts(settings) {
+function renderAlerts(data) {
     const card = document.getElementById("alertsCard");
-
-    const channels = Object.entries(settings.channels)
-        .map(([channel, enabled]) => `
-            <dt>${escapeHtml(CHANNEL_LABELS[channel] || channel)}</dt>
-            <dd>${enabled
-                ? '<span class="pill pill--met">Configured</span>'
-                : '<span class="muted">Not configured</span>'}</dd>
-        `)
-        .join("");
-
-    const anyChannel = Object.values(settings.channels).some(Boolean);
+    const prefs = data.preferences;
+    const configured = data.channels_configured;
+    const eventLabels = {
+        new_findings: "New critical/high findings",
+        scan_failure: "Repository scan failures",
+        objective_regression: "Objective regressions",
+        overdue_objective: "Overdue objectives",
+        weekly_digest: "Portfolio digest",
+    };
+    const events = Object.entries(eventLabels).map(([key, label]) => `
+        <label >
+            <input type="checkbox" data-event="${key}" ${prefs.events[key] ? "checked" : ""} ${data.can_edit ? "" : "disabled"}>
+            <span>${escapeHtml(label)}</span>
+        </label>
+    `).join("");
+    const channels = Object.entries(CHANNEL_LABELS).map(([key, label]) => `
+        <label class="check-row">
+            <input type="checkbox" data-channel="${key}" ${prefs.channels[key] ? "checked" : ""} ${!configured[key] || !data.can_edit ? "disabled" : ""}>
+            <span>${escapeHtml(label)}</span>
+            <span class="muted">${configured[key] ? "Credential configured" : "Server credential missing"}</span>
+        </label>
+    `).join("");
+    const anyChannel = Object.values(configured).some(Boolean);
 
     card.innerHTML = `
         <div class="card__head"><h2>Alerts and digest</h2></div>
         <p class="muted">
-            A scan that adds a ${escapeHtml(settings.min_severity)} finding
-            ${settings.min_severity === "critical" ? "" : "or worse "}sends an alert
-            to every configured channel. Channels are set on the server with
-            <span class="mono">SECGUARD_SLACK_WEBHOOK_URL</span>,
-            <span class="mono">SECGUARD_TEAMS_WEBHOOK_URL</span> and the
-            <span class="mono">SECGUARD_SMTP_*</span> settings.
+            New ${escapeHtml(data.min_severity)}-or-higher findings are compared with the previous scan.
+            Webhook URLs and SMTP credentials stay in server environment settings and are never shown here.
         </p>
-        <dl class="pairs">${channels}</dl>
-        ${settings.can_edit && anyChannel ? `
+        <div class="grid-two">
+            <div>
+                <h3>Event subscriptions</h3>
+                <div class="team-editor__apps">${events}</div>
+            </div>
+            <div>
+                <h3>Delivery channels</h3>
+                <div class="stack">${channels}</div>
+            </div>
+        </div>
+        <div class="toolbar">
+            <div class="field">
+                <label for="digestFrequency">Digest frequency</label>
+                <select id="digestFrequency" ${data.can_edit ? "" : "disabled"}>
+                    <option value="off" ${prefs.digest_frequency === "off" ? "selected" : ""}>Off</option>
+                    <option value="daily" ${prefs.digest_frequency === "daily" ? "selected" : ""}>Daily</option>
+                    <option value="weekly" ${prefs.digest_frequency === "weekly" ? "selected" : ""}>Weekly</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="dedupeWindow">Duplicate suppression (minutes)</label>
+                <input id="dedupeWindow" type="number" min="5" max="1440" value="${prefs.dedupe_window_minutes}" ${data.can_edit ? "" : "disabled"}>
+            </div>
+            <div class="field">
+                <label for="overdueAfter">Overdue after (days)</label>
+                <input id="overdueAfter" type="number" min="1" max="365" value="${prefs.overdue_after_days}" ${data.can_edit ? "" : "disabled"}>
+            </div>
+        </div>
+        ${data.can_edit ? `
             <div class="toolbar">
-                <button class="button button--ghost" id="testAlert" type="button">Send test alert</button>
-                <button class="button button--ghost" id="sendDigest" type="button">Send weekly digest now</button>
+                <button class="button" id="saveNotificationPreferences" type="button">Save notification settings</button>
+                <button class="button button--ghost" id="testAlert" type="button" ${anyChannel ? "" : "disabled"}>Send test notification</button>
+                <button class="button button--ghost" id="sendDigest" type="button" ${anyChannel ? "" : "disabled"}>Send digest now</button>
                 <span id="alertStatus" class="muted" role="status"></span>
-            </div>` : ""}
+            </div>
+        ` : '<p class="muted">Only workspace administrators can change notification subscriptions.</p>'}
+        <hr>
+        <h3>Recent delivery activity</h3>
+        <div id="notificationDeliveries" class="stack"><span class="muted">Loading delivery history…</span></div>
     `;
 
     const status = document.getElementById("alertStatus");
-
+    document.getElementById("saveNotificationPreferences")?.addEventListener("click", async () => {
+        status.textContent = "Saving…";
+        const eventsPayload = Object.fromEntries(
+            [...card.querySelectorAll("[data-event]")].map(input => [input.dataset.event, input.checked])
+        );
+        const channelsPayload = Object.fromEntries(
+            [...card.querySelectorAll("[data-channel]")].map(input => [input.dataset.channel, input.checked])
+        );
+        try {
+            const response = await apiFetch("/api/notifications/preferences", {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    events: eventsPayload,
+                    channels: channelsPayload,
+                    digest_frequency: document.getElementById("digestFrequency").value,
+                    dedupe_window_minutes: Number(document.getElementById("dedupeWindow").value),
+                    overdue_after_days: Number(document.getElementById("overdueAfter").value),
+                }),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Could not save notification settings.");
+            status.textContent = "Notification settings saved.";
+        } catch (error) {
+            status.textContent = error.message;
+        }
+    });
     document.getElementById("testAlert")?.addEventListener("click", () =>
-        postAlertAction("/api/alerts/test", status));
-
+        postAlertAction("/api/notifications/test", status));
     document.getElementById("sendDigest")?.addEventListener("click", () =>
         postAlertAction("/api/reports/digest", status));
+
+    if (data.can_edit) {
+        getJson("/api/notifications/deliveries?limit=10")
+            .then(result => {
+                const target = document.getElementById("notificationDeliveries");
+                target.innerHTML = result.deliveries.length ? result.deliveries.map(item => `
+                    <div class="ticket-line">
+                        <div>
+                            <strong>${escapeHtml(item.title || item.event_type)}</strong>
+                            <div class="muted">${escapeHtml(item.channel)} · ${escapeHtml(item.created_at || "")}</div>
+                            ${item.last_error ? `<div class="muted">Last error: ${escapeHtml(item.last_error)}</div>` : ""}
+                        </div>
+                        <span class="pill ${item.status === "sent" ? "pill--met" : ""}">${escapeHtml(item.status)} · ${Number(item.attempts || 0)} attempts</span>
+                    </div>
+                `).join("") : '<span class="muted">No notification deliveries recorded yet.</span>';
+            })
+            .catch(error => {
+                document.getElementById("notificationDeliveries").textContent = error.message;
+            });
+    } else {
+        document.getElementById("notificationDeliveries").textContent = "Delivery history is available to workspace administrators.";
+    }
 }
 
 
-getJson("/api/alerts")
+getJson("/api/notifications/preferences")
     .then(renderAlerts)
     .catch(error => {
         document.getElementById("alertsCard").innerHTML = `
@@ -187,7 +279,6 @@ getJson("/api/alerts")
             <p class="muted">${escapeHtml(error.message)}</p>
         `;
     });
-
 
 function teamFieldset(team, scanned, index) {
     const chosen = new Set(team.applications || []);
