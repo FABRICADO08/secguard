@@ -40,39 +40,61 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
     assert "between 5 and 1440" in problem
 
 
-def test_delivery_queue_deduplicates_and_retries_with_bounded_backoff(tmp_path, monkeypatch):
+def test_delivery_queue_deduplicates_within_configured_window(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "use_database", lambda: False)
     monkeypatch.setattr(notification_deliveries, "_path", lambda: tmp_path / "queue.json")
     now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
-    message = {"title": "New finding", "lines": ["A high finding"], "link": "https://secguard.example/app"}
-    args = {
-        "event_type": "new_findings",
-        "channel": "slack",
-        "idempotency_key": "event-one",
-        "dedupe_scope": "same-finding",
-        "message": message,
-        "dedupe_window_minutes": 60,
-    }
-    assert notification_deliveries.enqueue(notification_deliveries.EnqueueRequest(**args), now=now)
-    duplicate = {**args, "idempotency_key": "event-two"}
-    assert not notification_deliveries.enqueue(notification_deliveries.EnqueueRequest(**duplicate), now=now + timedelta(minutes=10))
-    assert notification_deliveries.enqueue(notification_deliveries.EnqueueRequest(**duplicate), now=now + timedelta(minutes=61))
+    request = notification_deliveries.EnqueueRequest(
+        event_type="new_findings",
+        channel="slack",
+        idempotency_key="event-one",
+        dedupe_scope="same-finding",
+        message={"title": "New finding", "lines": ["A high finding"], "link": ""},
+        dedupe_window_minutes=60,
+    )
+    assert notification_deliveries.enqueue(request, now=now)
+    duplicate = notification_deliveries.EnqueueRequest(
+        **{**request.__dict__, "idempotency_key": "event-two"}
+    )
+    assert not notification_deliveries.enqueue(duplicate, now=now + timedelta(minutes=10))
+    assert notification_deliveries.enqueue(duplicate, now=now + timedelta(minutes=61))
 
-    rows = notification_deliveries.claim_due(limit=1, now=now)
-    assert len(rows) == 1 and rows[0]["status"] == "sending"
+
+def _retry_delivery_to_dead_letter(identifier, now):
+    result = None
     for attempt in range(1, 6):
         result = notification_deliveries.finish(
-            rows[0]["id"],
+            identifier,
             error_type="ConnectionError",
             max_attempts=5,
             now=now,
         )
-        assert result["attempts"] == attempt
         if attempt < 5:
             assert result["status"] == "retry"
-            rows = notification_deliveries.claim_due(limit=1, now=now + timedelta(seconds=60 * (2 ** (attempt - 1))))
-        else:
-            assert result["status"] == "dead"
+            notification_deliveries.claim_due(
+                limit=1,
+                now=now + timedelta(seconds=60 * (2 ** (attempt - 1))),
+            )
+    return result
+
+
+def test_delivery_queue_retries_with_bounded_backoff(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "use_database", lambda: False)
+    monkeypatch.setattr(notification_deliveries, "_path", lambda: tmp_path / "queue.json")
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    request = notification_deliveries.EnqueueRequest(
+        event_type="new_findings",
+        channel="slack",
+        idempotency_key="event-one",
+        dedupe_scope="same-finding",
+        message={"title": "New finding", "lines": ["A high finding"], "link": ""},
+        dedupe_window_minutes=60,
+    )
+    notification_deliveries.enqueue(request, now=now)
+    claimed = notification_deliveries.claim_due(limit=1, now=now)
+    assert len(claimed) == 1 and claimed[0]["status"] == "sending"
+    result = _retry_delivery_to_dead_letter(claimed[0]["id"], now)
+    assert result["attempts"] == 5 and result["status"] == "dead"
     history = notification_deliveries.recent(limit=10)
     assert any(item["status"] == "dead" and item["last_error"] == "ConnectionError" for item in history)
 
@@ -208,20 +230,27 @@ def test_daily_digest_uses_one_day_and_is_not_labelled_weekly(monkeypatch):
     assert "new this day" in observed["lines"][1]
 
 
-def test_action_failure_callback_is_oidc_scoped_and_does_not_upload_logs():
+def _action_failure_callback():
     root = Path(__file__).resolve().parents[1]
     action = (root / "action.yml").read_text(encoding="utf-8")
-
     start = action.index("- name: Notify SecGuard of scan failure")
     end = action.index("- name: Clean up temporary Mendix export tools", start)
-    callback = action[start:end]
+    return action[start:end]
+
+
+def test_action_failure_callback_is_scoped_to_trusted_main_branch():
+    callback = _action_failure_callback()
     assert "github.ref == 'refs/heads/main'" in callback
     assert "steps.scan.outputs.scan_status != 'completed'" in callback
+    assert "/api/notifications/scan-failure" in callback
+
+
+def test_action_failure_callback_uses_runner_oidc_without_secrets_or_redirects():
+    callback = _action_failure_callback()
     assert "ACTIONS_ID_TOKEN_REQUEST_URL" in callback
     assert "env.ACTIONS_ID_TOKEN_REQUEST_URL" not in callback
     assert 'os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN"' in callback
     assert "HTTPRedirectHandler" in callback
-    assert "/api/notifications/scan-failure" in callback
     assert 'server_parts.scheme != "https"' in callback
     assert "SECGUARD_API_TOKEN" not in callback
     assert "GITHUB_RUN_ID" not in callback
