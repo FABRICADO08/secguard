@@ -68,7 +68,7 @@ def test_request_sink_rules_have_language_specific_source_sink_fixtures(suffix, 
     issues = pattern_issues(fixture.name, fixture.read_text(encoding="utf-8"), language)
 
     assert rules(issues) == [("REPO-SEC-009", 1), ("REPO-SEC-010", 2)]
-    assert issues[0].details["analysis"] == "same-line-source-to-sink heuristic"
+    assert issues[0].details["analysis"] == "same-line source-to-sink heuristic"
     assert issues[0].details["sink"] == "outbound HTTP destination"
     assert issues[1].details["sink"] == "server-side template compiler"
 
