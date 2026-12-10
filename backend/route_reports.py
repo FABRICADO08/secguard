@@ -120,6 +120,7 @@ def _register_notification_routes(app):
             "success": True,
             "preferences": notification_service.preferences(),
             "channels_configured": configured(),
+            "min_severity": alerts.threshold(),
             "can_edit": can_edit(),
         })
 
