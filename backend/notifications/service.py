@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -104,7 +105,7 @@ def enqueue_event(
         return 0
     configured = channels.configured()
     queued = 0
-    unique_event = event_id or dedupe_key
+    unique_event = event_id or uuid.uuid4().hex
     for channel in CHANNELS:
         if not prefs["channels"].get(channel) or not configured.get(channel):
             continue
