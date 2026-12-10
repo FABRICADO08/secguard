@@ -20,6 +20,7 @@ import requests
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
+from backend.repository.offline_bundle import OfflineBundleError, OfflineSnapshot
 from backend.repository.manifests import RepositoryScanLimitError
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, spdx
@@ -91,12 +92,25 @@ def command_scan(arguments: argparse.Namespace) -> int:
 
     options: dict[str, Any] = {}
 
-    if not arguments.offline:
+    offline = arguments.offline or bool(arguments.offline_bundle)
+    if not offline:
         options["fetch"] = HttpFetcher()
         options["post"] = http_poster
 
         if github_token:
             options["github_fetch"] = HttpFetcher({"Authorization": f"Bearer {github_token}"})
+    elif arguments.offline_bundle:
+        try:
+            snapshot = OfflineSnapshot.load(
+                arguments.offline_bundle,
+                max_age_days=arguments.offline_max_age_days,
+            )
+        except OfflineBundleError as error:
+            print(f"Invalid offline metadata bundle: {error}", file=sys.stderr)
+            return 2
+        options["fetch"] = snapshot
+        options["post"] = snapshot.post
+        options["offline_snapshot"] = snapshot
     else:
         options["fetch"] = offline_fetcher
 
@@ -318,7 +332,9 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--sarif", default="")
     scan.add_argument("--cyclonedx", default="")
     scan.add_argument("--spdx", default="")
-    scan.add_argument("--offline", action="store_true", help="No registry or advisory lookups.")
+    scan.add_argument("--offline", action="store_true", help="Disable all external metadata lookups; use --offline-bundle to load verified local snapshots.")
+    scan.add_argument("--offline-bundle", default="", help="Checksum-verified local metadata bundle; implies --offline.")
+    scan.add_argument("--offline-max-age-days", type=int, default=30, help="Maximum bundle age before coverage is marked stale (default: 30).")
     scan.add_argument(
         "--exclude-path", action="append", default=[],
         help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.",
