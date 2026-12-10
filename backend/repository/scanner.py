@@ -218,6 +218,8 @@ class RepositoryScanner(SupplyChainScannerMixin):
         self.source_security_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
         self.mendix_diagnostics: Path | None = None
+        self.offline_snapshot = None
+        self.offline_mode = False
         self.fetch = fetch
         self.post = post
         self.github_fetch = github_fetch
@@ -371,6 +373,36 @@ class RepositoryScanner(SupplyChainScannerMixin):
         mendix, quality, quality_findings = analysis
         freshness = self._freshness_summary(records)
         scan = _scan_coverage(mendix, advisory_status, records, repository, manifest_limitations)
+        if self.offline_mode and self.offline_snapshot is None:
+            scan["coverage"]["offline_snapshot"] = {"status": "not_provided"}
+            scan["limitations"].append({
+                "platform": "Offline metadata",
+                "path": "",
+                "reason": "Offline mode was selected without a metadata bundle; package registry and advisory intelligence is unavailable.",
+            })
+            scan["status"] = "partial"
+        if self.offline_snapshot is not None:
+            snapshot_coverage = self.offline_snapshot.coverage()
+            scan["coverage"]["offline_snapshot"] = snapshot_coverage
+            missing = snapshot_coverage["missing_get_responses"] + snapshot_coverage["missing_post_responses"]
+            if snapshot_coverage["status"] == "stale" or missing:
+                reasons = []
+                if snapshot_coverage["status"] == "stale":
+                    reasons.append(
+                        f"Offline metadata snapshot is {snapshot_coverage['age_days']} days old "
+                        f"(maximum allowed {snapshot_coverage['max_age_days']} days)."
+                    )
+                if missing:
+                    reasons.append(
+                        f"Offline metadata snapshot lacks {missing} response(s); "
+                        "package/advisory intelligence is incomplete."
+                    )
+                scan["limitations"].append({
+                    "platform": "Offline metadata",
+                    "path": "",
+                    "reason": " ".join(reasons),
+                })
+                scan["status"] = "partial"
         _apply_history_coverage(scan, self.git_history_coverage)
         _apply_source_security_coverage(scan, self.source_security_coverage)
         unsupported, has_supported_analysis = _unsupported_manifest_limitations(
@@ -814,6 +846,8 @@ def _scan_coverage(
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", None)
     mendix_diagnostics = options.pop("mendix_diagnostics", None)
+    offline_snapshot = options.pop("offline_snapshot", None)
+    offline_mode = options.pop("offline_mode", False)
     exclude_paths = options.pop("exclude_paths", ())
     test_path_patterns = options.pop("test_path_patterns", ())
     root = Path(root).resolve()
@@ -828,4 +862,6 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     )
     scanner.secret_history = secret_history
     scanner.mendix_diagnostics = Path(mendix_diagnostics) if mendix_diagnostics else None
+    scanner.offline_snapshot = offline_snapshot
+    scanner.offline_mode = bool(offline_mode)
     return scanner.run(repository)

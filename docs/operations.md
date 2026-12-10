@@ -208,3 +208,41 @@ These procedures support controlled retention and deletion operations; they do n
 - [Testing matrix](testing-matrix.md) documents the deterministic test coverage.
 - [Independent Neon PostgreSQL backups](neon-independent-backups.md) documents the daily encrypted export to Azure Blob Storage and restore procedure.
 - [External privacy deletion-register backup](privacy/external-deletion-register-backup.md) documents the daily encrypted tombstone export and restore replay.
+
+## Offline and air-gapped repository scanning
+
+SecGuard supports a two-stage workflow for restricted networks. Refresh metadata in an approved connected environment, transfer the generated bundle through the organisation's controlled media process, then scan inside the air-gapped environment. The scanner never attempts a network fallback when offline mode is selected.
+
+### Refresh and transfer a metadata bundle
+
+Run a normal online scan in a trusted update environment and record successful package-registry and OSV responses:
+
+```bash
+python -m backend.repository scan ./checkout \
+  --export-offline-bundle ./secguard-metadata.json \
+  --offline-source "OSV and approved package registry mirrors"
+```
+
+The bundle uses schema `secguard.offline-bundle/1`. It contains the generation timestamp, source label, successful GET responses, OSV batch responses keyed by a SHA-256 digest of the request, and a SHA-256 checksum over the canonical JSON document. Failed upstream requests are not recorded as valid data. Treat the refresh host and transfer channel as trusted supply-chain boundaries: the checksum detects accidental or unauthorised modification only when the expected checksum is delivered through a separately trusted channel; it is not a publisher signature.
+
+Transfer the bundle using approved encrypted/removable-media procedures. Verify its separately communicated SHA-256 digest before importing it. Restrict write access to the refresh process and retain the source, timestamp and digest in the operational change record. Do not edit bundle contents by hand.
+
+### Scan without outbound network access
+
+```bash
+python -m backend.repository scan ./checkout \
+  --offline-bundle ./secguard-metadata.json \
+  --offline-max-age-days 30 \
+  --output secguard-report.json
+```
+
+`--offline-bundle` implies `--offline`. The scanner uses only the bundle for package registry GET and OSV batch POST responses; GitHub upstream activity lookups and upload are disabled. It does not fall back to live registries, OSV, GitHub or other external services. The simpler `--offline` flag remains available when no snapshot is present, but dependency intelligence is disabled and the report must be treated as incomplete.
+
+The report records `scan.coverage.offline_snapshot`, including source, generation time, age, configured maximum age, response hits and missing-response counts. A stale snapshot or any missing response adds an explicit Offline metadata limitation and marks the scan `partial`; missing data is never interpreted as a clean result. An invalid checksum, schema or timestamp stops the scan before analysis.
+
+### Refresh cadence and limitations
+
+Refresh bundles at least weekly for actively maintained systems, and more frequently where the organisation's threat model requires it. The default maximum accepted age is 30 days; set a stricter value with `--offline-max-age-days`. A snapshot cannot contain advisories or package metadata that were not available to the connected refresh job. Keep refresh logs, transfer approvals, checksum records and bundle expiry aligned with the organisation's vulnerability-intelligence policy.
+
+Offline mode currently snapshots package-registry metadata and OSV vulnerability responses used by repository dependency analysis. It does not mirror arbitrary source code, platform APIs, GitHub repository activity or remote build services. Core local source, secret, infrastructure, manifest, licence-policy and maintainability checks continue to run from the checkout itself.
+

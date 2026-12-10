@@ -20,6 +20,7 @@ import requests
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
+from backend.repository.offline_bundle import OfflineBundleError, OfflineSnapshot, RecordingSnapshot
 from backend.repository.manifests import RepositoryScanLimitError
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, spdx
@@ -84,22 +85,51 @@ def _configure_secret_history(arguments: argparse.Namespace, options: dict[str, 
         options["secret_history"] = False
 
 
-def command_scan(arguments: argparse.Namespace) -> int:
-    root = Path(arguments.path).resolve()
+def _offline_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
+    if not arguments.offline_bundle:
+        return {"fetch": offline_fetcher, "offline_mode": True}
+    snapshot = OfflineSnapshot.load(
+        arguments.offline_bundle,
+        max_age_days=arguments.offline_max_age_days,
+    )
+    return {
+        "fetch": snapshot,
+        "post": snapshot.post,
+        "offline_snapshot": snapshot,
+        "offline_mode": True,
+    }
 
-    github_token = os.environ.get(arguments.github_token_env, "") if arguments.github_token_env else ""
 
+def _online_scan_options(arguments: argparse.Namespace, github_token: str):
+    fetcher = HttpFetcher()
+    recorder = (
+        RecordingSnapshot(fetcher, http_poster)
+        if arguments.export_offline_bundle else None
+    )
+    options: dict[str, Any] = {
+        "fetch": recorder or fetcher,
+        "post": recorder.post if recorder else http_poster,
+    }
+    if github_token:
+        options["github_fetch"] = HttpFetcher({"Authorization": f"Bearer {github_token}"})
+    return options, recorder
+
+
+def _configure_scan_options(arguments: argparse.Namespace, github_token: str):
+    offline = arguments.offline or bool(arguments.offline_bundle)
+    if offline and arguments.upload:
+        raise OfflineBundleError(
+            "Offline mode cannot upload scan results; transfer the report through an approved channel."
+        )
+    if offline and arguments.export_offline_bundle:
+        raise OfflineBundleError("--export-offline-bundle requires an online refresh scan.")
+    if offline:
+        return _offline_scan_options(arguments), None
+    return _online_scan_options(arguments, github_token)
+
+
+def _repository_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
     options: dict[str, Any] = {}
-
-    if not arguments.offline:
-        options["fetch"] = HttpFetcher()
-        options["post"] = http_poster
-
-        if github_token:
-            options["github_fetch"] = HttpFetcher({"Authorization": f"Bearer {github_token}"})
-    else:
-        options["fetch"] = offline_fetcher
-
     mendix_model = arguments.mendix_model or os.environ.get("SECGUARD_MENDIX_MODEL", "")
     if mendix_model:
         options["mendix_model"] = Path(mendix_model).resolve()
@@ -109,32 +139,40 @@ def command_scan(arguments: argparse.Namespace) -> int:
     _configure_secret_history(arguments, options)
     options["exclude_paths"] = tuple(arguments.exclude_path)
     options["test_path_patterns"] = tuple(arguments.test_path_pattern)
+    return options
 
-    print(
-        f"SecGuard: scanning {root} with bounded parallel metadata lookups.",
-        flush=True,
-    )
+
+def _execute_scan(root: Path, arguments: argparse.Namespace, options, recorder) -> int:
+    print(f"SecGuard: scanning {root} with bounded metadata lookups.", flush=True)
     try:
         report = scan_repository(root, _repository_metadata(arguments, root), **options)
     except RepositoryScanLimitError as error:
         print(f"Repository scan failed: {error}", file=sys.stderr)
         return 2
+    if recorder is not None:
+        recorder.write(arguments.export_offline_bundle, arguments.offline_source)
+        print(f"Offline metadata bundle written to {arguments.export_offline_bundle}.")
     _write_scan_outputs(arguments, report)
-
-    health = report["health"]["overall"]
-    counts = report["summary"]["severity_counts"]
-
-    _print_scan_summary(report, health, counts)
-
+    _print_scan_summary(report, report["health"]["overall"], report["summary"]["severity_counts"])
     if arguments.upload:
         result = upload(report, arguments.upload, os.environ.get("SECGUARD_API_TOKEN", ""))
         print(f"Uploaded as application {result.get('application_id')}.")
-
     if _should_fail(report, arguments.fail_on):
         print(f"Failing: findings at or above '{arguments.fail_on}'.", file=sys.stderr)
         return 1
-
     return 0
+
+
+def command_scan(arguments: argparse.Namespace) -> int:
+    root = Path(arguments.path).resolve()
+    token = os.environ.get(arguments.github_token_env, "") if arguments.github_token_env else ""
+    try:
+        options, recorder = _configure_scan_options(arguments, token)
+    except OfflineBundleError as error:
+        print(f"Offline scan configuration error: {error}", file=sys.stderr)
+        return 2
+    options.update(_repository_scan_options(arguments))
+    return _execute_scan(root, arguments, options, recorder)
 
 
 def _repository_metadata(
@@ -318,7 +356,11 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--sarif", default="")
     scan.add_argument("--cyclonedx", default="")
     scan.add_argument("--spdx", default="")
-    scan.add_argument("--offline", action="store_true", help="No registry or advisory lookups.")
+    scan.add_argument("--offline", action="store_true", help="Disable all external metadata lookups; use --offline-bundle to load verified local snapshots.")
+    scan.add_argument("--offline-bundle", default="", help="Checksum-verified local metadata bundle; implies --offline.")
+    scan.add_argument("--offline-max-age-days", type=int, default=30, help="Maximum bundle age before coverage is marked stale (default: 30).")
+    scan.add_argument("--export-offline-bundle", default="", help="Record successful online registry/advisory responses into a checksum-verified bundle for transfer to an air-gapped environment.")
+    scan.add_argument("--offline-source", default="OSV and package registries", help="Provenance label for a refreshed offline bundle.")
     scan.add_argument(
         "--exclude-path", action="append", default=[],
         help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.",
