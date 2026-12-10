@@ -11,6 +11,7 @@ from backend.repository.findings import (
     CODE_SECURITY_RECOMMENDATIONS,
     CODE_SECURITY_SEVERITY,
     RULE_CATALOGUE,
+    code_security_finding,
 )
 from backend.repository.code_patterns import pattern_issues
 from backend.repository.code_python import python_issues
@@ -83,6 +84,10 @@ def test_python_ssrf_and_template_injection_include_source_sink_evidence():
     assert ssrf.details["source_api"].endswith("request.args.get")
     assert ssrf.details["sink_line"] == 6
     assert ssrf.details["sink"] == "requests.get"
+    normalized = code_security_finding(ssrf)
+    assert normalized["confidence"] == "tentative"
+    assert normalized["evidence"]["source_line"] == 5
+    assert normalized["evidence"]["sink"] == "requests.get"
     assert template.confidence == "firm"
     assert template.details["source_line"] == 9
     assert template.details["sink"] == "flask.render_template_string"
