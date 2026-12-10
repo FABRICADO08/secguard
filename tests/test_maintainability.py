@@ -103,28 +103,62 @@ def test_simple_units_rate_well_and_large_complex_units_rate_badly():
     assert bad["properties"]["unit_size"]["profile"]["very_high"] == 100.0
 
 
-def test_refactoring_plan_models_gain_and_ranks_per_effort():
+def _refactoring_plan_fixture():
     functions = [
         FunctionMetrics("app.py", "large", 1, 40, 26, 0, 0),
         FunctionMetrics("app.py", "small", 50, 20, 11, 0, 0),
         FunctionMetrics("app.py", "simple", 80, 40, 2, 0, 0),
         FunctionMetrics("tests/test_app.py", "test_large", 1, 50, 30, 0, 0),
     ]
-    quality = QualityReport(functions=functions, file_lines={"app.py": 100, "tests/test_app.py": 50})
-    plan = quality.refactoring_plan()
+    quality = QualityReport(
+        functions=functions,
+        file_lines={"app.py": 100, "tests/test_app.py": 50},
+    )
+    return functions, quality, quality.refactoring_plan()
+
+
+def test_refactoring_plan_includes_only_eligible_functions():
+    _, _, plan = _refactoring_plan_fixture()
+
     assert {item["name"] for item in plan["candidates"]} == {"large", "small"}
-    assert plan["effort_minutes"] == sum(item["effort_minutes"] for item in plan["candidates"])
+    assert plan["effort_minutes"] == sum(
+        item["effort_minutes"] for item in plan["candidates"]
+    )
+
+
+def test_refactoring_plan_gain_matches_recomputed_rating():
+    functions, quality, plan = _refactoring_plan_fixture()
     baseline = quality.maintainability()["properties"]
     rated = sum(value is not None for value in baseline.values())
-    for candidate in plan["candidates"]:
-        units = [Unit(item.path, item.name, item.line, item.lines,
-                      5 if item.name == candidate["name"] else item.cyclomatic, item.parameters)
-                 for item in functions]
-        projected = maintainability_rating(units, quality.file_lines, 0, {})["properties"]["unit_complexity"]["rating"]
-        assert candidate["estimated_gain"] == round(max(0, projected - baseline["unit_complexity"]["rating"]) / rated, 4)
-    efficiencies = [item["estimated_gain"] / item["effort_minutes"] for item in plan["candidates"]]
-    assert efficiencies == sorted(efficiencies, reverse=True)
+    baseline_rating = baseline["unit_complexity"]["rating"]
 
+    for candidate in plan["candidates"]:
+        units = [
+            Unit(
+                item.path,
+                item.name,
+                item.line,
+                item.lines,
+                5 if item.name == candidate["name"] else item.cyclomatic,
+                item.parameters,
+            )
+            for item in functions
+        ]
+        projected = maintainability_rating(
+            units, quality.file_lines, 0, {}
+        )["properties"]["unit_complexity"]["rating"]
+        expected = round(max(0, projected - baseline_rating) / rated, 4)
+        assert candidate["estimated_gain"] == expected
+
+
+def test_refactoring_plan_ranks_by_gain_per_effort():
+    _, _, plan = _refactoring_plan_fixture()
+    efficiencies = [
+        item["estimated_gain"] / item["effort_minutes"]
+        for item in plan["candidates"]
+    ]
+
+    assert efficiencies == sorted(efficiencies, reverse=True)
 
 def test_refactoring_plan_survives_report_ingestion(tmp_path):
     source = "def complex_function(x):\n" + "".join(f"    if x == {i}:\n        return {i}\n" for i in range(8)) + "    return 0\n"
