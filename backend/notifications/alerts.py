@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import threading
+import hashlib
+import json
 from typing import Any
 
 from backend.config import settings
-from backend.notifications.channels import Message, configured, send
+from backend.notifications.channels import Message, configured
+from backend.notifications import service
 from backend.portfolio.objectives import SEVERITY_RANK, new_findings
 
 MAX_LISTED = 10
@@ -48,12 +50,18 @@ def new_findings_message(
     return Message(title=f"SecGuard: new {scope} {noun} in {name}", lines=lines, link=application_link(application_id))
 
 
-def _dispatch(message: Message) -> None:
-    threading.Thread(target=send, args=(message,), daemon=True).start()
+def _dispatch(message: Message) -> int:
+    payload = json.dumps(
+        {"title": message.title, "lines": message.lines, "link": message.link},
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    dedupe_key = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return service.enqueue_event("new_findings", message, dedupe_key=dedupe_key)
 
 
 def enabled() -> bool:
-    return any(configured().values())
+    return any(configured().values()) and service.event_enabled("new_findings")
 
 
 def notify_new_findings(
