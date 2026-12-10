@@ -162,43 +162,42 @@ def _record_from_row(values) -> dict[str, Any]:
     return row
 
 
-def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, Any]]:
-    """Claim due rows atomically so concurrent workers do not send the same item."""
-    current = now or datetime.now(timezone.utc)
-    stale_before = current - timedelta(minutes=15)
-    if db.use_database():
-        claimed = []
-        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+def _claim_database(limit: int, current: datetime, stale_before: datetime) -> list[dict[str, Any]]:
+    claimed = []
+    with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+        cursor.execute(
+            """
+            UPDATE notification_deliveries
+            SET status = 'retry', next_attempt_at = %s, updated_at = %s
+            WHERE status = 'sending' AND updated_at < %s
+            """,
+            (current, current, stale_before),
+        )
+        cursor.execute(
+            """
+            SELECT id FROM notification_deliveries
+            WHERE status IN ('pending', 'retry') AND next_attempt_at <= %s
+            ORDER BY created_at LIMIT %s FOR UPDATE SKIP LOCKED
+            """,
+            (current, limit),
+        )
+        identifiers = [str(row[0]) for row in cursor.fetchall()]
+        for identifier in identifiers:
             cursor.execute(
-                """
-                UPDATE notification_deliveries
-                SET status = 'retry', next_attempt_at = %s, updated_at = %s
-                WHERE status = 'sending' AND updated_at < %s
-                """,
-                (current, current, stale_before),
+                "UPDATE notification_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = %s WHERE id = %s",
+                (current, identifier),
             )
             cursor.execute(
-                """
-                SELECT id FROM notification_deliveries
-                WHERE status IN ('pending', 'retry') AND next_attempt_at <= %s
-                ORDER BY created_at LIMIT %s FOR UPDATE SKIP LOCKED
-                """,
-                (current, limit),
+                "SELECT id, event_type, channel, idempotency_key, dedupe_scope, message, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM notification_deliveries WHERE id = %s",
+                (identifier,),
             )
-            ids = [str(row[0]) for row in cursor.fetchall()]
-            for identifier in ids:
-                cursor.execute(
-                    "UPDATE notification_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = %s WHERE id = %s",
-                    (current, identifier),
-                )
-                cursor.execute(
-                    "SELECT id, event_type, channel, idempotency_key, dedupe_scope, message, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM notification_deliveries WHERE id = %s",
-                    (identifier,),
-                )
-                values = cursor.fetchone()
-                if values:
-                    claimed.append(_record_from_row(values))
-        return claimed
+            values = cursor.fetchone()
+            if values:
+                claimed.append(_record_from_row(values))
+    return claimed
+
+
+def _claim_file(limit: int, current: datetime, stale_before: datetime) -> list[dict[str, Any]]:
     with _lock:
         rows = _read_file()
         claimed = []
@@ -209,7 +208,8 @@ def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, A
                 row["next_attempt_at"] = current.isoformat()
             if row.get("status") not in {"pending", "retry"}:
                 continue
-            if datetime.fromisoformat(str(row.get("next_attempt_at") or current.isoformat())) > current:
+            due_at = datetime.fromisoformat(str(row.get("next_attempt_at") or current.isoformat()))
+            if due_at > current:
                 continue
             row["status"] = "sending"
             row["attempts"] = int(row.get("attempts") or 0) + 1
@@ -219,6 +219,15 @@ def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, A
                 break
         _write_file(rows)
     return claimed
+
+
+def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, Any]]:
+    """Claim due rows atomically so concurrent workers do not send the same item."""
+    current = now or datetime.now(timezone.utc)
+    stale_before = current - timedelta(minutes=15)
+    if db.use_database():
+        return _claim_database(limit, current, stale_before)
+    return _claim_file(limit, current, stale_before)
 
 
 def finish(
