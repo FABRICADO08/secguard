@@ -438,6 +438,18 @@ def _local_repository_items(latest):
 
 def _registered_repository_items(user, latest):
     registered = _managed_repositories(user)
+    eligible_for_oidc = {
+        key.lower()
+        for key in registered
+        if (
+            (repository := user.repositories.get(key.lower())) is not None
+            and repository.get("can_trigger")
+            and str(repository.get("default_branch") or "").lower() == "main"
+        )
+    }
+    from backend.security import github_oidc
+
+    github_oidc.sync_registered_repositories(registered, eligible_for_oidc, user.login)
     items = [
         {
             **repository,

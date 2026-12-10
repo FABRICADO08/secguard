@@ -1,0 +1,68 @@
+"""OIDC trust follows the repositories a signed-in user has registered."""
+
+from types import SimpleNamespace
+
+from backend.security import github_oidc
+from backend import route_repositories
+
+
+def test_sync_registered_repositories_backfills_existing_and_removes_stale_trust(monkeypatch):
+    saved = []
+    initial = {
+        "repositories": {
+            "acme/one": ["another-user"],
+            "acme/two": ["current-user"],
+            "acme/unrelated": ["another-user"],
+        }
+    }
+    monkeypatch.setattr(github_oidc.portfolio_settings, "load", lambda _document: initial)
+    monkeypatch.setattr(
+        github_oidc.portfolio_settings,
+        "save",
+        lambda document, payload: saved.append((document, payload)),
+    )
+
+    github_oidc.sync_registered_repositories(
+        {"Acme/One", "acme/two"},
+        {"acme/one"},
+        "Current-User",
+    )
+
+    assert len(saved) == 1
+    assert saved[0][0] == github_oidc.DOCUMENT
+    assert saved[0][1]["repositories"] == {
+        "acme/one": ["another-user", "current-user"],
+        "acme/unrelated": ["another-user"],
+    }
+
+
+def test_repository_portfolio_backfills_oidc_trust_only_for_writable_main_repositories(monkeypatch):
+    captured = {}
+    user = SimpleNamespace(
+        login="owner",
+        repositories={
+            "acme/eligible": {"can_trigger": True, "default_branch": "main"},
+            "acme/read-only": {"can_trigger": False, "default_branch": "main"},
+            "acme/non-main": {"can_trigger": True, "default_branch": "develop"},
+        },
+    )
+    registered = {"acme/eligible", "acme/read-only", "acme/non-main"}
+    monkeypatch.setattr(route_repositories, "_managed_repositories", lambda _user: registered)
+    monkeypatch.setattr(route_repositories, "_application_name", lambda key, _application: key)
+    monkeypatch.setattr(route_repositories, "_scan_summary", lambda _application: None)
+    monkeypatch.setattr(
+        github_oidc,
+        "sync_registered_repositories",
+        lambda saved, eligible, owner: captured.update(
+            registered=saved, eligible=eligible, owner=owner
+        ),
+    )
+
+    items = route_repositories._registered_repository_items(user, {})
+
+    assert len(items) == 3
+    assert captured == {
+        "registered": registered,
+        "eligible": {"acme/eligible"},
+        "owner": "owner",
+    }
