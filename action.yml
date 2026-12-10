@@ -198,8 +198,13 @@ runs:
         python -m backend.repository "${args[@]}"
         status=$?
         set -e
+        scan_status=""
+        if [ -s "$out/report.json" ]; then
+          scan_status="$(python -c 'import json,sys; print((json.load(open(sys.argv[1])).get("scan") or {}).get("status", ""))' "$out/report.json")"
+        fi
         echo "report=$out/report.json" >> "$GITHUB_OUTPUT"
         echo "status=$status" >> "$GITHUB_OUTPUT"
+        echo "scan_status=$scan_status" >> "$GITHUB_OUTPUT"
 
     - name: Upload SARIF
       if: ${{ always() && steps.scan.outputs.status == '0' && inputs.upload-sarif == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
@@ -281,7 +286,7 @@ runs:
       run: exit 1
 
     - name: Notify SecGuard of scan failure
-      if: ${{ failure() && steps.scan.outputs.status != '0' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.server-url != '' }}
+      if: ${{ failure() && steps.scan.outputs.status != '0' && steps.scan.outputs.scan_status != 'completed' && steps.scan.outputs.scan_status != 'partial' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.server-url != '' }}
       shell: bash
       env:
         SECGUARD_SERVER: ${{ inputs.server-url }}
