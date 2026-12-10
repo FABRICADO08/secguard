@@ -29,6 +29,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,9 +38,8 @@ jobs:
 
       - uses: FABRICADO08/secguard@main
         with:
-          # Set the SECGUARD_URL repository variable to send results to
-          # your SecGuard dashboard; leave it unset to only use GitHub
-          # code scanning and pull-request reviews.
-          server-url: ${{ vars.SECGUARD_URL }}
+          # Registered repositories use GitHub OIDC; no API-token secret is required.
+          # Override SECGUARD_URL when using a different SecGuard deployment.
+          server-url: ${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
           fail-on: none
