@@ -177,35 +177,97 @@ class QualityReport:
         return [asdict(item) for item in ranked[:limit]]
 
     def refactoring_plan(self) -> dict[str, Any]:
-        units = [
-            Unit(item.path, item.name, item.line, item.lines, item.cyclomatic, item.parameters)
-            for item in self.functions
-        ] + self.brace_units
+        units = _refactoring_units(self)
         total = sum(unit.lines for unit in units)
         properties = self.maintainability()["properties"]
         complexity = properties.get("unit_complexity")
         rated_count = sum(value is not None for value in properties.values())
-        candidates = []
-        if total and complexity and rated_count:
-            shares = [sum(unit.lines for unit in units if unit.complexity > bound)
-                      for bound in UNIT_COMPLEXITY.bounds]
-            for item in self.hotspots(limit=len(self.functions)):
-                if item["cyclomatic"] <= UNIT_COMPLEXITY.bounds[0]:
-                    continue
-                after = [round(100 * (share - (item["lines"] if item["cyclomatic"] > bound else 0)) / total, 1)
-                         for share, bound in zip(shares, UNIT_COMPLEXITY.bounds)]
-                projected = round(min(stars(percent, [limit[index] for limit in UNIT_COMPLEXITY.limits])
-                                      for index, percent in enumerate(after)), 1)
-                gain = round(max(0.0, projected - complexity["rating"]) / rated_count, 4)
-                minutes = DEBT_MINUTES["REPO-MNT-001"] * max(1, (item["cyclomatic"] - 5 + 9) // 10)
-                candidates.append({
-                    "name": item["name"], "path": item["path"], "line": item["line"],
-                    "cyclomatic": item["cyclomatic"], "estimated_gain": gain,
-                    "effort_minutes": minutes,
-                })
-        candidates.sort(key=lambda item: (-item["estimated_gain"] / item["effort_minutes"],
-                                          -item["cyclomatic"], item["path"], item["line"]))
-        return {"candidates": candidates, "effort_minutes": sum(item["effort_minutes"] for item in candidates)}
+        candidates = _refactoring_candidates(self, units, total, complexity, rated_count)
+        candidates.sort(key=_refactoring_sort_key)
+        return {
+            "candidates": candidates,
+            "effort_minutes": sum(item["effort_minutes"] for item in candidates),
+        }
+
+
+def _refactoring_units(report: QualityReport) -> list[Unit]:
+    python_units = [
+        Unit(item.path, item.name, item.line, item.lines, item.cyclomatic, item.parameters)
+        for item in report.functions
+    ]
+    return python_units + report.brace_units
+
+
+def _refactoring_shares(units: list[Unit]) -> list[int]:
+    return [
+        sum(unit.lines for unit in units if unit.complexity > bound)
+        for bound in UNIT_COMPLEXITY.bounds
+    ]
+
+
+def _projected_complexity_rating(
+    item: dict[str, Any], shares: list[int], total_lines: int
+) -> float:
+    after = [
+        round(
+            100 * (share - (item["lines"] if item["cyclomatic"] > bound else 0))
+            / total_lines,
+            1,
+        )
+        for share, bound in zip(shares, UNIT_COMPLEXITY.bounds)
+    ]
+    ratings = [
+        stars(percent, [limit[index] for limit in UNIT_COMPLEXITY.limits])
+        for index, percent in enumerate(after)
+    ]
+    return round(min(ratings), 1)
+
+
+def _refactoring_candidate(
+    item: dict[str, Any], shares: list[int], total_lines: int,
+    baseline_rating: float, rated_count: int,
+) -> dict[str, Any]:
+    projected = _projected_complexity_rating(item, shares, total_lines)
+    gain = round(max(0.0, projected - baseline_rating) / rated_count, 4)
+    minutes = DEBT_MINUTES["REPO-MNT-001"] * max(
+        1, (item["cyclomatic"] - 5 + 9) // 10
+    )
+    return {
+        "name": item["name"],
+        "path": item["path"],
+        "line": item["line"],
+        "cyclomatic": item["cyclomatic"],
+        "estimated_gain": gain,
+        "effort_minutes": minutes,
+    }
+
+
+def _refactoring_candidates(
+    report: QualityReport, units: list[Unit], total: int,
+    complexity: dict[str, Any] | None, rated_count: int,
+) -> list[dict[str, Any]]:
+    if not total or not complexity or not rated_count:
+        return []
+    shares = _refactoring_shares(units)
+    hotspots = report.hotspots(limit=len(report.functions))
+    candidates = []
+    for item in hotspots:
+        if item["cyclomatic"] > UNIT_COMPLEXITY.bounds[0]:
+            candidates.append(
+                _refactoring_candidate(
+                    item, shares, total, complexity["rating"], rated_count
+                )
+            )
+    return candidates
+
+
+def _refactoring_sort_key(item: dict[str, Any]) -> tuple[float, int, str, int]:
+    return (
+        -item["estimated_gain"] / item["effort_minutes"],
+        -item["cyclomatic"],
+        item["path"],
+        item["line"],
+    )
 
 
 def _matches_test_pattern(path: str, patterns: tuple[str, ...]) -> bool:
