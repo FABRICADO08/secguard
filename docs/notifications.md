@@ -65,6 +65,8 @@ Run the worker every five minutes on the SecGuard server:
 
 Alternatively, copy [`integrations/github/secguard-notifications-worker.yml`](../integrations/github/secguard-notifications-worker.yml) to `.github/workflows/secguard-notifications-worker.yml` in the SecGuard deployment repository and configure repository secrets `SECGUARD_URL` and `SECGUARD_API_TOKEN`. GitHub scheduled runs can be delayed, so a server-side cron or managed scheduler is preferred where prompt retries matter. Use one scheduler for a deployment to avoid unnecessary worker invocations; the queue itself is safe against concurrent PostgreSQL workers.
 
+The older `integrations/github/secguard-digest.yml` filename is retained as a manual-only worker trigger for existing installations; it no longer sends an independent scheduled digest.
+
 The authenticated worker endpoint is:
 
 ```http
