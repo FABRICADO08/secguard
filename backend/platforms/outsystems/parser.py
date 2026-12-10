@@ -141,6 +141,12 @@ def _permission_enabled(value: Any, permission: str) -> bool:
     return normalized in {"write", "readwrite", "full", "all", permission}
 
 
+def _contains_non_object_entries(value: Any) -> bool:
+    return isinstance(value, list) and any(
+        not isinstance(item, dict) for item in value
+    )
+
+
 def _items(source: dict[str, Any], *names: str) -> list[dict[str, Any]]:
     value = _get(source, *names, default=[])
 
@@ -267,26 +273,33 @@ class OutSystemsModelParser:
         warnings = []
         if not module.name:
             warnings.append(f"module_at_index_{index}_missing_name")
-        recognized = [
-            key for key in MODULE_SECURITY_COLLECTIONS if key in raw
-        ]
+        recognized = [key for key in MODULE_SECURITY_COLLECTIONS if key in raw]
         if not recognized:
             warnings.append(
                 f"module_{module.name or index}_has_no_recognized_security_collections"
             )
-        else:
-            for key in recognized:
-                value = raw[key]
-                if not isinstance(value, (list, dict)):
-                    warnings.append(
-                        f"module_{module.name or index}_collection_{key}_is_malformed"
-                    )
-                elif isinstance(value, list) and any(
-                    not isinstance(item, dict) for item in value
-                ):
-                    warnings.append(
-                        f"module_{module.name or index}_collection_{key}_contains_non_object_entries"
-                    )
+        warnings.extend(self._collection_diagnostics(raw, recognized, module, index))
+        return warnings
+
+    @staticmethod
+    def _collection_diagnostics(
+        raw: dict[str, Any],
+        collection_names: list[str],
+        module: Module,
+        index: int,
+    ) -> list[str]:
+        warnings = []
+        module_name = module.name or str(index)
+        for key in collection_names:
+            value = raw[key]
+            if not isinstance(value, (list, dict)):
+                warnings.append(
+                    f"module_{module_name}_collection_{key}_is_malformed"
+                )
+            elif _contains_non_object_entries(value):
+                warnings.append(
+                    f"module_{module_name}_collection_{key}_contains_non_object_entries"
+                )
         return warnings
 
     @staticmethod
