@@ -239,3 +239,84 @@ def test_failed_delivery_returns_502(client, monkeypatch):
     monkeypatch.setattr("backend.route_reports.send", lambda message: {"slack": "failed (ConnectionError)"})
     response = client.post("/api/reports/digest")
     assert response.status_code == 502 and response.get_json()["success"] is False
+
+
+def test_notification_preferences_and_delivery_status_endpoints(client, monkeypatch):
+    saved = {}
+    monkeypatch.setattr("backend.route_reports.notification_service.preferences", lambda: service_preferences())
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.update_preferences",
+        lambda payload: (payload, ""),
+    )
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.delivery_status",
+        lambda limit: [{"event_type": "scan_failure", "channel": "slack", "status": "retry", "attempts": 2}],
+    )
+    response = client.get("/api/notifications/preferences")
+    assert response.status_code == 200
+    assert response.get_json()["preferences"]["digest_frequency"] == "weekly"
+
+    update = client.put("/api/notifications/preferences", json={"digest_frequency": "daily"})
+    assert update.status_code == 200
+    assert update.get_json()["preferences"]["digest_frequency"] == "daily"
+    history = client.get("/api/notifications/deliveries?limit=10")
+    assert history.status_code == 200
+    assert history.get_json()["deliveries"][0]["status"] == "retry"
+
+
+def service_preferences():
+    from backend.notifications.service import DEFAULT_PREFERENCES
+
+    return {
+        **DEFAULT_PREFERENCES,
+        "events": dict(DEFAULT_PREFERENCES["events"]),
+        "channels": dict(DEFAULT_PREFERENCES["channels"]),
+    }
+
+
+def test_notification_test_and_worker_endpoints(client, monkeypatch):
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.send_test",
+        lambda channel=None: {"slack": "sent"},
+    )
+    response = client.post("/api/notifications/test", json={"channel": "slack"})
+    assert response.status_code == 200
+    assert response.get_json()["results"] == {"slack": "sent"}
+
+    monkeypatch.setattr("backend.route_reports.request_is_authorized", lambda scope: False)
+    assert client.post("/api/notifications/worker").status_code == 401
+    monkeypatch.setattr("backend.route_reports.request_is_authorized", lambda scope: True)
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.process_worker",
+        lambda: {"digest_queued": 1, "overdue_queued": 0, "deliveries": {"sent": 1}},
+    )
+    worker = client.post("/api/notifications/worker")
+    assert worker.status_code == 200
+    assert worker.get_json()["digest_queued"] == 1
+
+
+def test_trusted_github_scan_failure_is_queued_without_logs_or_secrets(client, monkeypatch):
+    monkeypatch.setattr(
+        "backend.route_reports.github_oidc.request_claims",
+        lambda: {
+            "repository": "acme/api",
+            "run_id": "12345",
+            "run_attempt": "2",
+            "run_number": "99",
+        },
+    )
+    captured = {}
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.enqueue_event",
+        lambda event_type, message, **kwargs: captured.update({
+            "event_type": event_type,
+            "message": message,
+            **kwargs,
+        }) or 2,
+    )
+    response = client.post("/api/notifications/scan-failure", json={})
+    assert response.status_code == 202
+    assert captured["event_type"] == "scan_failure"
+    assert "12345" in captured["message"].link
+    assert "SECGUARD_API_TOKEN" not in str(captured["message"].lines)
+
