@@ -300,6 +300,35 @@ def _assignment_taint(
                 tainted.pop(name, None)
 
 
+def _source_sink_issue(
+    rule_id: str,
+    call: ast.Call,
+    name: str,
+    path: str,
+    lines: list[str],
+    source: tuple[int, str],
+    message: str,
+    confidence: str,
+    analysis: str,
+) -> SecurityIssue:
+    line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
+    return SecurityIssue(
+        rule_id,
+        path,
+        call.lineno,
+        message,
+        snippet(line),
+        confidence,
+        {
+            "source_line": source[0],
+            "source_api": source[1],
+            "sink_line": call.lineno,
+            "sink": name,
+            "analysis": analysis,
+        },
+    )
+
+
 def _ssrf_issue(
     call: ast.Call,
     name: str,
@@ -307,21 +336,16 @@ def _ssrf_issue(
     lines: list[str],
     source: tuple[int, str],
 ) -> SecurityIssue:
-    line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
-    return SecurityIssue(
+    return _source_sink_issue(
         "REPO-SEC-009",
+        call,
+        name,
         path,
-        call.lineno,
+        lines,
+        source,
         f"Request-controlled data from {source[1]} reaches the URL argument of {name}.",
-        snippet(line),
         TENTATIVE,
-        {
-            "source_line": source[0],
-            "source_api": source[1],
-            "sink_line": call.lineno,
-            "sink": name,
-            "analysis": "intra-procedural source-to-sink heuristic",
-        },
+        "intra-procedural source-to-sink heuristic",
     )
 
 
@@ -332,21 +356,16 @@ def _template_issue(
     lines: list[str],
     source: tuple[int, str],
 ) -> SecurityIssue:
-    line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
-    return SecurityIssue(
+    return _source_sink_issue(
         "REPO-SEC-010",
+        call,
+        name,
         path,
-        call.lineno,
+        lines,
+        source,
         f"Runtime template source reaches {name}; keep untrusted values in the template context.",
-        snippet(line),
         FIRM,
-        {
-            "source_line": source[0],
-            "source_api": source[1],
-            "sink_line": call.lineno,
-            "sink": name,
-            "analysis": "intra-procedural template source-to-sink heuristic",
-        },
+        "intra-procedural template source-to-sink heuristic",
     )
 
 
