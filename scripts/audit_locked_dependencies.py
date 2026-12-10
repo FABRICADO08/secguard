@@ -114,11 +114,8 @@ def _severity(vulnerability: dict[str, Any], lookup: Callable[[str], dict[str, A
     return "unknown", "not-provided-by-advisory", record.get("severity") or []
 
 
-def _run_pip_audit(
-    lock_file: Path,
-    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
-) -> dict[str, Any]:
-    command = [
+def _pip_audit_command(lock_file: Path) -> list[str]:
+    return [
         sys.executable,
         "-m",
         "pip_audit",
@@ -132,8 +129,15 @@ def _run_pip_audit(
         "-r",
         str(lock_file),
     ]
+
+
+def _execute_pip_audit(
+    command: list[str],
+    lock_file: Path,
+    runner: Callable[..., subprocess.CompletedProcess[str]],
+) -> subprocess.CompletedProcess[str]:
     try:
-        result = runner(
+        return runner(
             command,
             capture_output=True,
             text=True,
@@ -143,6 +147,10 @@ def _run_pip_audit(
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise AdvisoryServiceError(f"Could not run pip-audit for {lock_file}: {exc}") from exc
 
+
+def _parse_pip_audit_json(
+    lock_file: Path, result: subprocess.CompletedProcess[str]
+) -> dict[str, Any]:
     try:
         payload = json.loads(result.stdout)
     except (TypeError, json.JSONDecodeError) as exc:
@@ -152,22 +160,42 @@ def _run_pip_audit(
         ) from exc
     if not isinstance(payload, dict) or not isinstance(payload.get("dependencies"), list):
         raise AdvisoryServiceError(f"pip-audit returned an invalid JSON schema for {lock_file}.")
-    dependencies = payload["dependencies"]
-    if not dependencies:
+    if not payload["dependencies"]:
         raise AdvisoryServiceError(f"pip-audit audited zero dependencies in {lock_file}.")
-    vulnerable = any(
+    return payload
+
+
+def _has_vulnerabilities(dependencies: list[Any]) -> bool:
+    return any(
         isinstance(item, dict) and bool(item.get("vulns"))
         for item in dependencies
     )
-    if result.returncode not in (0, 1) or (result.returncode == 0 and vulnerable) or (
-        result.returncode == 1 and not vulnerable
-    ):
-        detail = (result.stderr or "").strip()[-1000:]
-        raise AdvisoryServiceError(
-            f"pip-audit failed closed for {lock_file} (exit {result.returncode}): {detail}"
-        )
-    return payload
 
+
+def _validate_pip_audit_exit(
+    lock_file: Path, result: subprocess.CompletedProcess[str], vulnerable: bool
+) -> None:
+    valid_exit = result.returncode in (0, 1)
+    matches_result = (result.returncode == 1) == vulnerable
+    if valid_exit and matches_result:
+        return
+    detail = (result.stderr or "").strip()[-1000:]
+    raise AdvisoryServiceError(
+        f"pip-audit failed closed for {lock_file} (exit {result.returncode}): {detail}"
+    )
+
+
+def _run_pip_audit(
+    lock_file: Path,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> dict[str, Any]:
+    command = _pip_audit_command(lock_file)
+    result = _execute_pip_audit(command, lock_file, runner)
+    payload = _parse_pip_audit_json(lock_file, result)
+    _validate_pip_audit_exit(
+        lock_file, result, _has_vulnerabilities(payload["dependencies"])
+    )
+    return payload
 
 def _matching_exception(
     package: str, vulnerability: dict[str, Any], exceptions: list[dict[str, str]]
