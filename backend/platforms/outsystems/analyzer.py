@@ -417,9 +417,10 @@ class OutSystemsSecurityAnalyzer:
         value = site_property.default_value
         if not value or _safe_default_value(value):
             return []
-        if _matches(site_property.name, SECRET_PATTERNS):
-            return []
-        if _matches(site_property.name, SAFE_SECRET_NAME_PATTERNS):
+        if (
+            _matches(site_property.name, SECRET_PATTERNS)
+            and not _matches(site_property.name, SAFE_SECRET_NAME_PATTERNS)
+        ):
             return []
         credential_type = _credential_value_match(value)
         if not credential_type:
