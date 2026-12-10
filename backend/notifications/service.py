@@ -35,6 +35,7 @@ DEFAULT_PREFERENCES = {
     "last_digest_period": "",
 }
 MAX_ATTEMPTS = 5
+MAX_PER_CHANNEL_PER_RUN = 10
 log = logging.getLogger(__name__)
 
 
@@ -144,9 +145,15 @@ def _message_from_row(row: dict[str, Any]) -> Message:
 
 
 def drain_pending(limit: int = 100, now: datetime | None = None) -> dict[str, int]:
-    counts = {"sent": 0, "retry": 0, "dead": 0, "suppressed": 0}
+    counts = {"sent": 0, "retry": 0, "dead": 0, "suppressed": 0, "deferred": 0}
+    channel_counts: dict[str, int] = {}
     for row in notification_deliveries.claim_due(limit=limit, now=now):
         channel = str(row.get("channel") or "")
+        if channel_counts.get(channel, 0) >= MAX_PER_CHANNEL_PER_RUN:
+            notification_deliveries.defer(str(row["id"]), seconds=60, now=now)
+            counts["deferred"] += 1
+            continue
+        channel_counts[channel] = channel_counts.get(channel, 0) + 1
         result = channels.send_channel(channel, _message_from_row(row))
         if result == "sent":
             status = notification_deliveries.finish(str(row["id"]), success=True, now=now)
@@ -324,7 +331,7 @@ def process_worker(now: datetime | None = None, limit: int = 100) -> dict[str, A
         deliveries = drain_pending(limit=limit, now=current)
     except Exception as error:
         log.warning("Notification delivery worker failed: %s", type(error).__name__)
-        deliveries = {"sent": 0, "retry": 0, "dead": 0, "suppressed": 0}
+        deliveries = {"sent": 0, "retry": 0, "dead": 0, "suppressed": 0, "deferred": 0}
         errors += 1
     return {
         "digest_queued": digest_queued,
