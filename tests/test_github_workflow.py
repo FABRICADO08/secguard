@@ -72,9 +72,9 @@ def test_action_reference_migration_changes_only_generated_default_refs():
         "name: Customer workflow\n"
         "steps:\n"
         "  - uses: actions/checkout@v4\n"
-        "  - uses: FABRICADO08/secguard@main\n"
+        "  - uses: FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7\n"
         "  - uses: customer/custom-action@v3\n"
-        "  # Customer-owned settings remain byte-for-byte unchanged\n"
+        "  server-url: ${{ vars.SECGUARD_URL }}\n  # Customer-owned settings remain byte-for-byte unchanged\n"
     )
 
     updated = _pin_default_action_references(custom)
@@ -82,7 +82,20 @@ def test_action_reference_migration_changes_only_generated_default_refs():
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA} # v4.2.2" in updated
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated
     assert "customer/custom-action@v3" in updated
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated
     assert "# Customer-owned settings remain byte-for-byte unchanged" in updated
+
+
+def test_previous_published_action_pins_are_migrated_to_current_release():
+    old_pins = (
+        "063bb704ee2ad683f3a19f6393e470501fb598c7",
+        "c017a832413f08279bc8c019003b25b67393985b",
+    )
+    for old_pin in old_pins:
+        updated = _pin_default_action_references(
+            f"steps:\\n  - uses: FABRICADO08/secguard@{old_pin}\\n"
+        )
+        assert f"FABRICADO08/secguard@{newSha}" in updated
 
 
 def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizations():
@@ -91,7 +104,10 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
         "actions/checkout@v4",
     ).replace(
         f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
-        "FABRICADO08/secguard@main",
+        "FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7",
+    ).replace(
+        "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'",
+        "vars.SECGUARD_URL",
     )
     original += "      # keep this repository-specific comment\n"
 
@@ -131,4 +147,5 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
     updated_content = base64.b64decode(github.updated["content"]).decode()
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated_content
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in updated_content
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated_content
     assert "keep this repository-specific comment" in updated_content
