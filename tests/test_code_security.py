@@ -73,6 +73,17 @@ def test_request_sink_rules_have_language_specific_source_sink_fixtures(suffix, 
     assert issues[1].details["sink"] == "server-side template compiler"
 
 
+def test_ssrf_patterns_cover_additional_http_client_url_arguments():
+    samples = [
+        ("Java", "client.uri(request.getParameter(\"url\"));"),
+        ("Go", 'http.NewRequest("GET", r.URL.Query().Get("url"), nil)'),
+        ("Ruby", "Net::HTTP.get(URI(params[:url]))"),
+    ]
+    for language, source in samples:
+        issues = pattern_issues("sample", source, language)
+        assert rules(issues) == [("REPO-SEC-009", 1)]
+
+
 def test_python_ssrf_and_template_injection_include_source_sink_evidence():
     fixture = Path(__file__).parent / "fixtures" / "code_security" / "request_sinks.py"
     issues = python_issues(fixture.name, fixture.read_text(encoding="utf-8"))
