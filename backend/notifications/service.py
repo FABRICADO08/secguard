@@ -171,7 +171,7 @@ def _queue_due_digest(now: datetime) -> int:
         return 0
     queued = enqueue_event(
         "weekly_digest",
-        digest_message(digest_rows(now)),
+        digest_message(digest_rows(now, days=1 if frequency == "daily" else 7), "day" if frequency == "daily" else "week"),
         dedupe_key=f"portfolio:{period}",
         event_id=period,
         now=now,
