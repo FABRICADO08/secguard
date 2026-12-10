@@ -290,38 +290,45 @@ def findings_from_audit(
         dependency_count += count
     return findings, dependency_count
 
-def run_audit(
-    lock_files: list[Path],
+def _audit_one_lock(
+    lock_file: Path,
     exceptions: list[dict[str, str]],
-    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
-    severity_lookup: Callable[[str], dict[str, Any]] = lookup_osv_record,
-) -> dict[str, Any]:
-    all_findings: list[dict[str, Any]] = []
-    lock_results = []
-    for lock_file in lock_files:
-        payload = _run_pip_audit(lock_file, runner=runner)
-        findings, dependency_count = findings_from_audit(
-            payload, str(lock_file), exceptions, severity_lookup=severity_lookup
-        )
-        all_findings.extend(findings)
-        lock_results.append(
-            {
-                "lock_file": str(lock_file),
-                "dependencies_audited": dependency_count,
-                "vulnerabilities_found": len(findings),
-            }
-        )
-    active = [item for item in all_findings if item["status"] == "vulnerable"]
-    accepted = [item for item in all_findings if item["status"] == "accepted_exception"]
+    runner: Callable[..., subprocess.CompletedProcess[str]],
+    severity_lookup: Callable[[str], dict[str, Any]],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    payload = _run_pip_audit(lock_file, runner=runner)
+    findings, dependency_count = findings_from_audit(
+        payload, str(lock_file), exceptions, severity_lookup=severity_lookup
+    )
+    result = {
+        "lock_file": str(lock_file),
+        "dependencies_audited": dependency_count,
+        "vulnerabilities_found": len(findings),
+    }
+    return result, findings
+
+
+def _unused_exceptions(
+    exceptions: list[dict[str, str]], accepted: list[dict[str, Any]]
+) -> list[dict[str, str]]:
     matched = {
         (item["exception"]["package"], item["exception"]["id"])
         for item in accepted
         if item.get("exception")
     }
-    unused = [
+    return [
         item for item in exceptions
         if (item["package"], item["id"]) not in matched
     ]
+
+
+def _build_audit_report(
+    lock_results: list[dict[str, Any]],
+    findings: list[dict[str, Any]],
+    exceptions: list[dict[str, str]],
+) -> dict[str, Any]:
+    active = [item for item in findings if item["status"] == "vulnerable"]
+    accepted = [item for item in findings if item["status"] == "accepted_exception"]
     return {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -329,13 +336,29 @@ def run_audit(
         "status": "failed" if active else "passed",
         "locks": lock_results,
         "dependency_count": sum(item["dependencies_audited"] for item in lock_results),
-        "vulnerability_count": len(all_findings),
+        "vulnerability_count": len(findings),
         "unexcepted_vulnerability_count": len(active),
         "accepted_exception_count": len(accepted),
-        "findings": all_findings,
-        "unused_exceptions": unused,
+        "findings": findings,
+        "unused_exceptions": _unused_exceptions(exceptions, accepted),
     }
 
+
+def run_audit(
+    lock_files: list[Path],
+    exceptions: list[dict[str, str]],
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    severity_lookup: Callable[[str], dict[str, Any]] = lookup_osv_record,
+) -> dict[str, Any]:
+    lock_results: list[dict[str, Any]] = []
+    all_findings: list[dict[str, Any]] = []
+    for lock_file in lock_files:
+        result, findings = _audit_one_lock(
+            lock_file, exceptions, runner, severity_lookup
+        )
+        lock_results.append(result)
+        all_findings.extend(findings)
+    return _build_audit_report(lock_results, all_findings, exceptions)
 
 def _write_report(path: Path, report: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
