@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -34,6 +35,7 @@ DEFAULT_PREFERENCES = {
     "last_digest_period": "",
 }
 MAX_ATTEMPTS = 5
+log = logging.getLogger(__name__)
 
 
 def preferences() -> dict[str, Any]:
@@ -267,7 +269,11 @@ def _queue_overdue_objectives(now: datetime) -> int:
             first = entry.get("first_missed_at")
             if not first or entry.get("overdue_notified"):
                 continue
-            missed_at = datetime.fromisoformat(str(first).replace("Z", "+00:00"))
+            try:
+                missed_at = datetime.fromisoformat(str(first).replace("Z", "+00:00"))
+            except ValueError:
+                log.warning("Ignoring invalid overdue-objective timestamp for %s.", application_id)
+                continue
             if now - missed_at < threshold:
                 continue
             message = Message(
@@ -293,10 +299,31 @@ def _queue_overdue_objectives(now: datetime) -> int:
 
 def process_worker(now: datetime | None = None, limit: int = 100) -> dict[str, Any]:
     current = now or datetime.now(timezone.utc)
-    digest_queued = _queue_due_digest(current)
-    overdue_queued = _queue_overdue_objectives(current)
-    deliveries = drain_pending(limit=limit, now=current)
-    return {"digest_queued": digest_queued, "overdue_queued": overdue_queued, "deliveries": deliveries}
+    errors = 0
+    try:
+        digest_queued = _queue_due_digest(current)
+    except Exception as error:
+        log.warning("Notification digest scheduling failed: %s", type(error).__name__)
+        digest_queued = 0
+        errors += 1
+    try:
+        overdue_queued = _queue_overdue_objectives(current)
+    except Exception as error:
+        log.warning("Overdue-objective scheduling failed: %s", type(error).__name__)
+        overdue_queued = 0
+        errors += 1
+    try:
+        deliveries = drain_pending(limit=limit, now=current)
+    except Exception as error:
+        log.warning("Notification delivery worker failed: %s", type(error).__name__)
+        deliveries = {"sent": 0, "retry": 0, "dead": 0, "suppressed": 0}
+        errors += 1
+    return {
+        "digest_queued": digest_queued,
+        "overdue_queued": overdue_queued,
+        "deliveries": deliveries,
+        "errors": errors,
+    }
 
 
 def send_test(channel: str | None = None) -> dict[str, str]:
