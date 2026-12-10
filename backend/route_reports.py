@@ -6,6 +6,8 @@ import re
 
 from flask import Response, jsonify, request
 
+from backend.config import settings
+
 from backend.notifications import alerts, service as notification_service
 from backend.notifications.channels import Message, configured, send
 from backend.portfolio.applications import application_name, latest_repository_scans
