@@ -214,7 +214,23 @@ class OutSystemsModelParser:
         return model
 
     def _parse_modules(self, model: OutSystemsModel) -> None:
-        for index, raw in enumerate(self._raw_modules()):
+        raw_collection = _get(
+            self.document, "modules", "Modules", "espaces", "eSpaces", default=[]
+        )
+        if not isinstance(raw_collection, (list, dict)):
+            model.export_diagnostics.append("modules_collection_malformed")
+            return
+
+        raw_modules = (
+            list(raw_collection.values()) if isinstance(raw_collection, dict)
+            else raw_collection
+        )
+        for index, raw in enumerate(raw_modules):
+            if not isinstance(raw, dict):
+                model.export_diagnostics.append(
+                    f"module_at_index_{index}_is_not_an_object"
+                )
+                continue
             module = self._module(raw)
             model.export_diagnostics.extend(self._module_diagnostics(raw, module, index))
             self._append_module(model, module)
@@ -251,10 +267,26 @@ class OutSystemsModelParser:
         warnings = []
         if not module.name:
             warnings.append(f"module_at_index_{index}_missing_name")
-        if not any(key in raw for key in MODULE_SECURITY_COLLECTIONS):
+        recognized = [
+            key for key in MODULE_SECURITY_COLLECTIONS if key in raw
+        ]
+        if not recognized:
             warnings.append(
                 f"module_{module.name or index}_has_no_recognized_security_collections"
             )
+        else:
+            for key in recognized:
+                value = raw[key]
+                if not isinstance(value, (list, dict)):
+                    warnings.append(
+                        f"module_{module.name or index}_collection_{key}_is_malformed"
+                    )
+                elif isinstance(value, list) and any(
+                    not isinstance(item, dict) for item in value
+                ):
+                    warnings.append(
+                        f"module_{module.name or index}_collection_{key}_contains_non_object_entries"
+                    )
         return warnings
 
     @staticmethod

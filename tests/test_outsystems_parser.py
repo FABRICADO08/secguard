@@ -346,3 +346,36 @@ def test_inline_parameter_mapping_and_named_object_forms_are_supported():
 
     assert model.queries[0].inline_parameters == ["SortColumn"]
     assert model.queries[1].inline_parameters == ["OrderBy"]
+
+
+
+def test_malformed_module_entries_are_reported_instead_of_silently_ignored():
+    model = parse({
+        "modules": [
+            {"name": "Core", "entities": [{"name": "Customer"}]},
+            "not-a-module",
+            None,
+        ]
+    })
+
+    assert model.entities[0].qualified_name == "Core.Customer"
+    assert model.export_diagnostics == [
+        "module_at_index_1_is_not_an_object",
+        "module_at_index_2_is_not_an_object",
+    ]
+
+
+def test_malformed_security_collections_are_reported():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "entities": "not-a-collection",
+            "screens": [{"name": "Home"}, "not-a-screen"],
+        }]
+    })
+
+    assert "module_Core_collection_entities_is_malformed" in model.export_diagnostics
+    assert (
+        "module_Core_collection_screens_contains_non_object_entries"
+        in model.export_diagnostics
+    )
