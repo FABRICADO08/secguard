@@ -302,6 +302,10 @@ runs:
         from urllib.request import HTTPRedirectHandler, Request, build_opener
 
         server = os.environ.get("SECGUARD_SERVER", "").rstrip("/")
+        server_parts = urlsplit(server)
+        if server_parts.scheme != "https" or not server_parts.netloc or server_parts.username or server_parts.password:
+            print("::warning::SecGuard scan failure notification skipped: server-url must be an HTTPS origin.")
+            sys.exit(0)
         token_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
         request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
         if not (server and token_url and request_token):
