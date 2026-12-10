@@ -176,7 +176,7 @@ Findings are normalised (rule id, severity, confidence, category, CWE, OWASP, ev
 
 ### OutSystems export format
 
-`POST /api/outsystems/analyze` accepts the normalized OutSystems model JSON contract (legacy unversioned, formatVersion 1 or 1.0); it does not parse native `.oml` files. Analysis covers role-aware screens/entities, exposed REST/SOAP operations, consumed REST/SOAP endpoints, Advanced SQL inline parameters and secret-safe site properties. Anonymous reads of sensitive public entity fields and credential-shaped defaults under neutral property names are reported with tentative confidence and redacted evidence. Partial exports are marked `partial` and unsupported versions are rejected. See [OutSystems coverage and format support](docs/outsystems-security-coverage.md) and `tests/fixtures/outsystems_model.json` for examples.
+`POST /api/outsystems/analyze` accepts the normalized OutSystems model JSON contract (legacy unversioned, formatVersion 1 or 1.0); it does not parse native `.oml` files. Analysis covers role-aware screens/entities, exposed REST/SOAP operations, consumed REST/SOAP endpoints, Advanced SQL inline parameters and secret-safe site properties. Anonymous reads of sensitive public entity fields and credential-shaped defaults under neutral property names are reported with tentative confidence and redacted evidence. Partial exports are marked `partial`, unsupported versions are rejected, and consumed endpoint user-info/query/fragment data is redacted before findings or model summaries are stored. See [OutSystems coverage and format support](docs/outsystems-security-coverage.md) and `tests/fixtures/outsystems_model.json` for examples.
 
 ```json
 {
