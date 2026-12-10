@@ -139,7 +139,7 @@ def _guidance_status(finding: dict[str, Any], action: str) -> tuple[str, str | N
     if _rule_action_conflicts_with_resolver(finding):
         return (
             "unavailable",
-            "The rule-authored action conflicts with the dependency resolver target. "
+            "The rule-authored action and dependency resolver target specify different versions. "
             "No action is presented until the rule guidance is reconciled.",
         )
     return (
