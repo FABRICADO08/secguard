@@ -1,5 +1,7 @@
 """Required-check diagnostics distinguish skipped, missing, scan and policy outcomes."""
 
+from pathlib import Path
+
 from backend.security.github_checks import REQUIRED_CHECK_NAME, diagnose_required_check
 
 
@@ -68,3 +70,19 @@ def test_check_from_another_app_is_not_mistaken_for_secguard():
     other = {**_check(), "app": {"slug": "third-party"}}
     result = diagnose_required_check([other], [])
     assert result["state"] == "missing_check"
+
+
+
+def test_pr_workflow_template_matches_documented_check_and_least_privilege():
+    root = Path(__file__).resolve().parents[1]
+    template = (root / "integrations" / "github" / "secguard-pr.yml").read_text(encoding="utf-8")
+    action = (root / "action.yml").read_text(encoding="utf-8")
+
+    assert "pull_request:" in template
+    assert "name: SecGuard PR gate" in template
+    assert "contents: read" in template
+    assert "pull-requests: write" in template
+    assert "security-events: write" in template
+    assert "id-token: write" not in template
+    assert "pull_request_target" not in template
+    assert "head.repo.full_name == github.repository" in action
