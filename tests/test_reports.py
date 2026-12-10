@@ -105,6 +105,17 @@ def test_scan_adding_a_finding_sends_an_alert(client, tmp_path, monkeypatch):
     assert len(sent) == 1
 
 
+def test_notification_processing_failure_does_not_fail_repository_scan(client, tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.route_repositories.alerts.enabled", lambda: True)
+
+    def fail_notification(*args, **kwargs):
+        raise RuntimeError("provider queue unavailable")
+
+    monkeypatch.setattr("backend.route_repositories.alerts.notify_new_findings", fail_notification)
+    application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "notification-failure")
+    assert application_id
+
+
 def test_no_alert_below_the_threshold_or_without_channels(client, tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(alerts, "_dispatch", sent.append)
