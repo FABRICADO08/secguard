@@ -524,3 +524,30 @@ def test_outsystems_coverage_documentation_matches_registered_rules():
         assert f"| {rule_id} |" in documentation
     assert "Consumed REST/SOAP APIs" in documentation
     assert "fingerprint-only" in documentation
+
+
+def test_consumed_api_url_userinfo_and_query_secrets_are_redacted(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "consumedApis": [{
+                "name": "LegacyBilling",
+                "protocol": "SOAP",
+                "baseUrl": "http://svc:supersecret@soap.internal/service?api_key=topsecret#fragment",
+            }],
+        }]
+    }
+    payload = analyze(client, document).get_json()
+    api = payload["application"]["model"]["consumed_apis"][0]
+    finding = next(
+        item for item in payload["application"]["security"]["findings"]
+        if item["rule_id"] == "OSSEC-107"
+    )
+    serialized = json.dumps(payload)
+
+    assert api["protocol"] == "SOAP"
+    assert api["base_url"] == "http://soap.internal/service"
+    assert finding["evidence"]["base_url"] == "http://soap.internal/service"
+    assert "supersecret" not in serialized
+    assert "topsecret" not in serialized
+    assert "fragment" not in serialized
