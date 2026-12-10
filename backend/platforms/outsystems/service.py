@@ -94,6 +94,7 @@ def _consumed_apis_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "qualified_name": api.qualified_name,
             "module": api.module,
             "base_url": api.base_url,
+            "protocol": api.protocol,
         }
         for api in model.consumed_apis
     ]
