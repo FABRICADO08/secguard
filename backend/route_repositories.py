@@ -7,7 +7,6 @@ from flask import jsonify, request
 
 from backend.config import settings
 from backend.notifications import alerts, service as notification_service
-
 from backend.portfolio.applications import application_name as _application_name
 from backend.portfolio.applications import (
     latest_repository_scans as _latest_repository_scans,
@@ -38,6 +37,8 @@ from backend.tickets import sync as ticket_sync
 
 
 log = logging.getLogger(__name__)
+
+
 def _repository_report(application_id: str) -> dict | None:
     """Load a repository report and its stored findings, if available."""
     if not application_exists(application_id):
