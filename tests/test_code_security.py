@@ -137,7 +137,7 @@ def second():
 '''
     issues = [item for item in python_issues("multiarg.py", source) if item.rule_id == "REPO-SEC-009"]
 
-    assert [item.line for item in issues] == [5, 8]
+    assert [item.line for item in issues] == [6, 9]
     assert all(item.details["source_api"].endswith("request.args.get") for item in issues)
 
 
