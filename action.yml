@@ -290,8 +290,6 @@ runs:
       shell: bash
       env:
         SECGUARD_SERVER: ${{ inputs.server-url }}
-        ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-        ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
       run: |
         python - <<'PY'
         import json
