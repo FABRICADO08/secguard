@@ -38,10 +38,12 @@ MAX_ATTEMPTS = 5
 
 def preferences() -> dict[str, Any]:
     stored = portfolio_settings.load(PREFERENCES_KEY)
+    stored_events = stored.get("events") if isinstance(stored.get("events"), dict) else {}
+    stored_channels = stored.get("channels") if isinstance(stored.get("channels"), dict) else {}
     result = {
         **DEFAULT_PREFERENCES,
-        "events": {**DEFAULT_PREFERENCES["events"], **(stored.get("events") or {})},
-        "channels": {**DEFAULT_PREFERENCES["channels"], **(stored.get("channels") or {})},
+        "events": {**DEFAULT_PREFERENCES["events"], **stored_events},
+        "channels": {**DEFAULT_PREFERENCES["channels"], **stored_channels},
     }
     for key in ("digest_frequency", "dedupe_window_minutes", "overdue_after_days", "last_digest_period"):
         if key in stored:
@@ -63,7 +65,7 @@ def update_preferences(payload: object) -> tuple[dict[str, Any], str]:
         if not isinstance(value, bool):
             return current, f"Preference '{key}' must be true or false."
     frequency = payload.get("digest_frequency", current["digest_frequency"])
-    if frequency not in {"off", "daily", "weekly"}:
+    if not isinstance(frequency, str) or frequency not in {"off", "daily", "weekly"}:
         return current, "Digest frequency must be off, daily or weekly."
     dedupe = payload.get("dedupe_window_minutes", current["dedupe_window_minutes"])
     overdue = payload.get("overdue_after_days", current["overdue_after_days"])
