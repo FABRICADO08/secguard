@@ -818,6 +818,7 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/alerts:
     get:
       summary: Read alert delivery configuration (administrators only)
