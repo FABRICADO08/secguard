@@ -157,7 +157,7 @@ def test_objective_regression_is_queued_and_overdue_timer_is_started(monkeypatch
     monkeypatch.setattr(
         service.notification_deliveries,
         "enqueue",
-        lambda **kwargs: queued.append(kwargs) or True,
+        lambda request, **kwargs: queued.append(request) or True,
     )
     previous = {
         "id": "app-1",
@@ -206,7 +206,7 @@ def test_overdue_objective_worker_queues_once(monkeypatch):
         lambda **kwargs: queued.append(kwargs) or True,
     )
     assert service._queue_overdue_objectives(now) == 1
-    assert queued[0]["event_type"] == "overdue_objective"
+    assert queued[0].event_type == "overdue_objective"
     assert state["app-1"]["max_critical"]["overdue_notified"] is True
 
 
