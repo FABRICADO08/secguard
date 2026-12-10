@@ -245,6 +245,9 @@ def _scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef):
 
 
 def _ssrf_argument(call: ast.Call, name: str) -> ast.expr | None:
+    for keyword in call.keywords:
+        if keyword.arg in {"url", "uri"}:
+            return keyword.value
     if name in SSRF_SECOND_ARGUMENT_SINKS:
         return call.args[1] if len(call.args) > 1 else None
     return _first_argument(call)
