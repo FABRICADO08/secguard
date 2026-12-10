@@ -6,6 +6,7 @@ import ast
 import re
 
 from backend.repository.code_issues import SecurityIssue, snippet, suppressed
+from backend.risk.confidence import FIRM, TENTATIVE
 
 SQL_KEYWORD = re.compile(r"\b(?:select|insert|update|delete|create|drop|alter|merge)\b", re.IGNORECASE)
 SQL_SINKS = frozenset({"execute", "executemany", "executescript", "raw", "extra", "text", "read_sql", "read_sql_query"})
