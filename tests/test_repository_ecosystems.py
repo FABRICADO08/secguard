@@ -336,13 +336,15 @@ def test_unlocked_native_ranges_resolve_to_the_newest_allowed_release():
     assert newest_satisfying("NuGet", "1.0", ["0.9.0", "1.5.0", "3.0.0-beta"]) == "1.5.0"
 
 
-def test_registry_fetcher_retries_transient_get_failures():
-    retry = HttpFetcher().session.get_adapter("https://").max_retries
-    assert retry.total == 3
-    assert retry.connect == 3 and retry.read == 3
+def test_registry_fetcher_uses_bounded_transient_get_retries():
+    fetcher = HttpFetcher()
+    retry = fetcher.session.get_adapter("https://").max_retries
+    assert retry.total == 2
+    assert retry.connect == 2 and retry.read == 2 and retry.status == 2
+    assert retry.backoff_max == 2
     assert retry.status_forcelist == (429, 500, 502, 503, 504)
     assert retry.allowed_methods == frozenset({"GET"})
-    assert retry.respect_retry_after_header is True
+    assert retry.respect_retry_after_header is False
 
 
 
