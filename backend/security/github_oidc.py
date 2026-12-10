@@ -16,7 +16,11 @@ DOCUMENT = "github_oidc_trust"
 
 
 def _normalized_repositories(values: set[str]) -> set[str]:
-    return {str(value or "").strip().lower() for value in values if str(value or "").strip()}
+    return {
+        str(value or "").strip().lower()
+        for value in values
+        if str(value or "").strip()
+    }
 
 
 def _set_repository_user_trust(
@@ -33,6 +37,19 @@ def _set_repository_user_trust(
     return True
 
 
+def _sync_repository_trust(
+    repositories: dict[str, Any],
+    registered: set[str],
+    eligible: set[str],
+    owner: str,
+) -> bool:
+    changed = False
+    for key in sorted(registered):
+        if _set_repository_user_trust(repositories, key, owner, key in eligible):
+            changed = True
+    return changed
+
+
 def sync_registered_repositories(
     registered: set[str], eligible: set[str], user: str
 ) -> None:
@@ -41,16 +58,9 @@ def sync_registered_repositories(
         return
     data = portfolio_settings.load(DOCUMENT)
     repositories = dict(data.get("repositories") or {})
-    owner = user.lower()
     registered_names = _normalized_repositories(registered)
     eligible_names = _normalized_repositories(eligible)
-    changes = [
-        _set_repository_user_trust(
-            repositories, key, owner, key in eligible_names
-        )
-        for key in registered_names
-    ]
-    if any(changes):
+    if _sync_repository_trust(repositories, registered_names, eligible_names, user.lower()):
         portfolio_settings.save(DOCUMENT, {"repositories": repositories})
 
 def trust_repository(repository: str, user: str) -> None:
