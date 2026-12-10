@@ -174,7 +174,7 @@ def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, A
             ids = [str(row[0]) for row in cursor.fetchall()]
             for identifier in ids:
                 cursor.execute(
-                    "UPDATE notification_deliveries SET status = 'sending', updated_at = %s WHERE id = %s",
+                    "UPDATE notification_deliveries SET status = 'sending', attempts = attempts + 1, updated_at = %s WHERE id = %s",
                     (current, identifier),
                 )
                 cursor.execute(
@@ -198,6 +198,7 @@ def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, A
             if datetime.fromisoformat(str(row.get("next_attempt_at") or current.isoformat())) > current:
                 continue
             row["status"] = "sending"
+            row["attempts"] = int(row.get("attempts") or 0) + 1
             row["updated_at"] = current.isoformat()
             claimed.append(dict(row))
             if len(claimed) >= limit:
@@ -226,7 +227,7 @@ def finish(
             found = cursor.fetchone()
             if not found:
                 return None
-            attempts = int(found[0]) + (0 if suppressed else 1)
+            attempts = int(found[0])
             status = "suppressed" if suppressed else "sent" if success else "dead" if attempts >= max_attempts else "retry"
             delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
             next_attempt = current + timedelta(seconds=delay)
@@ -251,7 +252,7 @@ def finish(
         for row in rows:
             if row.get("id") != identifier:
                 continue
-            attempts = int(row.get("attempts") or 0) + (0 if suppressed else 1)
+            attempts = int(row.get("attempts") or 0)
             row["attempts"] = attempts
             row["status"] = "suppressed" if suppressed else "sent" if success else "dead" if attempts >= max_attempts else "retry"
             delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
