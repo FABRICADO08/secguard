@@ -13,12 +13,11 @@ jobs:
   compile:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || github.sha }}
-          persist-credentials: true
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -38,16 +37,6 @@ jobs:
             requirements-dev.lock
           if-no-files-found: error
           retention-days: 30
-      - name: Commit regenerated locks for the dependency-audit feature branch
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'phase-1/issue-308-dependency-cve-audit' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add requirements.lock requirements-dev.lock
-          if ! git diff --cached --quiet; then
-            git commit -m "build(dependencies): refresh hash-locked audit tool"
-            git push origin "HEAD:${GITHUB_HEAD_REF}"
-          fi
       - name: Verify committed lock files match the source manifests
         run: git diff --exit-code -- requirements.lock requirements-dev.lock
       - name: Verify lock files install without unpinned resolution
