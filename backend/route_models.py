@@ -89,6 +89,12 @@ def _model_error(message, status):
     return jsonify({"success": False, "error": message}), status
 
 
+def _empty_model_error(error, empty_model):
+    if isinstance(error, MalformedOutSystemsExportError):
+        return _model_error(MALFORMED_MODULE_COLLECTION, 400)
+    return _model_error(empty_model, 400)
+
+
 def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model, catalogue):
     max_bytes = compatibility.MAX_MODEL_BYTES
     document, name, problem = _read_model_upload(platform, max_bytes)
@@ -96,10 +102,8 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         return _model_error(problem, 400)
     try:
         result = analyzer(document)
-    except MalformedOutSystemsExportError:
-        return _model_error(MALFORMED_MODULE_COLLECTION, 400)
-    except EmptyModelError:
-        return _model_error(empty_model, 400)
+    except EmptyModelError as error:
+        return _empty_model_error(error, empty_model)
     except UnsupportedModelVersionError:
         return _model_error(
             "Unsupported OutSystems export format version. "
