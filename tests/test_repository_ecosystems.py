@@ -1,7 +1,8 @@
 import json
 
+from backend.repository.dependency import Dependency
 from backend.repository.manifests import discover_dependencies, discover_dependencies_with_limitations
-from backend.repository.registry import HttpFetcher, package_info
+from backend.repository.registry import HttpFetcher, PackageInfo, package_info
 from backend.repository.sbom import purl
 from backend.repository.scanner import scan_repository
 from backend.repository.versions import newest_satisfying
@@ -346,6 +347,36 @@ def test_registry_fetcher_uses_bounded_transient_get_retries():
     assert retry.allowed_methods == frozenset({"GET"})
     assert retry.respect_retry_after_header is False
 
+
+
+def test_metadata_prefetch_deduplicates_registry_and_upstream_lookups(tmp_path, monkeypatch):
+    from backend.repository.scanner import RepositoryScanner
+    from backend.repository import supply_chain_scanner
+
+    registry_calls = []
+    activity_calls = []
+
+    def fake_package_info(ecosystem, name, fetch):
+        registry_calls.append((ecosystem, name))
+        return PackageInfo(repository="acme/shared")
+
+    scanner = RepositoryScanner(tmp_path, fetch=lambda _url: None, github_fetch=lambda _url: None)
+    monkeypatch.setattr(supply_chain_scanner, "package_info", fake_package_info)
+    monkeypatch.setattr(
+        scanner,
+        "activity",
+        lambda slug: activity_calls.append(slug),
+    )
+    dependencies = [
+        Dependency(name="alpha", ecosystem="npm"),
+        Dependency(name="beta", ecosystem="pypi"),
+        Dependency(name="alpha", ecosystem="npm"),
+    ]
+
+    scanner.prefetch_metadata(dependencies)
+
+    assert sorted(registry_calls) == [("npm", "alpha"), ("pypi", "beta")]
+    assert activity_calls == ["acme/shared"]
 
 
 def test_composer_manifest_and_lockfile_resolve_direct_runtime_and_dev_packages(tmp_path):
