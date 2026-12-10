@@ -25,7 +25,7 @@ HTTP_CALLS = frozenset({"get", "post", "put", "patch", "delete", "head", "option
 USER_INPUT_ROOTS = (
     "request.args", "request.form", "request.values", "request.query_params",
     "request.headers", "request.json", "request.data", "request.get_json",
-    "request.get_data", "request.cookies", "request.GET", "request.POST",
+    "request.get_data", "request.cookies", "request.get", "request.post",
     "request.url", "request.base_url", "request.host", "request.host_url",
     "req.query", "req.params", "req.body", "req.headers", "req.hostname", "req.originalUrl",
 )

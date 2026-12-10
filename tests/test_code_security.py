@@ -180,6 +180,50 @@ def safe():
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-009"]
 
 
+def test_python_ssrf_does_not_trust_unverified_validator_names():
+    source = '''from flask import request
+import requests
+
+def validate_url(value):
+    return value.startswith("https://")
+
+def handler():
+    target = request.args.get("url")
+    if validate_url(target):
+        requests.get(target)
+'''
+    findings = [
+        item for item in python_issues("validator.py", source)
+        if item.rule_id == "REPO-SEC-009"
+    ]
+
+    assert len(findings) == 1
+    assert findings[0].confidence == "tentative"
+    assert findings[0].details["source_line"] == 8
+    assert findings[0].details["sink_line"] == 10
+
+
+def test_python_ssrf_recognizes_django_get_and_post_sources():
+    source = '''import requests
+
+def first(request):
+    target = request.GET.get("url")
+    requests.get(target)
+
+def second(request):
+    target = request.POST.get("url")
+    requests.get(target)
+'''
+    findings = [
+        item for item in python_issues("django_views.py", source)
+        if item.rule_id == "REPO-SEC-009"
+    ]
+
+    assert [item.line for item in findings] == [5, 9]
+    assert [item.details["source_line"] for item in findings] == [4, 8]
+    assert all(item.confidence == "tentative" for item in findings)
+
+
 def test_source_sink_rules_honor_reviewed_line_suppressions():
     python = "requests.get(request.args.get('url'))  # secguard-ignore: reviewed destination allow-list\n"
     javascript = "fetch(req.query.url); // secguard-ignore: reviewed destination allow-list\n"

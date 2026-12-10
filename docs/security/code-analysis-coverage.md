@@ -36,7 +36,7 @@ Python template injection checks explicit dynamic template compilation/rendering
 
 For JavaScript/TypeScript, Java/Kotlin/Scala, C#, Go, PHP and Ruby, SSRF and template-injection patterns require a request source and a corresponding outbound HTTP/template sink on the same source line. These are bounded heuristics, not cross-line taint analysis. Findings are labelled tentative and include source/sink family metadata. A line match is not proof of exploitability.
 
-The scanner does not treat a function name such as `validate_url` as proof that a URL is safe. Static allow-listed destinations are not tainted; dynamic destinations require an auditable host allow-list, address-range restrictions and redirect revalidation. Reviewed line-level suppressions use the existing `secguard-ignore` / `nosec` mechanism and must include a human review trail.
+The scanner does not treat a function name such as `validate_url` as proof that a URL is safe; a regression fixture confirms that an unverified validator does not erase taint and the finding remains tentative. Static allow-listed destinations are not tainted; fixed destinations with user data only in query parameters are treated as safe API usage. Dynamic destinations require an auditable host allow-list, address-range restrictions and redirect revalidation. Reviewed line-level suppressions use the existing `secguard-ignore` / `nosec` mechanism and must include a human review trail.
 
 ## False-positive controls and safe patterns
 
