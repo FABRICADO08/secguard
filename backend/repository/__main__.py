@@ -35,43 +35,52 @@ def _write(path: str, document: dict[str, Any]) -> None:
 
 def _oidc_token(audience: str) -> str:
     """A GitHub Actions OIDC token, proving which repository is uploading."""
-
     url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL")
     token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN")
-
     if not url or not token:
         return ""
-
-    response = requests.get(
-        url,
-        params={"audience": audience},
-        headers={"Authorization": f"Bearer {token}"},
-        timeout=30,
-    )
-    response.raise_for_status()
-
-    return str(response.json().get("value") or "")
+    try:
+        response = requests.get(
+            url,
+            params={"audience": audience},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=30,
+        )
+        response.raise_for_status()
+        return str(response.json().get("value") or "")
+    except (requests.RequestException, ValueError):
+        return ""
 
 
 def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any]:
+    """Prefer registered-repository OIDC; fall back to a configured API token."""
     server = server.rstrip("/")
-    bearer = api_token or _oidc_token(server)
-
-    if not bearer:
+    bearers = []
+    oidc_bearer = _oidc_token(server)
+    if oidc_bearer:
+        bearers.append(oidc_bearer)
+    if api_token and api_token not in bearers:
+        bearers.append(api_token)
+    if not bearers:
         raise SystemExit("No SECGUARD_API_TOKEN and no GitHub OIDC token available for upload.")
 
-    response = requests.post(
-        f"{server}/api/repository/scans",
-        json=report,
-        headers={"Authorization": f"Bearer {bearer}"},
-        timeout=120,
-    )
+    response = None
+    for bearer in bearers:
+        response = requests.post(
+            f"{server}/api/repository/scans",
+            json=report,
+            headers={"Authorization": f"Bearer {bearer}"},
+            timeout=120,
+        )
+        if response.status_code < 400 or response.status_code not in (401, 403):
+            break
 
-    if response.status_code >= 400:
-        raise SystemExit(f"Upload failed with HTTP {response.status_code}: {response.text[:500]}")
+    if response is None or response.status_code >= 400:
+        status = response.status_code if response is not None else "unknown"
+        detail = response.text[:500] if response is not None else "No response."
+        raise SystemExit(f"Upload failed with HTTP {status}: {detail}")
 
     return response.json()
-
 
 def _configure_secret_history(arguments: argparse.Namespace, options: dict[str, Any]) -> None:
     if arguments.history:
