@@ -57,6 +57,8 @@ MODULE_SECURITY_COLLECTIONS = (
     "exposedSoapWebServices", "ExposedSoapWebServices",
     "soapServices", "SoapServices", "soapApis", "SoapApis",
     "consumedRestApis", "consumed_rest_apis", "ConsumedRestApis",
+    "consumedSoapApis", "consumed_soap_apis", "ConsumedSoapApis",
+    "consumedSoapWebServices", "ConsumedSoapWebServices",
     "consumedApis", "ConsumedApis", "siteProperties", "site_properties",
     "SiteProperties", "queries", "Queries",
 )
@@ -152,9 +154,11 @@ def _items(source: dict[str, Any], *names: str) -> list[dict[str, Any]]:
 
 
 def _names(value: Any) -> list[str]:
-    """Role references may be plain strings or objects with a name."""
+    """Role and parameter references may be strings, lists or named objects."""
 
-    if isinstance(value, dict):
+    if isinstance(value, str):
+        value = [value]
+    elif isinstance(value, dict):
         value = list(value.values())
 
     if not isinstance(value, list):
@@ -173,6 +177,21 @@ def _names(value: Any) -> list[str]:
             names.append(name)
 
     return names
+
+
+def _inline_parameter_names(value: Any) -> list[str]:
+    """Read inline-parameter names from list, scalar or enabled-name mapping."""
+    if isinstance(value, dict) and value and all(
+        isinstance(enabled, (bool, int, str)) for enabled in value.values()
+    ):
+        return [
+            str(name)
+            for name, enabled in value.items()
+            if _bool(enabled)
+        ]
+    return _names(value)
+
+
 
 
 class OutSystemsModelParser:
@@ -280,6 +299,22 @@ class OutSystemsModelParser:
         return module
 
     def _consumed_apis(self, raw: dict[str, Any], module: str) -> list[ConsumedApi]:
+        collections = (
+            (
+                "REST",
+                (
+                    "consumedRestApis", "consumed_rest_apis", "ConsumedRestApis",
+                    "consumedApis", "ConsumedApis",
+                ),
+            ),
+            (
+                "SOAP",
+                (
+                    "consumedSoapApis", "consumed_soap_apis", "ConsumedSoapApis",
+                    "consumedSoapWebServices", "ConsumedSoapWebServices",
+                ),
+            ),
+        )
         return [
             ConsumedApi(
                 name=_text(_get(item, "name", "Name")),
@@ -287,15 +322,10 @@ class OutSystemsModelParser:
                 base_url=_text(
                     _get(item, "baseUrl", "base_url", "BaseUrl", "url", "Url")
                 ),
+                protocol=protocol,
             )
-            for item in _items(
-                raw,
-                "consumedRestApis",
-                "consumed_rest_apis",
-                "ConsumedRestApis",
-                "consumedApis",
-                "ConsumedApis",
-            )
+            for protocol, keys in collections
+            for item in _items(raw, *keys)
         ]
 
     def _site_properties(
@@ -475,7 +505,7 @@ class OutSystemsModelParser:
             module=module,
             kind=_text(_get(raw, "kind", "Kind", "type", "Type")),
             sql=_text(_get(raw, "sql", "Sql", "SQL", "statement")),
-            inline_parameters=_names(
+            inline_parameters=_inline_parameter_names(
                 _get(
                     raw,
                     "expandInline",
