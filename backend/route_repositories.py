@@ -145,6 +145,22 @@ def _previous_findings(key: str) -> list[dict] | None:
     return (previous.get("security") or {}).get("findings") or [] if previous else None
 
 
+def _dispatch_scan_notifications(application, previous_application, previous, findings, key, enabled):
+    record = application.to_dict()
+    try:
+        notification_service.observe_application_scan(record, previous_application)
+    except Exception as error:
+        log.warning("SecGuard objective notification processing failed: %s", type(error).__name__)
+    if not enabled:
+        return
+    try:
+        alerts.notify_new_findings(
+            _application_name(key, record), application.id, previous, findings
+        )
+    except Exception as error:
+        log.warning("SecGuard finding notification processing failed: %s", type(error).__name__)
+
+
 def _register_ingest_route(app, compatibility):
     @app.post("/api/repository/scans")
     @require_scope(SCAN)
@@ -174,21 +190,14 @@ def _register_ingest_route(app, compatibility):
         application.update_timestamp()
         key = github_auth.repository_name(application.to_dict()).lower()
         previous_application = _previous_application(key)
-        previous = (previous_application.get("security") or {}).get("findings") or [] if previous_application and alerts.enabled() else None
+        notifications_enabled = alerts.enabled()
+        previous = (previous_application.get("security") or {}).get("findings") or [] if previous_application and notifications_enabled else None
         save_application(application.to_dict())
         save_findings(application.id, findings)
         ticket_sync.sync_in_background(application.to_dict(), findings)
-        try:
-            notification_service.observe_application_scan(application.to_dict(), previous_application)
-        except Exception as error:
-            log.warning("SecGuard objective notification processing failed: %s", type(error).__name__)
-        if alerts.enabled():
-            try:
-                alerts.notify_new_findings(
-                    _application_name(key, application.to_dict()), application.id, previous, findings
-                )
-            except Exception as error:
-                log.warning("SecGuard finding notification processing failed: %s", type(error).__name__)
+        _dispatch_scan_notifications(
+            application, previous_application, previous, findings, key, notifications_enabled
+        )
         return jsonify(
             {
                 "success": True,
