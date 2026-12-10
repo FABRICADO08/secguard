@@ -1,0 +1,123 @@
+"""Checksum-verified, network-free metadata snapshots for air-gapped scans."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+SCHEMA = "secguard.offline-bundle/1"
+
+
+def canonical_json(value: Any) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def bundle_digest(document: dict[str, Any]) -> str:
+    unsigned = {key: value for key, value in document.items() if key != "sha256"}
+    return hashlib.sha256(canonical_json(unsigned)).hexdigest()
+
+
+def response_key(url: str, payload: dict[str, Any]) -> str:
+    return hashlib.sha256(canonical_json({"url": url, "payload": payload})).hexdigest()
+
+
+class OfflineBundleError(ValueError):
+    """The supplied offline metadata bundle is invalid or untrusted."""
+
+
+class OfflineSnapshot:
+    """Read-only GET/POST response store; never falls back to the network."""
+
+    def __init__(self, document: dict[str, Any], max_age_days: int = 30) -> None:
+        if document.get("schema") != SCHEMA:
+            raise OfflineBundleError(f"Expected bundle schema {SCHEMA}.")
+        supplied = str(document.get("sha256") or "")
+        expected = bundle_digest(document)
+        if not supplied or not hashlib.compare_digest(supplied, expected):
+            raise OfflineBundleError("Offline bundle SHA-256 checksum does not match its contents.")
+        generated = document.get("generated_at")
+        try:
+            moment = datetime.fromisoformat(str(generated).replace("Z", "+00:00"))
+        except (TypeError, ValueError) as error:
+            raise OfflineBundleError("Offline bundle generated_at must be an ISO-8601 timestamp.") from error
+        if moment.tzinfo is None:
+            raise OfflineBundleError("Offline bundle generated_at must include a timezone.")
+        age = (datetime.now(timezone.utc) - moment.astimezone(timezone.utc)).total_seconds() / 86400
+        if age < -1:
+            raise OfflineBundleError("Offline bundle timestamp is in the future.")
+        self.age_days = max(age, 0.0)
+        self.max_age_days = max_age_days
+        self.stale = self.age_days > max_age_days
+        self.source = str(document.get("source") or "unspecified")
+        self.generated_at = moment.astimezone(timezone.utc).isoformat()
+        self.get_responses = document.get("get") or {}
+        self.post_responses = document.get("post") or {}
+        if not isinstance(self.get_responses, dict) or not isinstance(self.post_responses, dict):
+            raise OfflineBundleError("Bundle get and post sections must be JSON objects.")
+        self.missing_get: set[str] = set()
+        self.missing_post: set[str] = set()
+        self.hit_get = 0
+        self.hit_post = 0
+
+    @classmethod
+    def load(cls, path: str | Path, max_age_days: int = 30) -> "OfflineSnapshot":
+        try:
+            document = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as error:
+            raise OfflineBundleError(f"Cannot read offline bundle: {error}") from error
+        if not isinstance(document, dict):
+            raise OfflineBundleError("Offline bundle root must be a JSON object.")
+        return cls(document, max_age_days)
+
+    def __call__(self, url: str) -> Any:
+        if url not in self.get_responses:
+            self.missing_get.add(url)
+            return None
+        self.hit_get += 1
+        return self.get_responses[url]
+
+    def post(self, url: str, payload: dict[str, Any]) -> Any:
+        key = response_key(url, payload)
+        if key not in self.post_responses:
+            self.missing_post.add(key)
+            return None
+        self.hit_post += 1
+        return self.post_responses[key]
+
+    def coverage(self) -> dict[str, Any]:
+        return {
+            "status": "stale" if self.stale else "current",
+            "source": self.source,
+            "generated_at": self.generated_at,
+            "age_days": round(self.age_days, 2),
+            "max_age_days": self.max_age_days,
+            "get_responses_used": self.hit_get,
+            "post_responses_used": self.hit_post,
+            "missing_get_responses": len(self.missing_get),
+            "missing_post_responses": len(self.missing_post),
+            "missing_get_urls": sorted(self.missing_get)[:20],
+            "missing_post_keys": sorted(self.missing_post)[:20],
+        }
+
+
+def build_bundle(
+    *,
+    generated_at: str,
+    source: str,
+    get_responses: dict[str, Any],
+    post_responses: dict[str, Any],
+) -> dict[str, Any]:
+    """Build a deterministic bundle; callers must obtain responses from trusted sources."""
+    document: dict[str, Any] = {
+        "schema": SCHEMA,
+        "generated_at": generated_at,
+        "source": source,
+        "get": get_responses,
+        "post": post_responses,
+    }
+    document["sha256"] = bundle_digest(document)
+    return document
