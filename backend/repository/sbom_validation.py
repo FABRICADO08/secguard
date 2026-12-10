@@ -30,14 +30,18 @@ def _cyclonedx_resolver(schema: dict[str, Any]) -> RefResolver:
 
 
 def validate_cyclonedx(document: dict[str, Any]) -> None:
-    """Raise jsonschema.ValidationError unless document is valid CycloneDX 1.5 JSON."""
+    """Raise ValidationError unless document is valid CycloneDX 1.5 JSON."""
+    if document.get("bomFormat") != "CycloneDX" or document.get("specVersion") != "1.5":
+        raise ValueError("Expected a CycloneDX 1.5 BOM")
     schema = _load_schema(_CYCLONEDX_SCHEMA)
     Draft7Validator.check_schema(schema)
     Draft7Validator(schema, resolver=_cyclonedx_resolver(schema)).validate(document)
 
 
 def validate_spdx(document: dict[str, Any]) -> None:
-    """Raise jsonschema.ValidationError unless document is valid SPDX 2.3 JSON."""
+    """Raise ValidationError unless document is valid SPDX 2.3 JSON."""
+    if document.get("spdxVersion") != "SPDX-2.3":
+        raise ValueError("Expected an SPDX 2.3 document")
     schema = _load_schema(_SPDX_SCHEMA)
     Draft7Validator.check_schema(schema)
     Draft7Validator(schema).validate(document)
