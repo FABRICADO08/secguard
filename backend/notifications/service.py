@@ -306,6 +306,32 @@ def observe_application_scan(
     return queued
 
 
+def _missed_objective_time(first: object, application_id: str) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(first).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        log.warning("Ignoring invalid overdue-objective timestamp for %s.", application_id)
+        return None
+
+
+def _overdue_objective_message(
+    application: dict[str, Any],
+    result: dict[str, Any],
+    days: int,
+) -> Message:
+    application_id = str(application.get("id") or "")
+    name = str(application.get("name") or application_id)
+    return Message(
+        title=f"SecGuard: overdue objective in {name}",
+        lines=[
+            f"{result['label']} has remained unmet for at least {days} days.",
+            f"Target: {result['target']}; latest value: {result['actual']}.",
+        ],
+        link=f"{settings.PUBLIC_URL}/application-health.html?application={application_id}"
+        if settings.PUBLIC_URL else "",
+    )
+
+
 def _queue_overdue_result(
     application: dict[str, Any],
     result: dict[str, Any],
@@ -319,24 +345,12 @@ def _queue_overdue_result(
     first = entry.get("first_missed_at")
     if not first or entry.get("overdue_notified"):
         return entry, 0
-    try:
-        missed_at = datetime.fromisoformat(str(first).replace("Z", "+00:00"))
-    except ValueError:
-        log.warning("Ignoring invalid overdue-objective timestamp for %s.", application.get("id"))
-        return entry, 0
-    if now - missed_at < threshold:
-        return entry, 0
     application_id = str(application.get("id") or "")
-    name = str(application.get("name") or application_id)
-    days = preferences_data["overdue_after_days"]
-    message = Message(
-        title=f"SecGuard: overdue objective in {name}",
-        lines=[
-            f"{result['label']} has remained unmet for at least {days} days.",
-            f"Target: {result['target']}; latest value: {result['actual']}.",
-        ],
-        link=f"{settings.PUBLIC_URL}/application-health.html?application={application_id}"
-        if settings.PUBLIC_URL else "",
+    missed_at = _missed_objective_time(first, application_id)
+    if missed_at is None or now - missed_at < threshold:
+        return entry, 0
+    message = _overdue_objective_message(
+        application, result, preferences_data["overdue_after_days"]
     )
     added = enqueue_event(
         "overdue_objective",
