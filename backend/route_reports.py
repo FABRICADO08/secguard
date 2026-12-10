@@ -14,6 +14,7 @@ from backend.reports.digest import digest_message, digest_rows
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
 from backend.security import github_auth, github_oidc
+from backend.security.auth import SCAN, request_is_authorized
 from backend.security.rate_limit import rate_limited
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
@@ -110,6 +111,60 @@ def _register_alert_routes(app):
         return _deliver(digest_message(digest_rows()))
 
 
+def _register_notification_routes(app):
+    @app.get("/api/notifications/preferences")
+    def notification_preferences():
+        if _signed_out() and not can_edit():
+            return jsonify({"success": False, "error": _SIGN_IN}), 401
+        return jsonify({
+            "success": True,
+            "preferences": notification_service.preferences(),
+            "channels_configured": configured(),
+            "can_edit": can_edit(),
+        })
+
+    @app.put("/api/notifications/preferences")
+    def update_notification_preferences():
+        if not can_edit():
+            return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
+        saved, problem = notification_service.update_preferences(request.get_json(silent=True))
+        if problem:
+            return jsonify({"success": False, "error": problem}), 400
+        return jsonify({"success": True, "preferences": saved})
+
+    @app.get("/api/notifications/deliveries")
+    def notification_deliveries():
+        if not can_edit():
+            return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
+        try:
+            limit = int(request.args.get("limit", "50"))
+        except ValueError:
+            return jsonify({"success": False, "error": "limit must be an integer."}), 400
+        return jsonify({"success": True, "deliveries": notification_service.delivery_status(limit)})
+
+    @app.post("/api/notifications/test")
+    @rate_limited
+    def test_notification_channel():
+        if not can_edit():
+            return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
+        payload = request.get_json(silent=True) or {}
+        channel = payload.get("channel")
+        if channel is not None and channel not in {"slack", "teams", "email"}:
+            return jsonify({"success": False, "error": "channel must be slack, teams or email."}), 400
+        results = notification_service.send_test(channel)
+        if not results:
+            return jsonify({"success": False, "error": _NO_CHANNEL, "results": {}}), 409
+        success = all(result == "sent" for result in results.values())
+        return jsonify({"success": success, "results": results}), 200 if success else 502
+
+    @app.post("/api/notifications/worker")
+    @rate_limited
+    def process_notification_worker():
+        if not request_is_authorized(SCAN):
+            return jsonify({"success": False, "error": "A valid SecGuard API token is required."}), 401
+        return jsonify({"success": True, **notification_service.process_worker()})
+
+
 def _register_pdf_routes(app):
     @app.get("/api/applications/<application_id>/report.pdf")
     def application_pdf(application_id: str):
@@ -168,5 +223,6 @@ def _portfolio_rows(keys: list[str], latest: dict[str, dict]) -> list[dict]:
 
 def register_report_routes(app):
     _register_scan_failure_route(app)
+    _register_notification_routes(app)
     _register_alert_routes(app)
     _register_pdf_routes(app)
