@@ -7,7 +7,7 @@ from flask import jsonify, request
 from backend.portfolio.objectives import CATALOGUE, clean
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized
-from backend.storage import objectives as objective_store
+from backend.storage import objectives as objective_store, portfolio_settings
 
 
 def can_edit() -> bool:
@@ -45,5 +45,8 @@ def register_routes(app):
         objectives, problem = clean(request.get_json(silent=True))
         if problem:
             return jsonify({"success": False, "error": problem}), 400
+        previous = objective_store.load()
         objective_store.save(objectives)
+        if previous != objectives:
+            portfolio_settings.save("notification_objective_state", {})
         return jsonify(_payload())
