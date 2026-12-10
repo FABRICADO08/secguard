@@ -265,6 +265,32 @@ def finish(
     return result
 
 
+def defer(identifier: str, seconds: int = 60, now: datetime | None = None) -> None:
+    """Release a claimed row without consuming a delivery attempt."""
+    current = now or datetime.now(timezone.utc)
+    next_attempt = current + timedelta(seconds=max(1, seconds))
+    if db.use_database():
+        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE notification_deliveries
+                SET status = 'retry', next_attempt_at = %s, updated_at = %s
+                WHERE id = %s AND status = 'sending'
+                """,
+                (next_attempt, current, identifier),
+            )
+        return
+    with _lock:
+        rows = _read_file()
+        for row in rows:
+            if row.get("id") == identifier and row.get("status") == "sending":
+                row["status"] = "retry"
+                row["next_attempt_at"] = next_attempt.isoformat()
+                row["updated_at"] = current.isoformat()
+                break
+        _write_file(rows)
+
+
 def recent(limit: int = 50) -> list[dict[str, Any]]:
     """Return delivery metadata without message bodies or channel credentials."""
     if db.use_database():
