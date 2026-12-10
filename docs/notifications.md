@@ -12,7 +12,7 @@ SecGuard sends workspace notifications through the server-configured Slack, Micr
 | Overdue objective | An objective remains missed for the configured number of days (default 30). | Objective label, target, latest value and authenticated application link. |
 | Portfolio digest | The notification worker reaches the configured daily or weekly period. | Portfolio health, objective status, open critical/high findings and findings added in the last seven days. |
 
-The notification worker checks overdue objectives and digest cadence. Scan ingestion queues finding and objective-regression events. Scan-failure events are accepted only from registered repositories using the trusted main-branch `secguard.yml` GitHub Actions OIDC identity. Pull-request scans do not upload to the server and do not send scan-failure callbacks.
+The notification worker checks overdue objectives and digest cadence. Daily/weekly periods are evaluated in UTC. Scan ingestion queues finding and objective-regression events. Scan-failure events are accepted only from registered repositories using the trusted main-branch `secguard.yml` GitHub Actions OIDC identity. Pull-request scans do not upload to the server and do not send scan-failure callbacks.
 
 ## Channel capabilities and secure configuration
 
@@ -47,7 +47,7 @@ Every channel delivery is queued separately with an idempotency key and a dedupl
 
 The worker claims due rows atomically in PostgreSQL. Local JSON storage is supported for single-process development; production deployments should use the configured PostgreSQL database so multiple workers share queue state safely.
 
-- A failed delivery is retried after 60, 120, 240 and 480 seconds.
+- A failed delivery becomes eligible for retry after 60, 120, 240 and 480 seconds; the worker polling interval may delay the actual attempt.
 - Five failed attempts move the delivery to `dead` (dead-letter) status.
 - A delivery stuck in `sending` for more than 15 minutes is made eligible for retry.
 - The Settings page shows recent event/channel, status, attempt count and safe error type. It does not display message bodies or credentials.
