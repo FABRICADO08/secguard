@@ -411,3 +411,96 @@ def test_unsupported_export_version_is_actionable(client):
     assert response.status_code == 400
     assert "Unsupported OutSystems export format version" in response.get_json()["error"]
     assert "Supported format versions" in response.get_json()["error"]
+
+
+def test_anonymous_read_of_sensitive_public_entity_attributes_is_reported(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "entities": [{
+                "name": "Customer",
+                "public": True,
+                "exposeReadOnly": True,
+                "attributes": [
+                    {"name": "Email", "dataType": "Email"},
+                    {"name": "NationalId", "dataType": "Text"},
+                ],
+                "accessRules": {
+                    "Anonymous": {"read": True},
+                },
+            }],
+        }]
+    }
+    response = analyze(client, document)
+    finding = next(
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-109"
+    )
+
+    assert finding["severity"] == "high"
+    assert finding["confidence"] == "tentative"
+    assert finding["evidence"]["roles"] == ["Anonymous"]
+    assert finding["evidence"]["sensitive_attributes"] == [
+        "Core.Customer.Email",
+        "Core.Customer.NationalId",
+    ]
+
+
+def test_authenticated_read_of_sensitive_public_entity_does_not_trigger_anonymous_rule(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "entities": [{
+                "name": "Customer",
+                "public": True,
+                "attributes": [{"name": "Email", "dataType": "Email"}],
+                "accessRules": {"Agent": {"read": True}},
+            }],
+        }]
+    }
+
+    assert locations(analyze(client, document), "OSSEC-109") == set()
+
+
+def test_credential_shaped_site_property_value_is_detected_without_leaking_value(client):
+    credential = "ghp_" + ("A" * 36)
+    document = {
+        "modules": [{
+            "name": "Core",
+            "siteProperties": [
+                {"name": "IntegrationMode", "defaultValue": credential},
+                {"name": "PageSize", "defaultValue": "50"},
+            ],
+        }]
+    }
+    payload = analyze(client, document).get_json()
+    finding = next(
+        item for item in payload["application"]["security"]["findings"]
+        if item["rule_id"] == "OSSEC-110"
+    )
+    serialized = json.dumps(payload["application"]["model"])
+
+    assert finding["confidence"] == "tentative"
+    assert finding["evidence"]["credential_type"] == "GitHub token"
+    assert finding["evidence"]["evidence_redacted"] is True
+    assert finding["evidence"]["fingerprint"]
+    assert credential not in serialized
+    assert credential not in json.dumps(finding)
+
+
+def test_consumed_soap_api_over_http_is_reported_with_protocol(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "consumedSoapApis": [
+                {"name": "LegacyBilling", "baseUrl": "http://soap.internal/service"}
+            ],
+        }]
+    }
+    response = analyze(client, document)
+    finding = next(
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-107"
+    )
+
+    assert finding["evidence"]["protocol"] == "SOAP"
+    assert finding["evidence"]["base_url"] == "http://soap.internal/service"
+    assert response.get_json()["application"]["model"]["consumed_apis"][0]["protocol"] == "SOAP"
