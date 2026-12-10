@@ -68,7 +68,7 @@ def verify_request(token: str, audience: str) -> dict[str, Any] | None:
             not repository
             or not _trusted(repository)
             or claims.get("ref") != "refs/heads/main"
-            or claims.get("event_name") not in {"schedule", "workflow_dispatch"}
+            or claims.get("event_name") not in {"schedule", "workflow_dispatch", "push"}
             or claims.get("workflow_ref") != expected_workflow
         ):
             return None
