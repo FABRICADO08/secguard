@@ -17,7 +17,7 @@ def main(argv: list[str] | None = None) -> int:
     if arguments.limit < 1 or arguments.limit > 1000:
         print("--limit must be between 1 and 1000.", file=sys.stderr)
         return 2
-    result = process_worker()
+    result = process_worker(limit=arguments.limit)
     print(json.dumps(result, sort_keys=True))
     return 0
 
