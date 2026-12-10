@@ -10,7 +10,6 @@ from backend.repository.offline_bundle import (
     OfflineBundleError,
     OfflineSnapshot,
     RecordingSnapshot,
-    RecordingSnapshot,
     build_bundle,
     response_key,
 )
@@ -96,7 +95,7 @@ def test_cli_offline_bundle_marks_missing_dependency_metadata_partial(tmp_path, 
 
     root = tmp_path / "repo"
     root.mkdir()
-    (root / "requirements.txt").write_text("demo-package==1.2.3\\n", encoding="utf-8")
+    (root / "requirements.txt").write_text("demo-package==1.2.3\n", encoding="utf-8")
     bundle = tmp_path / "offline.json"
     bundle.write_text(json.dumps(_bundle()), encoding="utf-8")
     output = tmp_path / "report.json"
