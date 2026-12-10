@@ -126,8 +126,13 @@ async function postAlertAction(url, status) {
         if (!response.ok && !data.results) {
             throw new Error(data.error || "Request failed.");
         }
+        if (data.queued_deliveries !== undefined) {
+            const deliveries = data.deliveries || {};
+            status.textContent = `Queued ${data.queued_deliveries}; sent ${deliveries.sent || 0}; retry ${deliveries.retry || 0}; deferred ${deliveries.deferred || 0}; dead ${deliveries.dead || 0}.`;
+            return;
+        }
 
-        status.textContent = Object.entries(data.results)
+        status.textContent = Object.entries(data.results || {})
             .map(([channel, result]) => `${CHANNEL_LABELS[channel] || channel}: ${result}`)
             .join(" · ");
     } catch (error) {
