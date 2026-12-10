@@ -105,6 +105,7 @@ class ConsumedApi:
     name: str
     module: str = ""
     base_url: str = ""
+    protocol: str = "REST"
 
     @property
     def qualified_name(self) -> str:
