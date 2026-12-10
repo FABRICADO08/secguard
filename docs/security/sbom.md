@@ -43,3 +43,13 @@ Application SBOMs preserve scan completeness:
 ## VEX interoperability decision
 
 SecGuard will use **OpenVEX** as the initial VEX interchange format for future vulnerability exploitability statements. This is a format decision and implementation direction, not a claim that VEX documents are generated today. The initial implementation plan is to link statements to stable package URLs and advisory identifiers, record status, justification, timestamp and source provenance, and export signed or integrity-protected documents only after the finding identity and evidence contract is stable. CycloneDX VEX interoperability can be evaluated as a subsequent adapter rather than maintaining two independent VEX data models.
+
+## Application SBOM schema validation
+
+Application export schemas are vendored so validation is deterministic and works without network access:
+- CycloneDX 1.5 JSON: `schemas/cyclonedx/bom-1.5.schema.json`, with its referenced SPDX and JSF schemas alongside it.
+- SPDX 2.3 JSON: `schemas/spdx/spdx-2.3.schema.json`.
+
+These are the official JSON schemas from the CycloneDX specification repository and the SPDX 2.3 specification tag. The test suite validates generated CycloneDX and SPDX documents with Draft 7 JSON Schema validation and verifies that deliberately incorrect specification versions are rejected. The `jsonschema` validator is pinned in `requirements-dev.in`; schema validation does not download schemas at runtime.
+
+CycloneDX components are deduplicated by stable `bom-ref`, so a dependency repeated in multiple manifests appears once in the component inventory and root dependency list. SPDX packages are likewise deduplicated by SPDX identifier. Unknown dependency versions remain empty/omitted rather than being guessed, while scan completeness metadata remains authoritative.

@@ -94,7 +94,11 @@ def _cyclonedx_component(dependency: dict[str, Any]) -> dict[str, Any]:
 
 
 def _cyclonedx_components(report: dict[str, Any]) -> list[dict[str, Any]]:
-    return [_cyclonedx_component(dependency) for dependency in report.get("dependencies") or []]
+    components: dict[str, dict[str, Any]] = {}
+    for dependency in report.get("dependencies") or []:
+        component = _cyclonedx_component(dependency)
+        components.setdefault(component["bom-ref"], component)
+    return list(components.values())
 
 
 def _scan_completeness(report: dict[str, Any]) -> tuple[str, bool, int]:
