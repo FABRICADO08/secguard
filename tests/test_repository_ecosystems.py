@@ -349,6 +349,46 @@ def test_registry_fetcher_uses_bounded_transient_get_retries():
 
 
 
+def test_registry_fetcher_uses_separate_sessions_for_parallel_workers(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier, Lock
+
+    fetcher = HttpFetcher()
+    barrier = Barrier(2)
+    lock = Lock()
+    sessions = []
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True}
+
+    class Session:
+        def get(self, url, timeout):
+            barrier.wait(timeout=2)
+            with lock:
+                calls.append((url, timeout))
+            return Response()
+
+    def new_session():
+        session = Session()
+        with lock:
+            sessions.append(session)
+        return session
+
+    monkeypatch.setattr(fetcher, "_new_session", new_session)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(fetcher, ("https://one.example", "https://two.example")))
+
+    assert results == [{"ok": True}, {"ok": True}]
+    assert len(sessions) == 2
+    assert {timeout for _, timeout in calls} == {(3, 5)}
+    assert fetcher("https://one.example") == {"ok": True}
+    assert len(calls) == 2
+
+
 def test_metadata_prefetch_deduplicates_registry_and_upstream_lookups(tmp_path, monkeypatch):
     from backend.repository.scanner import RepositoryScanner
     from backend.repository import supply_chain_scanner
