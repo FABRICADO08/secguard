@@ -114,7 +114,7 @@ def _run_pip_audit(
         "--disable-pip",
         "--strict",
         "--timeout=30",
-        "--vulnerability-service=osv",
+        "--vulnerability-service=pypi",
         "-r",
         str(lock_file),
     ]
@@ -250,7 +250,7 @@ def run_audit(
     return {
         "schema_version": 1,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "advisory_service": "OSV",
+        "advisory_service": "PyPI (Python Packaging Advisory Database)",
         "status": "failed" if active else "passed",
         "locks": lock_results,
         "dependency_count": sum(item["dependencies_audited"] for item in lock_results),
