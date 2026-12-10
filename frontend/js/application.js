@@ -200,6 +200,63 @@ function objectivesCard(system) {
 }
 
 
+function remediationCard(security) {
+    const recommendations = security.recommendations || [];
+
+    return `
+        <section class="card">
+            <div class="card__head">
+                <h2>Prioritized remediation</h2>
+                <span class="pill">${recommendations.length} action group(s)</span>
+            </div>
+            <p class="card__subtitle">
+                Findings are grouped only when their rule and remediation action match.
+                Missing guidance stays visible for manual review.
+            </p>
+            ${recommendations.length
+                ? recommendations.slice(0, 5).map(item => {
+                    const verification = item.verification || {};
+                    const steps = verification.steps || [];
+                    const action = item.action || item.recommendation;
+                    const scope = item.affected_scope || {};
+                    const impact = item.impact || {};
+                    const effort = item.effort || {};
+                    return `
+                        <article class="recommendation-item">
+                            <p>
+                                <span class="pill">${escapeHtml(item.priority || "Unprioritized")}</span>
+                                <strong>${escapeHtml(item.rule_id || "Unknown rule")}</strong>
+                                <span class="muted">· ${escapeHtml(item.finding_count ?? 1)} finding(s)</span>
+                            </p>
+                            <p><strong>Action:</strong> ${escapeHtml(action || item.guidance_reason || "Manual review required.")}</p>
+                            ${item.rationale
+                                ? `<p><strong>Why:</strong> ${escapeHtml(item.rationale)}</p>`
+                                : ""}
+                            <p><strong>Verify:</strong> ${escapeHtml(steps.join(" "))}</p>
+                            <p class="muted">
+                                Impact: ${escapeHtml(impact.level || item.severity || "unknown")}
+                                · Effort: ${escapeHtml(effort.level || "not-estimated")}
+                                · Affected locations: ${escapeHtml(scope.count ?? 0)}
+                                · Score: ${escapeHtml(item.priority_score ?? 0)}
+                            </p>
+                            ${item.guidance_basis
+                                ? `<p class="muted">Guidance basis: ${escapeHtml(item.guidance_basis)}</p>`
+                                : ""}
+                            ${item.limitations?.length
+                                ? `<p class="muted">${escapeHtml(item.limitations.join(" "))}</p>`
+                                : ""}
+                        </article>
+                    `;
+                }).join("")
+                : '<p class="muted">No remediation guidance is available because this application has no persisted findings.</p>'}
+            ${recommendations.length > 5
+                ? `<p class="muted">Showing the first 5 of ${recommendations.length} prioritized action groups. <a href="/findings.html?application=${encodeURIComponent(applicationId)}">View all findings</a>.</p>`
+                : ""}
+        </section>
+    `;
+}
+
+
 function summaryTop(application, findings, system) {
     const security = application.security || {};
 
@@ -216,6 +273,8 @@ function summaryTop(application, findings, system) {
             </section>
             ${fixFirstCard(findings)}
         </div>
+
+        ${remediationCard(security)}
 
         ${objectivesCard(system)}
     `;
