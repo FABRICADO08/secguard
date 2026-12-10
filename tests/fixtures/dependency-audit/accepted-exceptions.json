@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "exceptions": [
+    {
+      "id": "PYSEC-2019-179",
+      "package": "Flask",
+      "reason": "Fixture only: exercise a time-bounded accepted-risk exception.",
+      "owner": "SecGuard security team",
+      "expires": "2027-01-31"
+    }
+  ]
+}

@@ -83,6 +83,7 @@ When you add a repository, SecGuard requires its default branch to be `main`, th
 - [SecGuard threat model](docs/security/threat-model.md)
 - [Secrets management and rotation](docs/security/secrets-management.md)
 - [Dependency and workflow supply-chain policy](docs/security/dependency-management.md)
+- [Locked dependency CVE audit and exception policy](docs/security/dependency-audit.md)
 - [Security response process](docs/security/response.md)
 - [SecGuard CycloneDX SBOM](docs/security/sbom.md)
 - [Vulnerability disclosure policy](SECURITY.md)

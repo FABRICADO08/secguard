@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - main
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: read
@@ -69,6 +71,65 @@ jobs:
           path: ${{ runner.temp }}/secret-detection-benchmark.json
           if-no-files-found: ignore
           retention-days: 30
+
+
+  dependency-audit:
+    name: Audit runtime and development dependency locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the hash-locked audit tool
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Audit runtime and development locks against OSV
+        run: |
+          python scripts/audit_locked_dependencies.py \
+            --lock requirements.lock \
+            --lock requirements-dev.lock \
+            --exceptions .security/dependency-audit-exceptions.json \
+            --output "$RUNNER_TEMP/dependency-audit.json"
+
+      - name: Prove a known vulnerable pin fails the audit
+        shell: bash
+        run: |
+          set +e
+          python -m pip_audit --format=json --no-deps --timeout=30 \
+            --vulnerability-service=osv \
+            -r tests/fixtures/dependency-audit/vulnerable-requirements.txt \
+            > "$RUNNER_TEMP/vulnerable-fixture.json"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ]; then
+            echo "Expected pip-audit to reject the known vulnerable Flask 0.5 fixture; exit=$status"
+            cat "$RUNNER_TEMP/vulnerable-fixture.json"
+            exit 1
+          fi
+
+      - name: Prove the fixed pin passes the audit
+        run: |
+          python -m pip_audit --format=json --no-deps --timeout=30 \
+            --vulnerability-service=osv \
+            -r tests/fixtures/dependency-audit/fixed-requirements.txt
+
+      - name: Retain dependency audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-dependency-audit
+          path: "$RUNNER_TEMP/dependency-audit.json"
+          if-no-files-found: ignore
+          retention-days: 90
+
 
   secret-scan:
     runs-on: ubuntu-latest

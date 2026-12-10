@@ -32,3 +32,7 @@ See [advisory and end-of-life intelligence](advisory-intelligence.md) for OSV pr
 ## Security checks
 
 Pull requests run CodeQL, Gitleaks, the full test suite, offline self-scan, lock generation/verification and the SBOM generation job. Published GitHub releases run the release SBOM workflow, which records the release tag and source commit in the CycloneDX metadata and uploads the SBOM as a durable release asset. The repository scanner also analyses its own dependency and source inventory. A green test suite does not replace dependency-advisory review.
+
+## Active vulnerability auditing
+
+The hash-locked runtime and development dependency sets are audited separately against OSV by the scheduled and commit-triggered CI gate. This active advisory lookup complements, but does not replace, the runtime SBOM and weekly Dependabot updates. The audit tool is pinned in `requirements-dev.in` and `requirements-dev.lock`; the audit consumes exact lock entries with hash enforcement and no dependency resolution. See [the locked dependency audit policy](dependency-audit.md) for the exception schema, fail-closed behaviour, retained evidence and known limitations.

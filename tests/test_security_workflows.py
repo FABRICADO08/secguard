@@ -1,5 +1,6 @@
 """Guardrails for CI secret scanning, action pinning and dependency supply chain."""
 
+import json
 import re
 from pathlib import Path
 
@@ -32,6 +33,9 @@ def test_ci_scans_secrets_and_publishes_a_validated_runtime_sbom():
     assert "pip install --require-hashes -r requirements-dev.lock" in ci
     assert "actions/upload-artifact@" in ci
     assert "retention-days: 90" in ci
+    assert "dependency-audit:" in ci
+    assert "audit_locked_dependencies.py" in ci
+    assert "schedule:" in ci
 
 
 def test_dependabot_updates_python_and_github_actions_weekly():
@@ -76,6 +80,7 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
     expected = {
         "ci.yml": {
             "test": {"contents": "read"},
+            "dependency-audit": {"contents": "read"},
             "secret-scan": {"contents": "read", "pull-requests": "read"},
             "sbom": {"contents": "read"},
         },
@@ -124,6 +129,26 @@ def test_dependency_lock_pipeline_compiles_hashes_and_installs_strictly():
     assert "pip-tools==7.5.2" in lock_workflow
     assert lock_workflow.count("--generate-hashes") == 2
     assert "pip install --require-hashes -r requirements.lock -r requirements-dev.lock" in lock_workflow
+
+def test_dependency_cve_gate_audits_both_hash_locks_and_retains_evidence():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    development = (ROOT / "requirements-dev.in").read_text(encoding="utf-8")
+    exceptions = json.loads(
+        (ROOT / ".security" / "dependency-audit-exceptions.json").read_text(encoding="utf-8")
+    )
+    audit = (ROOT / "scripts" / "audit_locked_dependencies.py").read_text(encoding="utf-8")
+
+    assert "pip-audit==2.10.1" in development
+    assert "requirements.lock" in ci and "requirements-dev.lock" in ci
+    assert "--require-hashes" in audit
+    assert "--disable-pip" in audit
+    assert "--no-deps" in audit
+    assert "--vulnerability-service=osv" in audit
+    assert "dependency-audit-exceptions.json" in ci
+    assert "retention-days: 90" in ci
+    assert "schedule:" in ci
+    assert exceptions == {"schema_version": 1, "exceptions": []}
+
 
 
 def _assert_exact_pins(path: Path) -> None:
