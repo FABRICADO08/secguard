@@ -177,35 +177,97 @@ class QualityReport:
         return [asdict(item) for item in ranked[:limit]]
 
     def refactoring_plan(self) -> dict[str, Any]:
-        units = [
-            Unit(item.path, item.name, item.line, item.lines, item.cyclomatic, item.parameters)
-            for item in self.functions
-        ] + self.brace_units
+        units = _refactoring_units(self)
         total = sum(unit.lines for unit in units)
         properties = self.maintainability()["properties"]
         complexity = properties.get("unit_complexity")
         rated_count = sum(value is not None for value in properties.values())
-        candidates = []
-        if total and complexity and rated_count:
-            shares = [sum(unit.lines for unit in units if unit.complexity > bound)
-                      for bound in UNIT_COMPLEXITY.bounds]
-            for item in self.hotspots(limit=len(self.functions)):
-                if item["cyclomatic"] <= UNIT_COMPLEXITY.bounds[0]:
-                    continue
-                after = [round(100 * (share - (item["lines"] if item["cyclomatic"] > bound else 0)) / total, 1)
-                         for share, bound in zip(shares, UNIT_COMPLEXITY.bounds)]
-                projected = round(min(stars(percent, [limit[index] for limit in UNIT_COMPLEXITY.limits])
-                                      for index, percent in enumerate(after)), 1)
-                gain = round(max(0.0, projected - complexity["rating"]) / rated_count, 4)
-                minutes = DEBT_MINUTES["REPO-MNT-001"] * max(1, (item["cyclomatic"] - 5 + 9) // 10)
-                candidates.append({
-                    "name": item["name"], "path": item["path"], "line": item["line"],
-                    "cyclomatic": item["cyclomatic"], "estimated_gain": gain,
-                    "effort_minutes": minutes,
-                })
-        candidates.sort(key=lambda item: (-item["estimated_gain"] / item["effort_minutes"],
-                                          -item["cyclomatic"], item["path"], item["line"]))
-        return {"candidates": candidates, "effort_minutes": sum(item["effort_minutes"] for item in candidates)}
+        candidates = _refactoring_candidates(self, units, total, complexity, rated_count)
+        candidates.sort(key=_refactoring_sort_key)
+        return {
+            "candidates": candidates,
+            "effort_minutes": sum(item["effort_minutes"] for item in candidates),
+        }
+
+
+def _refactoring_units(report: QualityReport) -> list[Unit]:
+    python_units = [
+        Unit(item.path, item.name, item.line, item.lines, item.cyclomatic, item.parameters)
+        for item in report.functions
+    ]
+    return python_units + report.brace_units
+
+
+def _refactoring_shares(units: list[Unit]) -> list[int]:
+    return [
+        sum(unit.lines for unit in units if unit.complexity > bound)
+        for bound in UNIT_COMPLEXITY.bounds
+    ]
+
+
+def _projected_complexity_rating(
+    item: dict[str, Any], shares: list[int], total_lines: int
+) -> float:
+    after = [
+        round(
+            100 * (share - (item["lines"] if item["cyclomatic"] > bound else 0))
+            / total_lines,
+            1,
+        )
+        for share, bound in zip(shares, UNIT_COMPLEXITY.bounds)
+    ]
+    ratings = [
+        stars(percent, [limit[index] for limit in UNIT_COMPLEXITY.limits])
+        for index, percent in enumerate(after)
+    ]
+    return round(min(ratings), 1)
+
+
+def _refactoring_candidate(
+    item: dict[str, Any], shares: list[int], total_lines: int,
+    baseline_rating: float, rated_count: int,
+) -> dict[str, Any]:
+    projected = _projected_complexity_rating(item, shares, total_lines)
+    gain = round(max(0.0, projected - baseline_rating) / rated_count, 4)
+    minutes = DEBT_MINUTES["REPO-MNT-001"] * max(
+        1, (item["cyclomatic"] - 5 + 9) // 10
+    )
+    return {
+        "name": item["name"],
+        "path": item["path"],
+        "line": item["line"],
+        "cyclomatic": item["cyclomatic"],
+        "estimated_gain": gain,
+        "effort_minutes": minutes,
+    }
+
+
+def _refactoring_candidates(
+    report: QualityReport, units: list[Unit], total: int,
+    complexity: dict[str, Any] | None, rated_count: int,
+) -> list[dict[str, Any]]:
+    if not total or not complexity or not rated_count:
+        return []
+    shares = _refactoring_shares(units)
+    hotspots = report.hotspots(limit=len(report.functions))
+    candidates = []
+    for item in hotspots:
+        if item["cyclomatic"] > UNIT_COMPLEXITY.bounds[0]:
+            candidates.append(
+                _refactoring_candidate(
+                    item, shares, total, complexity["rating"], rated_count
+                )
+            )
+    return candidates
+
+
+def _refactoring_sort_key(item: dict[str, Any]) -> tuple[float, int, str, int]:
+    return (
+        -item["estimated_gain"] / item["effort_minutes"],
+        -item["cyclomatic"],
+        item["path"],
+        item["line"],
+    )
 
 
 def _matches_test_pattern(path: str, patterns: tuple[str, ...]) -> bool:
@@ -474,45 +536,109 @@ def _analyse_python(path: str, source: str, report: QualityReport) -> None:
     except (SyntaxError, ValueError):
         return
     is_test = bool(re.search(r"(^|/)(tests?|test_[^/]*|[^/]*_test)\.?", path))
-    if re.search(r"\b(flask|fastapi|django|starlette)\b", source) and re.search(
-        r"@\w+\.(route|get|post|put|delete|api_view)", source
-    ):
+    _record_python_api(source, report)
+    _record_python_documentation(tree, is_test, report)
+    _record_python_nodes(path, tree, is_test, report)
+    _record_python_unreachable(path, tree, report)
+    _record_python_imports(path, tree, report)
+
+
+def _record_python_api(source: str, report: QualityReport) -> None:
+    framework = re.search(r"\b(flask|fastapi|django|starlette)\b", source)
+    route = re.search(r"@\w+\.(route|get|post|put|delete|api_view)", source)
+    if framework and route:
         report.has_web_api = True
+
+
+def _record_python_documentation(
+    tree: ast.Module, is_test: bool, report: QualityReport
+) -> None:
     if not is_test:
         report.documentable += 1
         report.documented += ast.get_docstring(tree) is not None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef):
-            _record_python_class(path, node, is_test, report)
-            if (node.name.startswith("Test") and any(
-                isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and re.match(r"^test(?:_|[A-Z]|$)", child.name)
-                for child in node.body
-            )) or any(
-                (isinstance(base, ast.Name) and base.id == "TestCase")
-                or (isinstance(base, ast.Attribute) and base.attr == "TestCase")
-                for base in node.bases
-            ):
-                report.test_functions.update(
-                    (path, child.lineno) for child in ast.walk(node)
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                )
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if re.match(r"^test(?:_|[A-Z]|$)", node.name) or node.name == "runTest":
-                report.test_functions.update(
-                    (path, child.lineno) for child in ast.walk(node)
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                )
-            _record_python_function(path, node, is_test, report)
 
-    for statement in _unreachable(tree.body):
-        report.issues.append(
-            Issue("REPO-MNT-007", path, statement.lineno, "", "Statement can never run: it follows a return, raise, break or continue.")
+
+def _is_test_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return bool(re.match(r"^test(?:_|[A-Z]|$)", node.name) or node.name == "runTest")
+
+
+def _is_test_case_class(node: ast.ClassDef) -> bool:
+    named_test = node.name.startswith("Test") and any(
+        isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and _is_test_function(child)
+        for child in node.body
+    )
+    inherited_test_case = any(
+        (isinstance(base, ast.Name) and base.id == "TestCase")
+        or (isinstance(base, ast.Attribute) and base.attr == "TestCase")
+        for base in node.bases
+    )
+    return named_test or inherited_test_case
+
+
+def _record_test_class_functions(
+    path: str, node: ast.ClassDef, report: QualityReport
+) -> None:
+    if _is_test_case_class(node):
+        report.test_functions.update(
+            (path, child.lineno)
+            for child in ast.walk(node)
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
         )
 
+
+def _record_python_class_node(
+    path: str, node: ast.ClassDef, is_test: bool, report: QualityReport
+) -> None:
+    _record_python_class(path, node, is_test, report)
+    _record_test_class_functions(path, node, report)
+
+
+def _record_python_function_node(
+    path: str,
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    is_test: bool,
+    report: QualityReport,
+) -> None:
+    if _is_test_function(node):
+        report.test_functions.update(
+            (path, child.lineno)
+            for child in ast.walk(node)
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+    _record_python_function(path, node, is_test, report)
+
+
+def _record_python_nodes(
+    path: str, tree: ast.Module, is_test: bool, report: QualityReport
+) -> None:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            _record_python_class_node(path, node, is_test, report)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _record_python_function_node(path, node, is_test, report)
+
+
+def _record_python_unreachable(
+    path: str, tree: ast.Module, report: QualityReport
+) -> None:
+    for statement in _unreachable(tree.body):
+        report.issues.append(
+            Issue(
+                "REPO-MNT-007",
+                path,
+                statement.lineno,
+                "",
+                "Statement can never run: it follows a return, raise, break or continue.",
+            )
+        )
+
+
+def _record_python_imports(
+    path: str, tree: ast.Module, report: QualityReport
+) -> None:
     if not path.endswith("__init__.py"):
         _unused_imports(path, tree, report)
-
 
 def _unused_imports(path: str, tree: ast.Module, report: QualityReport) -> None:
     imported = _imported_names(tree)

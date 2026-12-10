@@ -141,23 +141,8 @@ def _validated_scan_status(report: dict[str, Any]) -> str:
     return status
 
 
-def application_from_report(report: Any) -> tuple[Application, list[dict[str, Any]]]:
-    """Validate a scanner report and convert it to a stored application."""
-    repository, name, findings, quality = _validated_report(report)
-    mendix = _clean_mendix(report.get("mendix"))
-    _check_mendix_findings(findings, mendix)
-    scan_status = _validated_scan_status(report)
-    provider = "github" if repository.get("provider") == "github" else "repository"
-
-    application = Application.create(
-        requested_url=f"{provider}://{name}",
-        final_url=str(repository.get("url") or f"{provider}://{name}"),
-        name=_application_label(repository, name),
-    )
-
-    application.platform = PLATFORM
-    application.status = "partial" if scan_status == "partial" or (mendix and not mendix["analyzed"]) else "analyzed"
-    application.security = {
+def _application_security(findings: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
         **summarize(findings),
         "findings": findings,
         "recommendations": build_recommendations(findings),
@@ -165,16 +150,53 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
         "rule_errors": [],
     }
 
-    application.repository = {
-        key: report.get(key)
-        for key in ("schema", "generated_at", "scan", "repository", "statistics", "dependencies", "vulnerabilities", "advisory_sources", "licenses", "freshness", "health", "maintainability", "supply_chain", "license_policy", "license_policy_config")
-    }
-    application.repository["quality"] = {
+
+def _application_repository(
+    report: dict[str, Any], quality: dict[str, Any], mendix: dict[str, Any] | None
+) -> dict[str, Any]:
+    keys = (
+        "schema", "generated_at", "scan", "repository", "statistics",
+        "dependencies", "vulnerabilities", "advisory_sources", "licenses",
+        "freshness", "health", "maintainability", "supply_chain",
+        "license_policy", "license_policy_config",
+    )
+    repository = {key: report.get(key) for key in keys}
+    repository["quality"] = {
         "metrics": quality.get("metrics") or {},
         "hotspots": quality.get("hotspots") or [],
-        "refactoring": quality.get("refactoring") if isinstance(quality.get("refactoring"), dict) else None,
+        "refactoring": (
+            quality.get("refactoring")
+            if isinstance(quality.get("refactoring"), dict)
+            else None
+        ),
         "findings": quality["findings"],
     }
     if mendix:
-        application.repository["mendix"] = mendix
+        repository["mendix"] = mendix
+    return repository
+
+
+def _application_status(
+    scan_status: str, mendix: dict[str, Any] | None
+) -> str:
+    incomplete_mendix = bool(mendix and not mendix["analyzed"])
+    return "partial" if scan_status == "partial" or incomplete_mendix else "analyzed"
+
+
+def application_from_report(report: Any) -> tuple[Application, list[dict[str, Any]]]:
+    """Validate a scanner report and convert it to a stored application."""
+    repository, name, findings, quality = _validated_report(report)
+    mendix = _clean_mendix(report.get("mendix"))
+    _check_mendix_findings(findings, mendix)
+    scan_status = _validated_scan_status(report)
+    provider = "github" if repository.get("provider") == "github" else "repository"
+    application = Application.create(
+        requested_url=f"{provider}://{name}",
+        final_url=str(repository.get("url") or f"{provider}://{name}"),
+        name=_application_label(repository, name),
+    )
+    application.platform = PLATFORM
+    application.status = _application_status(scan_status, mendix)
+    application.security = _application_security(findings)
+    application.repository = _application_repository(report, quality, mendix)
     return application, findings
