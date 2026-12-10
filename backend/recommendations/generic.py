@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.risk.confidence import normalize_confidence
+from backend.risk.confidence import confidence_multiplier, normalize_confidence
 from backend.risk.scoring import finding_score
 from backend.risk.severity import normalize_severity
 from backend.recommendations.verification import verification_for
@@ -40,9 +40,13 @@ def _known_exploitability(finding: dict[str, Any]) -> bool:
     evidence = finding.get("evidence") or {}
     value = evidence.get("exploitability", finding.get("exploitability"))
     known_exploited = evidence.get("known_exploited", finding.get("known_exploited"))
-    return bool(known_exploited) or str(value or "").strip().lower() in {
-        "high", "confirmed", "known-exploited", "actively-exploited"
-    }
+    confirmed_values = {"true", "yes", "1", "known-exploited", "actively-exploited"}
+    return (
+        known_exploited is True
+        or str(known_exploited or "").strip().lower() in confirmed_values
+        or str(value or "").strip().lower()
+        in {"high", "confirmed", "known-exploited", "actively-exploited"}
+    )
 
 
 def _priority(score: int) -> str:
