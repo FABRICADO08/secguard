@@ -128,13 +128,17 @@ def pattern_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
                 details = {}
                 if rule_id == "REPO-SEC-009":
                     details = {
-                        "source": "request query/parameter/body",
+                        "source_line": number,
+                        "source_api": "request query/parameter/body",
+                        "sink_line": number,
                         "sink": "outbound HTTP destination",
                         "analysis": "same-line source-to-sink heuristic",
                     }
                 elif rule_id == "REPO-SEC-010":
                     details = {
-                        "source": "request query/parameter/body",
+                        "source_line": number,
+                        "source_api": "request query/parameter/body",
+                        "sink_line": number,
                         "sink": "server-side template compiler",
                         "analysis": "same-line source-to-sink heuristic",
                     }
