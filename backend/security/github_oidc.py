@@ -15,6 +15,24 @@ JWKS_URL = f"{ISSUER}/.well-known/jwks"
 DOCUMENT = "github_oidc_trust"
 
 
+def _normalized_repositories(values: set[str]) -> set[str]:
+    return {str(value or "").strip().lower() for value in values if str(value or "").strip()}
+
+
+def _set_repository_user_trust(
+    repositories: dict[str, Any], key: str, owner: str, eligible: bool
+) -> bool:
+    current = set(repositories.get(key) or [])
+    updated = current | {owner} if eligible else current - {owner}
+    if updated == current:
+        return False
+    if updated:
+        repositories[key] = sorted(updated)
+    else:
+        repositories.pop(key, None)
+    return True
+
+
 def sync_registered_repositories(
     registered: set[str], eligible: set[str], user: str
 ) -> None:
@@ -24,27 +42,16 @@ def sync_registered_repositories(
     data = portfolio_settings.load(DOCUMENT)
     repositories = dict(data.get("repositories") or {})
     owner = user.lower()
-    changed = False
-    for repository in registered:
-        key = str(repository or "").strip().lower()
-        if not key:
-            continue
-        users = set(repositories.get(key) or [])
-        if key in {item.lower() for item in eligible}:
-            users.add(owner)
-        else:
-            users.discard(owner)
-        if users:
-            updated = sorted(users)
-            if repositories.get(key) != updated:
-                repositories[key] = updated
-                changed = True
-        elif key in repositories:
-            repositories.pop(key, None)
-            changed = True
-    if changed:
+    registered_names = _normalized_repositories(registered)
+    eligible_names = _normalized_repositories(eligible)
+    changes = [
+        _set_repository_user_trust(
+            repositories, key, owner, key in eligible_names
+        )
+        for key in registered_names
+    ]
+    if any(changes):
         portfolio_settings.save(DOCUMENT, {"repositories": repositories})
-
 
 def trust_repository(repository: str, user: str) -> None:
     key = repository.strip().lower()
