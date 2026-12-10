@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""Audit hash-locked Python dependencies against OSV with expiring exceptions."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
+
+class AuditError(RuntimeError):
+    """The audit could not produce a trustworthy result."""
+
+
+class AdvisoryServiceError(AuditError):
+    """The vulnerability service was unavailable or returned invalid data."""
+
+
+def canonical_package(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", str(name)).lower()
+
+
+def load_exceptions(path: Path, today: date | None = None) -> list[dict[str, str]]:
+    """Load and strictly validate advisory exceptions before any audit runs."""
+    today = today or datetime.now(timezone.utc).date()
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise AuditError(f"Cannot read dependency-audit exceptions: {exc}") from exc
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise AuditError("Dependency-audit exceptions must use schema_version 1.")
+    entries = payload.get("exceptions")
+    if not isinstance(entries, list):
+        raise AuditError("Dependency-audit exceptions must contain an exceptions array.")
+
+    validated: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    required = ("id", "package", "reason", "owner", "expires")
+    for index, raw in enumerate(entries):
+        if not isinstance(raw, dict):
+            raise AuditError(f"Exception {index + 1} must be an object.")
+        item = {key: str(raw.get(key) or "").strip() for key in required}
+        missing = [key for key, value in item.items() if not value]
+        if missing:
+            raise AuditError(
+                f"Exception {index + 1} is missing required fields: {', '.join(missing)}."
+            )
+        if len(item["reason"]) < 10:
+            raise AuditError(f"Exception {index + 1} reason must contain at least 10 characters.")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{2,127}", item["id"]):
+            raise AuditError(f"Exception {index + 1} has an invalid advisory identifier.")
+        try:
+            expiry = date.fromisoformat(item["expires"])
+        except ValueError as exc:
+            raise AuditError(f"Exception {index + 1} expiry must be YYYY-MM-DD.") from exc
+        if expiry < today:
+            raise AuditError(
+                f"Exception {item['id']} for {item['package']} expired on {item['expires']}."
+            )
+        item["id"] = item["id"].upper()
+        item["package"] = canonical_package(item["package"])
+        key = (item["package"], item["id"])
+        if key in seen:
+            raise AuditError(f"Duplicate exception for {item['package']} / {item['id']}.")
+        seen.add(key)
+        validated.append(item)
+    return validated
+
+
+def lookup_osv_record(advisory_id: str, timeout: int = 10) -> dict[str, Any]:
+    """Fetch optional severity metadata; the pip-audit OSV query remains authoritative."""
+    url = f"https://api.osv.dev/v1/vulns/{quote(advisory_id, safe='')}"
+    request = Request(url, headers={"Accept": "application/json"})
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _severity(vulnerability: dict[str, Any], lookup: Callable[[str], dict[str, Any]]) -> tuple[str, str, list[Any]]:
+    direct = vulnerability.get("severity")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip().lower(), "pip-audit", []
+    record = lookup(str(vulnerability.get("id") or ""))
+    database_specific = record.get("database_specific")
+    database_specific = database_specific if isinstance(database_specific, dict) else {}
+    rating = database_specific.get("severity")
+    if isinstance(rating, str) and rating.strip():
+        return rating.strip().lower(), "OSV database_specific.severity", record.get("severity") or []
+    return "unknown", "not-provided-by-advisory", record.get("severity") or []
+
+
+def _run_pip_audit(
+    lock_file: Path,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+) -> dict[str, Any]:
+    command = [
+        sys.executable,
+        "-m",
+        "pip_audit",
+        "--format=json",
+        "--no-deps",
+        "--require-hashes",
+        "--disable-pip",
+        "--strict",
+        "--timeout=30",
+        "--vulnerability-service=osv",
+        "-r",
+        str(lock_file),
+    ]
+    try:
+        result = runner(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise AdvisoryServiceError(f"Could not run pip-audit for {lock_file}: {exc}") from exc
+
+    try:
+        payload = json.loads(result.stdout)
+    except (TypeError, json.JSONDecodeError) as exc:
+        detail = (result.stderr or result.stdout or "no diagnostic output").strip()[-1000:]
+        raise AdvisoryServiceError(
+            f"pip-audit did not return valid JSON for {lock_file}: {detail}"
+        ) from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("dependencies"), list):
+        raise AdvisoryServiceError(f"pip-audit returned an invalid JSON schema for {lock_file}.")
+    dependencies = payload["dependencies"]
+    if not dependencies:
+        raise AdvisoryServiceError(f"pip-audit audited zero dependencies in {lock_file}.")
+    vulnerable = any(
+        isinstance(item, dict) and bool(item.get("vulns"))
+        for item in dependencies
+    )
+    if result.returncode not in (0, 1) or (result.returncode == 0 and vulnerable) or (
+        result.returncode == 1 and not vulnerable
+    ):
+        detail = (result.stderr or "").strip()[-1000:]
+        raise AdvisoryServiceError(
+            f"pip-audit failed closed for {lock_file} (exit {result.returncode}): {detail}"
+        )
+    return payload
+
+
+def _matching_exception(
+    package: str, vulnerability: dict[str, Any], exceptions: list[dict[str, str]]
+) -> dict[str, str] | None:
+    identifiers = {
+        str(vulnerability.get("id") or "").upper(),
+        *(str(value).upper() for value in vulnerability.get("aliases", []) if value),
+    }
+    for exception in exceptions:
+        if exception["package"] == canonical_package(package) and exception["id"] in identifiers:
+            return exception
+    return None
+
+
+def findings_from_audit(
+    payload: dict[str, Any],
+    lock_file: str,
+    exceptions: list[dict[str, str]],
+    severity_lookup: Callable[[str], dict[str, Any]] = lookup_osv_record,
+) -> tuple[list[dict[str, Any]], int]:
+    findings: list[dict[str, Any]] = []
+    dependency_count = 0
+    for dependency in payload["dependencies"]:
+        if not isinstance(dependency, dict):
+            raise AdvisoryServiceError(f"pip-audit returned a malformed dependency in {lock_file}.")
+        name = str(dependency.get("name") or "").strip()
+        version = str(dependency.get("version") or "").strip()
+        vulnerabilities = dependency.get("vulns", [])
+        if not name or not version or not isinstance(vulnerabilities, list):
+            raise AdvisoryServiceError(f"pip-audit returned incomplete dependency data in {lock_file}.")
+        dependency_count += 1
+        for vulnerability in vulnerabilities:
+            if not isinstance(vulnerability, dict) or not vulnerability.get("id"):
+                raise AdvisoryServiceError(f"pip-audit returned a malformed advisory in {lock_file}.")
+            severity, severity_source, severity_vectors = _severity(vulnerability, severity_lookup)
+            exception = _matching_exception(name, vulnerability, exceptions)
+            fixed_versions = vulnerability.get("fix_versions") or []
+            findings.append(
+                {
+                    "lock_file": lock_file,
+                    "package": name,
+                    "installed_version": version,
+                    "advisory_id": str(vulnerability["id"]),
+                    "aliases": list(vulnerability.get("aliases") or []),
+                    "severity": severity,
+                    "severity_source": severity_source,
+                    "severity_vectors": severity_vectors,
+                    "fixed_versions": list(fixed_versions),
+                    "remediation": (
+                        f"Upgrade {name} to one of: {', '.join(fixed_versions)}."
+                        if fixed_versions
+                        else f"No fixed release is listed; assess mitigation or replacement for {name}."
+                    ),
+                    "description": str(vulnerability.get("description") or ""),
+                    "status": "accepted_exception" if exception else "vulnerable",
+                    "exception": exception,
+                }
+            )
+    return findings, dependency_count
+
+
+def run_audit(
+    lock_files: list[Path],
+    exceptions: list[dict[str, str]],
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    severity_lookup: Callable[[str], dict[str, Any]] = lookup_osv_record,
+) -> dict[str, Any]:
+    all_findings: list[dict[str, Any]] = []
+    lock_results = []
+    for lock_file in lock_files:
+        payload = _run_pip_audit(lock_file, runner=runner)
+        findings, dependency_count = findings_from_audit(
+            payload, str(lock_file), exceptions, severity_lookup=severity_lookup
+        )
+        all_findings.extend(findings)
+        lock_results.append(
+            {
+                "lock_file": str(lock_file),
+                "dependencies_audited": dependency_count,
+                "vulnerabilities_found": len(findings),
+            }
+        )
+    active = [item for item in all_findings if item["status"] == "vulnerable"]
+    accepted = [item for item in all_findings if item["status"] == "accepted_exception"]
+    matched = {
+        (item["exception"]["package"], item["exception"]["id"])
+        for item in accepted
+        if item.get("exception")
+    }
+    unused = [
+        item for item in exceptions
+        if (item["package"], item["id"]) not in matched
+    ]
+    return {
+        "schema_version": 1,
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "advisory_service": "OSV",
+        "status": "failed" if active else "passed",
+        "locks": lock_results,
+        "dependency_count": sum(item["dependencies_audited"] for item in lock_results),
+        "vulnerability_count": len(all_findings),
+        "unexcepted_vulnerability_count": len(active),
+        "accepted_exception_count": len(accepted),
+        "findings": all_findings,
+        "unused_exceptions": unused,
+    }
+
+
+def _write_report(path: Path, report: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--lock", action="append", required=True, type=Path)
+    parser.add_argument("--exceptions", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args(argv)
+    try:
+        exceptions = load_exceptions(args.exceptions)
+        report = run_audit(args.lock, exceptions)
+    except AuditError as exc:
+        _write_report(
+            args.output,
+            {
+                "schema_version": 1,
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "status": "error",
+                "error": str(exc),
+                "findings": [],
+            },
+        )
+        print(f"Dependency audit failed closed: {exc}", file=sys.stderr)
+        return 2
+    _write_report(args.output, report)
+    for lock in report["locks"]:
+        print(
+            f"{lock['lock_file']}: {lock['dependencies_audited']} dependencies, "
+            f"{lock['vulnerabilities_found']} advisories"
+        )
+    print(
+        f"Dependency audit: {report['unexcepted_vulnerability_count']} unexcepted, "
+        f"{report['accepted_exception_count']} accepted, "
+        f"{report['dependency_count']} dependencies."
+    )
+    return 1 if report["unexcepted_vulnerability_count"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
