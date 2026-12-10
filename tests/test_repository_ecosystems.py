@@ -353,11 +353,15 @@ def test_metadata_prefetch_deduplicates_registry_and_upstream_lookups(tmp_path, 
     from backend.repository.scanner import RepositoryScanner
     from backend.repository import supply_chain_scanner
 
+    from threading import Barrier
+
     registry_calls = []
     activity_calls = []
+    both_started = Barrier(2)
 
     def fake_package_info(ecosystem, name, fetch):
         registry_calls.append((ecosystem, name))
+        both_started.wait(timeout=2)
         return PackageInfo(repository="acme/shared")
 
     scanner = RepositoryScanner(tmp_path, fetch=lambda _url: None, github_fetch=lambda _url: None)
