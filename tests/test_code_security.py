@@ -2,7 +2,16 @@ import hashlib
 import json
 import subprocess
 import time
+from pathlib import Path
 
+import pytest
+
+from backend.recommendations.verification import verification_guidance
+from backend.repository.findings import (
+    CODE_SECURITY_RECOMMENDATIONS,
+    CODE_SECURITY_SEVERITY,
+    RULE_CATALOGUE,
+)
 from backend.repository.code_patterns import pattern_issues
 from backend.repository.code_python import python_issues
 from backend.repository.code_security import analyse_code_security
@@ -40,6 +49,76 @@ def handler(user, cursor, app):
         ("REPO-SEC-001", 5), ("REPO-SEC-002", 7), ("REPO-SEC-002", 8), ("REPO-SEC-003", 10),
         ("REPO-SEC-004", 11), ("REPO-SEC-004", 12), ("REPO-SEC-007", 14), ("REPO-SEC-008", 15),
     ]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "language"),
+    [
+        (".js", "JavaScript"),
+        (".go", "Go"),
+        (".java", "Java"),
+        (".cs", "C#"),
+        (".php", "PHP"),
+        (".rb", "Ruby"),
+    ],
+)
+def test_request_sink_rules_have_language_specific_source_sink_fixtures(suffix, language):
+    fixture = Path(__file__).parent / "fixtures" / "code_security" / f"request_sinks{suffix}"
+    issues = pattern_issues(fixture.name, fixture.read_text(encoding="utf-8"), language)
+
+    assert rules(issues) == [("REPO-SEC-009", 1), ("REPO-SEC-010", 2)]
+    assert issues[0].details["analysis"] == "same-line-source-to-sink heuristic"
+    assert issues[0].details["sink"] == "outbound HTTP destination"
+    assert issues[1].details["sink"] == "server-side template compiler"
+
+
+def test_python_ssrf_and_template_injection_include_source_sink_evidence():
+    fixture = Path(__file__).parent / "fixtures" / "code_security" / "request_sinks.py"
+    issues = python_issues(fixture.name, fixture.read_text(encoding="utf-8"))
+
+    assert rules(issues) == [("REPO-SEC-009", 6), ("REPO-SEC-010", 10)]
+    ssrf, template = issues
+    assert ssrf.confidence == "tentative"
+    assert ssrf.details["source_line"] == 5
+    assert ssrf.details["source_api"].endswith("request.args.get")
+    assert ssrf.details["sink_line"] == 6
+    assert ssrf.details["sink"] == "requests.get"
+    assert template.confidence == "firm"
+    assert template.details["source_line"] == 9
+    assert template.details["sink"] == "flask.render_template_string"
+
+
+def test_python_ssrf_sanitizer_and_static_destinations_are_not_flagged():
+    source = '''from flask import request
+import requests
+
+def safe():
+    validated = validate_url(request.args.get("url"))
+    requests.get(validated)
+    requests.get("https://api.example.com", params=request.args)
+'''
+    assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-009"]
+
+
+def test_static_template_files_and_context_values_are_not_template_injection():
+    source = '''from flask import request, render_template, render_template_string
+
+def safe():
+    render_template("page.html", value=request.args.get("value"))
+    render_template_string("Hello {{ name }}")
+'''
+    assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-010"]
+
+
+def test_ssrf_and_template_rules_have_catalogue_recommendations_and_verification():
+    for rule_id in ("REPO-SEC-009", "REPO-SEC-010"):
+        assert rule_id in RULE_CATALOGUE
+        assert CODE_SECURITY_SEVERITY[rule_id] == "high"
+        assert CODE_SECURITY_RECOMMENDATIONS[rule_id]
+        guidance = verification_guidance({"rule_id": rule_id})
+        assert guidance["source"] == "repository-rule-family"
+        assert guidance["step"]
+        assert guidance["expected_result"]
 
 
 def test_django_debug_setting_and_unparsable_files():
