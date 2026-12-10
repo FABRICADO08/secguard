@@ -82,6 +82,7 @@ def test_action_reference_migration_changes_only_generated_default_refs():
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA} # v4.2.2" in updated
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated
     assert "customer/custom-action@v3" in updated
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated
     assert "# Customer-owned settings remain byte-for-byte unchanged" in updated
 
 
@@ -134,4 +135,5 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
     updated_content = base64.b64decode(github.updated["content"]).decode()
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated_content
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in updated_content
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated_content
     assert "keep this repository-specific comment" in updated_content
