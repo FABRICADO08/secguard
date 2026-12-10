@@ -6,7 +6,7 @@ SecGuard sends workspace notifications through the server-configured Slack, Micr
 
 | Event | Trigger | Contents |
 | --- | --- | --- |
-| New critical/high findings | A newly ingested scan adds findings at or above `SECGUARD_ALERT_MIN_SEVERITY` (default `critical`). | Severity, stable rule identifier and an authenticated SecGuard application link. Scanner evidence, source snippets, URLs and file paths are deliberately excluded. |
+| New critical/high findings | A newly ingested scan adds findings at or above `SECGUARD_ALERT_MIN_SEVERITY` (default `critical`). | Severity, sanitized rule title, stable rule identifier and an authenticated SecGuard application link. Credential-shaped values are redacted; scanner evidence, source snippets, URLs and file paths are deliberately excluded. |
 | Repository scan failure | The installed main-branch GitHub Actions workflow reports a failed scan using a verified OIDC identity. | Repository, run number/attempt and GitHub Actions run link. No logs, source snippets or credentials. |
 | Objective regression | A new scan changes an objective from met to missed. | Objective label, target, measured value and authenticated application link. |
 | Overdue objective | An objective remains missed for the configured number of days (default 30). | Objective label, target, latest value and authenticated application link. |
