@@ -203,7 +203,7 @@ def test_overdue_objective_worker_queues_once(monkeypatch):
     monkeypatch.setattr(
         service.notification_deliveries,
         "enqueue",
-        lambda **kwargs: queued.append(kwargs) or True,
+        lambda request, **kwargs: queued.append(request) or True,
     )
     assert service._queue_overdue_objectives(now) == 1
     assert queued[0].event_type == "overdue_objective"
