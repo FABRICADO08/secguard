@@ -276,7 +276,7 @@ Copy `integrations/github/secguard.yml` to `.github/workflows/secguard.yml` in e
 1. publishes results to the repository's code scanning alerts,
 2. on pull requests, posts a review with inline comments and one-click `suggestion` upgrades on the changed manifest lines,
 3. keeps the report and SBOMs as a run artifact,
-4. uploads the report to SecGuard when the `SECGUARD_URL` repository variable is set. Registered repositories authenticate with GitHub Actions OIDC (no repository token secret is required); a scoped `SECGUARD_API_TOKEN` may also be supplied. Dashboard uploads are restricted to trusted runs on `main`, not pull-request builds.
+4. uploads the report to SecGuard when the `SECGUARD_URL` repository variable is set. For the hosted production deployment, set it to `https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net`; use your own base URL for a different deployment. Registered repositories authenticate with GitHub Actions OIDC (no repository token secret is required); a scoped `SECGUARD_API_TOKEN` may also be supplied. Dashboard uploads are restricted to trusted runs on `main`, not pull-request builds.
 
 ### Objectives and pull-request gates
 
