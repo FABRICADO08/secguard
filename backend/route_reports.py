@@ -164,7 +164,9 @@ def _register_notification_routes(app):
     def process_notification_worker():
         if not request_is_authorized(SCAN):
             return jsonify({"success": False, "error": "A valid SecGuard API token is required."}), 401
-        return jsonify({"success": True, **notification_service.process_worker()})
+        result = notification_service.process_worker()
+        success = result.get("errors", 0) == 0
+        return jsonify({"success": success, **result}), 200 if success else 502
 
 
 def _register_pdf_routes(app):
