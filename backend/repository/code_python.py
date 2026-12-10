@@ -1,10 +1,10 @@
 """Syntax-tree security checks for first-party Python code."""
-from dataclasses import dataclass
 
 from __future__ import annotations
 
 import ast
 import re
+from dataclasses import dataclass
 
 from backend.repository.code_issues import SecurityIssue, snippet, suppressed
 from backend.risk.confidence import FIRM, TENTATIVE
