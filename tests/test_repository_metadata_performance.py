@@ -5,6 +5,7 @@ from backend.repository.dependency import Dependency
 from backend.repository.registry import HttpFetcher, PackageInfo
 from backend.repository.scanner import RepositoryScanner
 
+
 def test_registry_fetcher_uses_bounded_transient_get_retries():
     fetcher = HttpFetcher()
     retry = fetcher.session.get_adapter("https://").max_retries
@@ -14,7 +15,6 @@ def test_registry_fetcher_uses_bounded_transient_get_retries():
     assert retry.status_forcelist == (429, 500, 502, 503, 504)
     assert retry.allowed_methods == frozenset({"GET"})
     assert retry.respect_retry_after_header is False
-
 
 
 def test_registry_fetcher_uses_separate_sessions_for_parallel_workers(monkeypatch):
