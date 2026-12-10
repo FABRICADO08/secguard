@@ -384,32 +384,27 @@ class OutSystemsSecurityAnalyzer:
     ) -> list[dict[str, Any]]:
         if not site_property.default_value or _safe_default_value(site_property.default_value):
             return []
-
         if not _matches(site_property.name, SECRET_PATTERNS):
             return []
         if _matches(site_property.name, SAFE_SECRET_NAME_PATTERNS):
             return []
-
-        return [
-        return []
-        if _matches(site_property.name, SAFE_SECRET_NAME_PATTERNS):
-            return []
-
         return [
             {
                 "rule_id": "OSSEC-104",
                 "severity": "high",
                 "location": site_property.qualified_name,
                 "module": site_property.module,
-                "risk":
+                "risk": (
                     f"Site property '{site_property.qualified_name}' "
                     "ships with a secret as its default value, so the "
                     "credential lives in the module's source and in "
-                    "every environment it is published to.",
-                "recommendation":
+                    "every environment it is published to."
+                ),
+                "recommendation": (
                     "Clear the default value and set the secret per "
                     "environment in Service Center, or read it from a "
-                    "vault at runtime.",
+                    "vault at runtime."
+                ),
                 "evidence": {
                     "data_type": site_property.data_type,
                     "has_default_value": True,
