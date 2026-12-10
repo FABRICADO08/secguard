@@ -50,6 +50,14 @@ def preferences() -> dict[str, Any]:
     for key in ("digest_frequency", "dedupe_window_minutes", "overdue_after_days", "last_digest_period"):
         if key in stored:
             result[key] = stored[key]
+    if result["digest_frequency"] not in {"off", "daily", "weekly"}:
+        result["digest_frequency"] = "weekly"
+    if not isinstance(result["dedupe_window_minutes"], int) or isinstance(result["dedupe_window_minutes"], bool) or not 5 <= result["dedupe_window_minutes"] <= 1440:
+        result["dedupe_window_minutes"] = DEFAULT_PREFERENCES["dedupe_window_minutes"]
+    if not isinstance(result["overdue_after_days"], int) or isinstance(result["overdue_after_days"], bool) or not 1 <= result["overdue_after_days"] <= 365:
+        result["overdue_after_days"] = DEFAULT_PREFERENCES["overdue_after_days"]
+    if not isinstance(result["last_digest_period"], str):
+        result["last_digest_period"] = ""
     return result
 
 
