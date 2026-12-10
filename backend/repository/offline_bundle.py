@@ -122,3 +122,35 @@ def build_bundle(
     }
     document["sha256"] = bundle_digest(document)
     return document
+
+class RecordingSnapshot:
+    """Record successful metadata responses during an explicitly online refresh scan."""
+
+    def __init__(self, fetch, post) -> None:
+        self.fetch = fetch
+        self.poster = post
+        self.get_responses: dict[str, Any] = {}
+        self.post_responses: dict[str, Any] = {}
+
+    def __call__(self, url: str) -> Any:
+        response = self.fetch(url)
+        if response is not None:
+            self.get_responses[url] = response
+        return response
+
+    def post(self, url: str, payload: dict[str, Any]) -> Any:
+        response = self.poster(url, payload)
+        if response is not None:
+            self.post_responses[response_key(url, payload)] = response
+        return response
+
+    def write(self, path: str | Path, source: str) -> dict[str, Any]:
+        document = build_bundle(
+            generated_at=datetime.now(timezone.utc).isoformat(),
+            source=source,
+            get_responses=self.get_responses,
+            post_responses=self.post_responses,
+        )
+        Path(path).write_text(json.dumps(document, indent=2, ensure_ascii=False) + "\\n", encoding="utf-8")
+        return document
+\n
