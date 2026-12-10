@@ -535,46 +535,110 @@ def _analyse_python(path: str, source: str, report: QualityReport) -> None:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
         return
-    is_test = bool(re.search(r"(^|/)(tests?|test_[^/]*|[^/]*_test)\.?", path))
-    if re.search(r"\b(flask|fastapi|django|starlette)\b", source) and re.search(
-        r"@\w+\.(route|get|post|put|delete|api_view)", source
-    ):
+    is_test = bool(re.search(r"(^|/)(tests?|test_[^/]*|[^/]*_test)\\.?", path))
+    _record_python_api(source, report)
+    _record_python_documentation(tree, is_test, report)
+    _record_python_nodes(path, tree, is_test, report)
+    _record_python_unreachable(path, tree, report)
+    _record_python_imports(path, tree, report)
+
+
+def _record_python_api(source: str, report: QualityReport) -> None:
+    framework = re.search(r"\\b(flask|fastapi|django|starlette)\\b", source)
+    route = re.search(r"@\\w+\\.(route|get|post|put|delete|api_view)", source)
+    if framework and route:
         report.has_web_api = True
+
+
+def _record_python_documentation(
+    tree: ast.Module, is_test: bool, report: QualityReport
+) -> None:
     if not is_test:
         report.documentable += 1
         report.documented += ast.get_docstring(tree) is not None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef):
-            _record_python_class(path, node, is_test, report)
-            if (node.name.startswith("Test") and any(
-                isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and re.match(r"^test(?:_|[A-Z]|$)", child.name)
-                for child in node.body
-            )) or any(
-                (isinstance(base, ast.Name) and base.id == "TestCase")
-                or (isinstance(base, ast.Attribute) and base.attr == "TestCase")
-                for base in node.bases
-            ):
-                report.test_functions.update(
-                    (path, child.lineno) for child in ast.walk(node)
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                )
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if re.match(r"^test(?:_|[A-Z]|$)", node.name) or node.name == "runTest":
-                report.test_functions.update(
-                    (path, child.lineno) for child in ast.walk(node)
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
-                )
-            _record_python_function(path, node, is_test, report)
 
-    for statement in _unreachable(tree.body):
-        report.issues.append(
-            Issue("REPO-MNT-007", path, statement.lineno, "", "Statement can never run: it follows a return, raise, break or continue.")
+
+def _is_test_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return bool(re.match(r"^test(?:_|[A-Z]|$)", node.name) or node.name == "runTest")
+
+
+def _is_test_case_class(node: ast.ClassDef) -> bool:
+    named_test = node.name.startswith("Test") and any(
+        isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and _is_test_function(child)
+        for child in node.body
+    )
+    inherited_test_case = any(
+        (isinstance(base, ast.Name) and base.id == "TestCase")
+        or (isinstance(base, ast.Attribute) and base.attr == "TestCase")
+        for base in node.bases
+    )
+    return named_test or inherited_test_case
+
+
+def _record_test_class_functions(
+    path: str, node: ast.ClassDef, report: QualityReport
+) -> None:
+    if _is_test_case_class(node):
+        report.test_functions.update(
+            (path, child.lineno)
+            for child in ast.walk(node)
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
         )
 
+
+def _record_python_class_node(
+    path: str, node: ast.ClassDef, is_test: bool, report: QualityReport
+) -> None:
+    _record_python_class(path, node, is_test, report)
+    _record_test_class_functions(path, node, report)
+
+
+def _record_python_function_node(
+    path: str,
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    is_test: bool,
+    report: QualityReport,
+) -> None:
+    if _is_test_function(node):
+        report.test_functions.update(
+            (path, child.lineno)
+            for child in ast.walk(node)
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+    _record_python_function(path, node, is_test, report)
+
+
+def _record_python_nodes(
+    path: str, tree: ast.Module, is_test: bool, report: QualityReport
+) -> None:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            _record_python_class_node(path, node, is_test, report)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _record_python_function_node(path, node, is_test, report)
+
+
+def _record_python_unreachable(
+    path: str, tree: ast.Module, report: QualityReport
+) -> None:
+    for statement in _unreachable(tree.body):
+        report.issues.append(
+            Issue(
+                "REPO-MNT-007",
+                path,
+                statement.lineno,
+                "",
+                "Statement can never run: it follows a return, raise, break or continue.",
+            )
+        )
+
+
+def _record_python_imports(
+    path: str, tree: ast.Module, report: QualityReport
+) -> None:
     if not path.endswith("__init__.py"):
         _unused_imports(path, tree, report)
-
 
 def _unused_imports(path: str, tree: ast.Module, report: QualityReport) -> None:
     imported = _imported_names(tree)
