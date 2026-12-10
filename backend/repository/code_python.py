@@ -327,7 +327,7 @@ def _template_issue(
     name: str,
     path: str,
     lines: list[str],
-    source: tuple[int, str] | None,
+    source: tuple[int, str],
 ) -> SecurityIssue:
     line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
     return SecurityIssue(
@@ -336,10 +336,10 @@ def _template_issue(
         call.lineno,
         f"Runtime template source reaches {name}; keep untrusted values in the template context.",
         snippet(line),
-        FIRM if source else TENTATIVE,
+        FIRM,
         {
-            "source_line": source[0] if source else call.lineno,
-            "source_api": source[1] if source else "runtime template expression",
+            "source_line": source[0],
+            "source_api": source[1],
             "sink_line": call.lineno,
             "sink": name,
             "analysis": "intra-procedural template source-to-sink heuristic",
