@@ -93,6 +93,9 @@ def command_scan(arguments: argparse.Namespace) -> int:
     options: dict[str, Any] = {}
 
     offline = arguments.offline or bool(arguments.offline_bundle)
+    if offline and arguments.upload:
+        print("Offline mode cannot upload scan results; transfer the report through an approved channel.", file=sys.stderr)
+        return 2
     recorder = None
     if not offline:
         fetcher = HttpFetcher()
