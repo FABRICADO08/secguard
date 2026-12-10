@@ -8,8 +8,8 @@ import re
 
 WORKFLOW_PATH = ".github/workflows/secguard.yml"
 CHECKOUT_ACTION_SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
-PREVIOUS_SECGUARD_ACTION_SHA = "063bb704ee2ad683f3a19f6393e470501fb598c7"
-SECGUARD_ACTION_SHA = "c017a832413f08279bc8c019003b25b67393985b"
+PREVIOUS_SECGUARD_ACTION_SHAS = ("063bb704ee2ad683f3a19f6393e470501fb598c7", "c017a832413f08279bc8c019003b25b67393985b")
+SECGUARD_ACTION_SHA = "052110c15f8c5142eb75764e04d25aabf4644981"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
@@ -60,8 +60,9 @@ def _pin_default_action_references(content: str) -> str:
         rf"\1actions/checkout@{CHECKOUT_ACTION_SHA} # v4.2.2",
         content,
     )
+    previous_pins = "|".join(re.escape(pin) for pin in PREVIOUS_SECGUARD_ACTION_SHAS)
     content = re.sub(
-        rf"(?m)^(\s*-\s*uses:\s*)FABRICADO08/secguard@(?:main|{PREVIOUS_SECGUARD_ACTION_SHA})\s*$",
+        rf"(?m)^(\s*-\s*uses:\s*)FABRICADO08/secguard@(?:main|{previous_pins})\s*$",
         rf"\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
         content,
     )
