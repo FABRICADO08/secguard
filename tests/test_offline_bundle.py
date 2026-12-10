@@ -5,9 +5,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from backend.repository.__main__ import main
 from backend.repository.offline_bundle import (
     OfflineBundleError,
     OfflineSnapshot,
+    RecordingSnapshot,
     RecordingSnapshot,
     build_bundle,
     response_key,
@@ -86,3 +88,36 @@ def test_recording_snapshot_exports_only_successful_responses(tmp_path):
     loaded = OfflineSnapshot.load(output)
     assert loaded("https://registry.example/demo") == {"url": "https://registry.example/demo"}
     assert loaded.post("https://api.osv.dev/v1/querybatch", payload) == {"accepted": True}
+
+
+
+def test_cli_offline_bundle_marks_missing_dependency_metadata_partial(tmp_path, monkeypatch):
+    import requests
+
+    root = tmp_path / "repo"
+    root.mkdir()
+    (root / "requirements.txt").write_text("demo-package==1.2.3\\n", encoding="utf-8")
+    bundle = tmp_path / "offline.json"
+    bundle.write_text(json.dumps(_bundle()), encoding="utf-8")
+    output = tmp_path / "report.json"
+
+    def unexpected_network(*args, **kwargs):
+        raise AssertionError("offline mode attempted an external network request")
+
+    monkeypatch.setattr(requests.sessions.Session, "request", unexpected_network)
+    monkeypatch.setattr(requests, "get", unexpected_network)
+    monkeypatch.setattr(requests, "post", unexpected_network)
+
+    result = main([
+        "scan", str(root),
+        "--offline-bundle", str(bundle),
+        "--output", str(output),
+    ])
+    report = json.loads(output.read_text(encoding="utf-8"))
+    coverage = report["scan"]["coverage"]["offline_snapshot"]
+
+    assert result == 0
+    assert report["scan"]["status"] == "partial"
+    assert coverage["missing_get_responses"] >= 1
+    assert coverage["missing_post_responses"] >= 1
+    assert any(item["platform"] == "Offline metadata" for item in report["scan"]["limitations"])
