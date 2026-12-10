@@ -43,7 +43,7 @@ jobs:
           ref: main
           fetch-depth: 0
           submodules: recursive
-      - uses: FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7
+      - uses: FABRICADO08/secguard@c017a832413f08279bc8c019003b25b67393985b
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           # Override SECGUARD_URL only when using a different SecGuard deployment.
