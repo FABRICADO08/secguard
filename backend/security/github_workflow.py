@@ -64,13 +64,13 @@ def _pin_default_action_references(content: str) -> str:
         content,
     )
     content = re.sub(
-        rf"(?m)^(\\s*-\\s*uses:\\s*)FABRICADO08/secguard@(?:main|{PREVIOUS_SECGUARD_ACTION_SHA})\\s*$",
-        rf"\\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
+        rf"(?m)^(\s*-\s*uses:\s*)FABRICADO08/secguard@(?:main|{PREVIOUS_SECGUARD_ACTION_SHA})\s*$",
+        rf"\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
         content,
     )
     return re.sub(
-        r"(?m)^(\\s*server-url:\\s*)\\$\\{\\{\\s*vars\\.SECGUARD_URL\\s*\\}\\}\\s*$",
-        r"\\1${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}",
+        r"(?m)^(\s*server-url:\s*)\$\{\{\s*vars\.SECGUARD_URL\s*\}\}\s*$",
+        r"\1${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}",
         content,
     )
 
