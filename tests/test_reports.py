@@ -242,7 +242,6 @@ def test_failed_delivery_returns_502(client, monkeypatch):
 
 
 def test_notification_preferences_and_delivery_status_endpoints(client, monkeypatch):
-    saved = {}
     monkeypatch.setattr("backend.route_reports.notification_service.preferences", lambda: service_preferences())
     monkeypatch.setattr(
         "backend.route_reports.notification_service.update_preferences",
