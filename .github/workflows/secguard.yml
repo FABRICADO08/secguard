@@ -38,6 +38,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Explain missing dashboard upload destination
+        if: ${{ vars.SECGUARD_URL == '' }}
+        shell: bash
+        run: echo "::warning::SECGUARD_URL is not configured; this run will publish SARIF and retain an artifact, but it will not upload a report to the SecGuard dashboard."
+
       - uses: ./
         with:
           # Set the SECGUARD_URL repository variable to send results to
