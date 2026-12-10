@@ -1,6 +1,7 @@
 """Notification preferences, idempotent queue, retry and event tests."""
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from backend.notifications import channels, service
 from backend.notifications.channels import Message
@@ -185,3 +186,35 @@ def test_overdue_objective_worker_queues_once(monkeypatch):
     assert service._queue_overdue_objectives(now) == 1
     assert queued[0]["event_type"] == "overdue_objective"
     assert state["app-1"]["max_critical"]["overdue_notified"] is True
+
+
+
+def test_daily_digest_uses_one_day_and_is_not_labelled_weekly(monkeypatch):
+    prefs = _preferences()
+    prefs["digest_frequency"] = "daily"
+    prefs["last_digest_period"] = ""
+    monkeypatch.setattr(service, "preferences", lambda: prefs)
+    observed = {}
+    monkeypatch.setattr(service, "digest_rows", lambda now, days: observed.update({"days": days}) or [])
+    monkeypatch.setattr(service, "enqueue_event", lambda event_type, message, **kwargs: observed.update({
+        "event_type": event_type, "title": message.title, "lines": message.lines
+    }) or 1)
+    monkeypatch.setattr(service.portfolio_settings, "save", lambda key, value: None)
+
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    assert service._queue_due_digest(now) == 1
+    assert observed["days"] == 1
+    assert observed["title"] == "SecGuard daily digest"
+    assert "new this day" in observed["lines"][1]
+
+
+def test_action_failure_callback_is_oidc_scoped_and_does_not_upload_logs():
+    root = Path(__file__).resolve().parents[1]
+    action = (root / "action.yml").read_text(encoding="utf-8")
+
+    assert "Notify SecGuard of scan failure" in action
+    assert "github.ref == 'refs/heads/main'" in action
+    assert "ACTIONS_ID_TOKEN_REQUEST_URL" in action
+    assert "/api/notifications/scan-failure" in action
+    assert "SECGUARD_API_TOKEN" not in action
+    assert "GITHUB_RUN_ID" not in action
