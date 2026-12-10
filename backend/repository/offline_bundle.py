@@ -42,6 +42,9 @@ def _validated_bundle(document: dict[str, Any]):
         raise OfflineBundleError("Offline bundle generated_at must be an ISO-8601 timestamp.") from error
     if moment.tzinfo is None:
         raise OfflineBundleError("Offline bundle generated_at must include a timezone.")
+    age_seconds = (datetime.now(timezone.utc) - moment.astimezone(timezone.utc)).total_seconds()
+    if age_seconds < -86400:
+        raise OfflineBundleError("Offline bundle timestamp is in the future.")
     get_responses = document.get("get") or {}
     post_responses = document.get("post") or {}
     if not isinstance(get_responses, dict) or not isinstance(post_responses, dict):
@@ -58,8 +61,6 @@ class OfflineSnapshot:
             (datetime.now(timezone.utc) - moment.astimezone(timezone.utc)).total_seconds() / 86400,
             0.0,
         )
-        if self.age_days > max_age_days + 1:
-            raise OfflineBundleError("Offline bundle timestamp is in the future.")
         self.max_age_days = max_age_days
         self.stale = self.age_days > max_age_days
         self.source = str(document.get("source") or "unspecified")
