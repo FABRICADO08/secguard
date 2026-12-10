@@ -12,10 +12,16 @@ import ast
 import hashlib
 import re
 from dataclasses import asdict, dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
-from backend.repository.maintainability import maintainability_rating
+from backend.repository.code_issues import is_test_path
+from backend.repository.maintainability import (
+    UNIT_COMPLEXITY,
+    maintainability_rating,
+    stars,
+)
 from backend.repository.manifests import iter_files
 from backend.repository.units import BRACE_LANGUAGES, Unit, brace_units, import_targets
 
@@ -86,6 +92,8 @@ class QualityReport:
     brace_units: list[Unit] = field(default_factory=list)
     file_lines: dict[str, int] = field(default_factory=dict)
     import_sources: dict[str, tuple[str, str]] = field(default_factory=dict)
+    test_path_patterns: tuple[str, ...] = ()
+    test_functions: set[tuple[str, int]] = field(default_factory=set)
 
     def maintainability(self) -> dict[str, Any]:
         units = [
@@ -159,9 +167,53 @@ class QualityReport:
         }
 
     def hotspots(self, limit: int = 10) -> list[dict[str, Any]]:
-        ranked = sorted(self.functions, key=lambda item: (-item.cyclomatic, -item.lines))
-
+        production = (
+            item for item in self.functions
+            if not is_test_path(item.path)
+            and not _matches_test_pattern(item.path, self.test_path_patterns)
+            and (item.path, item.line) not in self.test_functions
+        )
+        ranked = sorted(production, key=lambda item: (-item.cyclomatic, -item.lines))
         return [asdict(item) for item in ranked[:limit]]
+
+    def refactoring_plan(self) -> dict[str, Any]:
+        units = [
+            Unit(item.path, item.name, item.line, item.lines, item.cyclomatic, item.parameters)
+            for item in self.functions
+        ] + self.brace_units
+        total = sum(unit.lines for unit in units)
+        properties = self.maintainability()["properties"]
+        complexity = properties.get("unit_complexity")
+        rated_count = sum(value is not None for value in properties.values())
+        candidates = []
+        if total and complexity and rated_count:
+            shares = [sum(unit.lines for unit in units if unit.complexity > bound)
+                      for bound in UNIT_COMPLEXITY.bounds]
+            for item in self.hotspots(limit=len(self.functions)):
+                if item["cyclomatic"] <= UNIT_COMPLEXITY.bounds[0]:
+                    continue
+                after = [round(100 * (share - (item["lines"] if item["cyclomatic"] > bound else 0)) / total, 1)
+                         for share, bound in zip(shares, UNIT_COMPLEXITY.bounds)]
+                projected = round(min(stars(percent, [limit[index] for limit in UNIT_COMPLEXITY.limits])
+                                      for index, percent in enumerate(after)), 1)
+                gain = round(max(0.0, projected - complexity["rating"]) / rated_count, 4)
+                minutes = DEBT_MINUTES["REPO-MNT-001"] * max(1, (item["cyclomatic"] - 5 + 9) // 10)
+                candidates.append({
+                    "name": item["name"], "path": item["path"], "line": item["line"],
+                    "cyclomatic": item["cyclomatic"], "estimated_gain": gain,
+                    "effort_minutes": minutes,
+                })
+        candidates.sort(key=lambda item: (-item["estimated_gain"] / item["effort_minutes"],
+                                          -item["cyclomatic"], item["path"], item["line"]))
+        return {"candidates": candidates, "effort_minutes": sum(item["effort_minutes"] for item in candidates)}
+
+
+def _matches_test_pattern(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(
+        fnmatchcase(path, pattern)
+        or (pattern.startswith("**/") and fnmatchcase(path, pattern[3:]))
+        for pattern in patterns
+    )
 
 
 # Rough remediation effort per issue, in minutes, in the SQALE spirit.
@@ -432,7 +484,25 @@ def _analyse_python(path: str, source: str, report: QualityReport) -> None:
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef):
             _record_python_class(path, node, is_test, report)
+            if (node.name.startswith("Test") and any(
+                isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and re.match(r"^test(?:_|[A-Z]|$)", child.name)
+                for child in node.body
+            )) or any(
+                (isinstance(base, ast.Name) and base.id == "TestCase")
+                or (isinstance(base, ast.Attribute) and base.attr == "TestCase")
+                for base in node.bases
+            ):
+                report.test_functions.update(
+                    (path, child.lineno) for child in ast.walk(node)
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                )
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if re.match(r"^test(?:_|[A-Z]|$)", node.name) or node.name == "runTest":
+                report.test_functions.update(
+                    (path, child.lineno) for child in ast.walk(node)
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+                )
             _record_python_function(path, node, is_test, report)
 
     for statement in _unreachable(tree.body):
@@ -638,8 +708,8 @@ def _source_language(path: Path, root: Path, relative: str, report: QualityRepor
     return language
 
 
-def analyse_quality(root: Path) -> QualityReport:
-    report = QualityReport()
+def analyse_quality(root: Path, test_path_patterns: tuple[str, ...] = ()) -> QualityReport:
+    report = QualityReport(test_path_patterns=test_path_patterns)
 
     normalised: dict[str, list[tuple[int, str]]] = {}
 

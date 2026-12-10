@@ -212,6 +212,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
     ) -> None:
         self.root = Path(root).resolve()
         self.exclude_paths: tuple[str, ...] = ()
+        self.test_path_patterns: tuple[str, ...] = ()
         self.secret_history: bool | None = None
         self.git_history_coverage: dict[str, Any] = {}
         self.source_security_coverage: dict[str, Any] = {}
@@ -358,7 +359,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         )
         self.git_history_coverage = history_status
         self.source_security_coverage = source_coverage
-        quality = analyse_quality(self.root)
+        quality = analyse_quality(self.root, self.test_path_patterns)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
         quality_findings.sort(key=lambda item: -int(item["risk"]["score"]))
@@ -410,6 +411,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
             "quality": {
                 "metrics": quality.metrics(),
                 "hotspots": quality.hotspots(),
+                "refactoring": quality.refactoring_plan(),
                 "findings": quality_findings,
             },
             "findings": findings,
@@ -812,11 +814,16 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     secret_history = options.pop("secret_history", None)
     mendix_diagnostics = options.pop("mendix_diagnostics", None)
     exclude_paths = options.pop("exclude_paths", ())
+    test_path_patterns = options.pop("test_path_patterns", ())
     root = Path(root).resolve()
     scanner = RepositoryScanner(root, **options)
     scanner.exclude_paths = tuple(
         str(path).strip("/").replace("\\", "/")
         for path in exclude_paths if str(path).strip("/")
+    )
+    scanner.test_path_patterns = tuple(
+        str(pattern).replace("\\", "/").lstrip("/")
+        for pattern in test_path_patterns if str(pattern).strip()
     )
     scanner.secret_history = secret_history
     scanner.mendix_diagnostics = Path(mendix_diagnostics) if mendix_diagnostics else None
