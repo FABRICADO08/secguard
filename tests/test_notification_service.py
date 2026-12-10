@@ -111,7 +111,7 @@ def test_worker_retries_failed_channel_and_reports_dead_letter(monkeypatch):
     )
     monkeypatch.setattr(channels, "send_channel", lambda channel, message: "failed (ConnectionError)")
     result = service.drain_pending()
-    assert result == {"sent": 0, "retry": 1, "dead": 0, "suppressed": 0}
+    assert result == {"sent": 0, "retry": 1, "dead": 0, "suppressed": 0, "deferred": 0}
     assert finished[0][1]["error_type"] == "ConnectionError"
 
 
@@ -230,4 +230,26 @@ def test_notification_worker_template_is_minimal_and_scheduled():
     assert "permissions: {}" in workflow
     assert "/api/notifications/worker" in workflow
     assert "SECGUARD_API_TOKEN" in workflow
+
+def test_worker_enforces_per_channel_batch_rate_limit(monkeypatch):
+    rows = [
+        {"id": f"delivery-{index}", "channel": "slack", "message": {"title": "Title", "lines": []}}
+        for index in range(12)
+    ]
+    deferred = []
+    sent = []
+    monkeypatch.setattr(service.notification_deliveries, "claim_due", lambda **kwargs: rows)
+    monkeypatch.setattr(service.notification_deliveries, "defer", lambda identifier, **kwargs: deferred.append(identifier))
+    monkeypatch.setattr(
+        service.notification_deliveries,
+        "finish",
+        lambda identifier, **kwargs: {"status": "sent"},
+    )
+    monkeypatch.setattr(channels, "send_channel", lambda channel, message: sent.append(channel) or "sent")
+
+    result = service.drain_pending(limit=100)
+    assert result["sent"] == 10
+    assert result["deferred"] == 2
+    assert len(sent) == 10
+    assert deferred == ["delivery-10", "delivery-11"]
 
