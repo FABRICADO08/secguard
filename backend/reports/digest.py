@@ -37,7 +37,7 @@ def _count(findings: list[dict[str, Any]] | None, severity: str) -> int | None:
     return None if findings is None else sum(finding.get("severity") == severity for finding in findings)
 
 
-def _added_this_week(history: list[dict[str, Any]], cutoff: str) -> list[dict[str, Any]] | None:
+def _added_since(history: list[dict[str, Any]], cutoff: str) -> list[dict[str, Any]] | None:
     """High and critical findings of the latest scan absent from the newest scan before the cutoff."""
     earlier = [summary for summary in history if str(summary.get("updated_at") or "") <= cutoff]
     first_scan_this_week = str(history[0].get("updated_at") or "") > cutoff
@@ -54,7 +54,7 @@ def digest_rows(now: datetime | None = None, days: int = DAYS) -> list[dict[str,
     objectives = objective_store.load()
     rows = []
     for key, history in sorted(_scans_by_repository().items()):
-        added = _added_this_week(history, cutoff)
+        added = _added_since(history, cutoff)
         rows.append(
             {
                 "name": application_name(key, history[-1]),
