@@ -180,6 +180,29 @@ def safe():
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-009"]
 
 
+def test_python_ssrf_does_not_trust_unverified_validator_names():
+    source = '''from flask import request
+import requests
+
+def validate_url(value):
+    return value.startswith("https://")
+
+def handler():
+    target = request.args.get("url")
+    if validate_url(target):
+        requests.get(target)
+'''
+    findings = [
+        item for item in python_issues("validator.py", source)
+        if item.rule_id == "REPO-SEC-009"
+    ]
+
+    assert len(findings) == 1
+    assert findings[0].confidence == "tentative"
+    assert findings[0].details["source_line"] == 8
+    assert findings[0].details["sink_line"] == 10
+
+
 def test_source_sink_rules_honor_reviewed_line_suppressions():
     python = "requests.get(request.args.get('url'))  # secguard-ignore: reviewed destination allow-list\n"
     javascript = "fetch(req.query.url); // secguard-ignore: reviewed destination allow-list\n"
