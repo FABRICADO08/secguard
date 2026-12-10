@@ -130,14 +130,17 @@ def test_exception_requires_identifier_reason_owner_and_expiry(tmp_path):
 
 
 def test_exception_matches_primary_id_or_alias_and_exact_package():
-    exceptions = [audit.load_exceptions(
-        _exception_file(Path("/tmp") if False else Path("."), []),
-        today=date(2026, 12, 10),
-    )] if False else [_exception()]
-    assert audit._matching_exception("flask", VULNERABLE["dependencies"][0]["vulns"][0], [
-        {**_exception(), "package": "flask", "id": "CVE-2019-1010083"}
-    ]) is not None
-    assert audit._matching_exception("other-package", VULNERABLE["dependencies"][0]["vulns"][0], exceptions) is None
+    alias_exception = {
+        **_exception(),
+        "package": "flask",
+        "id": "CVE-2019-1010083",
+    }
+    assert audit._matching_exception(
+        "flask", VULNERABLE["dependencies"][0]["vulns"][0], [alias_exception]
+    ) is not None
+    assert audit._matching_exception(
+        "other-package", VULNERABLE["dependencies"][0]["vulns"][0], [_exception()]
+    ) is None
 
 
 def test_severity_and_advisory_remediation_are_preserved():
