@@ -171,7 +171,7 @@ def test_objective_regression_is_queued_and_overdue_timer_is_started(monkeypatch
         "security": {"severity_counts": {"critical": 1}},
     }
     assert service.observe_application_scan(current, previous, now=now) == 1
-    assert queued[0]["event_type"] == "objective_regression"
+    assert queued[0].event_type == "objective_regression"
     assert state[service.OBJECTIVE_STATE_KEY]["app-1"]["max_critical"]["first_missed_at"] == now.isoformat()
 
 
