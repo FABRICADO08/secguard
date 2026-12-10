@@ -15,7 +15,6 @@ from backend.portfolio.objectives import SEVERITY_RANK, new_findings
 MAX_LISTED = 10
 
 
-
 log = logging.getLogger(__name__)
 
 
