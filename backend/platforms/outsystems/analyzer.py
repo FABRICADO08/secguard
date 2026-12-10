@@ -6,6 +6,7 @@ from typing import Any
 
 from backend.rules.generic.clientside import SECRET_PATTERNS as CREDENTIAL_VALUE_PATTERNS, is_placeholder
 from backend.risk.confidence import TENTATIVE
+from backend.platforms.outsystems.urls import redact_endpoint
 from backend.platforms.outsystems.model import (
     Attribute,
     ConsumedApi,
@@ -497,7 +498,7 @@ class OutSystemsSecurityAnalyzer:
                     "Point the effective URL at the HTTPS endpoint and "
                     "keep certificate validation on.",
                 "evidence": {
-                    "base_url": api.base_url,
+                    "base_url": redact_endpoint(api.base_url),
                     "protocol": api.protocol,
                 },
             }
