@@ -20,7 +20,7 @@ import requests
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
-from backend.repository.offline_bundle import OfflineBundleError, OfflineSnapshot
+from backend.repository.offline_bundle import OfflineBundleError, OfflineSnapshot, RecordingSnapshot
 from backend.repository.manifests import RepositoryScanLimitError
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, spdx
@@ -93,12 +93,21 @@ def command_scan(arguments: argparse.Namespace) -> int:
     options: dict[str, Any] = {}
 
     offline = arguments.offline or bool(arguments.offline_bundle)
+    recorder = None
     if not offline:
-        options["fetch"] = HttpFetcher()
+        fetcher = HttpFetcher()
+        options["fetch"] = fetcher
         options["post"] = http_poster
+        if arguments.export_offline_bundle:
+            recorder = RecordingSnapshot(fetcher, http_poster)
+            options["fetch"] = recorder
+            options["post"] = recorder.post
 
         if github_token:
             options["github_fetch"] = HttpFetcher({"Authorization": f"Bearer {github_token}"})
+    elif arguments.export_offline_bundle:
+        print("--export-offline-bundle requires an online refresh scan.", file=sys.stderr)
+        return 2
     elif arguments.offline_bundle:
         try:
             snapshot = OfflineSnapshot.load(
@@ -133,6 +142,9 @@ def command_scan(arguments: argparse.Namespace) -> int:
     except RepositoryScanLimitError as error:
         print(f"Repository scan failed: {error}", file=sys.stderr)
         return 2
+    if recorder is not None:
+        recorder.write(arguments.export_offline_bundle, arguments.offline_source)
+        print(f"Offline metadata bundle written to {arguments.export_offline_bundle}.")
     _write_scan_outputs(arguments, report)
 
     health = report["health"]["overall"]
@@ -335,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--offline", action="store_true", help="Disable all external metadata lookups; use --offline-bundle to load verified local snapshots.")
     scan.add_argument("--offline-bundle", default="", help="Checksum-verified local metadata bundle; implies --offline.")
     scan.add_argument("--offline-max-age-days", type=int, default=30, help="Maximum bundle age before coverage is marked stale (default: 30).")
+    scan.add_argument("--export-offline-bundle", default="", help="Record successful online registry/advisory responses into a checksum-verified bundle for transfer to an air-gapped environment.")
+    scan.add_argument("--offline-source", default="OSV and package registries", help="Provenance label for a refreshed offline bundle.")
     scan.add_argument(
         "--exclude-path", action="append", default=[],
         help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.",
