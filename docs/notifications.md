@@ -48,6 +48,7 @@ Every channel delivery is queued separately with an idempotency key and a dedupl
 The worker claims due rows atomically in PostgreSQL. Local JSON storage is supported for single-process development; production deployments should use the configured PostgreSQL database so multiple workers share queue state safely.
 Delivery is at-least-once: if a worker crashes after a provider accepts a message but before the sent status is committed, the stale claim is retried and a duplicate may be delivered. Event idempotency and deduplication prevent duplicate queue creation; provider-side delivery itself cannot be guaranteed exactly once.
 
+- The worker sends at most 10 messages per channel per run. Overflow is deferred for at least 60 seconds without consuming a retry attempt.
 - A failed delivery becomes eligible for retry after 60, 120, 240 and 480 seconds; the worker polling interval may delay the actual attempt.
 - Five failed attempts move the delivery to `dead` (dead-letter) status.
 - A delivery stuck in `sending` for more than 15 minutes is made eligible for retry.
