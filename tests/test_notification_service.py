@@ -41,7 +41,7 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
 
 
 def test_delivery_queue_deduplicates_and_retries_with_bounded_backoff(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "_override", False)
+    monkeypatch.setattr(db, "use_database", lambda: False)
     monkeypatch.setattr(notification_deliveries, "_path", lambda: tmp_path / "queue.json")
     now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
     message = {"title": "New finding", "lines": ["A high finding"], "link": "https://secguard.example/app"}
