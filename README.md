@@ -310,7 +310,7 @@ The delivery queue deduplicates repeated events, retries failed deliveries with 
 | `SECGUARD_ALERT_EMAILS` | Comma-separated recipients |
 | `SECGUARD_PUBLIC_URL` | Base URL of this server, used for links in alerts and digests |
 
-The Settings page also provides test delivery, an immediate manual digest and a recent delivery history. The weekly digest lists application health, maintainability, open critical/high findings, objective status and findings added in the last seven days.
+The Settings page also provides test delivery, an immediate manual digest and a recent delivery history. The digest lists application health, maintainability, open critical/high findings, objective status and findings added in the selected daily or weekly window.
 
 Alerts and the digest cover every GitHub-connected application on the server regardless of who can read its repository, so send them only to channels and addresses whose members may see the whole portfolio.
 
