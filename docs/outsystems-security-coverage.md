@@ -24,7 +24,7 @@ The versioned fixtures in `tests/fixtures/outsystems_model_v1.json` and `tests/f
 | Screens | Anonymous flag and assigned roles | OSSEC-101 | Screen widget/action trees and server-action authorization are not traversed |
 | Exposed REST APIs | API/method authentication, HTTP verb and role allow-list | OSSEC-102 | Request/response schemas and per-record authorization are not inspected |
 | Exposed SOAP services | Service/operation authentication and roles | OSSEC-102 | WSDL operations, message schemas and WS-Security policy are not parsed |
-| Consumed REST/SOAP APIs | Base URL and protocol | OSSEC-107 for plain HTTP endpoints, including consumed SOAP services | Environment-specific endpoint overrides are not resolved |
+| Consumed REST/SOAP APIs | Base URL and protocol | OSSEC-107 for plain HTTP endpoints, including consumed SOAP services | Environment-specific endpoint overrides are not resolved; URL user-info, query and fragment components are redacted before evidence or persistence |
 | Site properties | Name, type and whether a default value exists | OSSEC-104 for secret-like names; OSSEC-110 for provider-shaped credential values under otherwise neutral names | Secret-value matches are tentative and fingerprint-only; actual values are never returned or stored in the model summary |
 | Queries | Query kind, SQL text and inline-expanded parameters | OSSEC-106 for inline-expanded Advanced SQL parameters | No full SQL parser, data-flow analysis or dynamic string-concatenation proof |
 
@@ -50,6 +50,7 @@ The parser records the declared JSON format version and warnings for modules wit
 ## Secret handling
 
 - Site-property values are used only during analysis; the model summary records `has_default_value`, never the value.
+- Consumed endpoint URLs are normalized before output: user-info, query parameters and fragments are removed so credentials cannot leak through model summaries or findings.
 - OSSEC-110 uses provider-specific secret patterns for neutral property names and stores only the pattern family plus a one-way fingerprint.
 - Scalar role names and inline SQL parameter names are accepted alongside list/object forms; enabled-name maps preserve only explicitly enabled parameters.
 - Empty, numeric, boolean, common placeholder and environment/vault-reference defaults are not reported as embedded credentials.
