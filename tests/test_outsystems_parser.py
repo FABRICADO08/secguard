@@ -323,3 +323,26 @@ def test_consumed_soap_services_are_parsed_with_protocol():
     assert model.consumed_apis[0].protocol == "SOAP"
     assert model.consumed_apis[0].base_url == "http://soap.internal/service"
     assert model.export_diagnostics == []
+
+
+def test_inline_parameter_mapping_and_named_object_forms_are_supported():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "queries": [
+                {
+                    "name": "Mapped",
+                    "kind": "Advanced SQL",
+                    "expandInline": {"SortColumn": True, "FilterValue": False},
+                },
+                {
+                    "name": "Named",
+                    "kind": "Advanced SQL",
+                    "expandInline": {"name": "OrderBy"},
+                },
+            ],
+        }]
+    })
+
+    assert model.queries[0].inline_parameters == ["SortColumn"]
+    assert model.queries[1].inline_parameters == ["OrderBy"]
