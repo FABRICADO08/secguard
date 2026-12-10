@@ -35,9 +35,6 @@ SSRF_SINKS = frozenset({
     "aiohttp.ClientSession.get", "aiohttp.ClientSession.post",
     "http.client.HTTPConnection.request",
 })
-URL_SANITIZERS = frozenset({
-    "validate_url", "validate_external_url", "sanitize_url", "allowlisted_url", "safe_url",
-})
 TEMPLATE_SINKS = frozenset({
     "flask.render_template_string", "render_template_string", "jinja2.Template",
     "jinja2.Environment.from_string", "mako.template.Template", "django.template.Template",
@@ -203,16 +200,12 @@ def _user_input_node(node: ast.AST, aliases: dict[str, str]) -> bool:
     return False
 
 
-def _url_sanitizer(node: ast.AST, aliases: dict[str, str]) -> bool:
-    return isinstance(node, ast.Call) and call_name(node, aliases).rsplit(".", 1)[-1] in URL_SANITIZERS
-
-
 def _expression_source(
     node: ast.AST | None,
     aliases: dict[str, str],
     tainted: dict[str, tuple[int, str]],
 ) -> tuple[int, str] | None:
-    if node is None or _url_sanitizer(node, aliases):
+    if node is None:
         return None
     for child in ast.walk(node):
         if _user_input_node(child, aliases):
