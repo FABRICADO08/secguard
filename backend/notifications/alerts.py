@@ -45,8 +45,10 @@ def new_findings_message(
     noun = "finding" if len(added) == 1 else "findings"
     when = "in its first scan" if previous is None else "since the previous scan"
     lines = [f"{name} has {len(added)} new {scope} {noun} {when}:"]
+    # Do not forward scanner evidence, source snippets, URLs or paths to third-party channels.
+    # Stable rule identifiers and severity provide triage context without exposing finding content.
     lines += [
-        f"- [{str(finding.get('severity', '')).upper()}] {finding.get('title', '')} ({finding.get('location') or 'no location'})"
+        f"- [{str(finding.get('severity', '')).upper()}] {str(finding.get('rule_id') or 'SECURITY-FINDING')}"
         for finding in added[:MAX_LISTED]
     ]
     if len(added) > MAX_LISTED:
