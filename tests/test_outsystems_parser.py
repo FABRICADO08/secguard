@@ -379,3 +379,10 @@ def test_malformed_security_collections_are_reported():
         "module_Core_collection_screens_contains_non_object_entries"
         in model.export_diagnostics
     )
+
+
+
+def test_malformed_top_level_module_collection_is_diagnosed():
+    model = parse({"modules": "not-a-list-or-map"})
+
+    assert model.export_diagnostics == ["modules_collection_malformed"]
