@@ -177,7 +177,7 @@ runs:
         GITHUB_TOKEN: ${{ inputs.github-token }}
         SECGUARD_API_TOKEN: ${{ inputs.api-token }}
         # Only trusted main-branch events are allowed to upload; PR scans stay isolated.
-        SECGUARD_SERVER: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' && '' || inputs.server-url }}
+        SECGUARD_SERVER: ${{ !(github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && inputs.server-url || '' }}
         SECGUARD_FAIL_ON: ${{ inputs.fail-on }}
         SECGUARD_APPLICATION_NAME: ${{ inputs.application-name }}
         SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
