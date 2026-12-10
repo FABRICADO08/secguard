@@ -151,6 +151,7 @@ function render(findings) {
     );
 
     view.innerHTML = `
+        ${pageHeading("SYSTEM / FINDINGS", "Findings", "Filter and investigate the findings for this system.")}
         <section class="card">
 
             <div class="card__head">
