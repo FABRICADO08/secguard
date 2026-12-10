@@ -31,15 +31,14 @@ def application_link(application_id: str) -> str:
 
 def _safe_finding_title(value: object) -> str:
     """Keep rule summaries useful while removing common credential-shaped values."""
-    title = re.sub(r"[\\r\\n\\t]+", " ", str(value or "Security finding"))
+    title = re.sub(r"[\r\n\t]+", " ", str(value or "Security finding"))
     title = re.sub(
-        r"(?i)\\b(password|passwd|secret|token|api[_-]?key|authorization|client[_-]?secret)\\b\\s*[:=]\\s*[^\\s,;]+",
-        r"\\1=[REDACTED]",
+        r"(?i)\b(password|passwd|secret|token|api[_-]?key|authorization|client[_-]?secret)\b\s*[:=]\s*[^\s,;]+",
+        r"\1=[REDACTED]",
         title,
     )
-    title = re.sub(r"(?i)\\bBearer\\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", title)
+    title = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", title)
     return title[:160]
-
 
 def new_findings_message(
     name: str,
