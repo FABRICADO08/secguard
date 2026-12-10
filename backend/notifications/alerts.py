@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from typing import Any
 
 from backend.config import settings
 from backend.notifications.channels import Message, configured
 from backend.notifications import service
+
+log = logging.getLogger(__name__)
 from backend.portfolio.objectives import SEVERITY_RANK, new_findings
 
 MAX_LISTED = 10
@@ -57,11 +60,19 @@ def _dispatch(message: Message) -> int:
         separators=(",", ":"),
     )
     dedupe_key = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    return service.enqueue_event("new_findings", message, dedupe_key=dedupe_key)
+    try:
+        return service.enqueue_event("new_findings", message, dedupe_key=dedupe_key)
+    except Exception as error:
+        log.warning("SecGuard notification enqueue failed: %s", type(error).__name__)
+        return 0
 
 
 def enabled() -> bool:
-    return any(configured().values()) and service.event_enabled("new_findings")
+    try:
+        return any(configured().values()) and service.event_enabled("new_findings")
+    except Exception as error:
+        log.warning("SecGuard notification preferences unavailable: %s", type(error).__name__)
+        return False
 
 
 def notify_new_findings(
