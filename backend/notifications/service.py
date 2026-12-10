@@ -289,11 +289,11 @@ def _queue_overdue_objectives(now: datetime) -> int:
     return queued
 
 
-def process_worker(now: datetime | None = None) -> dict[str, Any]:
+def process_worker(now: datetime | None = None, limit: int = 100) -> dict[str, Any]:
     current = now or datetime.now(timezone.utc)
     digest_queued = _queue_due_digest(current)
     overdue_queued = _queue_overdue_objectives(current)
-    deliveries = drain_pending(now=current)
+    deliveries = drain_pending(limit=limit, now=current)
     return {"digest_queued": digest_queued, "overdue_queued": overdue_queued, "deliveries": deliveries}
 
 
