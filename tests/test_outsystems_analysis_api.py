@@ -470,9 +470,8 @@ def test_authenticated_read_of_sensitive_public_entity_does_not_trigger_anonymou
     assert locations(analyze(client, document), "OSSEC-109") == set()
 
 
-def test_credential_shaped_site_property_value_is_detected_without_leaking_value(client):
-    credential = "ghp_" + ("A" * 36)
-    document = {
+def _credential_site_property_document(credential):
+    return {
         "modules": [{
             "name": "Core",
             "siteProperties": [
@@ -482,24 +481,39 @@ def test_credential_shaped_site_property_value_is_detected_without_leaking_value
             ],
         }]
     }
-    payload = analyze(client, document).get_json()
-    findings = [
+
+
+def _ossec_110_findings(payload):
+    return [
         item for item in payload["application"]["security"]["findings"]
         if item["rule_id"] == "OSSEC-110"
     ]
-    finding = findings[0]
-    serialized = json.dumps(payload["application"]["model"])
 
+
+def _assert_credential_site_property_findings(findings):
     assert {item["location"] for item in findings} == {
         "Core.IntegrationMode",
         "Core.TokenExpiryMinutes",
     }
-    assert finding["confidence"] == "tentative"
-    assert finding["evidence"]["credential_type"] == "GitHub token"
-    assert finding["evidence"]["evidence_redacted"] is True
-    assert finding["evidence"]["fingerprint"]
+    assert all(item["confidence"] == "tentative" for item in findings)
+    assert all(item["evidence"]["credential_type"] == "GitHub token" for item in findings)
+
+
+def _assert_credential_site_property_evidence_is_redacted(findings, payload, credential):
+    assert all(item["evidence"]["evidence_redacted"] is True for item in findings)
+    assert all(item["evidence"]["fingerprint"] for item in findings)
+    serialized = json.dumps(payload)
     assert credential not in serialized
-    assert credential not in json.dumps(finding)
+    assert credential not in json.dumps(findings)
+
+
+def test_credential_shaped_site_property_value_is_detected_without_leaking_value(client):
+    credential = "ghp_" + ("A" * 36)
+    payload = analyze(client, _credential_site_property_document(credential)).get_json()
+    findings = _ossec_110_findings(payload)
+
+    _assert_credential_site_property_findings(findings)
+    _assert_credential_site_property_evidence_is_redacted(findings, payload, credential)
 
 
 def test_consumed_soap_api_over_http_is_reported_with_protocol(client):
