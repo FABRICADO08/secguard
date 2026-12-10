@@ -22,6 +22,7 @@ def _assert_scheduled_manual_and_main_push_triggers():
 def _assert_oidc_upload_and_main_checkout():
     assert "id-token: write" in WORKFLOW_TEMPLATE
     assert "server-url:" in WORKFLOW_TEMPLATE
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in WORKFLOW_TEMPLATE
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in WORKFLOW_TEMPLATE
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in WORKFLOW_TEMPLATE
     assert "ref: main" in WORKFLOW_TEMPLATE
