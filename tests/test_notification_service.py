@@ -53,10 +53,10 @@ def test_delivery_queue_deduplicates_and_retries_with_bounded_backoff(tmp_path, 
         "message": message,
         "dedupe_window_minutes": 60,
     }
-    assert notification_deliveries.enqueue(**args, now=now)
+    assert notification_deliveries.enqueue(notification_deliveries.EnqueueRequest(**args), now=now)
     duplicate = {**args, "idempotency_key": "event-two"}
-    assert not notification_deliveries.enqueue(**duplicate, now=now + timedelta(minutes=10))
-    assert notification_deliveries.enqueue(**duplicate, now=now + timedelta(minutes=61))
+    assert not notification_deliveries.enqueue(notification_deliveries.EnqueueRequest(**duplicate), now=now + timedelta(minutes=10))
+    assert notification_deliveries.enqueue(notification_deliveries.EnqueueRequest(**duplicate), now=now + timedelta(minutes=61))
 
     rows = notification_deliveries.claim_due(limit=1, now=now)
     assert len(rows) == 1 and rows[0]["status"] == "sending"
@@ -87,11 +87,11 @@ def test_enqueue_event_respects_event_and_channel_subscriptions(monkeypatch):
     monkeypatch.setattr(
         service.notification_deliveries,
         "enqueue",
-        lambda **kwargs: queued.append(kwargs) or True,
+        lambda request, **kwargs: queued.append(request) or True,
     )
     now = datetime(2026, 12, 10, tzinfo=timezone.utc)
     assert service.enqueue_event("new_findings", Message("Finding", ["high"]), dedupe_key="finding-a", now=now) == 1
-    assert queued[0]["channel"] == "slack"
+    assert queued[0].channel == "slack"
     prefs["events"]["new_findings"] = False
     assert service.enqueue_event("new_findings", Message("Finding", ["high"]), dedupe_key="finding-b", now=now) == 0
 
