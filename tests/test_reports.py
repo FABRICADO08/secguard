@@ -196,13 +196,22 @@ def test_alert_and_digest_endpoints_are_admin_only(client, tmp_path, monkeypatch
     assert client.get("/api/alerts").get_json()["can_edit"] is False
 
 
-def test_admin_sends_the_digest(client, tmp_path, monkeypatch):
+def test_admin_sends_the_digest_through_the_durable_queue(client, tmp_path, monkeypatch):
     sent = []
-    monkeypatch.setattr("backend.route_reports.send", lambda message: sent.append(message) or {"slack": "sent"})
-    monkeypatch.setattr(settings, "SLACK_WEBHOOK_URL", "https://hooks.slack.test/x")
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.enqueue_event",
+        lambda event_type, message, **kwargs: sent.append((event_type, message, kwargs)) or 1,
+    )
+    monkeypatch.setattr(
+        "backend.route_reports.notification_service.drain_pending",
+        lambda **kwargs: {"sent": 1, "retry": 0, "dead": 0, "suppressed": 0, "deferred": 0},
+    )
     ingest(client, tmp_path, "acme/api", VULNERABLE, "api")
-    assert client.post("/api/reports/digest").status_code == 200
-    assert sent[-1].title == "SecGuard weekly digest" and any(line.startswith("- api:") for line in sent[-1].lines)
+    response = client.post("/api/reports/digest")
+    assert response.status_code == 202
+    assert response.get_json()["queued_deliveries"] == 1
+    assert sent[-1][0] == "weekly_digest" and sent[-1][1].title == "SecGuard weekly digest"
+    assert any(line.startswith("- api:") for line in sent[-1][1].lines)
 
 
 def test_digest_counts_findings_added_this_week(client, tmp_path):
