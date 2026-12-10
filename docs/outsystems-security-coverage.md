@@ -20,12 +20,12 @@ The versioned fixtures in `tests/fixtures/outsystems_model_v1.json` and `tests/f
 | Model area | Parsed fields | Current analysis | Known limitation |
 | --- | --- | --- | --- |
 | Modules and roles | Module name/kind and role names | Role references are included in screen, REST/SOAP and entity evidence | No cross-module role inheritance graph |
-| Entities | Public/read-only exposure, attributes, encryption flags and role access rules when supplied | Public write exposure; anonymous/everyone write access; sensitive unencrypted attributes | Entity permission shapes not recognized by the JSON contract are not inferred |
+| Entities | Public/read-only exposure, attributes, encryption flags and role access rules supplied as lists or role-to-permission maps | Public write exposure; anonymous/everyone write access; anonymous reads of sensitive-named attributes; sensitive unencrypted attributes | Unrecognized permission shapes are not inferred; anonymous-read findings remain tentative because attribute sensitivity is name-based |
 | Screens | Anonymous flag and assigned roles | OSSEC-101 | Screen widget/action trees and server-action authorization are not traversed |
 | Exposed REST APIs | API/method authentication, HTTP verb and role allow-list | OSSEC-102 | Request/response schemas and per-record authorization are not inspected |
 | Exposed SOAP services | Service/operation authentication and roles | OSSEC-102 | WSDL operations, message schemas and WS-Security policy are not parsed |
-| Consumed REST APIs | Base URL | OSSEC-107 for plain HTTP | Environment-specific endpoint overrides are not resolved |
-| Site properties | Name, type and whether a default value exists | OSSEC-104 for secret-like names with non-placeholder defaults | Secret detection is heuristic; actual values are never returned or stored in the model summary |
+| Consumed REST/SOAP APIs | Base URL and protocol | OSSEC-107 for plain HTTP endpoints, including consumed SOAP services | Environment-specific endpoint overrides are not resolved; URL user-info, query and fragment components are redacted before evidence or persistence |
+| Site properties | Name, type and whether a default value exists | OSSEC-104 for secret-like names; OSSEC-110 for provider-shaped credential values under otherwise neutral names | Secret-value matches are tentative and fingerprint-only; actual values are never returned or stored in the model summary |
 | Queries | Query kind, SQL text and inline-expanded parameters | OSSEC-106 for inline-expanded Advanced SQL parameters | No full SQL parser, data-flow analysis or dynamic string-concatenation proof |
 
 ## Rule catalogue
@@ -35,11 +35,13 @@ The versioned fixtures in `tests/fixtures/outsystems_model_v1.json` and `tests/f
 | OSSEC-101 | High | Screen identity, anonymous-access flag and assigned roles |
 | OSSEC-102 | Critical | REST/SOAP operation, HTTP verb where applicable, authentication setting and roles; a role list does not replace authentication |
 | OSSEC-103 | Medium | Public entity identity, read-only flag and parsed roles with write permissions |
-| OSSEC-104 | High | Secret-like site-property name and presence of a non-placeholder default; secret value is redacted |
-| OSSEC-105 | High for credentials; medium for personal data | Sensitive attribute name/type and encryption flag |
+| OSSEC-104 | High, tentative | Secret-like site-property name and presence of a non-placeholder default; secret value is redacted |
+| OSSEC-105 | High for credentials; medium for personal data, tentative | Sensitive attribute name/type and encryption flag |
 | OSSEC-106 | Critical | Advanced SQL query identity and parameters marked for inline expansion |
 | OSSEC-107 | Medium | Consumed API identity and plain-HTTP base URL |
 | OSSEC-108 | High | Public entity plus explicit create/update/delete permission for Anonymous, Everyone or All roles |
+| OSSEC-109 | High, tentative | Public entity, explicit anonymous read permission and attribute names matching credential/personal-data patterns |
+| OSSEC-110 | High, tentative | Provider-shaped credential default value, matched pattern family and one-way fingerprint; value is redacted |
 
 ## Partial-export and version diagnostics
 
@@ -48,14 +50,18 @@ The parser records the declared JSON format version and warnings for modules wit
 ## Secret handling
 
 - Site-property values are used only during analysis; the model summary records `has_default_value`, never the value.
+- Consumed endpoint URLs are normalized before output: user-info, query parameters and fragments are removed so credentials cannot leak through model summaries or findings.
+- OSSEC-110 uses provider-specific secret patterns for neutral property names and stores only the pattern family plus a one-way fingerprint.
+- Scalar role names and inline SQL parameter names are accepted alongside list/object forms; enabled-name maps preserve only explicitly enabled parameters.
 - Empty, numeric, boolean, common placeholder and environment/vault-reference defaults are not reported as embedded credentials.
-- Sensitive attribute names are heuristic indicators. The analyzer skips attributes explicitly marked encrypted.
+- Sensitive attribute names are heuristic indicators and remain tentative; the analyzer skips attributes explicitly marked encrypted.
 - Findings include matched names/categories and configuration evidence, not secret values.
 
 ## Explicit gaps
 
 - Native OML parsing and a verified mapping from actual Service Studio releases to the normalized JSON contract.
 - Full module-role inheritance and effective permission resolution across all entity permission representations.
+- Consumed SOAP endpoints are checked for plain HTTP, but WSDL policy, certificate pinning and environment-specific URL overrides are not interpreted.
 - Screen widget trees, client/server action flows, data-action authorization and per-record access checks.
 - REST/SOAP request schema validation, WSDL security policy and method-level business authorization.
 - SQL AST parsing, dynamic SQL string data-flow and aggregate/query access-path analysis.

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from backend.risk.confidence import CONFIRMED, FIRM
+from backend.risk.confidence import CONFIRMED, FIRM, TENTATIVE
 from backend.rules.base import (
     AUTHENTICATION,
     AUTHORIZATION,
@@ -67,6 +67,28 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
         "cwe": "CWE-862",
         "owasp": "A01:2021 Broken Access Control",
     },
+    "OSSEC-109": {
+        "title": "Anonymous role can read sensitive public entity attributes",
+        "severity": "high",
+        "description": "A public entity grants anonymous read access to attributes whose names indicate credentials or personal data.",
+        "recommendation": "Remove anonymous read permission or expose a dedicated server action that returns only the minimum fields required by the public use case.",
+        "evidence": "Public entity identity, anonymous read role and sensitive attribute names.",
+        "category": AUTHORIZATION,
+        "confidence": TENTATIVE,
+        "cwe": "CWE-862",
+        "owasp": "A01:2021 Broken Access Control",
+    },
+    "OSSEC-110": {
+        "title": "Site property default resembles a credential",
+        "severity": "high",
+        "description": "A site property contains a provider-shaped credential in its default value, even though its property name is not sensitive.",
+        "recommendation": "Rotate or revoke the credential, remove it from the default value, and inject it through the environment's secret store.",
+        "evidence": "Credential pattern family and a one-way fingerprint; the default value is never returned.",
+        "category": INFORMATION_DISCLOSURE,
+        "confidence": TENTATIVE,
+        "cwe": "CWE-798",
+        "owasp": "A07:2021 Identification and Authentication Failures",
+    },
     "OSSEC-104": {
         "title": "Site property ships a secret as its default value",
         "severity": "high",
@@ -74,7 +96,7 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
         "recommendation": "Remove the secret from the default value, rotate it, and inject it through the deployment secret store.",
         "evidence": "Module, property name and secret-presence evidence; secret values are never returned.",
         "category": INFORMATION_DISCLOSURE,
-        "confidence": CONFIRMED,
+        "confidence": TENTATIVE,
         "cwe": "CWE-798",
         "owasp": "A07:2021 Identification and Authentication Failures",
     },
@@ -85,7 +107,7 @@ RULE_CATALOGUE: dict[str, dict[str, str]] = {
         "recommendation": "Enable the platform's supported encryption or tokenisation for sensitive values and restrict access to the attribute.",
         "evidence": "Module, entity, attribute and sensitivity/encryption flags.",
         "category": INFORMATION_DISCLOSURE,
-        "confidence": FIRM,
+        "confidence": TENTATIVE,
         "cwe": "CWE-311",
         "owasp": "A02:2021 Cryptographic Failures",
     },

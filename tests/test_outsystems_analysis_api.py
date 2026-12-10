@@ -117,6 +117,11 @@ def test_secret_site_property_default_is_reported(client, model_document):
         "CustomerPortal.BillingApiKey",
     }
 
+    finding = next(
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-104"
+    )
+    assert finding["confidence"] == "tentative"
+
 
 def test_secret_value_is_not_stored_in_the_model(client, model_document):
     payload = analyze(client, model_document).get_json()
@@ -136,6 +141,10 @@ def test_unencrypted_sensitive_attributes_are_reported(
         "CustomerPortal.Customer.Email",
         "CustomerPortal.Customer.ApiKey",
     }
+    findings = [
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-105"
+    ]
+    assert all(item["confidence"] == "tentative" for item in findings)
 
 
 def test_inline_sql_parameter_is_reported(client, model_document):
@@ -411,3 +420,154 @@ def test_unsupported_export_version_is_actionable(client):
     assert response.status_code == 400
     assert "Unsupported OutSystems export format version" in response.get_json()["error"]
     assert "Supported format versions" in response.get_json()["error"]
+
+
+def test_anonymous_read_of_sensitive_public_entity_attributes_is_reported(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "entities": [{
+                "name": "Customer",
+                "public": True,
+                "exposeReadOnly": True,
+                "attributes": [
+                    {"name": "Email", "dataType": "Email"},
+                    {"name": "NationalId", "dataType": "Text"},
+                ],
+                "accessRules": {
+                    "Anonymous": {"read": True},
+                },
+            }],
+        }]
+    }
+    response = analyze(client, document)
+    finding = next(
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-109"
+    )
+
+    assert finding["severity"] == "high"
+    assert finding["confidence"] == "tentative"
+    assert finding["evidence"]["roles"] == ["Anonymous"]
+    assert finding["evidence"]["sensitive_attributes"] == [
+        "Core.Customer.Email",
+        "Core.Customer.NationalId",
+    ]
+
+
+def test_authenticated_read_of_sensitive_public_entity_does_not_trigger_anonymous_rule(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "entities": [{
+                "name": "Customer",
+                "public": True,
+                "attributes": [{"name": "Email", "dataType": "Email"}],
+                "accessRules": {"Agent": {"read": True}},
+            }],
+        }]
+    }
+
+    assert locations(analyze(client, document), "OSSEC-109") == set()
+
+
+def _credential_site_property_document(credential):
+    return {
+        "modules": [{
+            "name": "Core",
+            "siteProperties": [
+                {"name": "IntegrationMode", "defaultValue": credential},
+                {"name": "TokenExpiryMinutes", "defaultValue": credential},
+                {"name": "PageSize", "defaultValue": "50"},
+            ],
+        }]
+    }
+
+
+def _ossec_110_findings(payload):
+    return [
+        item for item in payload["application"]["security"]["findings"]
+        if item["rule_id"] == "OSSEC-110"
+    ]
+
+
+def _assert_credential_site_property_findings(findings):
+    assert {item["location"] for item in findings} == {
+        "Core.IntegrationMode",
+        "Core.TokenExpiryMinutes",
+    }
+    assert all(item["confidence"] == "tentative" for item in findings)
+    assert all(item["evidence"]["credential_type"] == "GitHub token" for item in findings)
+
+
+def _assert_credential_site_property_evidence_is_redacted(findings, payload, credential):
+    assert all(item["evidence"]["evidence_redacted"] is True for item in findings)
+    assert all(item["evidence"]["fingerprint"] for item in findings)
+    serialized = json.dumps(payload)
+    assert credential not in serialized
+    assert credential not in json.dumps(findings)
+
+
+def test_credential_shaped_site_property_value_is_detected_without_leaking_value(client):
+    credential = "ghp_" + ("A" * 36)
+    payload = analyze(client, _credential_site_property_document(credential)).get_json()
+    findings = _ossec_110_findings(payload)
+
+    _assert_credential_site_property_findings(findings)
+    _assert_credential_site_property_evidence_is_redacted(findings, payload, credential)
+
+
+def test_consumed_soap_api_over_http_is_reported_with_protocol(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "consumedSoapApis": [
+                {"name": "LegacyBilling", "baseUrl": "http://soap.internal/service"}
+            ],
+        }]
+    }
+    response = analyze(client, document)
+    finding = next(
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-107"
+    )
+
+    assert finding["evidence"]["protocol"] == "SOAP"
+    assert finding["evidence"]["base_url"] == "http://soap.internal/service"
+    assert response.get_json()["application"]["model"]["consumed_apis"][0]["protocol"] == "SOAP"
+
+
+def test_outsystems_coverage_documentation_matches_registered_rules():
+    documentation = (
+        Path(__file__).resolve().parents[1] / "docs" / "outsystems-security-coverage.md"
+    ).read_text(encoding="utf-8")
+
+    for rule_id in OUTSYSTEMS_RULE_CATALOGUE:
+        assert f"| {rule_id} |" in documentation
+    assert "Consumed REST/SOAP APIs" in documentation
+    assert "fingerprint-only" in documentation
+
+
+def test_consumed_api_url_userinfo_and_query_secrets_are_redacted(client):
+    document = {
+        "modules": [{
+            "name": "Core",
+            "consumedApis": [{
+                "name": "LegacyBilling",
+                "protocol": "SOAP",
+                "baseUrl": "http://svc:supersecret@soap.internal/service?api_key=topsecret#fragment",
+            }],
+        }]
+    }
+    payload = analyze(client, document).get_json()
+    api = payload["application"]["model"]["consumed_apis"][0]
+    finding = next(
+        item for item in payload["application"]["security"]["findings"]
+        if item["rule_id"] == "OSSEC-107"
+    )
+    serialized = json.dumps(payload)
+
+    assert api["protocol"] == "SOAP"
+    assert api["base_url"] == "http://soap.internal/service"
+    assert finding["evidence"]["base_url"] == "http://soap.internal/service"
+    assert "supersecret" not in serialized
+    assert "topsecret" not in serialized
+    assert "fragment" not in serialized
