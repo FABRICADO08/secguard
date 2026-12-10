@@ -276,7 +276,7 @@ Copy `integrations/github/secguard.yml` to `.github/workflows/secguard.yml` in e
 1. publishes results to the repository's code scanning alerts,
 2. on pull requests, posts a review with inline comments and one-click `suggestion` upgrades on the changed manifest lines,
 3. keeps the report and SBOMs as a run artifact,
-4. uploads the report to SecGuard when the `SECGUARD_URL` repository variable (and `SECGUARD_API_TOKEN` secret) are set.
+4. uploads the report to SecGuard when the `SECGUARD_URL` repository variable is set. For the hosted production deployment, set it to `https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net`; use your own base URL for a different deployment. Registered repositories authenticate with GitHub Actions OIDC (no repository token secret is required); a scoped `SECGUARD_API_TOKEN` may also be supplied. Dashboard uploads are restricted to trusted runs on `main`, not pull-request builds.
 
 ### Objectives and pull-request gates
 
@@ -402,7 +402,7 @@ Target policy is enforced before the first request, again on every redirect hop,
 
 Only scan applications you are authorised to test. The scanner is passive apart from unauthenticated GET requests to common paths; it does not attempt exploitation.
 
-Existing `secguard.yml` files are preserved rather than replaced. If an existing workflow does not include the OIDC upload permission and main-branch checkout used by SecGuard, the Applications page reports the missing capabilities and does not claim that the first scan has been queued. Update that workflow before relying on scheduled or manual dashboard uploads.
+Existing `secguard.yml` files are preserved rather than replaced. New installations default to the hosted production endpoint; existing installations created before this default must set the repository Actions variable `SECGUARD_URL` to `https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net` (or update the workflow's `server-url` input to use the same fallback expression). If an existing workflow does not include the OIDC upload permission and main-branch checkout used by SecGuard, the Applications page reports the missing capabilities and does not claim that the first scan has been queued. Update that workflow before relying on scheduled or manual dashboard uploads.
 
 ## User roles (paused)
 

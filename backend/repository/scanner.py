@@ -338,6 +338,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         dependencies, manifest_limitations = discover_dependencies_with_limitations(
             self.root, exclude_paths=self.exclude_paths
         )
+        self.prefetch_metadata(dependencies)
         for dependency in dependencies:
             self._resolve_range(dependency)
         vulnerabilities, remediations, advisory_status = self._lookup_vulnerabilities(dependencies)

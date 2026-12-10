@@ -45,7 +45,8 @@ jobs:
       - uses: FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
-          server-url: ${{ vars.SECGUARD_URL }}
+          # Override SECGUARD_URL only when using a different SecGuard deployment.
+          server-url: ${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
           fail-on: none
 """

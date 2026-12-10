@@ -9,6 +9,7 @@ and tests can substitute recorded responses.
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -33,44 +34,60 @@ from backend.repository.versions import (
 
 Fetcher = Callable[[str], Any]
 
-TIMEOUT = 10
+TIMEOUT = (3, 5)
 
 USER_AGENT = "SecGuard-repository-scanner/1.0"
 
 
 class HttpFetcher:
-    """GET a JSON document, returning None on any failure. Cached."""
+    """Bounded, cached JSON GET client safe for concurrent scanner workers."""
 
     def __init__(self, headers: dict[str, str] | None = None) -> None:
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": USER_AGENT, **(headers or {})})
+        self.headers = {"User-Agent": USER_AGENT, **(headers or {})}
+        self._local = threading.local()
+        self._cache_lock = threading.Lock()
+        self.cache: dict[str, Any] = {}
+        self.session = self._new_session()
+        self._local.session = self.session
+
+    def _new_session(self) -> requests.Session:
+        session = requests.Session()
+        session.headers.update(self.headers)
         retry = Retry(
-            total=3,
-            connect=3,
-            read=3,
-            backoff_factor=0.5,
+            total=2,
+            connect=2,
+            read=2,
+            status=2,
+            backoff_factor=0.25,
+            backoff_max=2,
             status_forcelist=(429, 500, 502, 503, 504),
             allowed_methods=frozenset({"GET"}),
-            respect_retry_after_header=True,
+            respect_retry_after_header=False,
         )
-        self.session.mount("https://", HTTPAdapter(max_retries=retry))
-        self.session.mount("http://", HTTPAdapter(max_retries=retry))
-        self.cache: dict[str, Any] = {}
+        session.mount("https://", HTTPAdapter(max_retries=retry))
+        session.mount("http://", HTTPAdapter(max_retries=retry))
+        return session
 
     def __call__(self, url: str) -> Any:
-        if url in self.cache:
-            return self.cache[url]
+        with self._cache_lock:
+            if url in self.cache:
+                return self.cache[url]
+
+        session = getattr(self._local, "session", None)
+        if session is None:
+            session = self._new_session()
+            self._local.session = session
 
         try:
-            response = self.session.get(url, timeout=TIMEOUT)
+            response = session.get(url, timeout=TIMEOUT)
             data = response.json() if response.status_code == 200 else None
         except (requests.RequestException, ValueError):
             data = None
 
-        self.cache[url] = data
+        with self._cache_lock:
+            self.cache[url] = data
 
         return data
-
 
 def offline_fetcher(_url: str) -> Any:
     return None

@@ -46,11 +46,19 @@ def test_oidc_rejects_non_main_or_untrusted_trigger(monkeypatch):
 
     for claims in (
         _claims(ref="refs/heads/develop"),
-        _claims(event_name="push"),
+        _claims(event_name="pull_request", ref="refs/pull/12/merge"),
         _claims(workflow_ref="Acme/Portal/.github/workflows/other.yml@refs/heads/main"),
     ):
         monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, value=claims, **kwargs: value)
         assert github_oidc.verify_request(JWT, "https://secguard.example") is None
+
+
+def test_oidc_accepts_registered_push_to_main(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: _claims(event_name="push"))
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: repository == "acme/portal")
+
+    assert github_oidc.verify_request(JWT, "https://secguard.example")["event_name"] == "push"
 
 
 def test_oidc_enforces_signature_algorithm_issuer_audience_and_required_claims(monkeypatch):

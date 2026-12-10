@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from backend.repository import licenses as licensing
@@ -42,6 +43,26 @@ def _years_between(start: str, end: datetime) -> float | None:
 
 
 class SupplyChainScannerMixin:
+    def prefetch_metadata(self, dependencies: list[Dependency]) -> None:
+        """Fetch independent package and upstream metadata concurrently."""
+        unique = {dependency.key(): dependency for dependency in dependencies}
+        if not unique:
+            return
+        workers = min(8, len(unique))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            list(executor.map(self.info, unique.values()))
+
+        if self.github_fetch is None:
+            return
+        repositories = sorted({
+            info.repository
+            for info in self._info.values()
+            if info is not None and info.repository
+        })
+        if repositories:
+            with ThreadPoolExecutor(max_workers=min(8, len(repositories))) as executor:
+                list(executor.map(self.activity, repositories))
+
     def info(self, dependency: Dependency) -> PackageInfo | None:
         key = dependency.key()
     

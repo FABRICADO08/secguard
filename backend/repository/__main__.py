@@ -106,6 +106,10 @@ def command_scan(arguments: argparse.Namespace) -> int:
     options["exclude_paths"] = tuple(arguments.exclude_path)
     options["test_path_patterns"] = tuple(arguments.test_path_pattern)
 
+    print(
+        f"SecGuard: scanning {root} with bounded parallel metadata lookups.",
+        flush=True,
+    )
     try:
         report = scan_repository(root, _repository_metadata(arguments, root), **options)
     except RepositoryScanLimitError as error:
