@@ -137,6 +137,8 @@ def test_static_template_files_and_context_values_are_not_template_injection():
 def safe():
     render_template("page.html", value=request.args.get("value"))
     render_template_string("Hello {{ name }}")
+    constant_template = "Hello {{ name }}"
+    render_template_string(constant_template)
 '''
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-010"]
 
