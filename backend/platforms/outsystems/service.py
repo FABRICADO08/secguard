@@ -178,7 +178,12 @@ def analyze_model(data: dict[str, Any]) -> dict[str, Any]:
     model = OutSystemsModelParser(data).parse()
 
     if model.is_empty:
-
+        if model.export_diagnostics:
+            diagnostics = "; ".join(model.export_diagnostics)
+            raise EmptyModelError(
+                f"OutSystems export is malformed or incomplete ({diagnostics}). "
+                f"{EMPTY_MODEL}"
+            )
         raise EmptyModelError(EMPTY_MODEL)
 
     findings = to_findings(
