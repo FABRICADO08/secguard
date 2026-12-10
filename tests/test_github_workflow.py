@@ -86,6 +86,18 @@ def test_action_reference_migration_changes_only_generated_default_refs():
     assert "# Customer-owned settings remain byte-for-byte unchanged" in updated
 
 
+def test_previous_published_action_pins_are_migrated_to_current_release():
+    old_pins = (
+        "063bb704ee2ad683f3a19f6393e470501fb598c7",
+        "c017a832413f08279bc8c019003b25b67393985b",
+    )
+    for old_pin in old_pins:
+        updated = _pin_default_action_references(
+            f"steps:\\n  - uses: FABRICADO08/secguard@{old_pin}\\n"
+        )
+        assert f"FABRICADO08/secguard@{newSha}" in updated
+
+
 def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizations():
     original = WORKFLOW_TEMPLATE.replace(
         f"actions/checkout@{CHECKOUT_ACTION_SHA} # v4.2.2",
