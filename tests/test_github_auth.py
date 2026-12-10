@@ -687,3 +687,31 @@ def test_existing_workflow_is_preserved_when_registering_repository(client, gith
     assert response.get_json()["daily_schedule"] is False
     assert response.get_json()["manual_dispatch"] is True
     assert len(calls) == 1 and calls[0][0] == "GET"
+
+
+def test_required_check_status_endpoint_validates_commit_sha_and_returns_diagnostic(client, github, monkeypatch):
+    sign_in(client)
+    observed = {}
+
+    def diagnostic(user, repository, sha):
+        observed["repository"] = repository["name"]
+        observed["sha"] = sha
+        return {
+            "state": "policy_failed",
+            "required_check": "SecGuard PR gate",
+            "message": "The pull-request gate rejected the change.",
+            "check_run_id": 17,
+            "details_url": "https://github.com/acme/api/actions/runs/42/job/17",
+            "conclusion": "failure",
+        }
+
+    monkeypatch.setattr(github_auth, "required_check_status", diagnostic)
+    invalid = client.get("/api/repositories/acme/api/required-check-status?sha=abc")
+    assert invalid.status_code == 400
+
+    sha = "a" * 40
+    response = client.get(f"/api/repositories/acme/api/required-check-status?sha={sha}")
+    assert response.status_code == 200
+    assert response.get_json()["diagnostic"]["state"] == "policy_failed"
+    assert observed == {"repository": "acme/api", "sha": sha}
+
