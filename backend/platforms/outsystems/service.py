@@ -14,6 +14,14 @@ EMPTY_MODEL = (
     "containing modules with entities, screens, exposed REST/SOAP APIs, "
     "site properties or queries."
 )
+MALFORMED_MODULE_COLLECTION = (
+    "OutSystems export is malformed: modules_collection_malformed. "
+    "The modules collection must be a JSON array or object."
+)
+
+
+class MalformedOutSystemsExportError(EmptyModelError):
+    """The top-level OutSystems module collection has an invalid shape."""
 
 
 def _modules_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
@@ -178,12 +186,8 @@ def analyze_model(data: dict[str, Any]) -> dict[str, Any]:
     model = OutSystemsModelParser(data).parse()
 
     if model.is_empty:
-        if model.export_diagnostics:
-            diagnostics = "; ".join(model.export_diagnostics)
-            raise EmptyModelError(
-                f"OutSystems export is malformed or incomplete ({diagnostics}). "
-                f"{EMPTY_MODEL}"
-            )
+        if "modules_collection_malformed" in model.export_diagnostics:
+            raise MalformedOutSystemsExportError(MALFORMED_MODULE_COLLECTION)
         raise EmptyModelError(EMPTY_MODEL)
 
     findings = to_findings(
