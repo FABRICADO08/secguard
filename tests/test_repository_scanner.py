@@ -816,3 +816,34 @@ def test_oversized_source_file_marks_repository_scan_partial(tmp_path, monkeypat
         item["platform"] == "Source security" and "were skipped" in item["reason"]
         for item in report["scan"]["limitations"]
     )
+
+
+def test_application_sboms_mark_partial_scan_completeness_and_limitations(report):
+    bom = cyclonedx(report)
+    properties = {
+        item["name"]: item["value"]
+        for item in bom["metadata"]["properties"]
+    }
+    assert properties["secguard:scan-status"] == "partial"
+    assert properties["secguard:scan-complete"] == "false"
+    assert int(properties["secguard:scan-limitations-count"]) > 0
+
+    document = spdx(report)
+    annotation = document["annotations"][0]
+    assert annotation["annotationType"] == "OTHER"
+    assert "status: partial" in annotation["comment"]
+    assert "complete: false" in annotation["comment"]
+    assert "must not be interpreted as a complete component inventory" in annotation["comment"]
+
+
+def test_application_sboms_fail_closed_when_scan_provenance_is_missing():
+    report = {"repository": {"name": "acme/unknown"}, "dependencies": []}
+
+    bom = cyclonedx(report)
+    properties = {item["name"]: item["value"] for item in bom["metadata"]["properties"]}
+    assert properties["secguard:scan-status"] == "unknown"
+    assert properties["secguard:scan-complete"] == "false"
+
+    annotation = spdx(report)["annotations"][0]
+    assert "status: unknown" in annotation["comment"]
+    assert "complete: false" in annotation["comment"]
