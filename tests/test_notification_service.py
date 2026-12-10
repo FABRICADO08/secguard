@@ -218,6 +218,8 @@ def test_action_failure_callback_is_oidc_scoped_and_does_not_upload_logs():
     assert "github.ref == 'refs/heads/main'" in callback
     assert "steps.scan.outputs.scan_status != 'completed'" in callback
     assert "ACTIONS_ID_TOKEN_REQUEST_URL" in callback
+    assert "env.ACTIONS_ID_TOKEN_REQUEST_URL" not in callback
+    assert 'os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN"' in callback
     assert "HTTPRedirectHandler" in callback
     assert "/api/notifications/scan-failure" in callback
     assert "SECGUARD_API_TOKEN" not in callback
