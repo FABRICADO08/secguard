@@ -30,12 +30,13 @@ class OfflineBundleError(ValueError):
     """The supplied offline metadata bundle is invalid or untrusted."""
 
 
-def _validated_bundle(document: dict[str, Any]):
-    if document.get("schema") != SCHEMA:
-        raise OfflineBundleError(f"Expected bundle schema {SCHEMA}.")
+def _verify_bundle_checksum(document: dict[str, Any]) -> None:
     supplied = str(document.get("sha256") or "")
     if not supplied or not hmac.compare_digest(supplied, bundle_digest(document)):
         raise OfflineBundleError("Offline bundle SHA-256 checksum does not match its contents.")
+
+
+def _bundle_timestamp(document: dict[str, Any]) -> datetime:
     try:
         moment = datetime.fromisoformat(str(document.get("generated_at")).replace("Z", "+00:00"))
     except (TypeError, ValueError) as error:
@@ -45,10 +46,23 @@ def _validated_bundle(document: dict[str, Any]):
     age_seconds = (datetime.now(timezone.utc) - moment.astimezone(timezone.utc)).total_seconds()
     if age_seconds < -86400:
         raise OfflineBundleError("Offline bundle timestamp is in the future.")
+    return moment
+
+
+def _bundle_responses(document: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     get_responses = document.get("get") or {}
     post_responses = document.get("post") or {}
     if not isinstance(get_responses, dict) or not isinstance(post_responses, dict):
         raise OfflineBundleError("Bundle get and post sections must be JSON objects.")
+    return get_responses, post_responses
+
+
+def _validated_bundle(document: dict[str, Any]):
+    if document.get("schema") != SCHEMA:
+        raise OfflineBundleError(f"Expected bundle schema {SCHEMA}.")
+    _verify_bundle_checksum(document)
+    moment = _bundle_timestamp(document)
+    get_responses, post_responses = _bundle_responses(document)
     return moment, get_responses, post_responses
 
 
