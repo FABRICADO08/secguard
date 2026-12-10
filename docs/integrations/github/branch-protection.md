@@ -4,7 +4,7 @@ SecGuard can publish a pull-request check and explain its result. It does **not*
 
 ## 1. Install the pull-request workflow
 
-Copy [`integrations/github/secguard-pr.yml`](../../integrations/github/secguard-pr.yml) into the application repository as:
+Copy [`integrations/github/secguard-pr.yml`](../../../integrations/github/secguard-pr.yml) into the application repository as:
 
 ```text
 .github/workflows/secguard-pr.yml
