@@ -123,15 +123,15 @@ def enqueue_event(
     for channel in CHANNELS:
         if not prefs["channels"].get(channel) or not configured.get(channel):
             continue
-        inserted = notification_deliveries.enqueue(
+        request = notification_deliveries.EnqueueRequest(
             event_type=event_type,
             channel=channel,
             idempotency_key=_digest(f"{event_type}:{unique_event}:{channel}"),
             dedupe_scope=_digest(f"{event_type}:{dedupe_key}:{channel}"),
             message=_message_data(message),
             dedupe_window_minutes=prefs["dedupe_window_minutes"],
-            now=now,
         )
+        inserted = notification_deliveries.enqueue(request, now=now)
         queued += int(inserted)
     return queued
 
