@@ -92,9 +92,10 @@ def test_previous_published_action_pins_are_migrated_to_current_release():
         "c017a832413f08279bc8c019003b25b67393985b",
     )
     for old_pin in old_pins:
-        updated = _pin_default_action_references(
-            f"steps:\\n  - uses: FABRICADO08/secguard@{old_pin}\\n"
+        workflow = "\n".join(
+            ("steps:", f"  - uses: FABRICADO08/secguard@{old_pin}")
         )
+        updated = _pin_default_action_references(workflow)
         assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated
 
 
