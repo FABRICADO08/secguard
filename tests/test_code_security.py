@@ -135,6 +135,21 @@ def second():
     assert all(item.details["source_api"].endswith("request.args.get") for item in issues)
 
 
+def test_python_ssrf_detects_keyword_url_arguments():
+    source = '''from flask import request
+import requests
+
+def first():
+    requests.get(url=request.args.get("url"))
+
+def second():
+    requests.request(method="GET", url=request.args.get("url"))
+'''
+    issues = [item for item in python_issues("keyword.py", source) if item.rule_id == "REPO-SEC-009"]
+
+    assert [item.line for item in issues] == [5, 8]
+
+
 def test_python_ssrf_static_allowlisted_destinations_are_not_flagged():
     source = '''from flask import request
 import requests
