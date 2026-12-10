@@ -55,10 +55,14 @@ def _oidc_token(audience: str) -> str:
 
 def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any]:
     server = server.rstrip("/")
-    bearer = api_token or _oidc_token(server)
+    # Prefer short-lived, repository-scoped GitHub identity whenever available.
+    # The long-lived API token is only a compatibility fallback for callers
+    # that cannot mint an OIDC token; it must not override a trusted workflow identity.
+    oidc_bearer = _oidc_token(server)
+    bearer = oidc_bearer or api_token
 
     if not bearer:
-        raise SystemExit("No SECGUARD_API_TOKEN and no GitHub OIDC token available for upload.")
+        raise SystemExit("No GitHub OIDC token or SECGUARD_API_TOKEN available for upload.")
 
     response = requests.post(
         f"{server}/api/repository/scans",
