@@ -87,7 +87,7 @@ def _configure_secret_history(arguments: argparse.Namespace, options: dict[str, 
 
 def _offline_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
     if not arguments.offline_bundle:
-        return {"fetch": offline_fetcher}
+        return {"fetch": offline_fetcher, "offline_mode": True}
     snapshot = OfflineSnapshot.load(
         arguments.offline_bundle,
         max_age_days=arguments.offline_max_age_days,
@@ -96,6 +96,7 @@ def _offline_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
         "fetch": snapshot,
         "post": snapshot.post,
         "offline_snapshot": snapshot,
+        "offline_mode": True,
     }
 
 
