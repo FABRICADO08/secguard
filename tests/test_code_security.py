@@ -91,17 +91,29 @@ def _python_source_sink_fixture_issues():
     return python_issues(fixture.name, fixture.read_text(encoding="utf-8"))
 
 
-def _assert_ssrf_fixture_evidence(issues):
-    ssrf = next(item for item in issues if item.rule_id == "REPO-SEC-009")
-    assert ssrf.confidence == "tentative"
-    assert ssrf.details["source_line"] == 5
-    assert ssrf.details["source_api"].endswith("request.args.get")
-    assert ssrf.details["sink_line"] == 6
-    assert ssrf.details["sink"] == "requests.get"
-    normalized = code_security_finding(ssrf)
+def _ssrf_fixture_finding(issues):
+    return next(item for item in issues if item.rule_id == "REPO-SEC-009")
+
+
+def _assert_ssrf_source_location(finding):
+    assert finding.confidence == "tentative"
+    assert finding.details["source_line"] == 5
+    assert finding.details["source_api"].endswith("request.args.get")
+    assert finding.details["sink_line"] == 6
+    assert finding.details["sink"] == "requests.get"
+
+
+def _assert_normalized_ssrf_evidence(finding):
+    normalized = code_security_finding(finding)
     assert normalized["confidence"] == "tentative"
     assert normalized["evidence"]["source_line"] == 5
     assert normalized["evidence"]["sink"] == "requests.get"
+
+
+def _assert_ssrf_fixture_evidence(issues):
+    finding = _ssrf_fixture_finding(issues)
+    _assert_ssrf_source_location(finding)
+    _assert_normalized_ssrf_evidence(finding)
 
 
 def _assert_template_fixture_evidence(issues):
