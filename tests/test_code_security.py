@@ -111,6 +111,12 @@ def _assert_template_fixture_evidence(issues):
     assert template.details["sink"] == "flask.render_template_string"
 
 
+def test_unregistered_languages_are_not_claimed_as_source_security_coverage():
+    source = "fetch(req.query.url); nunjucks.renderString(req.body.template);"
+    assert not pattern_issues("sample.rs", source, "Rust")
+    assert not pattern_issues("sample.swift", source, "Swift")
+
+
 def test_python_ssrf_and_template_injection_include_source_sink_evidence():
     issues = _python_source_sink_fixture_issues()
     assert rules(issues) == [("REPO-SEC-009", 6), ("REPO-SEC-010", 10)]
