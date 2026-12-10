@@ -45,7 +45,9 @@ The versioned fixtures in `tests/fixtures/outsystems_model_v1.json` and `tests/f
 
 ## Partial-export and version diagnostics
 
-The parser records the declared JSON format version and warnings for modules with missing names or no recognized security collections. The API marks those applications as `partial`, rather than `analyzed`. A declared unsupported format version returns an explicit 400 response and is never treated as a clean scan.
+The parser records the declared JSON format version and warnings for modules with missing names or no recognized security collections. It also reports malformed top-level module collections, non-object module entries, malformed recognized security collections, and non-object entries inside those collections. These conditions are retained as export diagnostics rather than silently discarded. The API marks incomplete applications as `partial`, rather than `analyzed`. A declared unsupported format version returns an explicit 400 response and is never treated as a clean scan.
+
+Diagnostic identifiers currently emitted include `modules_collection_missing`, `modules_collection_malformed`, `module_at_index_N_is_not_an_object`, `module_at_index_N_missing_name`, `module_NAME_has_no_recognized_security_collections`, `module_NAME_collection_KEY_is_malformed`, and `module_NAME_collection_KEY_contains_non_object_entries`. The index/name/key components identify the affected export element; diagnostics do not include property values or secret contents.
 
 ## Secret handling
 
