@@ -178,7 +178,7 @@ def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, A
                     (current, identifier),
                 )
                 cursor.execute(
-                    "SELECT " + ", ".join(_COLUMNS) + " FROM notification_deliveries WHERE id = %s",
+                    "SELECT id, event_type, channel, idempotency_key, dedupe_scope, message, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM notification_deliveries WHERE id = %s",
                     (identifier,),
                 )
                 values = cursor.fetchone()
@@ -241,7 +241,7 @@ def finish(
                 (status, attempts, next_attempt, "" if success or suppressed else error_type, current, identifier),
             )
             cursor.execute(
-                "SELECT " + ", ".join(_COLUMNS) + " FROM notification_deliveries WHERE id = %s",
+                "SELECT id, event_type, channel, idempotency_key, dedupe_scope, message, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM notification_deliveries WHERE id = %s",
                 (identifier,),
             )
             values = cursor.fetchone()
