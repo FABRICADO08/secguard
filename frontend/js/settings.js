@@ -16,6 +16,7 @@ const view = renderShell({
 
 
 view.innerHTML = `
+    ${pageHeading("WORKSPACE / SETTINGS", "Workspace settings", "Manage your integrations, teams, and service configuration.")}
     <section class="card">
 
         <div class="card__head"><h2>API token</h2></div>

@@ -130,6 +130,7 @@ function render(application, findings, system) {
     );
 
     view.innerHTML = `
+        ${pageHeading("SYSTEM / SECURITY", "Security overview", `Explore findings and security activity for ${application.name || "this system"}.`)}
         <div class="toolbar">
             <div class="field">
                 <label for="grouping">Grouping</label>

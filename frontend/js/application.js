@@ -230,6 +230,7 @@ function render(application, statistics, system, findings) {
     const partial = application.status === "certificate_rejected";
 
     view.innerHTML = `
+        ${pageHeading("SYSTEM / SUMMARY", application.name || "System summary", "Review the latest scan and system details.")}
         ${partial
             ? `<div class="notice notice--warning">
                     Only the TLS findings were recorded: the certificate of
