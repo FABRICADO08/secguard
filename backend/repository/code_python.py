@@ -354,7 +354,7 @@ def _scope_security_issues(
 ) -> list[SecurityIssue]:
     tainted: dict[str, tuple[int, str]] = {}
     issues: list[SecurityIssue] = []
-    nodes = sorted(_scope_nodes(scope), key=lambda item: getattr(item, "lineno", 0))
+    nodes = sorted(_scope_nodes(scope), key=lambda item: (getattr(item, "lineno", 0), getattr(item, "col_offset", 0)))
     for node in nodes:
         _assignment_taint(node, aliases, tainted)
         if isinstance(node, ast.Call):
