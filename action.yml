@@ -280,6 +280,48 @@ runs:
       shell: bash
       run: exit 1
 
+    - name: Notify SecGuard of scan failure
+      if: ${{ failure() && steps.scan.outputs.status != '0' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.server-url != '' }}
+      shell: bash
+      env:
+        SECGUARD_SERVER: ${{ inputs.server-url }}
+        ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
+      run: |
+        python - <<'PY'
+        import json
+        import os
+        import sys
+        from urllib.error import URLError
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+        from urllib.request import Request, urlopen
+
+        server = os.environ.get("SECGUARD_SERVER", "").rstrip("/")
+        token_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+        request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+        if not (server and token_url and request_token):
+            print("::warning::SecGuard scan failure notification skipped: OIDC is unavailable.")
+            sys.exit(0)
+        try:
+            parts = urlsplit(token_url)
+            query = dict(parse_qsl(parts.query, keep_blank_values=True))
+            query["audience"] = server
+            token_request_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+            token_request = Request(token_request_url, headers={"Authorization": f"Bearer {request_token}"})
+            with urlopen(token_request, timeout=10) as response:
+                oidc_token = json.load(response)["value"]
+            notification = Request(
+                f"{server}/api/notifications/scan-failure",
+                data=b"{}",
+                headers={"Authorization": f"Bearer {oidc_token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with urlopen(notification, timeout=10) as response:
+                print(f"SecGuard failure notification queued (HTTP {response.status}).")
+        except (KeyError, OSError, ValueError, URLError) as error:
+            print(f"::warning::SecGuard scan failure notification could not be delivered: {type(error).__name__}.")
+        PY
+
     - name: Clean up temporary Mendix export tools
       if: ${{ always() }}
       shell: bash
