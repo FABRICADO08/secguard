@@ -24,18 +24,30 @@ def test_every_external_action_is_pinned_to_a_full_sha():
     assert all(pattern.fullmatch(reference) for reference in references), references
 
 
-def test_ci_scans_secrets_and_publishes_a_validated_runtime_sbom():
-    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+def _assert_ci_secret_scanning(ci: str) -> None:
     assert "secret-scan:" in ci
     assert "gitleaks/gitleaks-action@" in ci
+
+
+def _assert_ci_sbom(ci: str) -> None:
     assert "sbom:" in ci
     assert "cyclonedx-py requirements" in ci
-    assert "pip install --require-hashes -r requirements-dev.lock" in ci
     assert "actions/upload-artifact@" in ci
     assert "retention-days: 90" in ci
+
+
+def _assert_ci_dependency_audit(ci: str) -> None:
     assert "dependency-audit:" in ci
     assert "audit_locked_dependencies.py" in ci
     assert "schedule:" in ci
+
+
+def test_ci_scans_secrets_and_publishes_a_validated_runtime_sbom():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    _assert_ci_secret_scanning(ci)
+    _assert_ci_sbom(ci)
+    _assert_ci_dependency_audit(ci)
+    assert "pip install --require-hashes -r requirements-dev.lock" in ci
 
 
 def test_dependabot_updates_python_and_github_actions_weekly():
@@ -130,20 +142,28 @@ def test_dependency_lock_pipeline_compiles_hashes_and_installs_strictly():
     assert lock_workflow.count("--generate-hashes") == 2
     assert "pip install --require-hashes -r requirements.lock -r requirements-dev.lock" in lock_workflow
 
-def test_dependency_cve_gate_audits_both_hash_locks_and_retains_evidence():
-    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+def test_pip_audit_tool_is_pinned_and_hash_locked():
     development = (ROOT / "requirements-dev.in").read_text(encoding="utf-8")
-    exceptions = json.loads(
-        (ROOT / ".security" / "dependency-audit-exceptions.json").read_text(encoding="utf-8")
-    )
-    audit = (ROOT / "scripts" / "audit_locked_dependencies.py").read_text(encoding="utf-8")
-
+    lock = (ROOT / "requirements-dev.lock").read_text(encoding="utf-8")
     assert "pip-audit==2.10.1" in development
+    assert "pip-audit==2.10.1" in lock
+
+
+def test_dependency_cve_gate_audits_both_locks_and_fails_closed():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    audit = (ROOT / "scripts" / "audit_locked_dependencies.py").read_text(encoding="utf-8")
     assert "requirements.lock" in ci and "requirements-dev.lock" in ci
     assert "--require-hashes" in audit
     assert "--disable-pip" in audit
     assert "--no-deps" in audit
-    assert "--vulnerability-service=osv" in audit
+    assert "--vulnerability-service=pypi" in audit
+
+
+def test_dependency_cve_gate_has_expiring_exceptions_and_scheduled_artifact():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    exceptions = json.loads(
+        (ROOT / ".security" / "dependency-audit-exceptions.json").read_text(encoding="utf-8")
+    )
     assert "dependency-audit-exceptions.json" in ci
     assert "retention-days: 90" in ci
     assert "schedule:" in ci
