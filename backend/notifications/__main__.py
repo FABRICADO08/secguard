@@ -19,7 +19,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     result = process_worker(limit=arguments.limit)
     print(json.dumps(result, sort_keys=True))
-    return 0
+    return 1 if result.get("errors") else 0
 
 
 if __name__ == "__main__":
