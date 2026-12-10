@@ -75,8 +75,12 @@ def test_missing_responses_are_counted_and_never_fetched_from_network():
 
 
 def test_recording_snapshot_exports_only_successful_responses(tmp_path):
-    fetch = lambda url: {"url": url}
-    post = lambda url, payload: {"accepted": True}
+    def fetch(url):
+        return {"url": url}
+
+    def post(url, payload):
+        return {"accepted": True}
+
     recorder = RecordingSnapshot(fetch, post)
     assert recorder("https://registry.example/demo") == {"url": "https://registry.example/demo"}
     payload = {"queries": []}
