@@ -115,35 +115,56 @@ PATTERNS: tuple[tuple[frozenset[str], str, re.Pattern[str], str, str], ...] = tu
 _COMMENT = re.compile(r"^\s*(?://|/\*|\*|#(?!\{))")
 
 
+_SOURCE_SINK_DETAILS = {
+    "REPO-SEC-009": "outbound HTTP destination",
+    "REPO-SEC-010": "server-side template compiler",
+}
+
+
+def _pattern_details(rule_id: str, number: int) -> dict[str, object]:
+    sink = _SOURCE_SINK_DETAILS.get(rule_id)
+    if sink is None:
+        return {}
+    return {
+        "source_line": number,
+        "source_api": "request query/parameter/body",
+        "sink_line": number,
+        "sink": sink,
+        "analysis": "same-line source-to-sink heuristic",
+    }
+
+
+def _first_matching_pattern(line: str, rules):
+    for rule in rules:
+        if rule[2].search(line):
+            return rule
+    return None
+
+
+def _line_pattern_issue(path: str, number: int, line: str, rules):
+    if _COMMENT.match(line) or suppressed(line):
+        return None
+    rule = _first_matching_pattern(line, rules)
+    if rule is None:
+        return None
+    _, rule_id, _, message, confidence = rule
+    return SecurityIssue(
+        rule_id,
+        path,
+        number,
+        message,
+        snippet(line),
+        confidence,
+        _pattern_details(rule_id, number),
+    )
+
+
 def pattern_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
     rules = [rule for rule in PATTERNS if language in rule[0]]
     if not rules:
         return []
-    issues: list[SecurityIssue] = []
-    for number, line in enumerate(text.splitlines(), start=1):
-        if _COMMENT.match(line) or suppressed(line):
-            continue
-        for _, rule_id, pattern, message, confidence in rules:
-            if pattern.search(line):
-                details = {}
-                if rule_id == "REPO-SEC-009":
-                    details = {
-                        "source_line": number,
-                        "source_api": "request query/parameter/body",
-                        "sink_line": number,
-                        "sink": "outbound HTTP destination",
-                        "analysis": "same-line source-to-sink heuristic",
-                    }
-                elif rule_id == "REPO-SEC-010":
-                    details = {
-                        "source_line": number,
-                        "source_api": "request query/parameter/body",
-                        "sink_line": number,
-                        "sink": "server-side template compiler",
-                        "analysis": "same-line source-to-sink heuristic",
-                    }
-                issues.append(
-                    SecurityIssue(rule_id, path, number, message, snippet(line), confidence, details)
-                )
-                break
-    return issues
+    return [
+        issue
+        for number, line in enumerate(text.splitlines(), start=1)
+        if (issue := _line_pattern_issue(path, number, line, rules)) is not None
+    ]
