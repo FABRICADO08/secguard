@@ -6,11 +6,11 @@ SecGuard sends workspace notifications through the server-configured Slack, Micr
 
 | Event | Trigger | Contents |
 | --- | --- | --- |
-| New critical/high findings | A newly ingested scan adds findings at or above `SECGUARD_ALERT_MIN_SEVERITY` (default `critical`). | Severity, finding title, file/location and an authenticated SecGuard application link. |
+| New critical/high findings | A newly ingested scan adds findings at or above `SECGUARD_ALERT_MIN_SEVERITY` (default `critical`). | Severity, stable rule identifier and an authenticated SecGuard application link. Scanner evidence, source snippets, URLs and file paths are deliberately excluded. |
 | Repository scan failure | The installed main-branch GitHub Actions workflow reports a failed scan using a verified OIDC identity. | Repository, run number/attempt and GitHub Actions run link. No logs, source snippets or credentials. |
 | Objective regression | A new scan changes an objective from met to missed. | Objective label, target, measured value and authenticated application link. |
 | Overdue objective | An objective remains missed for the configured number of days (default 30). | Objective label, target, latest value and authenticated application link. |
-| Portfolio digest | The notification worker reaches the configured daily or weekly period. | Portfolio health, objective status, open critical/high findings and findings added in the last seven days. |
+| Portfolio digest | The notification worker reaches the configured daily or weekly period. | Portfolio health, objective status, open critical/high findings and findings added in the selected one-day or seven-day window. |
 
 The notification worker checks overdue objectives and digest cadence. Daily/weekly periods are evaluated in UTC. Scan ingestion queues finding and objective-regression events. Scan-failure events are accepted only from registered repositories using the trusted main-branch `secguard.yml` GitHub Actions OIDC identity. Pull-request scans do not upload to the server and do not send scan-failure callbacks.
 
