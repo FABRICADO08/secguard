@@ -61,7 +61,7 @@ Run the worker every five minutes on the SecGuard server:
 */5 * * * * cd /opt/secguard && .venv/bin/python -m backend.notifications worker >> /var/log/secguard-notifications.log 2>&1
 ```
 
-Alternatively, copy [`integrations/github/secguard-notifications-worker.yml`](../../integrations/github/secguard-notifications-worker.yml) to `.github/workflows/secguard-notifications-worker.yml` in the SecGuard deployment repository and configure repository secrets `SECGUARD_URL` and `SECGUARD_API_TOKEN`. GitHub scheduled runs can be delayed, so a server-side cron or managed scheduler is preferred where prompt retries matter. Use one scheduler for a deployment to avoid unnecessary worker invocations; the queue itself is safe against concurrent PostgreSQL workers.
+Alternatively, copy [`integrations/github/secguard-notifications-worker.yml`](../integrations/github/secguard-notifications-worker.yml) to `.github/workflows/secguard-notifications-worker.yml` in the SecGuard deployment repository and configure repository secrets `SECGUARD_URL` and `SECGUARD_API_TOKEN`. GitHub scheduled runs can be delayed, so a server-side cron or managed scheduler is preferred where prompt retries matter. Use one scheduler for a deployment to avoid unnecessary worker invocations; the queue itself is safe against concurrent PostgreSQL workers.
 
 The authenticated worker endpoint is:
 
