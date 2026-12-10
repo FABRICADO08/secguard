@@ -535,7 +535,7 @@ def _analyse_python(path: str, source: str, report: QualityReport) -> None:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
         return
-    is_test = bool(re.search(r"(^|/)(tests?|test_[^/]*|[^/]*_test)\\.?", path))
+    is_test = bool(re.search(r"(^|/)(tests?|test_[^/]*|[^/]*_test)\.?", path))
     _record_python_api(source, report)
     _record_python_documentation(tree, is_test, report)
     _record_python_nodes(path, tree, is_test, report)
@@ -544,8 +544,8 @@ def _analyse_python(path: str, source: str, report: QualityReport) -> None:
 
 
 def _record_python_api(source: str, report: QualityReport) -> None:
-    framework = re.search(r"\\b(flask|fastapi|django|starlette)\\b", source)
-    route = re.search(r"@\\w+\\.(route|get|post|put|delete|api_view)", source)
+    framework = re.search(r"\b(flask|fastapi|django|starlette)\b", source)
+    route = re.search(r"@\w+\.(route|get|post|put|delete|api_view)", source)
     if framework and route:
         report.has_web_api = True
 
