@@ -41,33 +41,35 @@ def _diagnostic(state: str, message: str, check: dict[str, Any] | None = None) -
     }
 
 
-def diagnose_required_check(
-    check_runs: list[dict[str, Any]],
-    workflow_runs: list[dict[str, Any]],
-    jobs: list[dict[str, Any]] | None = None,
-) -> dict[str, Any]:
-    """Distinguish an absent check, skipped workflow, scan failure and policy failure."""
-    matching = [
+def _matching_checks(check_runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
         item for item in check_runs
         if item.get("name") == REQUIRED_CHECK_NAME
         and (not (item.get("app") or {}).get("slug") or (item.get("app") or {}).get("slug") == "github-actions")
     ]
-    check = _latest(matching)
-    if check is not None:
-        if check.get("status") != "completed":
-            return _diagnostic("pending", "The required check has not completed.", check)
-        conclusion = str(check.get("conclusion") or "")
-        if conclusion == "success":
-            return _diagnostic("passed", "The required check passed.", check)
-        if conclusion == "skipped":
-            return _diagnostic("skipped_workflow", "GitHub skipped the required check; inspect workflow event filters and job conditions.", check)
-        if conclusion in {"failure", "timed_out"}:
-            state, message = _failure_category(jobs or [])
-            return _diagnostic(state, message, check)
-        if conclusion == "cancelled":
-            return _diagnostic("cancelled", "The required check was cancelled; rerun it before merging.", check)
-        return _diagnostic("unknown", f"The required check ended with unsupported conclusion '{conclusion or 'empty'}'.", check)
 
+
+def _conclusion_diagnostic(check: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    conclusion = str(check.get("conclusion") or "")
+    if conclusion == "success":
+        return _diagnostic("passed", "The required check passed.", check)
+    if conclusion == "skipped":
+        return _diagnostic("skipped_workflow", "GitHub skipped the required check; inspect workflow event filters and job conditions.", check)
+    if conclusion in {"failure", "timed_out"}:
+        state, message = _failure_category(jobs)
+        return _diagnostic(state, message, check)
+    if conclusion == "cancelled":
+        return _diagnostic("cancelled", "The required check was cancelled; rerun it before merging.", check)
+    return _diagnostic("unknown", f"The required check ended with unsupported conclusion '{conclusion or 'empty'}'.", check)
+
+
+def _published_check_diagnostic(check: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    if check.get("status") != "completed":
+        return _diagnostic("pending", "The required check has not completed.", check)
+    return _conclusion_diagnostic(check, jobs)
+
+
+def _missing_check_diagnostic(workflow_runs: list[dict[str, Any]]) -> dict[str, Any]:
     workflow = _latest(workflow_runs)
     if workflow and workflow.get("conclusion") == "skipped":
         return _diagnostic("skipped_workflow", "The SecGuard PR workflow was skipped by its event filters or job conditions.")
@@ -77,3 +79,15 @@ def diagnose_required_check(
         "missing_check",
         "No SecGuard PR gate check was found for this commit. Confirm the PR workflow is present, enabled and triggered for the target branch.",
     )
+
+
+def diagnose_required_check(
+    check_runs: list[dict[str, Any]],
+    workflow_runs: list[dict[str, Any]],
+    jobs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Distinguish an absent check, skipped workflow, scan failure and policy failure."""
+    check = _latest(_matching_checks(check_runs))
+    if check is None:
+        return _missing_check_diagnostic(workflow_runs)
+    return _published_check_diagnostic(check, jobs or [])
