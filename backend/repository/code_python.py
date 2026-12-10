@@ -255,7 +255,11 @@ def _assignment_taint(
         targets, value = [node.target], node.value
     else:
         return
-    source = _expression_source(value, aliases, tainted)
+    sink_call = (
+        isinstance(value, ast.Call)
+        and call_name(value, aliases) in SSRF_SINKS | TEMPLATE_SINKS
+    )
+    source = None if sink_call else _expression_source(value, aliases, tainted)
     for target in targets:
         for name in _target_names(target):
             if source:
