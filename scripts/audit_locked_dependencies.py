@@ -210,6 +210,70 @@ def _matching_exception(
     return None
 
 
+def _validated_dependency(
+    dependency: Any, lock_file: str
+) -> tuple[str, str, list[dict[str, Any]]]:
+    if not isinstance(dependency, dict):
+        raise AdvisoryServiceError(f"pip-audit returned a malformed dependency in {lock_file}.")
+    name = str(dependency.get("name") or "").strip()
+    version = str(dependency.get("version") or "").strip()
+    vulnerabilities = dependency.get("vulns", [])
+    if not name or not version or not isinstance(vulnerabilities, list):
+        raise AdvisoryServiceError(f"pip-audit returned incomplete dependency data in {lock_file}.")
+    return name, version, vulnerabilities
+
+
+def _finding_from_vulnerability(
+    name: str,
+    version: str,
+    vulnerability: Any,
+    lock_file: str,
+    exceptions: list[dict[str, str]],
+    severity_lookup: Callable[[str], dict[str, Any]],
+) -> dict[str, Any]:
+    if not isinstance(vulnerability, dict) or not vulnerability.get("id"):
+        raise AdvisoryServiceError(f"pip-audit returned a malformed advisory in {lock_file}.")
+    severity, severity_source, severity_vectors = _severity(vulnerability, severity_lookup)
+    exception = _matching_exception(name, vulnerability, exceptions)
+    fixed_versions = list(vulnerability.get("fix_versions") or [])
+    remediation = (
+        f"Upgrade {name} to one of: {', '.join(fixed_versions)}."
+        if fixed_versions
+        else f"No fixed release is listed; assess mitigation or replacement for {name}."
+    )
+    return {
+        "lock_file": lock_file,
+        "package": name,
+        "installed_version": version,
+        "advisory_id": str(vulnerability["id"]),
+        "aliases": list(vulnerability.get("aliases") or []),
+        "severity": severity,
+        "severity_source": severity_source,
+        "severity_vectors": severity_vectors,
+        "fixed_versions": fixed_versions,
+        "remediation": remediation,
+        "description": str(vulnerability.get("description") or ""),
+        "status": "accepted_exception" if exception else "vulnerable",
+        "exception": exception,
+    }
+
+
+def _dependency_findings(
+    dependency: Any,
+    lock_file: str,
+    exceptions: list[dict[str, str]],
+    severity_lookup: Callable[[str], dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    name, version, vulnerabilities = _validated_dependency(dependency, lock_file)
+    findings = [
+        _finding_from_vulnerability(
+            name, version, vulnerability, lock_file, exceptions, severity_lookup
+        )
+        for vulnerability in vulnerabilities
+    ]
+    return findings, 1
+
+
 def findings_from_audit(
     payload: dict[str, Any],
     lock_file: str,
@@ -219,43 +283,12 @@ def findings_from_audit(
     findings: list[dict[str, Any]] = []
     dependency_count = 0
     for dependency in payload["dependencies"]:
-        if not isinstance(dependency, dict):
-            raise AdvisoryServiceError(f"pip-audit returned a malformed dependency in {lock_file}.")
-        name = str(dependency.get("name") or "").strip()
-        version = str(dependency.get("version") or "").strip()
-        vulnerabilities = dependency.get("vulns", [])
-        if not name or not version or not isinstance(vulnerabilities, list):
-            raise AdvisoryServiceError(f"pip-audit returned incomplete dependency data in {lock_file}.")
-        dependency_count += 1
-        for vulnerability in vulnerabilities:
-            if not isinstance(vulnerability, dict) or not vulnerability.get("id"):
-                raise AdvisoryServiceError(f"pip-audit returned a malformed advisory in {lock_file}.")
-            severity, severity_source, severity_vectors = _severity(vulnerability, severity_lookup)
-            exception = _matching_exception(name, vulnerability, exceptions)
-            fixed_versions = vulnerability.get("fix_versions") or []
-            findings.append(
-                {
-                    "lock_file": lock_file,
-                    "package": name,
-                    "installed_version": version,
-                    "advisory_id": str(vulnerability["id"]),
-                    "aliases": list(vulnerability.get("aliases") or []),
-                    "severity": severity,
-                    "severity_source": severity_source,
-                    "severity_vectors": severity_vectors,
-                    "fixed_versions": list(fixed_versions),
-                    "remediation": (
-                        f"Upgrade {name} to one of: {', '.join(fixed_versions)}."
-                        if fixed_versions
-                        else f"No fixed release is listed; assess mitigation or replacement for {name}."
-                    ),
-                    "description": str(vulnerability.get("description") or ""),
-                    "status": "accepted_exception" if exception else "vulnerable",
-                    "exception": exception,
-                }
-            )
+        current, count = _dependency_findings(
+            dependency, lock_file, exceptions, severity_lookup
+        )
+        findings.extend(current)
+        dependency_count += count
     return findings, dependency_count
-
 
 def run_audit(
     lock_files: list[Path],
