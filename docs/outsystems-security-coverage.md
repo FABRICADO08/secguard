@@ -35,8 +35,8 @@ The versioned fixtures in `tests/fixtures/outsystems_model_v1.json` and `tests/f
 | OSSEC-101 | High | Screen identity, anonymous-access flag and assigned roles |
 | OSSEC-102 | Critical | REST/SOAP operation, HTTP verb where applicable, authentication setting and roles; a role list does not replace authentication |
 | OSSEC-103 | Medium | Public entity identity, read-only flag and parsed roles with write permissions |
-| OSSEC-104 | High | Secret-like site-property name and presence of a non-placeholder default; secret value is redacted |
-| OSSEC-105 | High for credentials; medium for personal data | Sensitive attribute name/type and encryption flag |
+| OSSEC-104 | High, tentative | Secret-like site-property name and presence of a non-placeholder default; secret value is redacted |
+| OSSEC-105 | High for credentials; medium for personal data, tentative | Sensitive attribute name/type and encryption flag |
 | OSSEC-106 | Critical | Advanced SQL query identity and parameters marked for inline expansion |
 | OSSEC-107 | Medium | Consumed API identity and plain-HTTP base URL |
 | OSSEC-108 | High | Public entity plus explicit create/update/delete permission for Anonymous, Everyone or All roles |
@@ -53,7 +53,7 @@ The parser records the declared JSON format version and warnings for modules wit
 - OSSEC-110 uses provider-specific secret patterns for neutral property names and stores only the pattern family plus a one-way fingerprint.
 - Scalar role names and inline SQL parameter names are accepted alongside list/object forms; enabled-name maps preserve only explicitly enabled parameters.
 - Empty, numeric, boolean, common placeholder and environment/vault-reference defaults are not reported as embedded credentials.
-- Sensitive attribute names are heuristic indicators. The analyzer skips attributes explicitly marked encrypted.
+- Sensitive attribute names are heuristic indicators and remain tentative; the analyzer skips attributes explicitly marked encrypted.
 - Findings include matched names/categories and configuration evidence, not secret values.
 
 ## Explicit gaps
