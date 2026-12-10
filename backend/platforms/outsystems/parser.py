@@ -180,15 +180,18 @@ def _names(value: Any) -> list[str]:
 
 
 def _inline_parameter_names(value: Any) -> list[str]:
-    """Read inline-parameter names from list, scalar or enabled-name mapping."""
-    if isinstance(value, dict) and value and all(
-        isinstance(enabled, (bool, int, str)) for enabled in value.values()
-    ):
-        return [
-            str(name)
-            for name, enabled in value.items()
-            if _bool(enabled)
-        ]
+    """Read inline-parameter names from list, scalar, named object or mapping."""
+    if isinstance(value, dict):
+        if any(key in value for key in ("name", "Name", "parameter", "Parameter")):
+            return _names(value)
+        if value and all(
+            isinstance(enabled, (bool, int, str)) for enabled in value.values()
+        ):
+            return [
+                str(name)
+                for name, enabled in value.items()
+                if _bool(enabled)
+            ]
     return _names(value)
 
 
