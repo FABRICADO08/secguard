@@ -31,6 +31,33 @@ const LIBRARY_FILTERS = {
 let overview = null;
 let supplyChainFindings = [];
 
+function openSourceHeading() {
+    return pageHeading("PORTFOLIO / OPEN SOURCE", "Open source health", "Understand dependency risk and licence compliance across your systems.");
+}
+
+function emptyOpenSource() {
+    return `
+        ${openSourceHeading()}
+        <div class="portfolio-empty-grid">
+            <section class="card portfolio-welcome">
+                <p class="portfolio-heading__eyebrow">DEPENDENCY INSIGHTS</p>
+                <h2>Make your open source risks visible.</h2>
+                <p>Analyze a system to discover its dependencies, known vulnerabilities, and licence risks.</p>
+                <div class="portfolio-welcome__actions">
+                    <a class="button" href="/applications.html">Add a system</a>
+                    <a class="button button--ghost" href="/index.html">Run a scan</a>
+                </div>
+            </section>
+            <section class="card portfolio-next">
+                <div class="card__head"><h2>What you can track</h2></div>
+                <div class="security-insight"><strong>Vulnerable libraries</strong><p>Find dependencies with known security advisories.</p></div>
+                <div class="security-insight"><strong>Version freshness</strong><p>Identify libraries that are behind their current releases.</p></div>
+                <div class="security-insight"><strong>Licence policy</strong><p>Review dependency licences and policy decisions.</p></div>
+            </section>
+        </div>
+    `;
+}
+
 
 function healthLink(systemId) {
     return `/application-health.html?application=${encodeURIComponent(systemId)}`;
@@ -402,6 +429,7 @@ function render() {
     const totals = overview.totals;
 
     view.innerHTML = `
+        ${openSourceHeading()}
         <div class="kpi-grid">
             ${kpi("Libraries", totals.libraries, `in ${totals.systems} systems`, "span-3")}
             ${kpi("Vulnerable", totals.vulnerable, "libraries with advisories", "span-3")}
@@ -489,7 +517,7 @@ async function load() {
         supplyChainFindings = supplyChainResults.flat();
 
         if (!overview.systems.length) {
-            view.innerHTML = portfolioEmptyState();
+            view.innerHTML = emptyOpenSource();
 
             return;
         }

@@ -257,7 +257,7 @@ function renderShell(options) {
                         aria-label="Open navigation"
                         aria-expanded="false"
                     >
-                        &#9776;
+                        Menu
                     </button>
 
                     <div class="breadcrumbs">

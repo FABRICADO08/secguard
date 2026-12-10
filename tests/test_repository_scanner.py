@@ -309,6 +309,43 @@ def test_quality_metrics(repo):
     assert quality.metrics()["docstring_coverage"] is not None
 
 
+def test_hotspots_exclude_tests_before_applying_limit(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "helper.py").write_text("def helper(x):\n    if x:\n        return 1\n    return 0\n")
+    (tmp_path / "test_external.py").write_text("def expensive(x):\n    if x:\n        return 1\n    return 0\n")
+    (tmp_path / "production.py").write_text(
+        "def test_embedded(x):\n    def nested():\n        return x\n    if x:\n        return nested()\n    return 0\n"
+        "def testability(x):\n    return x\n"
+        "class TestFeature:\n    def test_case(self):\n        return True\n    def helper(self):\n        return True\n"
+        "class TestRunner:\n    def execute(self):\n        return True\n"
+    )
+
+    quality = analyse_quality(tmp_path)
+    hotspots = quality.hotspots()
+    assert {(item["path"], item["name"]) for item in hotspots} == {
+        ("production.py", "testability"), ("production.py", "execute")
+    }
+    assert len(quality.hotspots(limit=1)) == 1
+    assert quality.metrics()["functions"] == 8
+
+
+def test_custom_hotspot_patterns_reach_cli_report(tmp_path):
+    (tmp_path / "checks").mkdir()
+    (tmp_path / "checks" / "verification.py").write_text("def verify(x):\n    return x\n")
+    (tmp_path / "application.py").write_text("def production(x):\n    return x\n")
+    output = tmp_path / "report.json"
+
+    assert main([
+        "scan", str(tmp_path), "--offline", "--no-history", "--output", str(output),
+        "--test-path-pattern", "**/checks/*.py",
+    ]) == 0
+    report = json.loads(output.read_text())
+    assert [(item["path"], item["name"]) for item in report["quality"]["hotspots"]] == [
+        ("application.py", "production")
+    ]
+    assert report["quality"]["metrics"]["functions"] == 2
+
+
 def test_complexity_measures():
     tree = ast.parse(
         "def f(x):\n    if x and x > 1:\n        for i in x:\n            if i:\n                return 1\n"

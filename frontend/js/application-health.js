@@ -66,7 +66,7 @@ function riskProfile(value) {
 }
 
 
-function maintainabilityCard(maintainability) {
+function maintainabilityCard(maintainability, refactoring) {
     if (!maintainability || maintainability.rating === null || maintainability.rating === undefined) {
         return "";
     }
@@ -95,6 +95,7 @@ function maintainabilityCard(maintainability) {
                 ISO 25010-style rating from ${Number(maintainability.units || 0)} units
                 (functions and methods); each property is rated from 0.5 to 5.5 stars.
             </p>
+            <p class="refactoring-effort"><strong>${refactoring && typeof refactoring.effort_minutes === "number" && Number.isFinite(refactoring.effort_minutes) && refactoring.effort_minutes >= 0 ? `${(refactoring.effort_minutes / 480).toFixed(2)} estimated days` : "Estimate unavailable"}</strong> <span class="muted">for complexity candidates · 8-hour days</span></p>
             ${table(["Property", "Rating", "Detail"], rows, "No source code measured.")}
         </section>
     `;
@@ -234,6 +235,21 @@ function hotspotRow(hotspot) {
     `;
 }
 
+
+function refactoringRows(plan) {
+    return plan && Array.isArray(plan.candidates) ? plan.candidates.filter(item => item && typeof item === "object") : [];
+}
+
+function refactoringRow(candidate) {
+    return `
+        <tr>
+            <td data-label="Function"><span class="row-title mono">${escapeHtml(candidate.name)}</span><div class="row-meta mono">${escapeHtml(candidate.path)}:${escapeHtml(candidate.line)}</div></td>
+            <td data-label="Complexity">${escapeHtml(candidate.cyclomatic)}</td>
+            <td data-label="Estimated gain">${escapeHtml(candidate.estimated_gain)} stars</td>
+            <td data-label="Estimated effort">${escapeHtml(candidate.effort_minutes)} min</td>
+        </tr>
+    `;
+}
 
 function table(headers, rows, empty) {
     return rows.length
@@ -424,6 +440,7 @@ function render(application, access, healthHistory = []) {
         `/api/applications/${encodeURIComponent(applicationId)}/sbom?format=${format}`;
 
     view.innerHTML = `
+        ${pageHeading("SYSTEM / HEALTH", "System health", `Review security, dependencies, and maintainability for ${application.name || systemName(meta.name)}.`)}
         <div id="scanNotice"></div>
 
         <nav class="system-tabs" id="healthTabs" aria-label="Sections of this system">
@@ -491,7 +508,7 @@ function render(application, access, healthHistory = []) {
         ${healthHistoryCard(healthHistory)}
 
         <div id="maintainability">
-            ${maintainabilityCard(report.maintainability)}
+            ${maintainabilityCard(report.maintainability, quality.refactoring)}
         </div>
 
         <div id="architecture">
@@ -597,6 +614,16 @@ function render(application, access, healthHistory = []) {
                 <div><strong>${Math.round(Number(metrics.technical_debt_minutes || 0) / 60)} h</strong>
                     <span class="muted">technical debt</span></div>
             </div>
+            <div class="card__head refactoring-heading">
+                <h3>Refactoring candidates</h3>
+                ${quality.refactoring ? '<button class="button button--ghost" type="button" id="exportRefactoring">Export CSV</button>' : ""}
+            </div>
+            <p class="card__subtitle">Ranked by modeled rating gain per effort. Each estimate assumes one Python function is reduced to complexity 5 without changing its size. Effort is a heuristic; individual gains are not additive.</p>
+            ${table(
+                ["Function", "Complexity", "Estimated gain", "Estimated effort"],
+                refactoringRows(quality.refactoring).map(refactoringRow),
+                quality.refactoring ? "No complexity candidates found." : "Run a new scan to generate refactoring estimates."
+            )}
             <h3>Complexity hotspots</h3>
             ${table(
                 ["Function", "Cyclomatic", "Cognitive", "Lines"],
@@ -615,6 +642,12 @@ function render(application, access, healthHistory = []) {
         </section>
     `;
 
+    document.getElementById("exportRefactoring")?.addEventListener("click", () => {
+        downloadCsv("secguard-refactoring.csv", [
+            ["Function", "Path", "Line", "Complexity", "Estimated gain (stars)", "Estimated effort (minutes)"],
+            ...refactoringRows(quality.refactoring).map(item => [item.name, item.path, item.line, item.cyclomatic, item.estimated_gain, item.effort_minutes]),
+        ]);
+    });
     bindHealthTabs();
     bindRename(meta.name);
     bindFixPullRequest(access);

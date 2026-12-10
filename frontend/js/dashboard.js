@@ -15,6 +15,53 @@ const view = renderShell({
     `,
 });
 
+view.classList.add("portfolio-overview");
+
+function portfolioHeading() {
+    return `
+        <header class="portfolio-heading">
+            <div>
+                <p class="portfolio-heading__eyebrow">PORTFOLIO / OVERVIEW</p>
+                <h1>Portfolio overview</h1>
+                <p>Understand your security posture across all your systems.</p>
+            </div>
+            <a class="portfolio-heading__link" href="/portfolio-security.html">Explore security <span aria-hidden="true">→</span></a>
+        </header>
+    `;
+}
+
+function emptyPortfolio() {
+    return `
+        ${portfolioHeading()}
+        <div class="portfolio-empty-grid">
+            <section class="card portfolio-welcome">
+                <p class="portfolio-heading__eyebrow">YOUR SECURITY WORKSPACE</p>
+                <h2>Start with a clear view of your portfolio.</h2>
+                <p>Connect a system and run a scan to see its security rating, findings, and progress here.</p>
+                <div class="portfolio-welcome__actions">
+                    <a class="button" href="/applications.html">Add a system</a>
+                    <a class="button button--ghost" href="/index.html">Run a scan</a>
+                </div>
+            </section>
+            <section class="card portfolio-next">
+                <div class="card__head"><h2>Getting started</h2></div>
+                <div class="portfolio-next__step"><span>1</span><div><strong>Connect a system</strong><p>Add a repository to your workspace.</p></div></div>
+                <div class="portfolio-next__step"><span>2</span><div><strong>Run your first scan</strong><p>Discover findings and assess your security posture.</p></div></div>
+                <div class="portfolio-next__step"><span>3</span><div><strong>Track your progress</strong><p>Review ratings and prioritize what needs attention.</p></div></div>
+            </section>
+        </div>
+        <section class="card portfolio-preview" aria-label="Portfolio metrics">
+            <div class="card__head"><div><h2>Portfolio at a glance</h2><p class="card__subtitle">Metrics will appear after your first analysis.</p></div></div>
+            <div class="portfolio-preview__metrics">
+                <div><span>Systems</span><strong>—</strong><small>Awaiting analysis</small></div>
+                <div><span>Open findings</span><strong>—</strong><small>Awaiting analysis</small></div>
+                <div><span>Critical + high</span><strong>—</strong><small>Awaiting analysis</small></div>
+                <div><span>Security rating</span><strong>—</strong><small>Awaiting analysis</small></div>
+            </div>
+        </section>
+    `;
+}
+
 
 /*
 |--------------------------------------------------------------------------
@@ -23,6 +70,7 @@ const view = renderShell({
 */
 
 const TREND_POINTS = 12;
+const COLUMN_COUNT = 8;
 const FILTERS = [
     ["all", "All systems", () => true],
     ["attention", "Needs attention", system => acuteCount(system) > 0],
@@ -158,6 +206,10 @@ function systemRow(system) {
                 ${severityChips(system.severity_counts)}
             </td>
 
+            <td data-label="Objectives">
+                ${objectivesPill(system.objectives)}
+            </td>
+
             <td data-label="Actions">
                 <button
                     class="button button--danger"
@@ -170,6 +222,63 @@ function systemRow(system) {
 
         </tr>
     `;
+}
+
+
+function addSystemCard() {
+    return `
+        <section class="card" id="add-system">
+            <div class="card__head"><h2>Add a system</h2></div>
+            <p class="card__subtitle">Connect a GitHub repository to start monitoring it.</p>
+            <form id="addSystemForm" class="toolbar">
+                <div class="field">
+                    <label for="systemUrl">GitHub repository URL</label>
+                    <input type="url" id="systemUrl" placeholder="https://github.com/owner/repository" required autocomplete="url">
+                </div>
+                <button class="button" type="submit" id="addSystemButton">Add system</button>
+            </form>
+            <div id="addSystemNotice" aria-live="polite"></div>
+        </section>
+    `;
+}
+
+
+async function submitAddSystem(event) {
+    event.preventDefault();
+
+    const input = document.getElementById("systemUrl");
+    const button = document.getElementById("addSystemButton");
+    const notice = document.getElementById("addSystemNotice");
+
+    button.disabled = true;
+    notice.innerHTML = "";
+
+    try {
+        const result = await registerRepository(input.value.trim());
+
+        notice.innerHTML = registrationNoticeHtml(result);
+        input.value = "";
+    } catch (error) {
+        notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
+    }
+
+    button.disabled = false;
+}
+
+
+/* Met or missed against the shared objectives; a dash when none could be measured. */
+function objectivesPill(status) {
+    if (!status || status.met === null || status.met === undefined) {
+        return '<span class="muted">-</span>';
+    }
+
+    if (status.met) {
+        return '<span class="pill pill--met">Met</span>';
+    }
+
+    const missed = status.results.filter(result => result.met === false);
+
+    return `<span class="pill pill--missed">Missed ${missed.length}</span>`;
 }
 
 
@@ -219,6 +328,7 @@ function render(summary) {
         totals.severity_counts.critical + totals.severity_counts.high;
 
     view.innerHTML = `
+        ${portfolioHeading()}
         <div class="kpi-grid">
 
             <section class="card span-3">
@@ -273,12 +383,14 @@ function render(summary) {
 
         ${teamCard(summary.teams || [])}
 
+        ${addSystemCard()}
+
         <section class="card">
 
             ${systemsCardHeader(
                 `<div class="filter-chips" role="group" aria-label="Filter systems">${filterChips()}</div>
                  <a class="chip" href="/portfolio-security.html">Security view</a>
-                 <a class="chip" href="/applications.html">Add system</a>`
+                 <a class="chip" href="#add-system">Add system</a>`
             )}
 
             <div class="table-wrap">
@@ -291,6 +403,7 @@ function render(summary) {
                             <th>Security rating</th>
                             <th>Findings</th>
                             <th>Severity</th>
+                            <th>Objectives</th>
                             <th></th>
                         </tr>
                     </thead>
@@ -323,7 +436,7 @@ function render(summary) {
             ? matching.map(systemRow).join("")
             : `
                 <tr>
-                    <td colspan="7" class="empty">
+                    <td colspan="${COLUMN_COUNT}" class="empty">
                         No system matches this search.
                     </td>
                 </tr>
@@ -331,6 +444,7 @@ function render(summary) {
     };
 
     search.addEventListener("input", paint);
+    document.getElementById("addSystemForm").addEventListener("submit", submitAddSystem);
 
     view.querySelector(".filter-chips").addEventListener("click", event => {
         const chip = event.target.closest("[data-filter]");
@@ -394,7 +508,7 @@ async function load() {
         const summary = await getJson("/api/portfolio/summary");
 
         if (!summary.systems.length) {
-            view.innerHTML = portfolioEmptyState();
+            view.innerHTML = emptyPortfolio();
 
             return;
         }

@@ -100,8 +100,21 @@ function currentApplicationId() {
     return queryParameter("application") || storedValue("currentApplicationId");
 }
 
+function pageHeading(section, title, description) {
+    return `
+        <header class="portfolio-heading">
+            <div>
+                <p class="portfolio-heading__eyebrow">${escapeHtml(section)}</p>
+                <h1>${escapeHtml(title)}</h1>
+                <p>${escapeHtml(description)}</p>
+            </div>
+        </header>
+    `;
+}
+
 function renderNoApplicationSelected(view) {
     view.innerHTML = `
+        ${pageHeading("SYSTEM", "Select a system", "Choose a system to explore its security and health.")}
         <div class="notice notice--warning">
             No application selected.
             <a href="/dashboard.html">Pick one from the portfolio</a>.
@@ -205,12 +218,7 @@ function requireApplication(view, applicationId) {
         return true;
     }
 
-    view.innerHTML = `
-        <div class="notice notice--warning">
-            No application selected.
-            <a href="/dashboard.html">Pick one from the portfolio</a>.
-        </div>
-    `;
+    renderNoApplicationSelected(view);
     return false;
 }
 
@@ -396,6 +404,7 @@ function ratingMarkup(rating) {
     const value = Number(rating || 0);
 
     const width = Math.max(0, Math.min(100, (value / 5) * 100));
+    const stars = Array(5).fill('<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5 15 8.6l6.7 1-4.9 4.8 1.2 6.8-6-3.2-6 3.2 1.2-6.8-4.9-4.8 6.7-1z"/></svg>').join("");
 
     return `
         <span class="rating">
@@ -404,8 +413,8 @@ function ratingMarkup(rating) {
                 role="img"
                 aria-label="${value.toFixed(1)} out of 5 stars"
             >
-                ★★★★★
-                <span style="width:${width}%">★★★★★</span>
+                ${stars}
+                <span aria-hidden="true" style="width:${width}%">${stars}</span>
             </span>
             <span class="rating__value">(${value.toFixed(1)})</span>
         </span>

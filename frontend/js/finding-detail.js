@@ -302,6 +302,7 @@ function wireTicket(finding) {
 
 function render(finding, canEdit) {
     view.innerHTML = `
+        ${pageHeading("SYSTEM / FINDINGS", "Finding details", "Review the evidence, impact, and recommended action.")}
         <section class="card">
 
             <div class="card__head">
