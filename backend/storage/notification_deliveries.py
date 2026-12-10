@@ -4,12 +4,23 @@ from __future__ import annotations
 
 import json
 import threading
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from backend.storage import db, scans
+
+@dataclass(frozen=True)
+class EnqueueRequest:
+    event_type: str
+    channel: str
+    idempotency_key: str
+    dedupe_scope: str
+    message: dict[str, Any]
+    dedupe_window_minutes: int
+
 
 _lock = threading.Lock()
 _COLUMNS = (
@@ -73,26 +84,14 @@ def _write_file(rows: list[dict[str, Any]]) -> None:
     temporary.replace(path)
 
 
-def enqueue(
-    *,
-    event_type: str,
-    channel: str,
-    idempotency_key: str,
-    dedupe_scope: str,
-    message: dict[str, Any],
-    dedupe_window_minutes: int,
-    now: datetime | None = None,
-) -> bool:
-    """Insert once and suppress matching events inside the configured window."""
-    current = now or datetime.now(timezone.utc)
-    cutoff = current - timedelta(minutes=dedupe_window_minutes)
-    row = {
+def _pending_row(request: EnqueueRequest, current: datetime) -> dict[str, Any]:
+    return {
         "id": uuid4().hex,
-        "event_type": event_type,
-        "channel": channel,
-        "idempotency_key": idempotency_key,
-        "dedupe_scope": dedupe_scope,
-        "message": message,
+        "event_type": request.event_type,
+        "channel": request.channel,
+        "idempotency_key": request.idempotency_key,
+        "dedupe_scope": request.dedupe_scope,
+        "message": request.message,
         "status": "pending",
         "attempts": 0,
         "next_attempt_at": current.isoformat(),
@@ -100,37 +99,42 @@ def enqueue(
         "created_at": current.isoformat(),
         "updated_at": current.isoformat(),
     }
-    if db.use_database():
-        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-            cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (dedupe_scope,))
-            cursor.execute(
-                "SELECT id FROM notification_deliveries WHERE idempotency_key = %s",
-                (idempotency_key,),
-            )
-            if cursor.fetchone():
-                return False
-            cursor.execute(
-                "SELECT id FROM notification_deliveries WHERE dedupe_scope = %s AND created_at >= %s LIMIT 1",
-                (dedupe_scope, cutoff),
-            )
-            if cursor.fetchone():
-                return False
-            cursor.execute(
-                """
-                INSERT INTO notification_deliveries
-                (id, event_type, channel, idempotency_key, dedupe_scope, message, status,
-                 attempts, next_attempt_at, last_error, created_at, updated_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                """,
-                tuple(row[column] for column in _COLUMNS),
-            )
-        return True
+
+
+def _enqueue_database(request: EnqueueRequest, row: dict[str, Any], cutoff: datetime) -> bool:
+    with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (request.dedupe_scope,))
+        cursor.execute(
+            "SELECT id FROM notification_deliveries WHERE idempotency_key = %s",
+            (request.idempotency_key,),
+        )
+        if cursor.fetchone():
+            return False
+        cursor.execute(
+            "SELECT id FROM notification_deliveries WHERE dedupe_scope = %s AND created_at >= %s LIMIT 1",
+            (request.dedupe_scope, cutoff),
+        )
+        if cursor.fetchone():
+            return False
+        cursor.execute(
+            """
+            INSERT INTO notification_deliveries
+            (id, event_type, channel, idempotency_key, dedupe_scope, message, status,
+             attempts, next_attempt_at, last_error, created_at, updated_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+            """,
+            tuple(row[column] for column in _COLUMNS),
+        )
+    return True
+
+
+def _enqueue_file(request: EnqueueRequest, row: dict[str, Any], cutoff: datetime) -> bool:
     with _lock:
         rows = _read_file()
         duplicate = any(
-            item.get("idempotency_key") == idempotency_key
+            item.get("idempotency_key") == request.idempotency_key
             or (
-                item.get("dedupe_scope") == dedupe_scope
+                item.get("dedupe_scope") == request.dedupe_scope
                 and str(item.get("created_at") or "") >= cutoff.isoformat()
             )
             for item in rows
@@ -140,6 +144,16 @@ def enqueue(
         rows.append(row)
         _write_file(rows)
     return True
+
+
+def enqueue(request: EnqueueRequest, now: datetime | None = None) -> bool:
+    """Insert once and suppress matching events inside the configured window."""
+    current = now or datetime.now(timezone.utc)
+    cutoff = current - timedelta(minutes=request.dedupe_window_minutes)
+    row = _pending_row(request, current)
+    if db.use_database():
+        return _enqueue_database(request, row, cutoff)
+    return _enqueue_file(request, row, cutoff)
 
 
 def _record_from_row(values) -> dict[str, Any]:
