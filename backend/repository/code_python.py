@@ -266,9 +266,10 @@ def _call_security_issues(
             issues.append(_ssrf_issue(call, name, path, lines, source))
     if name in TEMPLATE_SINKS:
         argument = _first_argument(call)
-        if argument is not None and runtime_value(argument) and not suppressed(line):
+        if argument is not None and not suppressed(line):
             source = _expression_source(argument, aliases, tainted)
-            issues.append(_template_issue(call, name, path, lines, source))
+            if source:
+                issues.append(_template_issue(call, name, path, lines, source))
     return issues
 
 
