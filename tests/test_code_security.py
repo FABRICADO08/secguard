@@ -78,7 +78,8 @@ def test_python_ssrf_and_template_injection_include_source_sink_evidence():
     issues = python_issues(fixture.name, fixture.read_text(encoding="utf-8"))
 
     assert rules(issues) == [("REPO-SEC-009", 6), ("REPO-SEC-010", 10)]
-    ssrf, template = issues
+    ssrf = next(item for item in issues if item.rule_id == "REPO-SEC-009")
+    template = next(item for item in issues if item.rule_id == "REPO-SEC-010")
     assert ssrf.confidence == "tentative"
     assert ssrf.details["source_line"] == 5
     assert ssrf.details["source_api"].endswith("request.args.get")
