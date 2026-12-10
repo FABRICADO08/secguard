@@ -72,9 +72,9 @@ def test_action_reference_migration_changes_only_generated_default_refs():
         "name: Customer workflow\n"
         "steps:\n"
         "  - uses: actions/checkout@v4\n"
-        "  - uses: FABRICADO08/secguard@main\n"
+        "  - uses: FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7\n"
         "  - uses: customer/custom-action@v3\n"
-        "  # Customer-owned settings remain byte-for-byte unchanged\n"
+        "  server-url: ${{ vars.SECGUARD_URL }}\n  # Customer-owned settings remain byte-for-byte unchanged\n"
     )
 
     updated = _pin_default_action_references(custom)
@@ -91,7 +91,10 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
         "actions/checkout@v4",
     ).replace(
         f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
-        "FABRICADO08/secguard@main",
+        "FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7",
+    ).replace(
+        "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'",
+        "vars.SECGUARD_URL",
     )
     original += "      # keep this repository-specific comment\n"
 
