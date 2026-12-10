@@ -112,9 +112,10 @@ def enqueue_event(
     dedupe_key: str,
     event_id: str | None = None,
     now: datetime | None = None,
+    force: bool = False,
 ) -> int:
     prefs = preferences()
-    if event_type not in EVENT_TYPES or not prefs["events"].get(event_type):
+    if event_type not in EVENT_TYPES or (not force and not prefs["events"].get(event_type)):
         return 0
     configured = channels.configured()
     queued = 0
