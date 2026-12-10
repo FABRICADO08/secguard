@@ -16,6 +16,22 @@ def _preferences():
     }
 
 
+def _use_file_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "use_database", lambda: False)
+    monkeypatch.setattr(notification_deliveries, "_path", lambda: tmp_path / "queue.json")
+
+
+def _sample_enqueue_request(identifier="event-one"):
+    return notification_deliveries.EnqueueRequest(
+        event_type="new_findings",
+        channel="slack",
+        idempotency_key=identifier,
+        dedupe_scope="same-finding",
+        message={"title": "New finding", "lines": ["A high finding"], "link": ""},
+        dedupe_window_minutes=60,
+    )
+
+
 def test_notification_preferences_validate_and_persist(monkeypatch):
     saved = {}
     monkeypatch.setattr(service.portfolio_settings, "load", lambda key: {})
@@ -41,21 +57,11 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
 
 
 def test_delivery_queue_deduplicates_within_configured_window(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "use_database", lambda: False)
-    monkeypatch.setattr(notification_deliveries, "_path", lambda: tmp_path / "queue.json")
+    _use_file_queue(tmp_path, monkeypatch)
     now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
-    request = notification_deliveries.EnqueueRequest(
-        event_type="new_findings",
-        channel="slack",
-        idempotency_key="event-one",
-        dedupe_scope="same-finding",
-        message={"title": "New finding", "lines": ["A high finding"], "link": ""},
-        dedupe_window_minutes=60,
-    )
+    request = _sample_enqueue_request()
     assert notification_deliveries.enqueue(request, now=now)
-    duplicate = notification_deliveries.EnqueueRequest(
-        **{**request.__dict__, "idempotency_key": "event-two"}
-    )
+    duplicate = _sample_enqueue_request("event-two")
     assert not notification_deliveries.enqueue(duplicate, now=now + timedelta(minutes=10))
     assert notification_deliveries.enqueue(duplicate, now=now + timedelta(minutes=61))
 
@@ -79,17 +85,9 @@ def _retry_delivery_to_dead_letter(identifier, now):
 
 
 def test_delivery_queue_retries_with_bounded_backoff(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "use_database", lambda: False)
-    monkeypatch.setattr(notification_deliveries, "_path", lambda: tmp_path / "queue.json")
+    _use_file_queue(tmp_path, monkeypatch)
     now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
-    request = notification_deliveries.EnqueueRequest(
-        event_type="new_findings",
-        channel="slack",
-        idempotency_key="event-one",
-        dedupe_scope="same-finding",
-        message={"title": "New finding", "lines": ["A high finding"], "link": ""},
-        dedupe_window_minutes=60,
-    )
+    request = _sample_enqueue_request()
     notification_deliveries.enqueue(request, now=now)
     claimed = notification_deliveries.claim_due(limit=1, now=now)
     assert len(claimed) == 1 and claimed[0]["status"] == "sending"
