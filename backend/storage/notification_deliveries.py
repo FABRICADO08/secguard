@@ -230,6 +230,79 @@ def claim_due(limit: int = 100, now: datetime | None = None) -> list[dict[str, A
     return _claim_file(limit, current, stale_before)
 
 
+def _finished_status(attempts: int, success: bool, suppressed: bool, max_attempts: int) -> str:
+    if suppressed:
+        return "suppressed"
+    if success:
+        return "sent"
+    return "dead" if attempts >= max_attempts else "retry"
+
+
+def _finish_database(
+    identifier: str,
+    success: bool,
+    error_type: str,
+    suppressed: bool,
+    max_attempts: int,
+    current: datetime,
+) -> dict[str, Any] | None:
+    with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT attempts FROM notification_deliveries WHERE id = %s",
+            (identifier,),
+        )
+        found = cursor.fetchone()
+        if not found:
+            return None
+        attempts = int(found[0])
+        status = _finished_status(attempts, success, suppressed, max_attempts)
+        delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
+        next_attempt = current + timedelta(seconds=delay)
+        last_error = "" if success or suppressed else error_type
+        cursor.execute(
+            """
+            UPDATE notification_deliveries
+            SET status = %s, attempts = %s, next_attempt_at = %s,
+                last_error = %s, updated_at = %s
+            WHERE id = %s
+            """,
+            (status, attempts, next_attempt, last_error, current, identifier),
+        )
+        cursor.execute(
+            "SELECT id, event_type, channel, idempotency_key, dedupe_scope, message, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM notification_deliveries WHERE id = %s",
+            (identifier,),
+        )
+        values = cursor.fetchone()
+    return _record_from_row(values) if values else None
+
+
+def _finish_file(
+    identifier: str,
+    success: bool,
+    error_type: str,
+    suppressed: bool,
+    max_attempts: int,
+    current: datetime,
+) -> dict[str, Any] | None:
+    with _lock:
+        rows = _read_file()
+        result = None
+        for row in rows:
+            if row.get("id") != identifier:
+                continue
+            attempts = int(row.get("attempts") or 0)
+            row["attempts"] = attempts
+            row["status"] = _finished_status(attempts, success, suppressed, max_attempts)
+            delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
+            row["next_attempt_at"] = (current + timedelta(seconds=delay)).isoformat()
+            row["last_error"] = "" if success or suppressed else error_type
+            row["updated_at"] = current.isoformat()
+            result = dict(row)
+            break
+        _write_file(rows)
+    return result
+
+
 def finish(
     identifier: str,
     *,
@@ -242,50 +315,8 @@ def finish(
     """Record delivery and schedule bounded exponential retry or dead-letter."""
     current = now or datetime.now(timezone.utc)
     if db.use_database():
-        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT attempts FROM notification_deliveries WHERE id = %s",
-                (identifier,),
-            )
-            found = cursor.fetchone()
-            if not found:
-                return None
-            attempts = int(found[0])
-            status = "suppressed" if suppressed else "sent" if success else "dead" if attempts >= max_attempts else "retry"
-            delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
-            next_attempt = current + timedelta(seconds=delay)
-            cursor.execute(
-                """
-                UPDATE notification_deliveries
-                SET status = %s, attempts = %s, next_attempt_at = %s,
-                    last_error = %s, updated_at = %s
-                WHERE id = %s
-                """,
-                (status, attempts, next_attempt, "" if success or suppressed else error_type, current, identifier),
-            )
-            cursor.execute(
-                "SELECT id, event_type, channel, idempotency_key, dedupe_scope, message, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM notification_deliveries WHERE id = %s",
-                (identifier,),
-            )
-            values = cursor.fetchone()
-        return _record_from_row(values) if values else None
-    with _lock:
-        rows = _read_file()
-        result = None
-        for row in rows:
-            if row.get("id") != identifier:
-                continue
-            attempts = int(row.get("attempts") or 0)
-            row["attempts"] = attempts
-            row["status"] = "suppressed" if suppressed else "sent" if success else "dead" if attempts >= max_attempts else "retry"
-            delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
-            row["next_attempt_at"] = (current + timedelta(seconds=delay)).isoformat()
-            row["last_error"] = "" if success or suppressed else error_type
-            row["updated_at"] = current.isoformat()
-            result = dict(row)
-            break
-        _write_file(rows)
-    return result
+        return _finish_database(identifier, success, error_type, suppressed, max_attempts, current)
+    return _finish_file(identifier, success, error_type, suppressed, max_attempts, current)
 
 
 def defer(identifier: str, seconds: int = 60, now: datetime | None = None) -> None:
