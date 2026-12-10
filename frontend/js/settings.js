@@ -148,7 +148,7 @@ function renderAlerts(data) {
         weekly_digest: "Portfolio digest",
     };
     const events = Object.entries(eventLabels).map(([key, label]) => `
-        <label class="team-editor__app">
+        <label >
             <input type="checkbox" data-event="${key}" ${prefs.events[key] ? "checked" : ""} ${data.can_edit ? "" : "disabled"}>
             <span>${escapeHtml(label)}</span>
         </label>
@@ -204,7 +204,7 @@ function renderAlerts(data) {
                 <span id="alertStatus" class="muted" role="status"></span>
             </div>
         ` : '<p class="muted">Only workspace administrators can change notification subscriptions.</p>'}
-        <div class="section-divider"></div>
+        <hr>
         <h3>Recent delivery activity</h3>
         <div id="notificationDeliveries" class="stack"><span class="muted">Loading delivery history…</span></div>
     `;
