@@ -838,12 +838,13 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
   /api/reports/digest:
     post:
-      summary: Generate and send the portfolio security digest
+      summary: Queue and attempt an immediate portfolio security digest
       security:
-        - apiKey: []
+        - cookieAuth: []
       responses:
-        "200": { $ref: "#/components/responses/Success" }
-        "401": { $ref: "#/components/responses/Error" }
+        "202": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/applications/{application_id}/report.pdf:
     parameters:
       - $ref: "#/components/parameters/ApplicationId"
