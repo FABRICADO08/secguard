@@ -34,7 +34,12 @@ SSRF_SINKS = frozenset({
     "httpx.patch", "httpx.delete", "httpx.request", "httpx.Client.get",
     "httpx.Client.post", "urllib.request.urlopen", "urllib3.PoolManager.request",
     "aiohttp.ClientSession.get", "aiohttp.ClientSession.post",
-    "http.client.HTTPConnection.request",
+    "http.client.HTTPConnection.request", "requests.Session.request",
+    "httpx.Client.request",
+})
+SSRF_SECOND_ARGUMENT_SINKS = frozenset({
+    "requests.request", "requests.Session.request", "httpx.request", "httpx.Client.request",
+    "urllib3.PoolManager.request", "http.client.HTTPConnection.request",
 })
 TEMPLATE_SINKS = frozenset({
     "flask.render_template_string", "render_template_string", "jinja2.Template",
@@ -238,6 +243,37 @@ def _scope_nodes(scope: ast.Module | ast.FunctionDef | ast.AsyncFunctionDef):
         stack.extend(reversed(list(ast.iter_child_nodes(node))))
 
 
+def _ssrf_argument(call: ast.Call, name: str) -> ast.expr | None:
+    if name in SSRF_SECOND_ARGUMENT_SINKS:
+        return call.args[1] if len(call.args) > 1 else None
+    return _first_argument(call)
+
+
+def _call_security_issues(
+    call: ast.Call,
+    path: str,
+    lines: list[str],
+    aliases: dict[str, str],
+    tainted: dict[str, tuple[int, str]],
+) -> list[SecurityIssue]:
+    name = call_name(call, aliases)
+    line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
+    issues = []
+    ssrf_source = _expression_source(_ssrf_argument(call, name), aliases, tainted)
+    if name in SSRF_SINKS and ssrf_source and not suppressed(line):
+        issues.append(_ssrf_issue(call, name, path, lines, ssrf_source))
+    template_argument = _first_argument(call)
+    template_source = _expression_source(template_argument, aliases, tainted)
+    if (
+        name in TEMPLATE_SINKS
+        and template_argument is not None
+        and runtime_value(template_argument)
+        and not suppressed(line)
+    ):
+        issues.append(_template_issue(call, name, path, lines, template_source))
+    return issues
+
+
 def _assignment_taint(
     node: ast.AST, aliases: dict[str, str], tainted: dict[str, tuple[int, str]]
 ) -> None:
@@ -323,18 +359,9 @@ def _scope_security_issues(
     nodes = sorted(_scope_nodes(scope), key=lambda item: getattr(item, "lineno", 0))
     for node in nodes:
         _assignment_taint(node, aliases, tainted)
-        if not isinstance(node, ast.Call):
-            continue
-        name = call_name(node, aliases)
-        argument = _first_argument(node)
-        source = _expression_source(argument, aliases, tainted)
-        line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
-        if name in SSRF_SINKS and source and not suppressed(line):
-            issues.append(_ssrf_issue(node, name, path, lines, source))
-        if name in TEMPLATE_SINKS and argument is not None and runtime_value(argument) and not suppressed(line):
-            issues.append(_template_issue(node, name, path, lines, source))
+        if isinstance(node, ast.Call):
+            issues.extend(_call_security_issues(node, path, lines, aliases, tainted))
     return issues
-
 
 def _source_sink_issues(
     tree: ast.Module, path: str, lines: list[str], aliases: dict[str, str]
