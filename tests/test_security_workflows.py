@@ -143,7 +143,7 @@ def test_dependency_cve_gate_audits_both_hash_locks_and_retains_evidence():
     assert "--require-hashes" in audit
     assert "--disable-pip" in audit
     assert "--no-deps" in audit
-    assert "--vulnerability-service=osv" in audit
+    assert "--vulnerability-service=pypi" in audit
     assert "dependency-audit-exceptions.json" in ci
     assert "retention-days: 90" in ci
     assert "schedule:" in ci
