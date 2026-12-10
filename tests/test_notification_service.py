@@ -220,3 +220,14 @@ def test_action_failure_callback_is_oidc_scoped_and_does_not_upload_logs():
     assert "/api/notifications/scan-failure" in action
     assert "SECGUARD_API_TOKEN" not in action
     assert "GITHUB_RUN_ID" not in action
+
+def test_notification_worker_template_is_minimal_and_scheduled():
+    root = Path(__file__).resolve().parents[1]
+    workflow = (root / "integrations" / "github" / "secguard-notifications-worker.yml").read_text(encoding="utf-8")
+
+    assert 'cron: "*/5 * * * *"' in workflow
+    assert "workflow_dispatch:" in workflow
+    assert "permissions: {}" in workflow
+    assert "/api/notifications/worker" in workflow
+    assert "SECGUARD_API_TOKEN" in workflow
+
