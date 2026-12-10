@@ -260,18 +260,15 @@ def _call_security_issues(
     name = call_name(call, aliases)
     line = lines[call.lineno - 1] if call.lineno <= len(lines) else ""
     issues = []
-    ssrf_source = _expression_source(_ssrf_argument(call, name), aliases, tainted)
-    if name in SSRF_SINKS and ssrf_source and not suppressed(line):
-        issues.append(_ssrf_issue(call, name, path, lines, ssrf_source))
-    template_argument = _first_argument(call)
-    template_source = _expression_source(template_argument, aliases, tainted)
-    if (
-        name in TEMPLATE_SINKS
-        and template_argument is not None
-        and runtime_value(template_argument)
-        and not suppressed(line)
-    ):
-        issues.append(_template_issue(call, name, path, lines, template_source))
+    if name in SSRF_SINKS:
+        source = _expression_source(_ssrf_argument(call, name), aliases, tainted)
+        if source and not suppressed(line):
+            issues.append(_ssrf_issue(call, name, path, lines, source))
+    if name in TEMPLATE_SINKS:
+        argument = _first_argument(call)
+        if argument is not None and runtime_value(argument) and not suppressed(line):
+            source = _expression_source(argument, aliases, tainted)
+            issues.append(_template_issue(call, name, path, lines, source))
     return issues
 
 
