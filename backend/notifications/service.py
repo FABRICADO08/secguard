@@ -79,28 +79,42 @@ def preferences() -> dict[str, Any]:
     }
 
 
+def _validate_subscription_map(value: object, allowed: set[str], label: str) -> str:
+    if not isinstance(value, dict) or not set(value).issubset(allowed):
+        return f"Unknown notification {label}."
+    if any(not isinstance(selected, bool) for selected in value.values()):
+        return f"Notification {label} values must be true or false."
+    return ""
+
+
+def _validate_scalar_preferences(payload: dict[str, Any], current: dict[str, Any]) -> tuple[str, int, int, str]:
+    frequency = payload.get("digest_frequency", current["digest_frequency"])
+    if not isinstance(frequency, str) or frequency not in {"off", "daily", "weekly"}:
+        return "", 0, 0, "Digest frequency must be off, daily or weekly."
+    dedupe = payload.get("dedupe_window_minutes", current["dedupe_window_minutes"])
+    if isinstance(dedupe, bool) or not isinstance(dedupe, int) or not 5 <= dedupe <= 1440:
+        return "", 0, 0, "Deduplication window must be between 5 and 1440 minutes."
+    overdue = payload.get("overdue_after_days", current["overdue_after_days"])
+    if isinstance(overdue, bool) or not isinstance(overdue, int) or not 1 <= overdue <= 365:
+        return "", 0, 0, "Overdue threshold must be between 1 and 365 days."
+    return frequency, dedupe, overdue, ""
+
+
 def update_preferences(payload: object) -> tuple[dict[str, Any], str]:
     if not isinstance(payload, dict):
         return preferences(), "Notification preferences must be a JSON object."
     current = preferences()
     events = payload.get("events", {})
     selected_channels = payload.get("channels", {})
-    if not isinstance(events, dict) or not set(events).issubset(EVENT_TYPES):
-        return current, "Unknown notification event type."
-    if not isinstance(selected_channels, dict) or not set(selected_channels).issubset(CHANNELS):
-        return current, "Unknown notification channel."
-    for key, value in [*events.items(), *selected_channels.items()]:
-        if not isinstance(value, bool):
-            return current, f"Preference '{key}' must be true or false."
-    frequency = payload.get("digest_frequency", current["digest_frequency"])
-    if not isinstance(frequency, str) or frequency not in {"off", "daily", "weekly"}:
-        return current, "Digest frequency must be off, daily or weekly."
-    dedupe = payload.get("dedupe_window_minutes", current["dedupe_window_minutes"])
-    overdue = payload.get("overdue_after_days", current["overdue_after_days"])
-    if isinstance(dedupe, bool) or not isinstance(dedupe, int) or not 5 <= dedupe <= 1440:
-        return current, "Deduplication window must be between 5 and 1440 minutes."
-    if isinstance(overdue, bool) or not isinstance(overdue, int) or not 1 <= overdue <= 365:
-        return current, "Overdue threshold must be between 1 and 365 days."
+    problem = _validate_subscription_map(events, set(EVENT_TYPES), "event type")
+    if problem:
+        return current, problem
+    problem = _validate_subscription_map(selected_channels, set(CHANNELS), "channel")
+    if problem:
+        return current, problem
+    frequency, dedupe, overdue, problem = _validate_scalar_preferences(payload, current)
+    if problem:
+        return current, problem
     current["events"].update(events)
     current["channels"].update(selected_channels)
     current["digest_frequency"] = frequency
