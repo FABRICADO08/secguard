@@ -12,8 +12,10 @@ from backend.platforms.mendix.service import EMPTY_MODEL as MENDIX_EMPTY_MODEL
 from backend.platforms.outsystems.findings import (
     RULE_CATALOGUE as OUTSYSTEMS_RULE_CATALOGUE,
 )
-from backend.platforms.outsystems.service import EMPTY_MODEL as OUTSYSTEMS_EMPTY_MODEL
 from backend.platforms.outsystems.service import (
+    EMPTY_MODEL as OUTSYSTEMS_EMPTY_MODEL,
+    MALFORMED_MODULE_COLLECTION,
+    MalformedOutSystemsExportError,
     analyze_model as analyze_outsystems_model,
 )
 from backend.recommendations import build_recommendations
@@ -94,8 +96,10 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         return _model_error(problem, 400)
     try:
         result = analyzer(document)
-    except EmptyModelError as error:
-        return _model_error(str(error) or empty_model, 400)
+    except MalformedOutSystemsExportError:
+        return _model_error(MALFORMED_MODULE_COLLECTION, 400)
+    except EmptyModelError:
+        return _model_error(empty_model, 400)
     except UnsupportedModelVersionError:
         return _model_error(
             "Unsupported OutSystems export format version. "
