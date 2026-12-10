@@ -148,7 +148,7 @@ function renderAlerts(data) {
         weekly_digest: "Portfolio digest",
     };
     const events = Object.entries(eventLabels).map(([key, label]) => `
-        <label class="check-row">
+        <label class="team-editor__app">
             <input type="checkbox" data-event="${key}" ${prefs.events[key] ? "checked" : ""} ${data.can_edit ? "" : "disabled"}>
             <span>${escapeHtml(label)}</span>
         </label>
@@ -168,10 +168,10 @@ function renderAlerts(data) {
             New ${escapeHtml(data.min_severity)}-or-higher findings are compared with the previous scan.
             Webhook URLs and SMTP credentials stay in server environment settings and are never shown here.
         </p>
-        <div class="grid grid--2">
+        <div class="grid-two">
             <div>
                 <h3>Event subscriptions</h3>
-                <div class="stack">${events}</div>
+                <div class="team-editor__apps">${events}</div>
             </div>
             <div>
                 <h3>Delivery channels</h3>
@@ -204,7 +204,7 @@ function renderAlerts(data) {
                 <span id="alertStatus" class="muted" role="status"></span>
             </div>
         ` : '<p class="muted">Only workspace administrators can change notification subscriptions.</p>'}
-        <div class="divider"></div>
+        <div class="section-divider"></div>
         <h3>Recent delivery activity</h3>
         <div id="notificationDeliveries" class="stack"><span class="muted">Loading delivery history…</span></div>
     `;
@@ -247,7 +247,7 @@ function renderAlerts(data) {
             .then(result => {
                 const target = document.getElementById("notificationDeliveries");
                 target.innerHTML = result.deliveries.length ? result.deliveries.map(item => `
-                    <div class="row row--between">
+                    <div class="ticket-line">
                         <div>
                             <strong>${escapeHtml(item.title || item.event_type)}</strong>
                             <div class="muted">${escapeHtml(item.channel)} · ${escapeHtml(item.created_at || "")}</div>
