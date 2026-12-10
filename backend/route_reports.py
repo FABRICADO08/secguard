@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from datetime import datetime, timezone
+
 from flask import Response, jsonify, request
 
 from backend.config import settings
@@ -109,7 +111,18 @@ def _register_alert_routes(app):
     def send_digest():
         if not can_edit():
             return jsonify({"success": False, "error": _ADMIN_ONLY}), 403
-        return _deliver(digest_message(digest_rows()))
+        current = datetime.now(timezone.utc)
+        queued = notification_service.enqueue_event(
+            "weekly_digest",
+            digest_message(digest_rows()),
+            dedupe_key="manual-digest",
+            now=current,
+            force=True,
+        )
+        if not queued:
+            return jsonify({"success": False, "error": "No enabled notification channel is configured, or this digest was sent recently."}), 409
+        deliveries = notification_service.drain_pending(now=current)
+        return jsonify({"success": True, "queued_deliveries": queued, "deliveries": deliveries}), 202
 
 
 def _register_notification_routes(app):
