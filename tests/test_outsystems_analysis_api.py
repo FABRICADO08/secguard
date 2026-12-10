@@ -571,3 +571,12 @@ def test_consumed_api_url_userinfo_and_query_secrets_are_redacted(client):
     assert "supersecret" not in serialized
     assert "topsecret" not in serialized
     assert "fragment" not in serialized
+
+
+
+def test_malformed_top_level_module_collection_returns_explicit_diagnostic(client):
+    response = analyze(client, {"modules": "not-a-list-or-map"})
+
+    assert response.status_code == 400
+    assert "modules_collection_malformed" in response.get_json()["error"]
+    assert "No OutSystems model elements were found" in response.get_json()["error"]
