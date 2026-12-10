@@ -38,10 +38,10 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Explain missing dashboard upload destination
+      - name: Explain dashboard upload destination
         if: ${{ vars.SECGUARD_URL == '' }}
         shell: bash
-        run: echo "::warning::SECGUARD_URL is not configured; this run will publish SARIF and retain an artifact, but it will not upload a report to the SecGuard dashboard."
+        run: echo "::notice::SECGUARD_URL is unset; using the SecGuard production endpoint. Set the variable to override it."
 
       - uses: ./
         with:
@@ -51,7 +51,7 @@ jobs:
           # Name shown in SecGuard, e.g. "Customer Portal" (repository
           # variable SECGUARD_APPLICATION_NAME); defaults to the repo name.
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
-          server-url: ${{ vars.SECGUARD_URL }}
+          server-url: ${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
           fail-on: none
           # This repository's parser fixtures are scanned by dedicated tests;
