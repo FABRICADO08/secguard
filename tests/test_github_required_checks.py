@@ -2,6 +2,9 @@
 
 from pathlib import Path
 
+from types import SimpleNamespace
+
+from backend.security import github_auth
 from backend.security.github_checks import REQUIRED_CHECK_NAME, diagnose_required_check
 
 
@@ -86,3 +89,42 @@ def test_pr_workflow_template_matches_documented_check_and_least_privilege():
     assert "id-token: write" not in template
     assert "pull_request_target" not in template
     assert "head.repo.full_name == github.repository" in action
+
+
+
+def test_github_api_diagnostic_fetches_job_steps_to_identify_policy_failure(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, payload):
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+        def raise_for_status(self):
+            return None
+
+    def fake_api(method, path, token, **kwargs):
+        calls.append(path)
+        if path.endswith("/check-runs"):
+            return Response({"check_runs": [_check("failure")]})
+        if path.endswith("/actions/runs/42/jobs"):
+            return Response({"jobs": [{
+                "name": "SecGuard PR gate",
+                "steps": [{"name": "Pull-request gate", "conclusion": "failure"}],
+            }]})
+        raise AssertionError(f"Unexpected GitHub API path: {path}")
+
+    monkeypatch.setattr(github_auth, "_api", fake_api)
+    result = github_auth.required_check_status(
+        SimpleNamespace(token="test-token"),
+        {"name": "acme/api"},
+        "a" * 40,
+    )
+
+    assert result["state"] == "policy_failed"
+    assert any(path.endswith("/commits/" + "a" * 40 + "/check-runs") for path in calls)
+    assert calls[-1].endswith("/actions/runs/42/jobs")
