@@ -39,27 +39,44 @@ MAX_PER_CHANNEL_PER_RUN = 10
 log = logging.getLogger(__name__)
 
 
+def _stored_mapping(stored: dict[str, Any], key: str) -> dict[str, Any]:
+    value = stored.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _bounded_setting(value: object, minimum: int, maximum: int, default: int) -> int:
+    if isinstance(value, int) and not isinstance(value, bool) and minimum <= value <= maximum:
+        return value
+    return default
+
+
+def _digest_frequency(value: object) -> str:
+    return value if isinstance(value, str) and value in {"off", "daily", "weekly"} else "weekly"
+
+
 def preferences() -> dict[str, Any]:
     stored = portfolio_settings.load(PREFERENCES_KEY)
-    stored_events = stored.get("events") if isinstance(stored.get("events"), dict) else {}
-    stored_channels = stored.get("channels") if isinstance(stored.get("channels"), dict) else {}
-    result = {
+    return {
         **DEFAULT_PREFERENCES,
-        "events": {**DEFAULT_PREFERENCES["events"], **stored_events},
-        "channels": {**DEFAULT_PREFERENCES["channels"], **stored_channels},
+        "events": {**DEFAULT_PREFERENCES["events"], **_stored_mapping(stored, "events")},
+        "channels": {**DEFAULT_PREFERENCES["channels"], **_stored_mapping(stored, "channels")},
+        "digest_frequency": _digest_frequency(stored.get("digest_frequency")),
+        "dedupe_window_minutes": _bounded_setting(
+            stored.get("dedupe_window_minutes"),
+            5,
+            1440,
+            DEFAULT_PREFERENCES["dedupe_window_minutes"],
+        ),
+        "overdue_after_days": _bounded_setting(
+            stored.get("overdue_after_days"),
+            1,
+            365,
+            DEFAULT_PREFERENCES["overdue_after_days"],
+        ),
+        "last_digest_period": stored.get("last_digest_period")
+        if isinstance(stored.get("last_digest_period"), str)
+        else "",
     }
-    for key in ("digest_frequency", "dedupe_window_minutes", "overdue_after_days", "last_digest_period"):
-        if key in stored:
-            result[key] = stored[key]
-    if not isinstance(result["digest_frequency"], str) or result["digest_frequency"] not in {"off", "daily", "weekly"}:
-        result["digest_frequency"] = "weekly"
-    if not isinstance(result["dedupe_window_minutes"], int) or isinstance(result["dedupe_window_minutes"], bool) or not 5 <= result["dedupe_window_minutes"] <= 1440:
-        result["dedupe_window_minutes"] = DEFAULT_PREFERENCES["dedupe_window_minutes"]
-    if not isinstance(result["overdue_after_days"], int) or isinstance(result["overdue_after_days"], bool) or not 1 <= result["overdue_after_days"] <= 365:
-        result["overdue_after_days"] = DEFAULT_PREFERENCES["overdue_after_days"]
-    if not isinstance(result["last_digest_period"], str):
-        result["last_digest_period"] = ""
-    return result
 
 
 def update_preferences(payload: object) -> tuple[dict[str, Any], str]:
