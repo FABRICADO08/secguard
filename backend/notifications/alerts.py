@@ -11,12 +11,13 @@ from backend.config import settings
 from backend.notifications.channels import Message, configured
 from backend.notifications import service
 
-log = logging.getLogger(__name__)
 from backend.portfolio.objectives import SEVERITY_RANK, new_findings
 
 MAX_LISTED = 10
 
 
+
+log = logging.getLogger(__name__)
 def threshold() -> str:
     return settings.ALERT_MIN_SEVERITY if settings.ALERT_MIN_SEVERITY in SEVERITY_RANK else "critical"
 
