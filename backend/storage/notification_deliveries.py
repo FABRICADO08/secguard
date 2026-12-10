@@ -198,24 +198,33 @@ def _claim_database(limit: int, current: datetime, stale_before: datetime) -> li
     return claimed
 
 
+def _claim_file_row(
+    row: dict[str, Any],
+    current: datetime,
+    stale_before: datetime,
+) -> bool:
+    updated = datetime.fromisoformat(str(row.get("updated_at") or current.isoformat()))
+    if row.get("status") == "sending" and updated < stale_before:
+        row["status"] = "retry"
+        row["next_attempt_at"] = current.isoformat()
+    if row.get("status") not in {"pending", "retry"}:
+        return False
+    due_at = datetime.fromisoformat(str(row.get("next_attempt_at") or current.isoformat()))
+    if due_at > current:
+        return False
+    row["status"] = "sending"
+    row["attempts"] = int(row.get("attempts") or 0) + 1
+    row["updated_at"] = current.isoformat()
+    return True
+
+
 def _claim_file(limit: int, current: datetime, stale_before: datetime) -> list[dict[str, Any]]:
     with _lock:
         rows = _read_file()
         claimed = []
         for row in rows:
-            updated = datetime.fromisoformat(str(row.get("updated_at") or current.isoformat()))
-            if row.get("status") == "sending" and updated < stale_before:
-                row["status"] = "retry"
-                row["next_attempt_at"] = current.isoformat()
-            if row.get("status") not in {"pending", "retry"}:
-                continue
-            due_at = datetime.fromisoformat(str(row.get("next_attempt_at") or current.isoformat()))
-            if due_at > current:
-                continue
-            row["status"] = "sending"
-            row["attempts"] = int(row.get("attempts") or 0) + 1
-            row["updated_at"] = current.isoformat()
-            claimed.append(dict(row))
+            if _claim_file_row(row, current, stale_before):
+                claimed.append(dict(row))
             if len(claimed) >= limit:
                 break
         _write_file(rows)
