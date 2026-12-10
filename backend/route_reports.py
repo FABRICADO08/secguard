@@ -6,14 +6,14 @@ import re
 
 from flask import Response, jsonify, request
 
-from backend.notifications import alerts
+from backend.notifications import alerts, service as notification_service
 from backend.notifications.channels import Message, configured, send
 from backend.portfolio.applications import application_name, latest_repository_scans
 from backend.portfolio.objectives import evaluate
 from backend.reports.digest import digest_message, digest_rows
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
-from backend.security import github_auth
+from backend.security import github_auth, github_oidc
 from backend.security.rate_limit import rate_limited
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
@@ -45,6 +45,37 @@ def _deliver(message: Message):
     results = send(message)
     success = all(result == "sent" for result in results.values())
     return jsonify({"success": success, "results": results}), 200 if success else 502
+
+
+def _register_scan_failure_route(app):
+    @app.post("/api/notifications/scan-failure")
+    @rate_limited
+    def notify_scan_failure():
+        claims = github_oidc.request_claims()
+        if claims is None:
+            return jsonify({"success": False, "error": "A trusted SecGuard GitHub Actions identity is required."}), 401
+        run_id = str(claims.get("run_id") or "")
+        if not run_id.isdigit():
+            return jsonify({"success": False, "error": "The GitHub workflow token has no valid run_id claim."}), 400
+        repository = str(claims.get("repository") or "")
+        attempt = str(claims.get("run_attempt") or "1")
+        run_number = str(claims.get("run_number") or run_id)
+        run_url = f"{settings.GITHUB_URL}/{repository}/actions/runs/{run_id}"
+        message = Message(
+            title=f"SecGuard: repository scan failed in {repository}",
+            lines=[
+                f"Workflow run #{run_number} (attempt {attempt}) failed on the trusted main-branch scan.",
+                "Open the GitHub Actions run for the failed step and remediation details.",
+            ],
+            link=run_url,
+        )
+        queued = notification_service.enqueue_event(
+            "scan_failure",
+            message,
+            dedupe_key=f"{repository}:{run_id}",
+            event_id=f"{repository}:{run_id}:{attempt}",
+        )
+        return jsonify({"success": True, "queued_deliveries": queued, "run_id": run_id}), 202
 
 
 def _register_alert_routes(app):
@@ -136,5 +167,6 @@ def _portfolio_rows(keys: list[str], latest: dict[str, dict]) -> list[dict]:
 
 
 def register_report_routes(app):
+    _register_scan_failure_route(app)
     _register_alert_routes(app)
     _register_pdf_routes(app)
