@@ -8,9 +8,8 @@ import logging
 from typing import Any
 
 from backend.config import settings
-from backend.notifications.channels import Message, configured
 from backend.notifications import service
-
+from backend.notifications.channels import Message, configured
 from backend.portfolio.objectives import SEVERITY_RANK, new_findings
 
 MAX_LISTED = 10
@@ -18,6 +17,8 @@ MAX_LISTED = 10
 
 
 log = logging.getLogger(__name__)
+
+
 def threshold() -> str:
     return settings.ALERT_MIN_SEVERITY if settings.ALERT_MIN_SEVERITY in SEVERITY_RANK else "critical"
 
@@ -70,7 +71,12 @@ def _dispatch(message: Message) -> int:
 
 def enabled() -> bool:
     try:
-        return any(configured().values()) and service.event_enabled("new_findings")
+        configured_channels = configured()
+        prefs = service.preferences()
+        return service.event_enabled("new_findings") and any(
+            configured_channels.get(channel) and prefs["channels"].get(channel)
+            for channel in configured_channels
+        )
     except Exception as error:
         log.warning("SecGuard notification preferences unavailable: %s", type(error).__name__)
         return False
