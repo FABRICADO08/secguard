@@ -477,17 +477,23 @@ def test_credential_shaped_site_property_value_is_detected_without_leaking_value
             "name": "Core",
             "siteProperties": [
                 {"name": "IntegrationMode", "defaultValue": credential},
+                {"name": "TokenExpiryMinutes", "defaultValue": credential},
                 {"name": "PageSize", "defaultValue": "50"},
             ],
         }]
     }
     payload = analyze(client, document).get_json()
-    finding = next(
+    findings = [
         item for item in payload["application"]["security"]["findings"]
         if item["rule_id"] == "OSSEC-110"
-    )
+    ]
+    finding = findings[0]
     serialized = json.dumps(payload["application"]["model"])
 
+    assert {item["location"] for item in findings} == {
+        "Core.IntegrationMode",
+        "Core.TokenExpiryMinutes",
+    }
     assert finding["confidence"] == "tentative"
     assert finding["evidence"]["credential_type"] == "GitHub token"
     assert finding["evidence"]["evidence_redacted"] is True
