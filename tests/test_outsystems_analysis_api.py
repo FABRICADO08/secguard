@@ -117,6 +117,11 @@ def test_secret_site_property_default_is_reported(client, model_document):
         "CustomerPortal.BillingApiKey",
     }
 
+    finding = next(
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-104"
+    )
+    assert finding["confidence"] == "tentative"
+
 
 def test_secret_value_is_not_stored_in_the_model(client, model_document):
     payload = analyze(client, model_document).get_json()
@@ -136,6 +141,10 @@ def test_unencrypted_sensitive_attributes_are_reported(
         "CustomerPortal.Customer.Email",
         "CustomerPortal.Customer.ApiKey",
     }
+    findings = [
+        item for item in findings_of(response) if item["rule_id"] == "OSSEC-105"
+    ]
+    assert all(item["confidence"] == "tentative" for item in findings)
 
 
 def test_inline_sql_parameter_is_reported(client, model_document):
