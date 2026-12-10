@@ -123,6 +123,21 @@ def test_first_scan_alert_lists_findings_and_caps_the_list():
     assert message.lines[-1] == "...and 2 more." and message.link == ""
 
 
+def test_finding_alerts_never_include_source_evidence_or_paths():
+    finding = {
+        "rule_id": "REPO-SEC-001",
+        "severity": "high",
+        "title": "password=super-secret-value",
+        "location": "src/config.py?token=private-value",
+    }
+    message = alerts.new_findings_message("Portal", "id", None, [finding])
+    payload = "\\n".join(message.lines)
+    assert "REPO-SEC-001" in payload
+    assert "super-secret-value" not in payload
+    assert "private-value" not in payload
+    assert "src/config.py" not in payload
+
+
 class FakeResponse:
     def raise_for_status(self):
         return None
