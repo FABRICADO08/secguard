@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from jsonschema import Draft7Validator, RefResolver
+from jsonschema.exceptions import ValidationError
 
 _SCHEMA_ROOT = Path(__file__).resolve().parents[2] / "schemas"
 _CYCLONEDX_SCHEMA = _SCHEMA_ROOT / "cyclonedx" / "bom-1.5.schema.json"
@@ -32,7 +33,7 @@ def _cyclonedx_resolver(schema: dict[str, Any]) -> RefResolver:
 def validate_cyclonedx(document: dict[str, Any]) -> None:
     """Raise ValidationError unless document is valid CycloneDX 1.5 JSON."""
     if document.get("bomFormat") != "CycloneDX" or document.get("specVersion") != "1.5":
-        raise ValueError("Expected a CycloneDX 1.5 BOM")
+        raise ValidationError("Expected a CycloneDX 1.5 BOM")
     schema = _load_schema(_CYCLONEDX_SCHEMA)
     Draft7Validator.check_schema(schema)
     Draft7Validator(schema, resolver=_cyclonedx_resolver(schema)).validate(document)
@@ -41,7 +42,7 @@ def validate_cyclonedx(document: dict[str, Any]) -> None:
 def validate_spdx(document: dict[str, Any]) -> None:
     """Raise ValidationError unless document is valid SPDX 2.3 JSON."""
     if document.get("spdxVersion") != "SPDX-2.3":
-        raise ValueError("Expected an SPDX 2.3 document")
+        raise ValidationError("Expected an SPDX 2.3 document")
     schema = _load_schema(_SPDX_SCHEMA)
     Draft7Validator.check_schema(schema)
     Draft7Validator(schema).validate(document)
