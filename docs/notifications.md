@@ -46,6 +46,7 @@ Disabling all event types, channels or digest frequency does not disable reposit
 Every channel delivery is queued separately with an idempotency key and a deduplication scope. Identical event/channel deliveries are suppressed within the configured window; distinct finding summaries and different objective IDs remain separate events. The same explicit GitHub workflow run/attempt or digest period is idempotent.
 
 The worker claims due rows atomically in PostgreSQL. Local JSON storage is supported for single-process development; production deployments should use the configured PostgreSQL database so multiple workers share queue state safely.
+Delivery is at-least-once: if a worker crashes after a provider accepts a message but before the sent status is committed, the stale claim is retried and a duplicate may be delivered. Event idempotency and deduplication prevent duplicate queue creation; provider-side delivery itself cannot be guaranteed exactly once.
 
 - A failed delivery becomes eligible for retry after 60, 120, 240 and 480 seconds; the worker polling interval may delay the actual attempt.
 - Five failed attempts move the delivery to `dead` (dead-letter) status.
