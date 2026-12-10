@@ -73,6 +73,8 @@ When you add a repository, SecGuard requires its default branch to be `main`, th
 
 ## Documentation
 
+- [GitHub branch protection and required SecGuard checks](docs/integrations/github/branch-protection.md) explains the PR workflow, required check name, least-privilege permissions, fork behaviour and check diagnostics.
+
 - [Architecture and scan data flow](docs/architecture.md)
 - [Live rule catalogue and rule-authoring guidance](docs/rule-catalogue.md)
 - [Source-security language coverage and analysis limits](docs/security/code-analysis-coverage.md)
