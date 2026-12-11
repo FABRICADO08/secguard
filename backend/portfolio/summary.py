@@ -301,6 +301,7 @@ def _process_lineage(
 ) -> dict[str, Any]:
     scans.sort(key=_scan_moment)
     baseline: list[dict[str, Any]] | None = None
+    baseline_scan: dict[str, Any] | None = None
     for scan in scans:
         findings = findings_for(str(scan.get("id") or ""))
         activity, deltas, comparable, note = _comparison_for_scan(
@@ -318,8 +319,26 @@ def _process_lineage(
         scan["_deltas"] = deltas
         scan["_comparable"] = comparable
         scan["_coverage_note"] = note
-        if str(scan.get("status") or "").lower() != "partial":
+        partial = str(scan.get("status") or "").lower() == "partial"
+        scan["_risk_score_delta"] = (
+            int(scan.get("risk_score") or 0) - int(baseline_scan.get("risk_score") or 0)
+            if baseline_scan is not None and not partial else None
+        )
+        current_exposure = scan.get("component_exposure") or {}
+        previous_exposure = (baseline_scan or {}).get("component_exposure") or {}
+        scan["_component_delta"] = None
+        if (
+            baseline_scan is not None and not partial
+            and current_exposure.get("available") is True
+            and previous_exposure.get("available") is True
+        ):
+            scan["_component_delta"] = {
+                key: int(current_exposure.get(key) or 0) - int(previous_exposure.get(key) or 0)
+                for key in ("components", "vulnerabilities", "affected_components")
+            }
+        if not partial:
             baseline = findings
+            baseline_scan = scan
     return _system_from_lineage(scans)
 
 
@@ -335,6 +354,9 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
         "scan_count": len(scans),
         "risk_score": latest.get("risk_score", 0),
         "risk_grade": latest.get("risk_grade", ""),
+        "risk_score_delta": latest["_risk_score_delta"],
+        "component_exposure": latest.get("component_exposure") or {"available": False},
+        "component_delta": latest["_component_delta"],
         "rating": rating_for(latest.get("risk_score", 0)),
         "total_findings": len(latest["_findings"]),
         "severity_counts": _counts(latest["_findings"]),
@@ -353,6 +375,9 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
                 "status": scan.get("status", "unknown"),
                 "comparable": scan["_comparable"],
                 "coverage_note": scan["_coverage_note"],
+                "risk_score_delta": scan["_risk_score_delta"],
+                "component_exposure": scan.get("component_exposure") or {"available": False},
+                "component_delta": scan["_component_delta"],
             }
             for scan in scans
         ],
