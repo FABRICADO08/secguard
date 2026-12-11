@@ -273,7 +273,7 @@ function renderSystemHistory() {
     const deltaText = scoreDelta === null || scoreDelta === undefined
         ? "No previous complete scan is available as a score baseline."
         : `Latest risk-score change versus the previous complete scan: ${scoreDelta > 0 ? "+" : ""}${scoreDelta}.`;
-    note.textContent = `${periodLabel()}. Showing ${complete.length} complete scan${complete.length === 1 ? "" : "s"} for ${system.name}; partial scans are excluded from these comparison charts. ${deltaText} Available retained history starts ${formatDate(system.history_start)}.`;
+    note.textContent = `${periodLabel()}. Showing ${complete.length} complete scan${complete.length === 1 ? "" : "s"} for ${system.name}; incomplete scans are excluded from these comparison charts. ${deltaText} Available retained history starts ${formatDate(system.history_start)}.`;
 }
 
 
