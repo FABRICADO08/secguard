@@ -229,6 +229,25 @@ def test_repository_report_exposes_complete_mendix_element_type_inventory(tmp_pa
 
 
 
+def _assert_mendix_area_statuses(areas):
+    assert areas["pages_and_client_actions"]["status"] == "partial"
+    assert areas["java_actions"]["status"] == "inventory_only"
+    assert areas["published_services"]["status"] == "inventory_only"
+
+
+def _assert_mendix_partial_coverage(project):
+    assert project["analyzed"] is True
+    assert project["coverage_status"] == "partial"
+
+
+def _assert_repository_mendix_coverage(report):
+    assert report["scan"]["status"] == "partial"
+    assert any(item["platform"] == "Mendix model coverage" for item in report["scan"]["limitations"])
+    coverage = report["scan"]["coverage"]
+    assert coverage["mendix_projects_analyzed"] == 1
+    assert coverage["mendix_projects_incomplete"] == 1
+
+
 def test_mendix_model_area_gaps_are_reported_as_partial_repository_coverage(tmp_path):
     root = _mendix_repository(tmp_path)
     export = tmp_path / "export.json"
@@ -244,14 +263,6 @@ def test_mendix_model_area_gaps_are_reported_as_partial_repository_coverage(tmp_
 
     report = scan_repository(root, {"name": "acme/portal"}, mendix_model=export)
     project = report["mendix"]["projects"][0]
-    areas = project["model_area_coverage"]
-
-    assert project["analyzed"] is True
-    assert project["coverage_status"] == "partial"
-    assert areas["pages_and_client_actions"]["status"] == "partial"
-    assert areas["java_actions"]["status"] == "inventory_only"
-    assert areas["published_services"]["status"] == "inventory_only"
-    assert report["scan"]["status"] == "partial"
-    assert any(item["platform"] == "Mendix model coverage" for item in report["scan"]["limitations"])
-    assert report["scan"]["coverage"]["mendix_projects_analyzed"] == 1
-    assert report["scan"]["coverage"]["mendix_projects_incomplete"] == 1
+    _assert_mendix_partial_coverage(project)
+    _assert_mendix_area_statuses(project["model_area_coverage"])
+    _assert_repository_mendix_coverage(report)
