@@ -228,7 +228,7 @@ def gate_evaluation(
     head, base = payload.get("head"), payload.get("base")
     repository = str(payload.get("repository") or "").strip().lower()
     generated = _timestamp(payload.get("generated_at"))
-    application_id = str(payload.get("application_id") or "")
+    application_key = str(payload.get("application_key") or payload.get("application_id") or "")
     if generated is None or abs((at - generated).total_seconds()) > 300:
         return {"passed": False, "code": "stale_scan", "reason": "Objective gate rejected a missing or stale scan timestamp.", "results": []}
     if not isinstance(head, dict) or not isinstance(base, dict):
@@ -247,7 +247,7 @@ def gate_evaluation(
     applicable = [
         item for item in records
         if item.get("status") == "active"
-        and (item.get("scope") == "portfolio" or (item.get("scope") == "system" and (item.get("system_key") == application_id or (not item.get("system_key") and item.get("application_id") == application_id))))
+        and (item.get("scope") == "portfolio" or (item.get("scope") == "system" and (item.get("system_key") == application_key or (not item.get("system_key") and item.get("application_id") == application_key))))
     ]
     if not applicable:
         return {"passed": True, "code": "no_applicable_objectives", "reason": "No active objectives apply to this repository.", "results": []}
