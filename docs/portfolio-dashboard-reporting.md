@@ -26,7 +26,7 @@ Overall, security, open-source and maintainability scores use the measured 0–1
 
 ## Export metadata
 
-CSV and PDF exports carry the selected filter, search term, reporting period, generation timestamp and data-freshness timestamp. PDF reports include monthly scan/finding movement, coverage counts, ranking definitions, objective status and the filtered application table. A filter that matches no systems produces an explicit empty-state report.
+CSV and PDF exports carry the selected filter, search term, reporting period, generation timestamp and data-freshness timestamp. Board-ready PDF reports include monthly scan/finding movement, coverage counts, ranking definitions, objective status, recommended management actions, material critical/high risks, accountable team/business-unit ownership and the filtered application table. Material-risk rows contain only the system name, severity, sanitized rule title and stable rule identifier; they never include source snippets, paths or scanner evidence. Ownership is rendered only for systems inside the caller's visible report scope. A filter that matches no systems produces an explicit empty-state report.
 
 
 ## Team and business-unit ownership
