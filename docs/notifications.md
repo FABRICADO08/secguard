@@ -24,7 +24,7 @@ The notification worker checks overdue objectives and digest cadence. Daily/week
 
 Webhook delivery requires HTTPS and redirects are disabled. SMTP uses STARTTLS on port 587 and implicit TLS on port 465. Credentials are read only from the server environment; the UI shows whether a channel is configured but never reveals its secret. Delivery logs retain only the exception type, not raw provider error text or webhook URLs.
 
-Set `SECGUARD_PUBLIC_URL` to the public HTTPS SecGuard base URL so notifications can link back to authenticated application pages. The GitHub scan-failure callback obtains a short-lived OIDC token for that server audience; it does not require a long-lived token in the repository.
+Set `SECGUARD_PUBLIC_URL` to the public HTTPS SecGuard base URL so notifications can link back to authenticated application pages. The GitHub scan-failure callback obtains a short-lived OIDC token for the fixed SecGuard audience (`api://secguard`); it does not require a long-lived token in the repository.
 
 ## Configure subscriptions
 
