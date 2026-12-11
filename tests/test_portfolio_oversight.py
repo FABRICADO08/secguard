@@ -43,13 +43,16 @@ def test_systems_get_their_teams_case_insensitively():
     assert result["systems"][1]["teams"] == []
 
 
-def test_team_rollup_counts_systems_and_findings():
-    result = _run({})
+def _assert_team_rollup(result):
     web = next(team for team in result["teams"] if team["id"] == "web")
     assert web["systems"] == 1 and web["severity_counts"]["critical"] == 1
     assert next(team for team in result["teams"] if team["id"] == "empty")["systems"] == 0
     unassigned = next(team for team in result["teams"] if team["id"] == "unassigned")
     assert unassigned["systems"] == 1 and unassigned["severity_counts"]["critical"] == 1
+
+
+def test_team_rollup_counts_systems_and_findings():
+    _assert_team_rollup(_run({}))
 
 
 def test_totals_overdue_is_the_sum_of_systems():
