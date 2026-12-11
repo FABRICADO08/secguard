@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import jsonify, request
+from flask import g, jsonify, request
 
 from backend.portfolio.applications import application_name, latest_repository_scans
 from backend.portfolio.teams import clean
@@ -42,5 +42,26 @@ def register_routes(app):
         teams, problem = clean(request.get_json(silent=True))
         if problem:
             return jsonify({"success": False, "error": problem}), 400
+        previous = {team["id"]: team for team in team_store.load()}
+        current = {team["id"]: team for team in teams}
+        for identifier in sorted(set(previous) | set(current)):
+            before, after = previous.get(identifier, {}), current.get(identifier, {})
+            if before == after:
+                continue
+            g.audit_target = f"team:{identifier}"
+            g.audit_metadata = {
+                "before": {
+                    "owner": before.get("owner", ""),
+                    "business_unit": before.get("business_unit", ""),
+                    "applications": before.get("applications", []),
+                    "members": before.get("members", []),
+                },
+                "after": {
+                    "owner": after.get("owner", ""),
+                    "business_unit": after.get("business_unit", ""),
+                    "applications": after.get("applications", []),
+                    "members": after.get("members", []),
+                },
+            }
         team_store.save(teams)
         return jsonify(_payload())
