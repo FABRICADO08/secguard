@@ -285,6 +285,9 @@ jobs:
                   "nanoflows", "java_action_calls", "findings"
               )
           }
+          element_type_inventory = project.get("element_type_inventory") or {}
+          if not isinstance(element_type_inventory, dict):
+              raise SystemExit("Mendix element type inventory is missing or malformed")
           summary = {
               "source_repository": os.environ["SOURCE_REPOSITORY"],
               "source_ref": os.environ["SOURCE_REF"],
@@ -300,6 +303,7 @@ jobs:
               "export_status": diagnostic.get("status"),
               "analysis_status": project.get("status"),
               "coverage": coverage,
+              "element_type_inventory": element_type_inventory,
               "raw_export_retained": False,
           }
           Path(os.environ["SUMMARY_PATH"]).write_text(
