@@ -105,6 +105,11 @@ function advisoryMarkup(advisory) {
 
 
 function usageMarkup(usage) {
+    const detected = usage.detected_version || "not detected";
+    const declared = usage.declared_spec ? ` · declared ${escapeHtml(usage.declared_spec)}` : "";
+    const dependencyPath = usage.dependency_path && usage.dependency_path !== "unknown"
+        ? ` · path ${escapeHtml(usage.dependency_path)}`
+        : " · dependency path unavailable";
     const lag = usage.behind.major
         ? ` · ${Number(usage.behind.major)} major behind`
         : usage.behind.minor
@@ -120,10 +125,10 @@ function usageMarkup(usage) {
         <div>
             <a href="${escapeHtml(healthLink(usage.system_id))}">${escapeHtml(usage.system)}</a>
             <span class="row-meta mono">
-                ${escapeHtml(usage.version || "-")}
+                ${escapeHtml(detected)}${declared}
                 · ${usage.direct ? "direct" : "transitive"} · ${escapeHtml(usage.scope || "scope unknown")} · ${escapeHtml(usage.reachability || "reachability unknown")}${escapeHtml(lag)}
             </span>
-            <span class="row-meta">Source: ${escapeHtml(usage.manifest || "manifest unavailable")}${usage.line ? `:${Number(usage.line)}` : ""} · Scan: ${escapeHtml(formatDate(usage.scan_date))}</span>
+            <span class="row-meta">Source: ${escapeHtml(usage.manifest || "manifest unavailable")}${usage.line ? `:${Number(usage.line)}` : ""}${dependencyPath} · Scan: ${escapeHtml(formatDate(usage.scan_date))}</span>
             <span class="row-meta">Advisories: ${escapeHtml(usage.advisory_status || "unknown")} · checked ${escapeHtml(usage.advisory_checked_at ? formatDateTime(usage.advisory_checked_at) : "date unavailable")} · record updated ${escapeHtml(usage.advisory_latest_record_modified_at ? formatDateTime(usage.advisory_latest_record_modified_at) : "unknown")}</span>
             <span class="row-meta">Licence: ${escapeHtml(provenance.source || "source unavailable")}${sourceDate ? ` · observed ${escapeHtml(formatDateTime(sourceDate))}` : ""} · policy ${escapeHtml(policy.status || "unknown")}</span>
         </div>
@@ -226,7 +231,7 @@ function tableMarkup(headers, bodyId) {
 
 function libraryCsvRows(libraries) {
     return [
-        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisories", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Licence source", "Licence observed at", "Policy status"],
+        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Detected version", "Declared spec", "Dependency path", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisories", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Licence source", "Licence observed at", "Policy status"],
         ...libraries.flatMap(library => library.usages.map(usage => [
             library.name,
             library.ecosystem,
@@ -235,6 +240,9 @@ function libraryCsvRows(libraries) {
             usage.scan_date,
             usage.manifest,
             usage.line,
+            usage.detected_version,
+            usage.declared_spec,
+            usage.dependency_path,
             usage.version,
             usage.direct ? "yes" : "no",
             usage.scope,
