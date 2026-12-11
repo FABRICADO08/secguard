@@ -1566,3 +1566,26 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
 .refactoring-heading h3 { margin: 0; }
 .refactoring-heading + .card__subtitle { margin-bottom: 14px; }
 @media (max-width: 720px) { .portfolio-heading { align-items: flex-start; flex-direction: column; } .card__header { align-items: stretch; } }
+
+
+/* Scan coverage is separate from risk severity: partial evidence must stay visible. */
+.coverage-status {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border: 1px solid transparent;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+.coverage-status--partial {
+    color: #8a4b08;
+    background: #fff5e6;
+    border-color: #f4d6a8;
+}
+.coverage-status--complete {
+    color: #176b45;
+    background: #eaf7f0;
+    border-color: #c5e8d5;
+}
