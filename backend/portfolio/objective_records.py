@@ -166,17 +166,33 @@ def _scan_time(application: dict[str, Any]) -> datetime | None:
     )
 
 
-def _actual_from_application(metric: str, application: dict[str, Any]) -> float | None:
+def _severity_actual(application: dict[str, Any], severity: str) -> Any:
     counts = application.get("severity_counts")
     if not isinstance(counts, dict):
         counts = (application.get("summary") or {}).get("severity_counts")
-    if metric in {"max_critical", "max_high"}:
-        value = counts.get(metric.removeprefix("max_")) if isinstance(counts, dict) else None
-    elif metric == "min_maintainability":
-        value = application.get("maintainability")
-        value = value.get("rating") if isinstance(value, dict) else value
-    else:
-        value = ((application.get("health") or {}).get("overall") or {}).get("score")
+    return counts.get(severity) if isinstance(counts, dict) else None
+
+
+def _maintainability_actual(application: dict[str, Any]) -> Any:
+    value = application.get("maintainability")
+    return value.get("rating") if isinstance(value, dict) else value
+
+
+def _health_actual(application: dict[str, Any]) -> Any:
+    return ((application.get("health") or {}).get("overall") or {}).get("score")
+
+
+def _actual_value(metric: str, application: dict[str, Any]) -> Any:
+    sources = {
+        "max_critical": lambda: _severity_actual(application, "critical"),
+        "max_high": lambda: _severity_actual(application, "high"),
+        "min_maintainability": lambda: _maintainability_actual(application),
+    }
+    return sources.get(metric, lambda: _health_actual(application))()
+
+
+def _actual_from_application(metric: str, application: dict[str, Any]) -> float | None:
+    value = _actual_value(metric, application)
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
