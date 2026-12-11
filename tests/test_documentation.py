@@ -43,7 +43,8 @@ def test_rule_catalogue_documentation_uses_the_live_registry(client):
         rule["platform"] for rule in payload["rules"]
     }
     active_ids = {rule["id"] for rule in payload["rules"]}
-    assert {"MXSEC-101", "OSSEC-101", "REPO-IAC-001", "REPO-MNT-013"} <= active_ids
+    assert {"MXSEC-101", "OSSEC-101", "OSSEC-108", "OSSEC-109", "OSSEC-110", "REPO-IAC-001", "REPO-MNT-013"} <= active_ids
+    assert "`OSSEC-101`–`OSSEC-110`" in document
 
 
 
