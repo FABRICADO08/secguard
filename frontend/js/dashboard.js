@@ -353,9 +353,10 @@ function filteredSystems(systems, term = "") {
             String(system.name).toLowerCase().includes(needle) ||
             String(system.url || "").toLowerCase().includes(needle))
         .sort((left, right) =>
+            Number(right.metrics_available === false) - Number(left.metrics_available === false) ||
             Number(right.risk_score || 0) - Number(left.risk_score || 0) ||
-            right.severity_counts.critical - left.severity_counts.critical ||
-            right.severity_counts.high - left.severity_counts.high ||
+            Number(right.severity_counts?.critical || 0) - Number(left.severity_counts?.critical || 0) ||
+            Number(right.severity_counts?.high || 0) - Number(left.severity_counts?.high || 0) ||
             String(left.name).localeCompare(String(right.name))
         );
 }
@@ -567,7 +568,7 @@ function systemRow(system) {
     const metrics = system.metrics_available !== false;
 
     return `
-        <tr class="row-${system.severity_counts.critical ? "critical" : system.severity_counts.high ? "high" : "low"}">
+        <tr class="row-${system.severity_counts?.critical ? "critical" : system.severity_counts?.high ? "high" : "low"}">
             <td data-label="System">
                 <div>
                     <a class="row-title" href="${link}">${escapeHtml(system.name)}</a>
