@@ -121,7 +121,7 @@ function usageMarkup(usage) {
             <a href="${escapeHtml(healthLink(usage.system_id))}">${escapeHtml(usage.system)}</a>
             <span class="row-meta mono">
                 ${escapeHtml(usage.version || "-")}
-                · ${usage.direct ? "direct" : "transitive"}${escapeHtml(lag)}
+                · ${usage.direct ? "direct" : "transitive"} · ${escapeHtml(usage.scope || "scope unknown")} · ${escapeHtml(usage.reachability || "reachability unknown")}${escapeHtml(lag)}
             </span>
             <span class="row-meta">Source: ${escapeHtml(usage.manifest || "manifest unavailable")}${usage.line ? `:${Number(usage.line)}` : ""} · Scan: ${escapeHtml(formatDate(usage.scan_date))}</span>
             <span class="row-meta">Advisories: ${escapeHtml(usage.advisory_status || "unknown")} · checked ${escapeHtml(usage.advisory_checked_at ? formatDateTime(usage.advisory_checked_at) : "date unavailable")} · record updated ${escapeHtml(usage.advisory_latest_record_modified_at ? formatDateTime(usage.advisory_latest_record_modified_at) : "unknown")}</span>
