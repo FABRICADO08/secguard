@@ -30,7 +30,7 @@ LODASH_ADVISORY = {
 }
 
 
-def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available", scan_status="", unsupported_manifests=0):
+def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available", scan_metadata=None):
     root = tmp_path / name.replace("/", "_")
     root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
@@ -45,9 +45,9 @@ def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status
     }}
     report["statistics"]["advisory_lookup_status"] = advisory_status
     report["statistics"]["advisory_coverage_complete"] = advisory_status in {"available", "not_applicable"}
-    if scan_status:
-        report["scan"]["status"] = scan_status
-        report["scan"]["coverage"]["unsupported_manifests"] = unsupported_manifests
+    if scan_metadata:
+        report["scan"]["status"] = scan_metadata.get("status") or report["scan"]["status"]
+        report["scan"]["coverage"]["unsupported_manifests"] = scan_metadata.get("unsupported_manifests", 0)
     response = client.post("/api/repository/scans", json=report)
     assert response.status_code == 201, response.get_json()
     return response.get_json()["application_id"]
@@ -350,8 +350,7 @@ def test_partial_dependency_inventory_is_not_reported_as_complete(client, tmp_pa
         tmp_path,
         "acme/partial-inventory",
         [_dependency("known-lib", "1.0.0")],
-        scan_status="partial",
-        unsupported_manifests=2,
+        scan_metadata={"status": "partial", "unsupported_manifests": 2},
     )
 
     payload = client.get("/api/portfolio/open-source").get_json()
