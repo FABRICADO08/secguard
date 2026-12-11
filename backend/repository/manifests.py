@@ -758,33 +758,37 @@ def _merge_locked(
             merged[identity] = dependency
 
 
+def _validate_json_manifest(name: str, text: str) -> None:
+    document = json.loads(text)
+    if name == "composer.json" and not isinstance(document, dict):
+        raise ValueError("Composer manifest root must be an object.")
+    if name == "dependencies.json" and not isinstance(document, list):
+        raise ValueError("Mendix dependencies manifest root must be an array.")
+    if name in {"vendorlib-sbom.json", "sbom.json", "bom.json", "cyclonedx.json"}:
+        if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
+            raise ValueError("SBOM must be a CycloneDX document.")
+        if not isinstance(document.get("components"), list):
+            raise ValueError("CycloneDX components must be an array.")
+
+
 def _validate_manifest_syntax(relative: str, text: str) -> None:
     """Reject malformed structured manifests instead of treating them as empty."""
     name = posixpath.basename(relative).lower()
-    if name in {
+    json_names = {
         "package.json", "package-lock.json", "npm-shrinkwrap.json",
         "pipfile.lock", "composer.json", "composer.lock", "packages.lock.json",
         "package.resolved", "dependencies.json", "vendorlib-sbom.json",
         "sbom.json", "bom.json", "cyclonedx.json",
-    }:
-        document = json.loads(text)
-        if name == "composer.json" and not isinstance(document, dict):
-            raise ValueError("Composer manifest root must be an object.")
-        if name == "dependencies.json" and not isinstance(document, list):
-            raise ValueError("Mendix dependencies manifest root must be an array.")
-        if name in {"vendorlib-sbom.json", "sbom.json", "bom.json", "cyclonedx.json"}:
-            if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
-                raise ValueError("SBOM must be a CycloneDX document.")
-            if not isinstance(document.get("components"), list):
-                raise ValueError("CycloneDX components must be an array.")
-    elif name in {"pyproject.toml", "cargo.toml", "cargo.lock", "libs.versions.toml"}:
+    }
+    toml_names = {"pyproject.toml", "cargo.toml", "cargo.lock", "libs.versions.toml"}
+    xml_names = (
+        "pom.xml", "packages.config", "directory.packages.props",
+    )
+    if name in json_names:
+        _validate_json_manifest(name, text)
+    elif name in toml_names:
         tomllib.loads(text)
-    elif (
-        name == "pom.xml"
-        or name == "packages.config"
-        or name == "directory.packages.props"
-        or name.endswith((".csproj", ".fsproj", ".vbproj"))
-    ):
+    elif name in xml_names or name.endswith((".csproj", ".fsproj", ".vbproj")):
         ElementTree.fromstring(text)
 
 
@@ -797,20 +801,25 @@ def _cyclonedx_unsupported_components(text: str, relative: str) -> list[dict[str
         return []
     unsupported = set()
 
-    def visit(components: Any) -> None:
-        if not isinstance(components, list):
-            return
-        for component in components:
-            if not isinstance(component, dict):
-                continue
-            purl = str(component.get("purl") or "")
-            if purl.startswith("pkg:"):
-                ecosystem = purl[4:].split("/", 1)[0].split("@", 1)[0].lower()
-                if ecosystem != "maven":
-                    unsupported.add(ecosystem)
-            elif component.get("type") == "library":
-                unsupported.add("component-without-package-url")
-            visit(component.get("components"))
+def _collect_unsupported_cyclonedx(
+    components: Any, unsupported: set[str]
+) -> None:
+    if not isinstance(components, list):
+        return
+    for component in components:
+        if not isinstance(component, dict):
+            continue
+        purl = str(component.get("purl") or "")
+        if purl.startswith("pkg:"):
+            ecosystem = purl[4:].split("/", 1)[0].split("@", 1)[0].lower()
+            if ecosystem != "maven":
+                unsupported.add(ecosystem)
+        elif component.get("type") == "library":
+            unsupported.add("component-without-package-url")
+        _collect_unsupported_cyclonedx(component.get("components"), unsupported)
+
+
+
 
     visit(document.get("components") if isinstance(document, dict) else None)
     if not unsupported:
