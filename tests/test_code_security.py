@@ -244,8 +244,8 @@ def safe():
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-010"]
 
 
-def test_ssrf_and_template_rules_have_catalogue_recommendations_and_verification():
-    for rule_id in ("REPO-SEC-009", "REPO-SEC-010"):
+def test_ssrf_template_and_xpath_rules_have_catalogue_recommendations_and_verification():
+    for rule_id in ("REPO-SEC-009", "REPO-SEC-010", "REPO-SEC-011"):
         assert rule_id in RULE_CATALOGUE
         assert RULE_CATALOGUE[rule_id]["cwe"].startswith("CWE-")
         assert RULE_CATALOGUE[rule_id]["owasp"]
@@ -596,3 +596,28 @@ def test_git_history_secret_values_never_enter_scan_report(tmp_path):
     assert any(item["rule_id"] == "REPO-SEC-006" for item in report["findings"])
     assert AWS_KEY not in serialized
     assert AWS_KEY[:8] not in serialized
+
+
+
+def test_mendix_xpath_concatenation_is_reported_when_passed_to_core_query_api():
+    source = '''String xpath = "//" + entityName + "[" + attr + "='" + value + "']";
+List<IMendixObject> results = Core.retrieveXPathQueryAsync(context, xpath, 1, 0, Collections.emptyMap(), 0).get();
+'''
+    (issue,) = pattern_issues("javasource/actions/Import.java", source, "Java")
+
+    assert issue.rule_id == "REPO-SEC-011"
+    assert issue.line == 1
+    assert issue.confidence == "tentative"
+    assert issue.details["source_line"] == 1
+    assert issue.details["sink_line"] == 2
+    assert issue.details["sink"] == "Mendix Core.retrieveXPathQuery"
+    normalized = code_security_finding(issue)
+    assert normalized["cwe"] == "CWE-643"
+    assert normalized["severity"] == "medium"
+
+
+def test_static_mendix_xpath_query_is_not_reported():
+    source = '''String xpath = "//Sales.Customer[Status='Active']";
+List<IMendixObject> results = Core.retrieveXPathQueryAsync(context, xpath, 1, 0, Collections.emptyMap(), 0).get();
+'''
+    assert not pattern_issues("javasource/actions/Import.java", source, "Java")
