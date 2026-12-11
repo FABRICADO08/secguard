@@ -42,6 +42,8 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
         "digest_frequency": "daily",
         "dedupe_window_minutes": 90,
         "overdue_after_days": 45,
+        "retry_max_attempts": 7,
+        "retry_base_delay_seconds": 30,
     }
     result, problem = service.update_preferences(payload)
     assert not problem
@@ -49,11 +51,17 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
     assert result["channels"]["slack"] is False
     assert result["digest_frequency"] == "daily"
     assert saved["overdue_after_days"] == 45
+    assert saved["retry_max_attempts"] == 7
+    assert saved["retry_base_delay_seconds"] == 30
 
     _, problem = service.update_preferences({"digest_frequency": "hourly"})
     assert "off, daily or weekly" in problem
     _, problem = service.update_preferences({"dedupe_window_minutes": 2})
     assert "between 5 and 1440" in problem
+    _, problem = service.update_preferences({"retry_max_attempts": 11})
+    assert "between 1 and 10" in problem
+    _, problem = service.update_preferences({"retry_base_delay_seconds": 5})
+    assert "between 15 and 600" in problem
 
 
 def test_delivery_queue_deduplicates_within_configured_window(tmp_path, monkeypatch):
@@ -95,6 +103,22 @@ def test_delivery_queue_retries_with_bounded_backoff(tmp_path, monkeypatch):
     assert result["attempts"] == 5 and result["status"] == "dead"
     history = notification_deliveries.recent(limit=10)
     assert any(item["status"] == "dead" and item["last_error"] == "ConnectionError" for item in history)
+
+
+def test_delivery_retry_delay_uses_configured_base(tmp_path, monkeypatch):
+    _use_file_queue(tmp_path, monkeypatch)
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    assert notification_deliveries.enqueue(_sample_enqueue_request(), now=now)
+    claimed = notification_deliveries.claim_due(limit=1, now=now)
+    result = notification_deliveries.finish(
+        claimed[0]["id"],
+        error_type="ConnectionError",
+        max_attempts=7,
+        base_delay_seconds=30,
+        now=now,
+    )
+    assert result["status"] == "retry"
+    assert datetime.fromisoformat(result["next_attempt_at"]) == now + timedelta(seconds=30)
 
 
 def test_enqueue_event_respects_event_and_channel_subscriptions(monkeypatch):
