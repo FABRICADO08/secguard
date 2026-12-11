@@ -336,6 +336,8 @@ jobs:
               "export_status": diagnostic.get("status"),
               "analysis_status": project.get("status"),
               "coverage": coverage,
+              "coverage_status": project.get("coverage_status", "unknown"),
+              "model_area_coverage": project.get("model_area_coverage") or {},
               "element_type_inventory": element_type_inventory,
               "repository_scan": repository_scan,
               "raw_export_retained": False,
