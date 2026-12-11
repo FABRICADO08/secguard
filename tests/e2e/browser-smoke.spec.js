@@ -259,3 +259,82 @@ test("portfolio security compares per-system history and excludes partial scans"
   await expect(page.locator("#systemHistoryNote")).toContainText("Showing 2 complete scans");
   await expect(page.locator("#systemHistoryNote")).toContainText("partial scans are excluded");
 });
+
+
+
+test("dashboard filters update metrics, charts, ranking and matching exports", async ({ page }) => {
+  const history = (id, risk, status = "analyzed", day = "2026-12-10") => ({
+    id,
+    scan_date: `${day}T12:00:00Z`,
+    risk_score: risk,
+    status,
+    activity: { new: 1, existing: 1, regressed: 0, resolved: 0 },
+    health: {
+      overall: { score: 100 - risk, grade: "B" },
+      security: { score: 90 - risk, grade: "B" },
+      open_source: { score: 95 - risk, grade: "A" },
+    },
+    maintainability: 4.2,
+  });
+  const system = (id, name, risk, severity, status = "analyzed") => ({
+    id,
+    name,
+    url: `https://github.com/owner/${id}`,
+    platform: "Repository",
+    status,
+    scan_date: "2026-12-10T12:00:00Z",
+    scan_count: 3,
+    risk_score: risk,
+    rating: Math.round((5 - risk / 100 * 4.5) * 10) / 10,
+    total_findings: severity.critical + severity.high + severity.medium + severity.low,
+    severity_counts: { ...severity, info: 0 },
+    severity_deltas: { critical: 0, high: 1, medium: 0, low: 0 },
+    activity: { new: 1, existing: 1, regressed: 0, resolved: 0 },
+    objectives: null,
+    overdue: 0,
+    history: [
+      history(`${id}-old`, risk + 10, "analyzed", "2026-10-15"),
+      history(`${id}-mid`, risk + 5, "analyzed", "2026-11-15"),
+      history(`${id}-latest`, risk, status, "2026-12-10"),
+    ],
+  });
+  const summary = {
+    systems: [
+      system("api", "API Service", 80, { critical: 1, high: 2, medium: 0, low: 0 }),
+      system("web", "Web Portal", 10, { critical: 0, high: 0, medium: 1, low: 0 }),
+      system("model", "Mendix Model", 5, { critical: 0, high: 0, medium: 0, low: 0 }, "partial"),
+    ],
+    teams: [],
+  };
+
+  await mockApi(page, false, summary);
+  await page.goto("/dashboard.html");
+  await expect(page.getByRole("heading", { name: "Health dimensions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Finding movement" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Monthly scan and remediation activity" })).toBeVisible();
+  await expect(page.locator("#systemRows tr")).toHaveCount(3);
+  await expect(page.locator("#systemRows tr").first()).toContainText("API Service");
+
+  await page.getByRole("button", { name: "Needs attention" }).click();
+  await expect(page.locator("#systemRows tr")).toHaveCount(2);
+  await expect(page.locator("#systemRows")).toContainText("Mendix Model");
+  await expect(page.locator("#systemRows")).not.toContainText("Web Portal");
+
+  await page.locator("#systemSearch").fill("api");
+  await expect(page.locator("#systemRows tr")).toHaveCount(1);
+  await expect(page.locator("#systemRows")).toContainText("API Service");
+  await expect(page.locator("#exportPdf")).toHaveAttribute("href", /filter=attention.*search=api/);
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export CSV" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("secguard-portfolio.csv");
+  const filePath = await download.path();
+  const csv = await readFile(filePath, "utf8");
+  expect(csv).toContain('"System","URL","Platform","Last scan"');
+  expect(csv).toContain('"API Service"');
+  expect(csv).not.toContain('"Web Portal"');
+
+  await page.locator("#periodSelect").selectOption("3");
+  await expect(page.locator("#exportPdf")).toHaveAttribute("href", /months=3/);
+});
