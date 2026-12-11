@@ -218,15 +218,16 @@ def _register_pdf_routes(app):
             lambda identifier: findings_by_scan.get(identifier, []),
             months=months,
         )
+        team_id = request.args.get("team")
+        unit = request.args.get("unit")
         group, title = _report_group(
-            request.args.get("team"), request.args.get("unit"),
-            request.args.get("unassigned", "").lower() == "true",
+            team_id, unit, request.args.get("unassigned", "").lower() == "true",
         )
         if group is None:
             return jsonify({"success": False, "error": "Team or business unit not found."}), 404
 
         rows, selected_ids = _portfolio_pdf_rows(
-            summary["systems"], group, filter_key, search
+            summary["systems"], group, filter_key, search, team_id=team_id, unit=unit
         )
         selected_applications = [
             application for application in visible
@@ -306,9 +307,18 @@ def _in_report_group(repository_name: str, group: set[str], teams: list[dict[str
     return group == {"*"} or repository_name in group
 
 
-def _portfolio_ownership(repository_name: str, teams: list[dict[str, Any]]) -> list[dict[str, str]]:
+def _portfolio_ownership(
+    repository_name: str,
+    teams: list[dict[str, Any]],
+    team_id: str | None = None,
+    unit: str | None = None,
+) -> list[dict[str, str]]:
     ownership = []
     for team in teams:
+        if team_id and team.get("id") != team_id:
+            continue
+        if unit and team.get("business_unit") != unit:
+            continue
         applications = {str(key).lower() for key in team.get("applications", [])}
         if repository_name not in applications:
             continue
@@ -320,7 +330,7 @@ def _portfolio_ownership(repository_name: str, teams: list[dict[str, Any]]) -> l
     return sorted(ownership, key=lambda item: (item["business_unit"].casefold(), item["team"].casefold()))
 
 
-def _portfolio_pdf_row(system, group, filter_key, needle, objectives, teams):
+def _portfolio_pdf_row(system, group, filter_key, needle, objectives, teams, team_id=None, unit=None):
     application = load_application(str(system["id"])) or {}
     repository = application.get("repository") or {}
     repository_name = github_auth.repository_name(application).lower()
@@ -337,12 +347,12 @@ def _portfolio_pdf_row(system, group, filter_key, needle, objectives, teams):
     return {
         "name": application_name(repository_name, application) if repository_name else str(system["name"]),
         "application_id": str(system.get("id") or ""),
-        "ownership": _portfolio_ownership(repository_name, teams),
+        "ownership": _portfolio_ownership(repository_name, teams, team_id, unit),
         "scan": scan,
         "objectives": evaluate(objectives, scan),
     }, selected_ids
 
-def _portfolio_pdf_rows(systems, group, filter_key, search):
+def _portfolio_pdf_rows(systems, group, filter_key, search, team_id=None, unit=None):
     objectives = objective_store.load()
     teams = team_store.load()
     rows = []
@@ -350,7 +360,7 @@ def _portfolio_pdf_rows(systems, group, filter_key, search):
     needle = search.lower()
     for system in systems:
         row, identifiers = _portfolio_pdf_row(
-            system, group, filter_key, needle, objectives, teams
+            system, group, filter_key, needle, objectives, teams, team_id, unit
         )
         if row is None:
             continue
