@@ -407,6 +407,7 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
                 "health": scan.get("health") or {},
                 "maintainability": scan.get("maintainability"),
                 "total_findings": len(scan["_findings"]),
+                "severity_counts": _counts(scan["_findings"]),
                 "severity_deltas": scan["_deltas"],
                 "activity": scan["_activity"],
                 "status": scan.get("status", "unknown"),
