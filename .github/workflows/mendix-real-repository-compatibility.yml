@@ -339,6 +339,7 @@ jobs:
               "coverage_status": project.get("coverage_status", "unknown"),
               "model_area_coverage": project.get("model_area_coverage") or {},
               "element_type_inventory": element_type_inventory,
+              "element_type_field_inventory": project.get("element_type_field_inventory") or {},
               "repository_scan": repository_scan,
               "raw_export_retained": False,
           }
