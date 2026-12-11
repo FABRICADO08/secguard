@@ -79,7 +79,7 @@ let filterKey = "all";
 
 
 function acuteCount(system) {
-    return system.severity_counts.critical + system.severity_counts.high;
+    return Number(system.severity_counts?.critical || 0) + Number(system.severity_counts?.high || 0);
 }
 
 
@@ -100,6 +100,46 @@ function coverageLabel(scan) {
     const status = String(scan.status || "").toLowerCase();
     if (isCompleteScan(scan)) return "Complete";
     return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Incomplete";
+}
+
+
+function dashboardEffectiveSystem(system) {
+    if (isCompleteScan(system)) return { ...system, metrics_available: true };
+    const baseline = [...(system.history || [])]
+        .filter(isCompleteScan)
+        .sort((left, right) => String(left.scan_date).localeCompare(String(right.scan_date)))
+        .at(-1);
+    if (!baseline) {
+        return {
+            ...system,
+            metrics_available: false,
+            risk_score: null,
+            rating: null,
+            total_findings: null,
+            severity_counts: null,
+            health: {},
+            component_exposure: { available: false },
+        };
+    }
+
+    const keys = ["critical", "high", "medium", "low", "informational"];
+    const current = system.severity_counts || {};
+    const previous = baseline.severity_counts || {};
+    const severityCounts = Object.fromEntries(
+        keys.map(key => [key, Math.max(Number(current[key] || 0), Number(previous[key] || 0))])
+    );
+    const riskScore = Math.max(Number(system.risk_score || 0), Number(baseline.risk_score || 0));
+    return {
+        ...system,
+        metrics_available: true,
+        risk_score: riskScore,
+        rating: ratingFromScore(riskScore),
+        total_findings: Object.values(severityCounts).reduce((sum, value) => sum + value, 0),
+        severity_counts: severityCounts,
+        health: baseline.health || {},
+        maintainability: baseline.maintainability,
+        component_exposure: baseline.component_exposure || { available: false },
+    };
 }
 
 
@@ -305,7 +345,8 @@ function monthlyDimensions(systems, months = periodMonths()) {
 function filteredSystems(systems, term = "") {
     const filter = FILTERS.find(entry => entry[0] === filterKey) || FILTERS[0];
     const needle = term.trim().toLowerCase();
-    return [...systems]
+    return systems
+        .map(dashboardEffectiveSystem)
         .filter(system => filter[2](system))
         .filter(system =>
             !needle ||
@@ -327,15 +368,20 @@ function dashboardTotals(systems) {
             severity[key] += Number(system.severity_counts?.[key] || 0);
         });
     });
-    const ratings = systems.map(system => Number(system.rating)).filter(Number.isFinite);
+    const measured = systems.filter(system => system.metrics_available !== false);
+    const ratings = measured
+        .map(system => Number(system.rating))
+        .filter(value => Number.isFinite(value));
     return {
         systems: systems.length,
-        findings: systems.reduce((sum, system) => sum + Number(system.total_findings || 0), 0),
-        overdue: systems.reduce((sum, system) => sum + Number(system.overdue || 0), 0),
+        measured: measured.length,
+        unknown: systems.length - measured.length,
+        findings: measured.reduce((sum, system) => sum + Number(system.total_findings || 0), 0),
+        overdue: measured.reduce((sum, system) => sum + Number(system.overdue || 0), 0),
         severity,
         rating: ratings.length
             ? Math.round(ratings.reduce((sum, value) => sum + value, 0) / ratings.length * 10) / 10
-            : 5,
+            : null,
     };
 }
 
@@ -361,9 +407,13 @@ function dashboardCsvRows(systems, term) {
             system.health?.security?.score ?? "",
             system.health?.open_source?.score ?? "",
             system.health?.maintainability?.score ?? "",
-            system.rating, system.total_findings, system.severity_counts.critical,
-            system.severity_counts.high, system.severity_counts.medium, system.severity_counts.low,
-            system.severity_counts.informational ?? system.severity_counts.info ?? 0,
+            system.metrics_available === false ? "" : system.rating,
+            system.metrics_available === false ? "" : system.total_findings,
+            system.severity_counts?.critical ?? "",
+            system.severity_counts?.high ?? "",
+            system.severity_counts?.medium ?? "",
+            system.severity_counts?.low ?? "",
+            system.severity_counts?.informational ?? system.severity_counts?.info ?? "",
             system.activity.new, system.activity.existing, system.activity.regressed,
             system.activity.resolved, generated, periodLabel(), filterLabel, term, freshness, definitions,
         ]),
@@ -377,9 +427,12 @@ function updateDashboardCharts(systems, term) {
     document.getElementById("kpiFindings").textContent = totals.findings;
     document.getElementById("kpiAcute").textContent = acute;
     document.getElementById("kpiOverdue").textContent = totals.overdue;
-    document.getElementById("kpiRating").innerHTML = ratingMarkup(totals.rating);
+    document.getElementById("kpiRating").innerHTML = totals.rating === null
+        ? '<span class="muted">Unavailable</span>'
+        : ratingMarkup(totals.rating);
     document.getElementById("kpiFindingsLabel").textContent =
-        "open across " + totals.systems + (totals.systems === 1 ? " system" : " systems");
+        "open across " + totals.measured + " measured systems" +
+        (totals.unknown ? " · " + totals.unknown + " without a complete baseline" : "");
     document.getElementById("attentionContainer").innerHTML = attentionCard(systems);
 
     const ratingPoints = ratingHistory(systems);
@@ -468,7 +521,8 @@ function attentionItem(system) {
             <span class="row-title">${escapeHtml(system.name)}</span>
             <span class="row-meta">
                 ${!isCompleteScan(system) ? "Incomplete scan coverage · " : ""}
-                ${system.severity_counts.critical} critical, ${system.severity_counts.high} high · ${escapeHtml(change)}
+                ${system.metrics_available === false ? "No complete baseline · " : ""}
+                ${system.severity_counts?.critical || 0} critical, ${system.severity_counts?.high || 0} high · ${escapeHtml(change)}
             </span>
         </a>
     `;
@@ -479,8 +533,9 @@ function attentionCard(systems) {
     const worst = systems
         .filter(system => acuteCount(system) > 0 || !isCompleteScan(system))
         .sort((left, right) =>
+            Number(right.metrics_available === false) - Number(left.metrics_available === false) ||
             Number(!isCompleteScan(right)) - Number(!isCompleteScan(left)) ||
-            right.severity_counts.critical - left.severity_counts.critical ||
+            (right.severity_counts?.critical || 0) - (left.severity_counts?.critical || 0) ||
             acuteCount(right) - acuteCount(left))
         .slice(0, 4);
 
@@ -509,6 +564,7 @@ function systemRow(system) {
     const coverage = isCompleteScan(system)
         ? '<span class="pill pill--met">Complete</span>'
         : `<span class="pill pill--missed">${escapeHtml(coverageLabel(system))}</span>`;
+    const metrics = system.metrics_available !== false;
 
     return `
         <tr class="row-${system.severity_counts.critical ? "critical" : system.severity_counts.high ? "high" : "low"}">
@@ -521,13 +577,12 @@ function systemRow(system) {
             <td data-label="Platform"><span class="pill">${escapeHtml(platformLabel(system.platform))}</span></td>
             <td data-label="Last scan">${escapeHtml(formatDate(system.scan_date))}</td>
             <td data-label="Coverage">${coverage}</td>
-            <td data-label="Risk score"><strong>${Number(system.risk_score || 0)}</strong> / 100</td>
-            <td data-label="Security rating">${ratingMarkup(system.rating)}</td>
+            <td data-label="Risk score">${metrics ? `<strong>${Number(system.risk_score || 0)}</strong> / 100` : '<span class="muted">Unavailable</span>'}</td>
+            <td data-label="Security rating">${metrics ? ratingMarkup(system.rating) : '<span class="muted">Unavailable</span>'}</td>
             <td data-label="Findings">
-                <strong>${system.total_findings}</strong>
-                ${deltaMarkup(Object.values(system.severity_deltas || {}).reduce((sum, value) => sum + value, 0))}
+                ${metrics ? `<strong>${system.total_findings}</strong> ${deltaMarkup(Object.values(system.severity_deltas || {}).reduce((sum, value) => sum + value, 0))}` : '<span class="muted">Unavailable</span>'}
             </td>
-            <td data-label="Severity">${severityChips(system.severity_counts)}</td>
+            <td data-label="Severity">${metrics ? severityChips(system.severity_counts) : '<span class="muted">Unavailable</span>'}</td>
             <td data-label="Objectives">${objectivesPill(system.objectives)}</td>
             <td data-label="Actions">
                 <button class="button button--danger" data-delete="${escapeHtml(system.id)}" type="button">Delete</button>
