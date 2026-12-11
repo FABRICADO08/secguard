@@ -303,7 +303,7 @@ function updateDashboardCharts(systems, term) {
     document.getElementById("ratingTrend").innerHTML = ratingChart(ratingPoints);
     document.getElementById("ratingTrendNote").textContent =
         ratingPoints.length
-            ? \`\${periodLabel()} · complete scans only · portfolio average updates at each scan event.\`
+            ? \`\${periodLabel()} · complete scans only · includes the latest complete pre-period baseline and updates at each scan event.\`
             : "No complete scan history is available in this period.";
 
     const dimensions = monthlyDimensions(systems);
@@ -389,7 +389,7 @@ function attentionCard(systems) {
     return `
         <section class="card">
             <div class="card__head"><h2>Needs attention</h2></div>
-            <p class="card__subtitle">Systems with the most critical and high findings.</p>
+            <p class="card__subtitle">Systems with critical/high findings or incomplete scan coverage.</p>
             ${worst.length
                 ? worst.map(attentionItem).join("")
                 : '<p class="muted">No system has critical/high findings or incomplete scan coverage.</p>'}
