@@ -24,6 +24,9 @@ inputs:
   api-token:
     description: "SecGuard API token for uploads. Leave empty to authenticate with GitHub OIDC (needs `id-token: write`)."
     default: ""
+  objective-gate:
+    description: "Evaluate app-defined portfolio and system objectives on same-repository pull requests (true/false)."
+    default: "true"
   upload-sarif:
     description: "Publish results to GitHub code scanning (needs `security-events: write`)."
     default: "true"
