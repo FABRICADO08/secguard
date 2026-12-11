@@ -121,8 +121,8 @@ function systemRow(system) {
     const counts = system.severity_counts;
     const deltas = system.severity_deltas;
     const coverage = system.status === "partial"
-        ? '<span class="status status--warning">Partial</span>'
-        : '<span class="status status--success">Complete</span>';
+        ? '<span class="coverage-status coverage-status--partial">Partial</span>'
+        : '<span class="coverage-status coverage-status--complete">Complete</span>';
 
     const cell = severity => `
         <td data-label="${titleCase(severity)}">
