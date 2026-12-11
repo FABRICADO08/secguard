@@ -36,22 +36,55 @@ def _report(name="acme/api", status="completed", critical=0):
     }
 
 
-def test_objective_record_lifecycle_keeps_actor_and_bounded_history():
+def _gate_context(now):
+    record, problem = create(_record(), set(), "github:ane", now)
+    assert not problem
+    payload = {
+        "repository": "acme/api",
+        "head": _report(critical=1),
+        "base": _report(critical=0),
+        "generated_at": now.isoformat(),
+    }
+    return record, payload
+
+
+def _api_headers(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
+    auth_tests.ingest(client, tmp_path, "acme/api")
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
+    return {"X-API-Key": "token"}
+
+
+def _create_api_record(client, headers):
+    response = client.post("/api/objective-records", json=_record(), headers=headers)
+    assert response.status_code == 201
+    return next(item for item in response.get_json()["records"] if item["name"] == "Zero critical findings")
+
+
+def test_objective_record_creation_is_audited():
     now = datetime(2026, 12, 11, tzinfo=timezone.utc)
     record, problem = create(_record(), set(), "github:ane", now)
-    assert problem == ""
+    assert not problem
     assert record["status"] == "active"
     assert record["history"][0]["action"] == "created"
     assert record["history"][0]["actor"] == "github:ane"
 
+
+def test_objective_record_updates_keep_before_and_after_values():
+    now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+    record, _ = create(_record(), set(), "github:ane", now)
     changed, problem = update(record, {"target": 1, "owner": "platform-security"}, set(), "github:bea", now)
-    assert problem == ""
+    assert not problem
     assert changed["target"] == 1
     assert changed["history"][-1]["action"] == "updated"
     assert changed["history"][-1]["before"]["target"] == 0
     assert changed["history"][-1]["after"]["owner"] == "platform-security"
 
-    retired = retire(changed, "github:ane", now)
+
+def test_objective_record_retirement_preserves_history():
+    now = datetime(2026, 12, 11, tzinfo=timezone.utc)
+    record, _ = create(_record(), set(), "github:ane", now)
+    retired = retire(record, "github:ane", now)
     assert retired["status"] == "retired"
     assert retired["history"][-1]["action"] == "retired"
 
@@ -61,7 +94,7 @@ def test_system_objective_requires_a_visible_application():
     assert record == {}
     assert "visible" in problem
     record, problem = create(_record("system", "app-1"), {"app-1"}, "github:ane")
-    assert problem == "" and record["application_id"] == "app-1"
+    assert not problem and record["application_id"] == "app-1"
 
 
 def test_objective_progress_fails_closed_for_missing_partial_and_stale_scans():
@@ -83,71 +116,85 @@ def test_objective_progress_fails_closed_for_missing_partial_and_stale_scans():
     assert evaluate_record(record, partial, now)["status"] == "unmeasured"
     stale = {**fresh, "updated_at": (now - timedelta(days=31)).isoformat()}
     assert evaluate_record(record, stale, now)["status"] == "stale"
-    missing_metric = {**fresh, "severity_counts": {}}
-    assert evaluate_record(record, missing_metric, now)["status"] == "unmeasured"
+    assert evaluate_record(record, {**fresh, "severity_counts": {}}, now)["status"] == "unmeasured"
 
 
-def test_objective_gate_fails_closed_and_detects_newly_missed_target():
+def test_objective_gate_detects_a_newly_missed_target():
     now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
-    record, problem = create(_record(), set(), "github:ane", now)
-    assert not problem
-    base = _report(critical=0)
-    head = _report(critical=1)
-    payload = {
-        "repository": "acme/api",
-        "head": head,
-        "base": base,
-        "generated_at": now.isoformat(),
-    }
+    record, payload = _gate_context(now)
     result = gate_evaluation([record], payload, now)
     assert result["passed"] is False
     assert result["code"] == "objective_gate_failed"
     assert result["results"][0]["head_actual"] == 1
 
-    stale = gate_evaluation([record], {**payload, "generated_at": (now - timedelta(minutes=10)).isoformat()}, now)
-    assert stale["passed"] is False and stale["code"] == "stale_scan"
-    old_report = gate_evaluation([record], {**payload, "head": {**head, "generated_at": "2026-12-10"}}, now)
-    assert old_report["passed"] is False and old_report["code"] == "stale_scan"
-    incomplete = gate_evaluation([record], {**payload, "head": _report(status="partial")}, now)
-    assert incomplete["passed"] is False and incomplete["code"] == "incomplete_scan"
-    missing_metric = gate_evaluation([record], {**payload, "head": {**head, "summary": {}}}, now)
-    assert missing_metric["passed"] is False
-    assert "missing" in missing_metric["results"][0]["problems"][0]
+
+def test_objective_gate_rejects_a_stale_evaluation_timestamp():
+    now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
+    record, payload = _gate_context(now)
+    stale = {**payload, "generated_at": (now - timedelta(minutes=10)).isoformat()}
+    result = gate_evaluation([record], stale, now)
+    assert result["passed"] is False and result["code"] == "stale_scan"
 
 
-def test_objective_record_api_create_edit_retire_and_audit(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
-    auth_tests.ingest(client, tmp_path, "acme/api")
-    monkeypatch.setattr(settings, "API_TOKEN", "token")
-    headers = {"X-API-Key": "token"}
-    created = client.post("/api/objective-records", json=_record(), headers=headers)
-    assert created.status_code == 201
-    record = next(item for item in created.get_json()["records"] if item["name"] == "Zero critical findings")
+def test_objective_gate_rejects_reports_from_an_older_day():
+    now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
+    record, payload = _gate_context(now)
+    stale = {**payload, "head": {**payload["head"], "generated_at": "2026-12-10"}}
+    result = gate_evaluation([record], stale, now)
+    assert result["passed"] is False and result["code"] == "stale_scan"
+
+
+def test_objective_gate_rejects_partial_reports():
+    now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
+    record, payload = _gate_context(now)
+    incomplete = {**payload, "head": _report(status="partial")}
+    result = gate_evaluation([record], incomplete, now)
+    assert result["passed"] is False and result["code"] == "incomplete_scan"
+
+
+def test_objective_gate_rejects_missing_metric_evidence():
+    now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
+    record, payload = _gate_context(now)
+    missing = {**payload, "head": {**payload["head"], "summary": {}}}
+    result = gate_evaluation([record], missing, now)
+    assert result["passed"] is False
+    assert "missing" in result["results"][0]["problems"][0]
+
+
+def test_objective_record_api_create_and_audit(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+    record = _create_api_record(client, headers)
     assert record["history"][0]["actor"] == "api-token"
 
-    edited = client.patch(
+
+def test_objective_record_api_update_keeps_audit_history(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+    record = _create_api_record(client, headers)
+    response = client.patch(
         f"/api/objective-records/{record['id']}",
         json={"target": 1, "owner": "platform-security"},
         headers=headers,
     )
-    assert edited.status_code == 200
-    updated = next(item for item in edited.get_json()["records"] if item["id"] == record["id"])
-    assert updated["target"] == 1 and updated["history"][-1]["action"] == "updated"
+    assert response.status_code == 200
+    updated = next(item for item in response.get_json()["records"] if item["id"] == record["id"])
+    assert updated["target"] == 1
+    assert updated["history"][-1]["action"] == "updated"
 
-    retired = client.post(f"/api/objective-records/{record['id']}/retire", headers=headers)
-    assert retired.status_code == 200
-    final = next(item for item in retired.get_json()["records"] if item["id"] == record["id"])
-    assert final["status"] == "retired" and final["history"][-1]["action"] == "retired"
+
+def test_objective_record_api_retire_keeps_audit_history(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+    record = _create_api_record(client, headers)
+    response = client.post(f"/api/objective-records/{record['id']}/retire", headers=headers)
+    assert response.status_code == 200
+    retired = next(item for item in response.get_json()["records"] if item["id"] == record["id"])
+    assert retired["status"] == "retired"
+    assert retired["history"][-1]["action"] == "retired"
 
 
 def test_objective_gate_api_requires_authorization_and_returns_machine_decision(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
-    auth_tests.ingest(client, tmp_path, "acme/api")
-    monkeypatch.setattr(settings, "API_TOKEN", "token")
+    headers = _api_headers(client, tmp_path, monkeypatch)
     assert client.post("/api/objective-gates/evaluate", json={}).status_code == 401
-    headers = {"X-API-Key": "token"}
-    create_response = client.post("/api/objective-records", json=_record(), headers=headers)
-    assert create_response.status_code == 201
+    _create_api_record(client, headers)
     now = datetime.now(timezone.utc)
     payload = {
         "repository": "acme/api",
