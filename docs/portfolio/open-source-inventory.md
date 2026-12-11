@@ -6,7 +6,7 @@ The portfolio open-source inventory groups dependency records from the latest ac
 
 - Repository scans contribute their normalized dependency inventory from the repository report.
 - Mendix and OutSystems systems remain visible in the system inventory. When a platform scan does not provide package dependency evidence, its inventory status is `not_provided`; zero listed packages is not a claim that the system is free of open-source dependencies.
-- Repository scans with unsupported manifests or partial scan coverage are marked `partial`, with the unsupported-manifest count shown. They are not reported as complete inventories.
+- Repository scans with unsupported manifests or partial scan coverage are marked `partial`, with the unsupported-manifest count shown. They are not reported as complete inventories. The portfolio inventory-gap total counts both `partial` and `not_provided` systems.
 - The current supported portfolio set is Repository, Mendix and OutSystems. Additional platforms are included only when their application summary explicitly carries repository dependency evidence.
 - Only the latest scan in each system lineage contributes to the current inventory. Historical scans remain accessible through the system detail view.
 
