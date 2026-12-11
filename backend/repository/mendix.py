@@ -76,24 +76,33 @@ def _analyse_project(
         for finding in result["findings"]
         if not _platform_owned(finding)
     ]
-    model = result["model"]
-    microflows = model.get("microflows") or []
     entry.update(
         analyzed=True,
         status="analysis_completed",
-        modules=len(model.get("modules") or []),
-        entities=len(model.get("entities") or []),
-        pages=len(model.get("pages") or []),
-        microflows=len(microflows),
-        nanoflows=len(model.get("nanoflows") or []),
-        java_action_calls=sum(
-            len(flow.get("java_action_calls") or [])
-            for flow in microflows
-            if isinstance(flow, dict)
-        ),
+        **_model_coverage(result["model"]),
         findings=len(findings),
     )
     return entry, findings
+
+
+def _model_coverage(model: dict[str, Any]) -> dict[str, int]:
+    microflows = model.get("microflows") or []
+    return {
+        "modules": len(model.get("modules") or []),
+        "entities": len(model.get("entities") or []),
+        "pages": len(model.get("pages") or []),
+        "microflows": len(microflows),
+        "nanoflows": len(model.get("nanoflows") or []),
+        "java_action_calls": _java_action_call_count(microflows),
+    }
+
+
+def _java_action_call_count(microflows: list[Any]) -> int:
+    return sum(
+        len(flow.get("java_action_calls") or [])
+        for flow in microflows
+        if isinstance(flow, dict)
+    )
 
 
 _EXPORT_DIAGNOSTIC_STATUSES = {
