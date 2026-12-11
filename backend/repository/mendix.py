@@ -76,10 +76,19 @@ def _analyse_project(
         for finding in result["findings"]
         if not _platform_owned(finding)
     ]
+    coverage = _model_coverage(result["model"])
+    model_areas = coverage.get("model_area_coverage") or {}
+    coverage_limitations = [
+        f"{area}: {limitation}"
+        for area, details in model_areas.items()
+        for limitation in details.get("limitations", [])
+    ]
     entry.update(
         analyzed=True,
         status="analysis_completed",
-        **_model_coverage(result["model"]),
+        coverage_status="partial" if coverage_limitations else "complete",
+        coverage_limitations=coverage_limitations,
+        **coverage,
         findings=len(findings),
     )
     return entry, findings
@@ -95,6 +104,7 @@ def _model_coverage(model: dict[str, Any]) -> dict[str, int]:
         "nanoflows": len(model.get("nanoflows") or []),
         "java_action_calls": _java_action_call_count(microflows),
         "element_type_inventory": dict(model.get("element_type_inventory") or {}),
+        "model_area_coverage": dict(model.get("model_area_coverage") or {}),
     }
 
 
