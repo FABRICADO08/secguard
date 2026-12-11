@@ -47,7 +47,7 @@ def _event(action: str, actor: str, at: datetime, before: dict | None, after: di
 
 
 def _clean_name(value: object) -> tuple[str, str]:
-    name = re.sub(r"\\s+", " ", value).strip() if isinstance(value, str) else ""
+    name = re.sub(r"\s+", " ", value).strip() if isinstance(value, str) else ""
     if not name or len(name) > _NAME_LIMIT:
         return "", f"Objective name is required and must be at most {_NAME_LIMIT} characters."
     return name, ""
@@ -85,7 +85,7 @@ def _clean_owner_due(merged: dict) -> tuple[str, str, str]:
     owner = merged.get("owner", "")
     if not isinstance(owner, str) or len(owner.strip()) > _OWNER_LIMIT:
         return "", "", f"Owner must be text with at most {_OWNER_LIMIT} characters."
-    owner = re.sub(r"\\s+", " ", owner).strip()
+    owner = re.sub(r"\s+", " ", owner).strip()
     due_date = merged.get("due_date", "")
     if due_date is None:
         due_date = ""
