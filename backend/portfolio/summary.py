@@ -204,6 +204,28 @@ def _recent_months(
     return list(reversed(labels))
 
 
+def _portfolio_totals(systems: list[dict[str, Any]]) -> dict[str, Any]:
+    ratings = [
+        system["rating"] for system in systems
+        if system.get("rating") is not None
+    ]
+    return {
+        "systems": len(systems),
+        "findings": sum(system["total_findings"] for system in systems),
+        "severity_counts": _portfolio_severity_counts(systems),
+        "component_exposure": _portfolio_component_exposure(systems),
+        "rating": round(sum(ratings) / len(ratings), 1) if ratings else None,
+        "activity": {
+            key: sum(system["activity"][key] for system in systems)
+            for key in ("new", "existing", "regressed", "resolved")
+        },
+    }
+
+
+def _trend_entries(trend: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    return [{"month": month, **values} for month, values in trend.items()]
+
+
 def portfolio_summary(
     applications: list[dict[str, Any]],
     findings_for: Callable[[str], list[dict[str, Any]]],
@@ -214,56 +236,24 @@ def portfolio_summary(
     Fold every stored scan into one portfolio view.
 
     Scans of the same target form a lineage: the newest is the system's
-    current state, and comparing it with its predecessor is what makes
-    "new", "existing" and "resolved" answerable.
+    current state, and comparing it with its predecessor makes finding
+    movement answerable.
     """
-
     today = today or datetime.now(timezone.utc)
-    lineages = _group_lineages(applications)
     trend = _empty_trend(_recent_months(today, months))
     systems = [
         _process_lineage(scans, findings_for, trend)
-        for scans in lineages.values()
+        for scans in _group_lineages(applications).values()
     ]
-    systems.sort(
-        key=lambda system: (
-            -int(system.get("risk_score") or 0),
-            str(system.get("name") or ""),
-        )
-    )
-    totals = _portfolio_severity_counts(systems)
-    component_totals = _portfolio_component_exposure(systems)
-    ratings = [
-        system["rating"] for system in systems
-        if system.get("rating") is not None
-    ]
-
+    systems.sort(key=lambda system: (
+        -int(system.get("risk_score") or 0),
+        str(system.get("name") or ""),
+    ))
     return {
         "generated_at": today.isoformat(),
         "systems": systems,
-        "totals": {
-            "systems": len(systems),
-            "findings": sum(
-                system["total_findings"] for system in systems
-            ),
-            "severity_counts": totals,
-            "component_exposure": component_totals,
-            "rating": (
-                round(sum(ratings) / len(ratings), 1)
-                if ratings
-                else None
-            ),
-            "activity": {
-                key: sum(
-                    system["activity"][key] for system in systems
-                )
-                for key in ("new", "existing", "regressed", "resolved")
-            },
-        },
-        "trend": [
-            {"month": month, **values}
-            for month, values in trend.items()
-        ],
+        "totals": _portfolio_totals(systems),
+        "trend": _trend_entries(trend),
     }
 
 
