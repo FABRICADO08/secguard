@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from backend.repository.archives import read_mpk_text_members
 from backend.repository.code_issues import SecurityIssue, is_test_path
 from backend.repository.code_patterns import pattern_issues
 from backend.repository.code_python import python_issues
@@ -19,6 +20,29 @@ from backend.repository.quality import MAX_SOURCE_BYTES, SOURCE_SUFFIXES
 from backend.secrets.config import SecretScanConfig, load_secret_config
 
 SUFFIXES = frozenset(SOURCE_SUFFIXES)
+ARCHIVE_SECRET_SUFFIXES = SUFFIXES | frozenset({
+    ".json", ".xml", ".html", ".htm", ".yaml", ".yml", ".toml",
+    ".properties", ".txt", ".env", ".css", ".scss",
+})
+
+
+def _archive_member_issues(
+    relative: str,
+    text: str,
+    current: set[str],
+    secret_config: SecretScanConfig,
+) -> list[SecurityIssue]:
+    language = SOURCE_SUFFIXES.get(Path(relative).suffix.lower(), "")
+    secrets = scans_for_secrets(relative, ARCHIVE_SECRET_SUFFIXES)
+    infrastructure = is_infrastructure_file(relative)
+    issues = _code_issues(relative, text, language) if language else []
+    if infrastructure:
+        issues += infrastructure_issues(relative, text)
+    if secrets:
+        found, values = tree_secrets(relative, text, secret_config)
+        issues += found
+        current.update(values)
+    return issues
 
 
 def _code_issues(relative: str, text: str, language: str) -> list[SecurityIssue]:
@@ -72,10 +96,35 @@ def analyse_code_security(
     current: set[str] = set()
     searched: set[str] = set()
     skipped_paths: list[str] = []
+    archive_coverage = {
+        "archives_scanned": 0,
+        "archive_members_scanned": 0,
+        "archive_files_skipped": 0,
+        "archive_errors": [],
+    }
     secret_config = load_secret_config(root)
     issues: list[SecurityIssue] = []
     for path in iter_files(root):
         relative = path.relative_to(root).as_posix()
+        if path.suffix.lower() == ".mpk":
+            members, coverage = read_mpk_text_members(path, relative)
+            archive_coverage["archives_scanned"] += coverage["archives_scanned"]
+            archive_coverage["archive_members_scanned"] += coverage["members_scanned"]
+            archive_coverage["archive_files_skipped"] += coverage["files_skipped"]
+            archive_coverage["archive_errors"].extend(
+                f"{relative}: {error}" for error in coverage["errors"]
+            )
+            skipped_paths.extend(
+                f"{relative}!/{member}" for member in coverage["skipped_members"]
+            )
+            issues.extend(
+                issue
+                for member in members
+                for issue in _archive_member_issues(
+                    member.path, member.content, current, secret_config
+                )
+            )
+            continue
         if path.stat().st_size > MAX_SOURCE_BYTES and _is_source_analysis_target(path, relative):
             skipped_paths.append(relative)
             continue
@@ -105,10 +154,11 @@ def analyse_code_security(
         })
     if source_coverage is not None:
         source_coverage.update({
-            "status": "partial" if skipped_paths else "completed",
+            "status": "partial" if skipped_paths or archive_coverage["archive_errors"] else "completed",
             "files_skipped": len(skipped_paths),
             "max_file_bytes": MAX_SOURCE_BYTES,
             "skipped_paths": skipped_paths[:100],
             "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
+            **archive_coverage,
         })
     return issues
