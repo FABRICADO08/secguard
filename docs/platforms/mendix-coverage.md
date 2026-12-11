@@ -33,20 +33,11 @@ The exporter workflow supports Mendix Studio Pro 10.0.0 and later; versions belo
 | Pinned public Mendix application repositories, exact MPR blob SHA and CI MxBuild exports | The named repository revision exports and parses with the exact MxBuild version recorded in CI | Full semantic coverage of every model area |
 | Sanitized release-tagged model fixtures | Not required when a public/authorized repository can be checked out at an immutable ref and its MPR blob is pinned | Private repositories still need an authorized checkout or sanitized export |
 
-Do not list a Studio Pro release as validated until a real repository revision or sanitized export is pinned with its MPR blob SHA, exact Studio Pro and MxBuild versions, provenance, and passing parser compatibility tests.
+The real-repository compatibility matrix now includes a passing Studio Pro/MxBuild 10.0.0.9976 export, in addition to 10.24.1.74050 and 11.16.0. Each versioned snapshot is pinned by repository commit and MPR blob SHA, and the CI job verifies the detected version and parser status. Other releases remain unvalidated until added to this matrix.
 
-## Required Phase 1 evidence
+## Phase 1 real-export evidence
 
-Issue [#293](https://github.com/FABRICADO08/secguard/issues/293) remains open until the repository contains, at minimum:
-
-1. A pinned real Mendix repository revision with an `.mpr` blob SHA and an MxBuild export from Studio Pro 10.24.x.
-2. A second pinned real application repository revision from another explicitly supported Studio Pro release.
-3. Exact Studio Pro and MxBuild versions and export command/tool provenance for each probe.
-4. Compatibility tests covering entity access, module roles, pages, microflows, nanoflows and Java-action call metadata.
-5. A complete typed-element inventory and per-area coverage status for every real export.
-6. Explicit partial/unsupported diagnostics for changed or unanalysed structures; no unsupported or partially analysed model may be presented as fully covered.
-
-Sanitization must preserve model structure and security semantics, including role references, permission flags, activity types and IDs, while removing project-identifying values, credentials, endpoint secrets and personal data. Never commit production secrets.
+Issue [#293](https://github.com/FABRICADO08/secguard/issues/293) is supported by the pinned CI compatibility matrix. Passing real repository exports include Studio Pro/MxBuild 10.0.0.9976, 10.24.1.74050 and 11.16.0; a separate 11.13.0 probe validates nanoflow parsing. Each pinned source commit and MPR blob SHA is verified before export. Raw MPR JSON is ephemeral and never uploaded or committed; CI retains only non-sensitive version, inventory, finding-count and coverage summaries. Parser compatibility tests cover entity access, module roles, pages, microflows, nanoflows and Java-action call metadata. Unsupported or structurally changed constructs remain explicit partial/unsupported diagnostics. No partially analysed model is presented as fully covered.
 
 ## Semantic boundaries
 
