@@ -87,6 +87,28 @@ jobs:
             expected_status: "auto"
             source_ref: "06a94890d6b0d48a0f0cabf23b0c024c270d93ab"
             mpr_blob_sha: "ddfbc7c0d636c731973984012107ba67748c9e7e"
+          - fixture_label: "mxlint-MPR-v1-auto"
+            source_repository: "mxlint/mxlint-cli"
+            mpr_git_path: "resources/app-mpr-v1/App.mpr"
+            mpr_path: "App.mpr"
+            project_directory: "mendix-app/resources/app-mpr-v1"
+            sparse_checkout: "resources/app-mpr-v1/App.mpr"
+            sparse_checkout_cone_mode: false
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "e0d17cc42fe69f8865ee79df96946c17508473d3"
+            mpr_blob_sha: "fd0432ce95d370ae670ae8d357186da8c6266887"
+          - fixture_label: "mxlint-MPR-v2-auto"
+            source_repository: "mxlint/mxlint-cli"
+            mpr_git_path: "resources/app-mpr-v2/App.mpr"
+            mpr_path: "App.mpr"
+            project_directory: "mendix-app/resources/app-mpr-v2"
+            sparse_checkout: "resources/app-mpr-v2/"
+            sparse_checkout_cone_mode: true
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "e0d17cc42fe69f8865ee79df96946c17508473d3"
+            mpr_blob_sha: "f0106a5c0932d96082e79a355a5839f9880ef630"
 
     steps:
       - name: Checkout SecGuard
@@ -100,13 +122,15 @@ jobs:
           repository: ${{ matrix.source_repository }}
           ref: ${{ matrix.source_ref }}
           path: mendix-app
+          sparse-checkout: ${{ matrix.sparse_checkout }}
+          sparse-checkout-cone-mode: ${{ matrix.sparse_checkout_cone_mode }}
           persist-credentials: false
 
       - name: Verify fixture provenance
         env:
           EXPECTED_REF: ${{ matrix.source_ref }}
           EXPECTED_MPR_BLOB: ${{ matrix.mpr_blob_sha }}
-          EXPECTED_MPR_PATH: ${{ matrix.mpr_path }}
+          EXPECTED_MPR_PATH: ${{ matrix.mpr_git_path || matrix.mpr_path }}
         run: |
           test "$(git -C mendix-app rev-parse HEAD)" = "$EXPECTED_REF"
           test "$(git -C mendix-app rev-parse "HEAD:$EXPECTED_MPR_PATH")" = "$EXPECTED_MPR_BLOB"
@@ -115,7 +139,7 @@ jobs:
         id: secguard
         uses: ./
         with:
-          path: mendix-app
+          path: ${{ matrix.project_directory || 'mendix-app' }}
           upload-sarif: "false"
           review-pull-requests: "false"
           gate: "false"
@@ -129,6 +153,7 @@ jobs:
           EXPECTED_STATUS: ${{ matrix.expected_status }}
           SOURCE_REPOSITORY: ${{ matrix.source_repository }}
           MPR_PATH: ${{ matrix.mpr_path }}
+          MPR_GIT_PATH: ${{ matrix.mpr_git_path || matrix.mpr_path }}
           SOURCE_REF: ${{ matrix.source_ref }}
           MPR_BLOB_SHA: ${{ matrix.mpr_blob_sha }}
           SUMMARY_PATH: ${{ runner.temp }}/mendix-compatibility-summary.json
@@ -186,6 +211,7 @@ jobs:
               "source_repository": os.environ["SOURCE_REPOSITORY"],
               "source_ref": os.environ["SOURCE_REF"],
               "mpr_path": mpr_path,
+              "mpr_git_path": os.environ["MPR_GIT_PATH"],
               "mpr_blob_sha": os.environ["MPR_BLOB_SHA"],
               "studio_pro_version": actual_version,
               "expected_version": expected_version or None,
