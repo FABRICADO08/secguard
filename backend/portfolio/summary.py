@@ -441,7 +441,7 @@ def _effective_latest_metrics(latest: dict[str, Any]) -> dict[str, Any]:
             "risk_score": latest.get("risk_score", 0),
             "health": latest.get("health") or {},
             "maintainability": latest.get("maintainability"),
-            "component_exposure": metrics["component_exposure"],
+            "component_exposure": latest.get("component_exposure") or {"available": False},
             "severity_counts": current_counts,
             "total_findings": len(current_findings),
         }
