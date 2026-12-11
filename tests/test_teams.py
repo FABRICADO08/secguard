@@ -91,12 +91,14 @@ def test_signed_out_users_cannot_read_teams(client, github, monkeypatch):
 def test_portfolio_pdf_filters_by_team(client, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
     auth_tests.ingest(client, tmp_path, "acme/api")
+    auth_tests.ingest(client, tmp_path, "acme/unassigned")
     client.put("/api/teams", json=TEAMS)
     response = client.get("/api/reports/portfolio.pdf?team=payments")
     assert response.status_code == 200 and response.data.startswith(b"%PDF")
     assert client.get("/api/reports/portfolio.pdf?team=missing").status_code == 404
     assert client.get("/api/reports/portfolio.pdf?unit=Retail").data.startswith(b"%PDF")
     assert client.get("/api/reports/portfolio.pdf?unit=Missing").status_code == 404
+    assert client.get("/api/reports/portfolio.pdf?unassigned=true").data.startswith(b"%PDF")
 
 
 
