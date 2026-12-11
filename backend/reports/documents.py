@@ -201,12 +201,15 @@ def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> 
 
 
 def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]) -> None:
+    document.heading("Applications")
+    if not rows:
+        document.paragraph("No systems matched the selected filters.", 9)
+        return
     report_rows = [
         _portfolio_row(row) if row["scan"] is not None
         else [row["name"], "Not scanned", "-", "-", "-", "-", "-", "-", "-", "-"]
         for row in rows
     ]
-    document.heading("Applications")
     document.table(
         ["Application", "Scan date", "Coverage", "Risk score", "Health", "Critical", "High", "New", "Resolved", "Objectives"],
         report_rows,
