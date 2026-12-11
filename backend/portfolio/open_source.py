@@ -1,6 +1,6 @@
 """
 Portfolio open-source health: every third-party library across the
-latest scan of each GitHub-connected system.
+latest scan of each accessible supported system.
 
 The answer to "which applications ship this library, and at which
 version?" needs one inventory over all systems, so dependencies are
