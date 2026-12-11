@@ -12,7 +12,7 @@ from flask import Response, jsonify, request
 from backend.config import settings
 from backend.notifications import alerts, service as notification_service
 from backend.notifications.channels import Message, configured, send
-from backend.portfolio.applications import application_name, latest_repository_scans
+from backend.portfolio.applications import application_name
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.summary import portfolio_summary
 from backend.reports.digest import digest_message, digest_rows
