@@ -200,8 +200,9 @@ jobs:
           if not isinstance(exclusions, list):
               raise SystemExit("App Service excludedPaths setting is malformed.")
           # These paths bypass Azure Easy Auth only. Flask remains authoritative:
-          # scan and objective-gate endpoints enforce their own Flask authorization, while privacy export enforces
-          # require_api_token. GitHub OAuth still validates one-time state and PKCE.
+          # scan endpoints enforce require_scope(SCAN); the objective-gate endpoint enforces
+          # request_is_authorized(SCAN); privacy export enforces require_api_token.
+          # GitHub OAuth still validates one-time state and PKCE.
           for path in (
               "/api/health",
               "/api/health/ready",
