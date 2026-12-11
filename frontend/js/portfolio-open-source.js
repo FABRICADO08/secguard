@@ -324,7 +324,7 @@ function paintSystems() {
 
     document.getElementById("systemRows").innerHTML = matching.length
         ? matching.map(systemRow).join("")
-        : '<tr><td colspan="9" class="empty">No system matches this search.</td></tr>';
+        : '<tr><td colspan="10" class="empty">No system matches this search.</td></tr>';
 }
 
 
