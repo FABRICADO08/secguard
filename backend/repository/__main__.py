@@ -18,6 +18,7 @@ from typing import Any
 import requests
 
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
+from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
 from backend.repository.offline_bundle import OfflineBundleError, OfflineSnapshot, RecordingSnapshot
@@ -59,7 +60,7 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
     # Prefer short-lived, repository-scoped GitHub identity whenever available.
     # The long-lived API token is only a compatibility fallback for callers
     # that cannot mint an OIDC token; it must not override a trusted workflow identity.
-    oidc_bearer = _oidc_token(server)
+    oidc_bearer = _oidc_token(GITHUB_OIDC_AUDIENCE)
     bearer = oidc_bearer or api_token
 
     if not bearer:
