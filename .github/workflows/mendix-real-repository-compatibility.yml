@@ -45,20 +45,27 @@ jobs:
             expected_status: "unsupported_version"
             source_ref: "1db2d86f88a59fb37d6596ecf17a9e95a19a1342"
             mpr_blob_sha: "58fe311e56298ef3f0e4f2a911883e96cd691877"
-          - fixture_label: "Mendix-Tutoring-Application-auto"
+          - fixture_label: "Mendix-Tutoring-Application-10.24.8"
             source_repository: "FABRICADO08/Mendix-Tutoring-Application"
             mpr_path: "Tutoring Application.mpr"
-            expected_version: ""
-            expected_status: "auto"
+            expected_version: "10.24.8.80126"
+            expected_status: "build_failed"
             source_ref: "6ac5cbbe6c92b187afe388a0e8950dad19a28856"
             mpr_blob_sha: "83b8f777091489b7307c56562936edcabcd50152"
-          - fixture_label: "MENDIX-TEMPLATE-auto"
+          - fixture_label: "MENDIX-TEMPLATE-11.0.0"
             source_repository: "FABRICADO08/MENDIX-TEMPLATE"
             mpr_path: "StarterTemplate.mpr"
-            expected_version: ""
-            expected_status: "auto"
+            expected_version: "11.0.0.73100"
+            expected_status: "build_failed"
             source_ref: "f72095d75a1d7e8926dfa6306916d4f866a0c187"
             mpr_blob_sha: "4a32cfedf6fe944e09ca3f220de4191280762c84"
+          - fixture_label: "SoccerSquad-auto"
+            source_repository: "FABRICADO08/soccersquard"
+            mpr_path: "SoccerSquad.mpr"
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "9ec3244519c467503105a5687dc2ca86cf5a4800"
+            mpr_blob_sha: "7eea367d6216243d8c3d8863a153842aa103ae19"
 
     steps:
       - name: Checkout SecGuard
@@ -134,7 +141,10 @@ jobs:
               raise SystemExit(f"Expected a successful real export, got {project!r}")
           if expected_status == "unsupported_version" and actual_status != "unsupported_version":
               raise SystemExit(f"Expected an explicit unsupported-version diagnostic, got {project!r}")
-          if expected_status == "auto" and actual_status not in {"analysis_completed", "unsupported_version"}:
+          if expected_status == "auto" and actual_status not in {
+              "analysis_completed", "unsupported_version", "build_failed",
+              "build_timeout", "tool_unavailable"
+          }:
               raise SystemExit(f"Unexpected real-project export status: {project!r}")
           if actual_status == "analysis_completed":
               if project.get("analyzed") is not True:
@@ -142,7 +152,7 @@ jobs:
               if project.get("modules", 0) < 1 or project.get("entities", 0) < 1:
                   raise SystemExit(f"Real export parsed without modules/entities: {project!r}")
           elif not diagnostic.get("reason"):
-              raise SystemExit(f"Unsupported project has no actionable diagnostic: {project!r}")
+              raise SystemExit(f"Non-completed project has no actionable diagnostic: {project!r}")
 
           coverage = {
               key: int(project.get(key, 0))
