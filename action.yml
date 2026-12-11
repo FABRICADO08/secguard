@@ -228,7 +228,13 @@ runs:
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: secguard-report
-        path: ${{ runner.temp }}/secguard/
+        path: |
+          ${{ runner.temp }}/secguard/report.json
+          ${{ runner.temp }}/secguard/secguard.sarif
+          ${{ runner.temp }}/secguard/sbom.cdx.json
+          ${{ runner.temp }}/secguard/sbom.spdx.json
+          ${{ runner.temp }}/secguard/mendix-diagnostics.jsonl
+        if-no-files-found: ignore
 
     - name: Scan the pull request's base
       id: base
