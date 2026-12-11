@@ -161,7 +161,20 @@ runs:
               state=build_failed
               reason="mx dump-mpr exited with status $export_status."
             fi
-            echo "::warning::$project: $reason"
+            # Preserve a bounded, single-line MxBuild diagnostic in the JSON evidence.
+            stderr_summary=$(python - "$RUNNER_TEMP/secguard/mendix-export.err" <<'PY'
+        import sys
+        from pathlib import Path
+
+        path = Path(sys.argv[1])
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+        text = " | ".join(line.strip() for line in lines[-20:] if line.strip())
+        text = "".join(ch if ch.isprintable() else " " for ch in text)
+        print(text[:2000] or "MxBuild produced no stderr output.")
+        PY
+            )
+            reason="$reason Diagnostic: $stderr_summary"
+            echo "::warning::$project: $state (see retained Mendix export diagnostics artifact)"
             record_status "$project" "$state" "$version" "$reason" "$export_status"
           else
             record_status "$project" analysis_completed "$version" "mx dump-mpr completed." "$export_status"
@@ -234,6 +247,7 @@ runs:
           ${{ runner.temp }}/secguard/sbom.cdx.json
           ${{ runner.temp }}/secguard/sbom.spdx.json
           ${{ runner.temp }}/secguard/mendix-diagnostics.jsonl
+          ${{ runner.temp }}/secguard/mendix-export.err
         if-no-files-found: ignore
 
     - name: Scan the pull request's base
@@ -345,4 +359,4 @@ runs:
       shell: bash
       run: |
         rm -rf "$RUNNER_TEMP/secguard/mendix" "$RUNNER_TEMP"/mxbuild-*
-        rm -f "$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl" "$RUNNER_TEMP/secguard/mendix-export.err"
+        rm -f "$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl"
