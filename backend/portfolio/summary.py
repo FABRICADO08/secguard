@@ -359,6 +359,8 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
         "status": latest.get("status", "unknown"),
         "scan_date": _scan_moment(latest),
         "scan_count": len(scans),
+        "history_start": _scan_moment(scans[0]),
+        "history_end": _scan_moment(latest),
         "risk_score": latest.get("risk_score", 0),
         "risk_grade": latest.get("risk_grade", ""),
         "risk_score_delta": latest["_risk_score_delta"],
