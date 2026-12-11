@@ -106,6 +106,8 @@ def test_objective_gate_fails_closed_and_detects_newly_missed_target():
 
     stale = gate_evaluation([record], {**payload, "generated_at": (now - timedelta(minutes=10)).isoformat()}, now)
     assert stale["passed"] is False and stale["code"] == "stale_scan"
+    old_report = gate_evaluation([record], {**payload, "head": {**head, "generated_at": "2026-12-10"}}, now)
+    assert old_report["passed"] is False and old_report["code"] == "stale_scan"
     incomplete = gate_evaluation([record], {**payload, "head": _report(status="partial")}, now)
     assert incomplete["passed"] is False and incomplete["code"] == "incomplete_scan"
     missing_metric = gate_evaluation([record], {**payload, "head": {**head, "summary": {}}}, now)
