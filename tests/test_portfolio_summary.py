@@ -437,3 +437,34 @@ def test_system_history_exposes_oldest_and_latest_retained_scan_dates():
     assert system["history_start"] == "2026-07-01T00:00:00+00:00"
     assert system["history_end"] == "2026-09-01T00:00:00+00:00"
     assert system["scan_count"] == 2
+
+
+
+def test_portfolio_history_includes_health_dimensions_and_monthly_scan_counts():
+    applications = [
+        {
+            **scan("scan-a", "https://app.test", "2026-09-01T00:00:00+00:00", 30),
+            "health": {
+                "overall": {"score": 80, "grade": "B"},
+                "security": {"score": 75, "grade": "B"},
+                "open_source": {"score": 90, "grade": "A"},
+            },
+            "maintainability": 4.2,
+        },
+        {
+            **scan("scan-b", "https://app.test", "2026-09-10T00:00:00+00:00", 25),
+            "health": {
+                "overall": {"score": 85, "grade": "A"},
+                "security": {"score": 80, "grade": "A"},
+                "open_source": {"score": 92, "grade": "A"},
+            },
+            "maintainability": 4.4,
+        },
+    ]
+
+    result = summarize(applications, {})
+    system = result["systems"][0]
+
+    assert system["history"][-1]["health"]["overall"]["score"] == 85
+    assert system["history"][-1]["maintainability"] == 4.4
+    assert result["trend"][-1]["scans"] == 2
