@@ -236,6 +236,7 @@ def test_the_trend_buckets_each_scan_into_the_month_it_ran():
         "regressed": 0,
         "resolved": 1,
         "partial_scans": 0,
+        "incomplete_scans": 0,
     }
     assert trend["2026-07"]["new"] == 0
 
@@ -311,7 +312,7 @@ def test_partial_scans_never_report_missing_findings_as_resolved_or_improved():
     assert partial["activity"] == {"new": 0, "existing": 1, "regressed": 0, "resolved": 0}
     assert partial["severity_deltas"]["critical"] == 0
     assert partial["comparable"] is False
-    assert "Partial scan" in partial["coverage_note"]
+    assert "Incomplete scan" in partial["coverage_note"]
     assert completed["activity"] == {"new": 0, "existing": 1, "regressed": 0, "resolved": 1}
     assert completed["comparable"] is True
 
