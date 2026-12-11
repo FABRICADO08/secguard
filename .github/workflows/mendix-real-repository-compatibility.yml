@@ -269,6 +269,8 @@ jobs:
               "source_security_findings_by_rule_id": dict(sorted(source_security_rule_counts.items())),
               "findings_by_severity": dict(sorted(severity_counts.items())),
               "source_security": source_coverage,
+              "mendix_projects_analyzed": scan_coverage.get("mendix_projects_analyzed", 0),
+              "mendix_projects_incomplete": scan_coverage.get("mendix_projects_incomplete", 0),
               "source_files_analysed": quality.get("files", 0),
               "source_languages": quality.get("languages", {}),
               "dependencies_discovered": (report.get("statistics") or {}).get("dependencies", 0),
