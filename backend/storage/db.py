@@ -306,6 +306,22 @@ def application_summary(data: dict[str, Any]) -> dict[str, Any]:
     data = redact_sensitive_urls(data)
     security = data.get("security") or {}
     repository = data.get("repository") or {}
+    dependencies = repository.get("dependencies")
+    vulnerabilities = repository.get("vulnerabilities")
+    affected_components = {
+        (
+            str(item.get("ecosystem") or "").lower(),
+            str(item.get("package") or item.get("name") or "").lower(),
+        )
+        for item in (vulnerabilities if isinstance(vulnerabilities, list) else [])
+        if isinstance(item, dict) and (item.get("package") or item.get("name"))
+    }
+    component_exposure = {
+        "available": isinstance(dependencies, list),
+        "components": len(dependencies) if isinstance(dependencies, list) else None,
+        "vulnerabilities": len(vulnerabilities) if isinstance(vulnerabilities, list) else None,
+        "affected_components": len(affected_components) if isinstance(vulnerabilities, list) else None,
+    }
 
     return {
         "id": data.get("id"),
@@ -328,6 +344,7 @@ def application_summary(data: dict[str, Any]) -> dict[str, Any]:
         "health": repository.get("health") or {},
         "maintainability": (repository.get("maintainability") or {}).get("rating"),
         "scan": repository.get("scan") or {},
+        "component_exposure": component_exposure,
     }
 
 
