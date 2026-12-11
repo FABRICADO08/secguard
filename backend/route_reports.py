@@ -196,6 +196,8 @@ def _register_pdf_routes(app):
 
     @app.get("/api/reports/portfolio.pdf")
     def portfolio_pdf():
+        if github_auth.enabled() and github_auth.current_user() is None:
+            return jsonify({"success": False, "error": _SIGN_IN}), 401
         filter_key = str(request.args.get("filter") or "all").lower()
         if filter_key not in {"all", "attention", "clean"}:
             return jsonify({"success": False, "error": "filter must be all, attention or clean."}), 400
