@@ -33,23 +33,39 @@ def test_real_mendix_repository_snapshots_are_versioned_and_pinned():
     assert len(fixtures) == 2
     _assert_supported_repository_versions(fixtures)
 
+def _assert_real_repository_sources(workflow):
+    repositories = (
+        "FABRICADO08/Mendix-App",
+        "FABRICADO08/Personal-Finance-Tracker-Budget-Planner",
+        "FABRICADO08/Mendix-Tutoring-Application",
+        "FABRICADO08/MENDIX-TEMPLATE",
+        "FABRICADO08/soccersquard",
+        "mendixlabs/embedded-mendix-demo-apps",
+    )
+    for repository in repositories:
+        assert repository in workflow
+
+
+def _assert_export_workflow_contract(workflow):
+    required = (
+        "build_failed",
+        "unsupported_version",
+        "MPR_PATH",
+        "mxbuild",
+        "analysis_completed",
+        "EXPECTED_VERSION",
+        "raw_export_retained",
+        "modules",
+        "entities",
+        "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    )
+    for token in required:
+        assert token in workflow
+
+
 def test_real_repository_workflow_exports_with_matching_mxbuild_and_checks_parser():
     workflow = (
         ROOT / ".github/workflows/mendix-real-repository-compatibility.yml"
     ).read_text(encoding="utf-8")
-
-    assert "FABRICADO08/Mendix-App" in workflow
-    assert "FABRICADO08/Personal-Finance-Tracker-Budget-Planner" in workflow
-    assert "FABRICADO08/Mendix-Tutoring-Application" in workflow
-    assert "FABRICADO08/MENDIX-TEMPLATE" in workflow
-    assert "FABRICADO08/soccersquard" in workflow
-    assert "mendixlabs/embedded-mendix-demo-apps" in workflow
-    assert "build_failed" in workflow
-    assert "unsupported_version" in workflow
-    assert "MPR_PATH" in workflow
-    assert "mxbuild" in workflow.lower()
-    assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" in workflow
-    assert "analysis_completed" in workflow
-    assert "EXPECTED_VERSION" in workflow
-    assert "raw_export_retained" in workflow
-    assert "modules" in workflow and "entities" in workflow
+    _assert_real_repository_sources(workflow)
+    _assert_export_workflow_contract(workflow)
