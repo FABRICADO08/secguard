@@ -193,16 +193,16 @@ def _actual_from_application(metric: str, application: dict[str, Any]) -> float 
     return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
-def _scan_state(application: dict[str, Any], at: datetime) -> tuple[datetime | None, str, str]:
+def _scan_state(application: dict[str, Any], at: datetime) -> tuple[datetime | None, str, str, str]:
     scan_time = _scan_time(application)
     scan = application.get("scan") if isinstance(application.get("scan"), dict) else {}
     status = str(scan.get("status") or application.get("status") or "").lower()
     if status not in _COMPLETE_STATUSES:
-        return scan_time, "unmeasured", "The latest scan is incomplete; a complete scan is required."
+        return scan_time, "unmeasured", "unavailable", "The latest scan is incomplete; a complete scan is required."
     if scan_time is None or scan_time > at + timedelta(minutes=5) or at - scan_time > timedelta(days=MAX_AGE_DAYS):
         reason = f"Latest complete scan is missing a valid timestamp or is older than {MAX_AGE_DAYS} days."
-        return scan_time, "stale", reason
-    return scan_time, "fresh", ""
+        return scan_time, "stale", "stale", reason
+    return scan_time, "fresh", "fresh", ""
 
 
 def _objective_met(metric: str, actual: float, target: float) -> bool:
@@ -229,9 +229,9 @@ def evaluate_record(record: dict[str, Any], application: dict[str, Any] | None, 
     if not application:
         return {**base, "status": "unmeasured", "reason": "No scan is available for this objective's scope."}
     base.update(scan_id=application.get("id"), scan_updated_at=application.get("updated_at"))
-    scan_time, freshness, reason = _scan_state(application, at)
+    scan_time, status, freshness, reason = _scan_state(application, at)
     if reason:
-        return {**base, "status": freshness, "freshness": freshness, "reason": reason}
+        return {**base, "status": status, "freshness": freshness, "reason": reason}
     actual = _actual_from_application(record["metric"], application)
     if actual is None:
         return {**base, "status": "unmeasured", "freshness": "fresh", "reason": "The selected metric is not present in this scan."}
