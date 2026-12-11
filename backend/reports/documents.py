@@ -147,16 +147,24 @@ def application_report(name: str, application: dict[str, Any], objectives: dict[
 def _portfolio_row(row: dict[str, Any]) -> list[str]:
     scan = row["scan"]
     if scan is None:
-        return [row["name"], "Not scanned", "-", "-", "-", "-"]
+        return [row["name"], "Not scanned", "-", "-", "-", "-", "-", "-", "-"]
     counts = scan["severity_counts"] or {}
     policy = scan.get("license_policy") or {}
+    activity = scan.get("activity") or {}
     return [
         row["name"],
+        str(scan.get("scan_date") or "-")[:10],
+        "Partial" if scan.get("status") == "partial" else "Complete",
+        str(scan.get("risk_score", "-")),
         _score((scan["health"] or {}).get("overall")),
         _stars(scan["maintainability"]),
         str(counts.get("critical", 0)),
         str(counts.get("high", 0)),
         str(policy.get("violations", 0)),
+        str(activity.get("new", 0)),
+        str(activity.get("existing", 0)),
+        str(activity.get("regressed", 0)),
+        str(activity.get("resolved", 0)),
         _status(row["objectives"]["met"]),
     ]
 
@@ -178,13 +186,14 @@ def _portfolio_policy_violations(scanned: list[dict[str, Any]]) -> int:
 
 def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> None:
     policy_violations = _portfolio_policy_violations(scanned)
+    partial = sum(row["scan"].get("status") == "partial" for row in scanned)
     document.heading("Summary")
     document.tiles([
         ("Applications", str(len(rows))),
         ("Meeting objectives", f"{len(meeting)} of {len(measured)}"),
         ("Critical findings", str(_total(scanned, "critical"))),
         ("High findings", str(_total(scanned, "high"))),
-        ("Licence policy violations", str(policy_violations)),
+        ("Partial scans", str(partial)),
     ])
     document.paragraph(f"Licence policy violations: {policy_violations}", 9)
 
@@ -192,23 +201,55 @@ def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> 
 def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]) -> None:
     report_rows = [
         _portfolio_row(row) if row["scan"] is not None
-        else [row["name"], "Not scanned", "-", "-", "-", "-", "-"]
+        else [row["name"], "Not scanned", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]
         for row in rows
     ]
     document.heading("Applications")
     document.table(
-        ["Application", "Health", "Maintainability", "Critical", "High", "Licence violations", "Objectives"],
+        ["Application", "Scan date", "Coverage", "Risk score", "Health", "Maintainability",
+         "Critical", "High", "Licence", "New", "Persistent", "Regressed", "Resolved", "Objectives"],
         report_rows,
-        [0.27, 0.12, 0.15, 0.09, 0.08, 0.13, 0.16],
+        [0.15, 0.08, 0.07, 0.06, 0.08, 0.09, 0.05, 0.05, 0.07, 0.06, 0.08, 0.07, 0.07, 0.02],
     )
 
 
-def portfolio_report(rows: list[dict[str, Any]], title: str = "Portfolio report") -> bytes:
-    """Render the portfolio summary and per-application compliance table."""
+def portfolio_report(
+    rows: list[dict[str, Any]],
+    title: str = "Portfolio report",
+    context: dict[str, Any] | None = None,
+    trend: list[dict[str, Any]] | None = None,
+) -> bytes:
+    """Render a filtered portfolio report with trend, freshness and metric context."""
+    context = context or {}
     scanned, measured, meeting = _portfolio_report_sets(rows)
     document = Document(f"SecGuard {title[:1].lower()}{title[1:]}")
     document.heading(title, 20)
-    document.paragraph(f"Generated {_now()} · {len(scanned)} of {len(rows)} applications scanned", 9)
+    document.paragraph(
+        f"Generated {context.get('generated_at') or _now()} · {len(scanned)} of {len(rows)} systems scanned",
+        9,
+    )
+    document.paragraph(
+        f"Scope: {context.get('filter', 'all')} · Search: {context.get('search') or 'none'} · "
+        f"Period: last {context.get('period_months', 12)} months · "
+        f"Data freshness: {context.get('freshness') or 'unknown'}",
+        9,
+    )
+    document.paragraph(str(context.get("metric_definitions") or "Risk score is 0–100; higher values indicate greater risk."), 8)
     _portfolio_summary(document, rows, scanned, measured, meeting)
+    if trend:
+        document.heading("Monthly portfolio movement")
+        document.table(
+            ["Month", "Scans", "New", "Persistent", "Regressed", "Resolved", "Partial"],
+            [[
+                str(item.get("month", "")),
+                str(item.get("scans", 0)),
+                str(item.get("new", 0)),
+                str(item.get("existing", 0)),
+                str(item.get("regressed", 0)),
+                str(item.get("resolved", 0)),
+                str(item.get("partial_scans", 0)),
+            ] for item in trend],
+            [0.16, 0.12, 0.12, 0.16, 0.14, 0.14, 0.16],
+        )
     _portfolio_applications_table(document, rows)
     return document.render()
