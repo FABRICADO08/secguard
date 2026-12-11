@@ -366,7 +366,15 @@ def test_trusted_github_scan_failure_is_queued_without_logs_or_secrets(client, m
 
 
 def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client, tmp_path):
-    ingest(client, tmp_path, "acme/api", VULNERABLE, "filtered-api")
+    application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "filtered-api")
+    application = load_application(application_id)
+    application["health"] = {
+        "overall": {"score": 88, "grade": "A"},
+        "security": {"score": 82, "grade": "B"},
+        "open_source": {"score": 91, "grade": "A"},
+        "maintainability": {"score": 86, "grade": "A"},
+    }
+    save_application(application)
     ingest(client, tmp_path, "acme/web", "def main():\n    return 1\n", "filtered-web")
 
     attention = client.get("/api/reports/portfolio.pdf?filter=attention&months=3")
@@ -379,5 +387,6 @@ def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client
     assert clean.status_code == 200 and b"(web)" in clean.data and b"(api)" not in clean.data
     assert searched.status_code == 200 and b"(api)" in searched.data and b"(web)" not in searched.data
     assert b"Data freshness:" in attention.data
+    assert b"88/100" in attention.data
     assert client.get("/api/reports/portfolio.pdf?filter=unknown").status_code == 400
     assert client.get("/api/reports/portfolio.pdf?months=5").status_code == 400
