@@ -30,7 +30,7 @@ LODASH_ADVISORY = {
 }
 
 
-def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available"):
+def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available", scan_metadata=None):
     root = tmp_path / name.replace("/", "_")
     root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
@@ -45,6 +45,9 @@ def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status
     }}
     report["statistics"]["advisory_lookup_status"] = advisory_status
     report["statistics"]["advisory_coverage_complete"] = advisory_status in {"available", "not_applicable"}
+    if scan_metadata:
+        report["scan"]["status"] = scan_metadata.get("status") or report["scan"]["status"]
+        report["scan"]["coverage"]["unsupported_manifests"] = scan_metadata.get("unsupported_manifests", 0)
     response = client.post("/api/repository/scans", json=report)
     assert response.status_code == 201, response.get_json()
     return response.get_json()["application_id"]
@@ -98,6 +101,7 @@ def _assert_totals(totals):
         "license_policy_violations": 0,
         "license_policy_reviews": 1,
         "license_policy_exceptions": 0,
+        "inventory_unavailable": 0,
     }
 
 
@@ -219,3 +223,140 @@ def test_open_source_portfolio_aggregates_license_policy_outcomes(client, tmp_pa
     assert blocked["license_policy_violations"] == 1
     assert payload["totals"]["license_policy_violations"] == 1
     assert payload["totals"]["license_policy_reviews"] == 1
+
+
+def test_supported_platform_scans_are_visible_when_package_inventory_is_unavailable():
+    applications = [
+        {
+            "id": "mendix", "name": "Mendix application", "platform": "Mendix",
+            "requested_url": "https://github.com/acme/mendix", "updated_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": "outsystems", "name": "OutSystems application", "platform": "OutSystems",
+            "requested_url": "https://github.com/acme/outsystems", "updated_at": "2026-12-02T00:00:00Z",
+        },
+        {
+            "id": "repository", "name": "Repository application", "platform": "Repository",
+            "requested_url": "https://github.com/acme/repository", "updated_at": "2026-12-03T00:00:00Z",
+        },
+    ]
+    stored = {
+        "mendix": {"repository": {}},
+        "outsystems": {"repository": {}},
+        "repository": {"repository": {"dependencies": []}},
+    }
+
+    overview = open_source_overview(applications, stored.get)
+    systems = {system["id"]: system for system in overview["systems"]}
+
+    assert set(systems) == {"mendix", "outsystems", "repository"}
+    assert systems["mendix"]["component_inventory_status"] == "not_provided"
+    assert systems["outsystems"]["component_inventory_status"] == "not_provided"
+    assert systems["repository"]["component_inventory_status"] == "available"
+    assert overview["totals"]["inventory_unavailable"] == 2
+    assert overview["libraries"] == []
+
+
+def _assert_usage_scan_source(usage, application_id):
+    assert usage["system_id"] == application_id
+    assert len(usage["system_key"]) == 16
+    assert usage["scan_id"] == application_id
+    assert usage["manifest"] == "package.json"
+    assert usage["line"] == 9
+    assert usage["scan_date"]
+    assert usage["detected_version"] == "4.17.15"
+    assert usage["declared_spec"] == ""
+    assert usage["dependency_path"] == "unknown"
+
+
+def _assert_usage_freshness_and_licence(usage):
+    assert usage["update_status"] == "behind"
+    assert usage["behind"] == {"major": 0, "minor": 0, "patch": 6}
+    assert usage["advisory_status"] == "available"
+    assert usage["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
+    assert usage["advisory_details"][0]["minimum_fix"] == "4.17.19"
+    assert usage["advisory_details"][0]["source_url"] == LODASH_ADVISORY["url"]
+    assert usage["license_provenance"]["source"] == "package.json"
+
+
+def test_component_usage_preserves_scan_provenance_and_upgrade_lag(client, tmp_path):
+    dependency = _dependency(
+        "lodash",
+        "4.17.15",
+        manifest="package.json",
+        line=9,
+        vulnerabilities=[LODASH_ADVISORY["id"]],
+        license_provenance={
+            "source": "package.json",
+            "observed_at": "2026-12-06T00:00:00Z",
+        },
+    )
+    application_id = _ingest(
+        client, tmp_path, "acme/provenance", [dependency], [LODASH_ADVISORY]
+    )
+    payload = client.get("/api/portfolio/open-source").get_json()
+    usage = payload["libraries"][0]["usages"][0]
+
+    _assert_usage_scan_source(usage, application_id)
+    _assert_usage_freshness_and_licence(usage)
+
+
+def test_update_status_distinguishes_current_from_unknown(client, tmp_path):
+    _ingest(
+        client,
+        tmp_path,
+        "acme/update-status",
+        [
+            _dependency("current-lib", "1.0.0", freshness={
+                "latest": "1.0.0", "behind": {"major": 0, "minor": 0, "patch": 0},
+            }),
+            _dependency("unknown-lib", "1.0.0", freshness={}),
+            _dependency("range-lib", "", spec="^1.0.0", freshness={
+                "latest": "2.0.0", "behind": {"major": 0, "minor": 0, "patch": 0},
+            }),
+        ],
+    )
+
+    libraries = {
+        library["name"]: library
+        for library in client.get("/api/portfolio/open-source").get_json()["libraries"]
+    }
+
+    assert libraries["current-lib"]["update_status"] == "current"
+    assert libraries["unknown-lib"]["update_status"] == "unknown"
+    assert libraries["range-lib"]["update_status"] == "unknown"
+    assert libraries["range-lib"]["versions"] == []
+    assert libraries["range-lib"]["declared_specs"] == ["^1.0.0"]
+
+
+def test_aggregated_library_keeps_unknown_licence_usages_visible(client, tmp_path):
+    _ingest(client, tmp_path, "acme/known", [
+        _dependency("shared-lib", "1.0.0", license_spdx="MIT", license_category="permissive")
+    ])
+    _ingest(client, tmp_path, "acme/unknown", [
+        _dependency("shared-lib", "1.0.0", license_spdx="", license_category="unknown", license_provenance={})
+    ])
+
+    library = client.get("/api/portfolio/open-source").get_json()["libraries"][0]
+
+    assert library["license_category"] == "unknown"
+    assert library["license_unknown_usages"] == 1
+    assert {usage["license_category"] for usage in library["usages"]} == {"permissive", "unknown"}
+
+
+def test_partial_dependency_inventory_is_not_reported_as_complete(client, tmp_path):
+    application_id = _ingest(
+        client,
+        tmp_path,
+        "acme/partial-inventory",
+        [_dependency("known-lib", "1.0.0")],
+        scan_metadata={"status": "partial", "unsupported_manifests": 2},
+    )
+
+    payload = client.get("/api/portfolio/open-source").get_json()
+    system = next(item for item in payload["systems"] if item["id"] == application_id)
+
+    assert system["component_inventory_status"] == "partial"
+    assert system["component_inventory_unsupported_manifests"] == 2
+    assert "unsupported manifest" in system["component_inventory_note"]
+    assert payload["totals"]["inventory_unavailable"] == 1

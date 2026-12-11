@@ -1,6 +1,6 @@
 """
 Portfolio open-source health: every third-party library across the
-latest scan of each GitHub-connected system.
+latest scan of each accessible supported system.
 
 The answer to "which applications ship this library, and at which
 version?" needs one inventory over all systems, so dependencies are
@@ -13,6 +13,8 @@ licence any usage declares.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from hashlib import sha256
 from typing import Any
 
 from backend.portfolio.summary import lineage_key
@@ -35,15 +37,75 @@ LICENCE_RISK = frozenset({STRONG_COPYLEFT, NETWORK_COPYLEFT, NON_COMMERCIAL})
 REPOSITORY_PLATFORM = "Repository"
 
 
+@dataclass(frozen=True)
+class ComponentUsage:
+    """One normalized package occurrence, linked to its system and source scan."""
+
+    system_id: str
+    system_key: str
+    scan_id: str
+    system: str
+    scan_date: str
+    manifest: str
+    line: int
+    dependency_path: str
+    detected_version: str
+    declared_spec: str
+    version: str
+    direct: bool
+    scope: str
+    reachability: str
+    behind: dict[str, int]
+    update_status: str
+    advisories: list[str]
+    advisory_details: list[dict[str, Any]]
+    advisory_status: str
+    advisory_checked_at: str
+    advisory_latest_record_modified_at: str
+    license_spdx: str
+    license_category: str
+    license_policy: dict[str, Any]
+    license_provenance: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class PortfolioComponent:
+    """A deduplicated package across systems, retaining all per-scan usages."""
+
+    ecosystem: str
+    name: str
+    latest: str
+    aliases: list[str]
+    systems: int
+    versions: list[str]
+    declared_specs: list[str]
+    license: str
+    license_category: str
+    license_risk: bool
+    license_unknown_usages: int
+    license_policy_status: str
+    license_policy_violations: int
+    license_policy_reviews: int
+    license_policy_exceptions: int
+    advisories: list[dict[str, Any]]
+    severity: str
+    major_behind: int
+    update_status: str
+    usages: list[dict[str, Any]]
+
+
 def _moment(application: dict[str, Any]) -> str:
     return str(application.get("updated_at") or application.get("created_at") or "")
 
 
 def latest_repository_systems(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The newest scan of every repository-backed system."""
+    """Latest repository or supported low-code scan for each accessible system."""
+    supported = {REPOSITORY_PLATFORM, "Mendix", "OutSystems"}
     latest: dict[str, dict[str, Any]] = {}
     for application in applications:
-        if application.get("platform") != REPOSITORY_PLATFORM:
+        platform = str(application.get("platform") or "")
+        has_repository_data = isinstance(application.get("repository"), dict)
+        if platform not in supported and not has_repository_data:
             continue
         key = lineage_key(application)
         if key not in latest or _moment(application) >= _moment(latest[key]):
@@ -103,19 +165,51 @@ def _policy_evidence(dependency: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _update_status(dependency: dict[str, Any]) -> str:
+    freshness = dependency.get("freshness")
+    if not _text(dependency.get("version")) or not isinstance(freshness, dict) or not _text(freshness.get("latest")):
+        return "unknown"
+    if not isinstance(freshness.get("behind"), dict):
+        return "unknown"
+    return "behind" if any(_behind(dependency).values()) else "current"
+
+
 def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "system_id": system["id"],
-        "system": system["name"],
-        "version": _text(dependency.get("version")) or _text(dependency.get("spec")),
-        "direct": dependency.get("direct") is True,
-        "scope": _text(dependency.get("scope")),
-        "reachability": _text(dependency.get("reachability")) or "unknown",
-        "behind": _behind(dependency),
-        "advisories": [advisory["id"] for advisory in _advisories(dependency)],
-        "license_policy": _policy_evidence(dependency),
-        "license_provenance": dependency.get("license_provenance") or {},
-    }
+    detected = _text(dependency.get("version"))
+    declared = _text(dependency.get("spec"))
+    advisories = _advisories(dependency)
+    model = ComponentUsage(
+        system_id=system["id"],
+        system_key=system["system_key"],
+        scan_id=system["scan_id"],
+        system=system["name"],
+        scan_date=system["scan_date"],
+        manifest=_text(dependency.get("manifest")),
+        line=_count(dependency.get("line")),
+        dependency_path=_text(dependency.get("dependency_path")) or "unknown",
+        detected_version=detected,
+        declared_spec=declared,
+        version=detected or declared,
+        direct=dependency.get("direct") is True,
+        scope=_text(dependency.get("scope")),
+        reachability=_text(dependency.get("reachability")) or "unknown",
+        behind=_behind(dependency),
+        update_status=_update_status(dependency),
+        advisories=[advisory["id"] for advisory in advisories],
+        advisory_details=advisories,
+        advisory_status=system["advisory_status"],
+        advisory_checked_at=system["advisory_checked_at"],
+        advisory_latest_record_modified_at=system["advisory_latest_record_modified_at"],
+        license_spdx=_text(dependency.get("license_spdx")) or _text(dependency.get("license")),
+        license_category=_text(dependency.get("license_category")) or UNKNOWN,
+        license_policy=_policy_evidence(dependency),
+        license_provenance=(
+            dependency.get("license_provenance")
+            if isinstance(dependency.get("license_provenance"), dict)
+            else {}
+        ),
+    )
+    return asdict(model)
 
 
 def _worst(severities: list[str]) -> str:
@@ -182,33 +276,74 @@ def _library_policy_status(usages: list[dict[str, Any]]) -> str:
     return "unknown"
 
 
-def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
-    library.pop("_latest_at")
-    names = library.pop("_names")
-    licences = library.pop("_licences")
-    advisories = sorted(
+def _library_update_status(usages: list[dict[str, Any]]) -> str:
+    statuses = {usage["update_status"] for usage in usages}
+    if "behind" in statuses:
+        return "behind"
+    if "unknown" in statuses:
+        return "unknown"
+    return "current"
+
+
+def _sorted_library_advisories(library: dict[str, Any]) -> list[dict[str, Any]]:
+    return sorted(
         map(_with_fixes, library.pop("_advisories").values()),
         key=lambda item: (-SEVERITY_ORDER.get(item["severity"], 0), item["id"]),
     )
+
+
+def _sorted_library_usages(library: dict[str, Any]) -> list[dict[str, Any]]:
+    return sorted(
+        library["usages"],
+        key=lambda usage: (usage["system"].lower(), usage["version"]),
+    )
+
+
+def _detected_versions(usages: list[dict[str, Any]]) -> list[str]:
+    return sorted({usage["detected_version"] for usage in usages if usage["detected_version"]})
+
+
+def _declared_specs(usages: list[dict[str, Any]]) -> list[str]:
+    return sorted({usage["declared_spec"] for usage in usages if usage["declared_spec"]})
+
+
+def _unknown_licence_usages(usages: list[dict[str, Any]]) -> int:
+    return sum(usage["license_category"] == UNKNOWN for usage in usages)
+
+
+def _portfolio_component(library, names, licences, advisories, usages, category):
+    model = PortfolioComponent(
+        ecosystem=library["ecosystem"],
+        name=library["name"],
+        latest=library["latest"],
+        aliases=sorted(names - {library["name"]}),
+        systems=len({usage["system_id"] for usage in usages}),
+        versions=_detected_versions(usages),
+        declared_specs=_declared_specs(usages),
+        license=licences.get(category, ""),
+        license_category=category,
+        license_risk=category in LICENCE_RISK,
+        license_unknown_usages=_unknown_licence_usages(usages),
+        license_policy_status=_library_policy_status(usages),
+        license_policy_violations=sum(usage["license_policy"]["status"] == "violation" for usage in usages),
+        license_policy_reviews=sum(usage["license_policy"]["status"] == "review_required" for usage in usages),
+        license_policy_exceptions=sum(usage["license_policy"]["status"] == "compliant_with_exception" for usage in usages),
+        advisories=advisories,
+        severity=_worst([item["severity"] for item in advisories]),
+        major_behind=max((usage["behind"]["major"] for usage in usages), default=0),
+        update_status=_library_update_status(usages),
+        usages=usages,
+    )
+    return asdict(model)
+
+
+def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
+    names = library.pop("_names")
+    licences = library.pop("_licences")
+    advisories = _sorted_library_advisories(library)
+    usages = _sorted_library_usages(library)
     category = _most_restrictive(list(licences))
-    usages = sorted(library["usages"], key=lambda usage: (usage["system"].lower(), usage["version"]))
-    return {
-        **library,
-        "usages": usages,
-        "aliases": sorted(names - {library["name"]}),
-        "systems": len({usage["system_id"] for usage in usages}),
-        "versions": sorted({usage["version"] for usage in usages if usage["version"]}),
-        "license": licences.get(category, ""),
-        "license_category": category,
-        "license_risk": category in LICENCE_RISK,
-        "license_policy_status": _library_policy_status(usages),
-        "license_policy_violations": sum(usage["license_policy"]["status"] == "violation" for usage in usages),
-        "license_policy_reviews": sum(usage["license_policy"]["status"] == "review_required" for usage in usages),
-        "license_policy_exceptions": sum(usage["license_policy"]["status"] == "compliant_with_exception" for usage in usages),
-        "advisories": advisories,
-        "severity": _worst([item["severity"] for item in advisories]),
-        "major_behind": max((usage["behind"]["major"] for usage in usages), default=0),
-    }
+    return _portfolio_component(library, names, licences, advisories, usages, category)
 
 
 def _mapping(value: Any, key: str) -> dict[str, Any]:
@@ -226,16 +361,39 @@ def _advisory_source(report: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _component_inventory_status(report: dict[str, Any]) -> tuple[str, str, int]:
+    if not isinstance(report.get("dependencies"), list):
+        return "not_provided", "This scan did not provide a package dependency inventory; zero components must not be interpreted as clean.", 0
+    scan = _mapping(report, "scan")
+    coverage = _mapping(scan, "coverage")
+    unsupported = _count(coverage.get("unsupported_manifests"))
+    if str(scan.get("status") or "completed").lower() == "partial" or unsupported:
+        note = f"Partial package inventory; {unsupported} unsupported manifest(s) were not inventoried."
+        return "partial", note, unsupported
+    return "available", "", unsupported
+
+
+def _system_key(summary: dict[str, Any]) -> str:
+    return sha256(lineage_key(summary).encode("utf-8")).hexdigest()[:16]
+
+
 def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
     report = _mapping(application, "repository")
     freshness = _mapping(report, "freshness")
     aspect = _mapping(_mapping(report, "health"), "open_source")
     advisory = _advisory_source(report)
     status = advisory["status"]
+    inventory_status, inventory_note, unsupported = _component_inventory_status(report)
     return {
         "id": str(summary.get("id") or ""),
+        "system_key": _system_key(summary),
+        "scan_id": str(summary.get("id") or ""),
         "name": str(summary.get("name") or summary.get("repository") or ""),
+        "platform": str(summary.get("platform") or "Unknown"),
         "scan_date": _moment(summary),
+        "component_inventory_status": inventory_status,
+        "component_inventory_note": inventory_note,
+        "component_inventory_unsupported_manifests": unsupported,
         "rating": aspect.get("stars"),
         "libyears": freshness.get("libyears"),
         "freshness_index": freshness.get("freshness_index"),
@@ -364,6 +522,9 @@ def _totals(systems: list[dict[str, Any]], libraries: list[dict[str, Any]]) -> d
         "systems": len(systems),
         **_library_usage_totals(libraries),
         "advisory_incomplete": _incomplete_advisory_count(systems),
+        "inventory_unavailable": sum(
+            system["component_inventory_status"] != "available" for system in systems
+        ),
         "advisories": advisories,
         "license_categories": licences,
     }
