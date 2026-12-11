@@ -725,6 +725,13 @@ function render(summary) {
             <div id="dimensionTrend"></div>
         </section>
 
+        <section class="card">
+            <div class="card__head"><h2>Severity posture and deltas</h2><span class="muted">${escapeHtml(periodLabel())}</span></div>
+            <p class="card__subtitle">Severity posture carries forward the latest complete scan; deltas compare complete scans only.</p>
+            <div id="severityTrend"></div>
+            <div id="severityDeltaTable"></div>
+        </section>
+
         <div class="grid-two grid-two--wide">
             <section class="card">
                 <div class="card__head"><h2>Finding movement</h2><span class="muted">${escapeHtml(periodLabel())}</span></div>
