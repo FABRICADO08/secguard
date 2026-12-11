@@ -19,8 +19,8 @@ Progress is calculated from the latest stored scan evidence. Only complete scans
 
 Portfolio aggregation is deterministic:
 - Critical/high finding counts are summed across visible systems.
-- Maintainability and health scores are arithmetic means across systems with a measured value.
-- Portfolio progress is unavailable when any visible system lacks a complete scan timestamp. This prevents a partial portfolio from looking healthier because an unscanned system was silently omitted.
+- Maintainability and health scores are arithmetic means across systems only when every visible system has that metric measured.
+- Portfolio progress is unavailable when any visible system lacks a complete scan timestamp or a required metric value. This prevents a partial portfolio from looking healthier because an unscanned system or missing metric was silently omitted.
 - System objectives use only the selected system's latest complete scan.
 
 The API exposes the measurement window, source scan ID and timestamp, freshness, actual value, target, status and aggregation rules. The applications page manages records; the system detail page shows applicable portfolio and system objectives.
