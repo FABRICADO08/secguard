@@ -130,7 +130,7 @@ def _safe_metadata() -> dict:
                 continue
             safe[phase] = {
                 key: str(values[key])[:128]
-                for key in ("status", "owner", "due_date", "scopes", "expires_at")
+                for key in ("status", "owner", "due_date", "scope", "application_id", "scopes", "expires_at")
                 if values.get(key) is not None
             }
         if safe:
