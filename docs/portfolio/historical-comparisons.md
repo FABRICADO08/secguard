@@ -7,7 +7,7 @@ SecGuard compares each scan with the latest earlier **complete** scan for the sa
 Finding identity is the tuple `rule_id`, `location`, and `title`.
 
 - **New**: present in the current scan and absent from the complete baseline.
-- **Persistent (API field: `existing`)**: present in both scans without a severity increase.
+- **Persistent (API field: `existing`)**: present in both scans without a severity increase. Severity reductions remain persistent.
 - **Regressed**: present in both scans, but its normalized severity increased. The severity order is informational, low, medium, high, critical.
 - **Resolved**: present in the complete baseline and absent from the current complete scan.
 
@@ -23,11 +23,11 @@ A partial scan can confirm findings it observed. It cannot prove that unobserved
 - Portfolio trends count partial scans separately from finding lifecycle activity.
 - A missing scan is not a clean scan and contributes no resolution event.
 
-The portfolio security view shows the latest scan coverage and adds a period-level partial-scan count and caveat.
+The portfolio security view shows the latest scan coverage and adds a period-level partial-scan count and caveat. Complete-scan comparisons also expose risk-score movement and repository component exposure deltas. Component counts are marked unavailable for platforms or scans that do not provide dependency inventory; unavailable is not the same as zero.
 
 ## Ranking and score
 
-Systems are ordered by the current risk score, highest risk first, with the system name as a deterministic tie-breaker. The rating is a presentation conversion of the 0–100 risk score; it is not a separate risk calculation.
+Systems are ordered by the current risk score, highest risk first, with the system name as a deterministic tie-breaker. The rating is a presentation conversion of the 0–100 risk score; it is not a separate risk calculation. Score deltas and component-exposure deltas are calculated only against the latest earlier complete scan. A positive risk-score delta means the numeric risk score increased; component deltas are count differences, not severity judgements.
 
 ## Retention caveat
 
