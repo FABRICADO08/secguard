@@ -229,7 +229,7 @@ def evaluate_record(record: dict[str, Any], application: dict[str, Any] | None, 
     if not application:
         return {**base, "status": "unmeasured", "reason": "No scan is available for this objective's scope."}
     base.update(scan_id=application.get("id"), scan_updated_at=application.get("updated_at"))
-    scan_time, status, freshness, reason = _scan_state(application, at)
+    _, status, freshness, reason = _scan_state(application, at)
     if reason:
         return {**base, "status": status, "freshness": freshness, "reason": reason}
     actual = _actual_from_application(record["metric"], application)
