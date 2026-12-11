@@ -177,30 +177,24 @@ def _portfolio_history(record: dict, applications: list[dict], expected_system_k
     return history[-50:]
 
 
-def _records_payload() -> dict:
-    all_applications = _visible_applications()
-    applications = _latest_systems(all_applications)
-    by_id = {str(item.get("id") or ""): item for item in applications}
-    by_key = {_system_key(item): item for item in applications}
-    portfolio = _portfolio_measurement(applications, len(applications))
-    records = []
-    for item in record_store.load():
-        if item.get("scope") == "system":
-            system_key = item.get("system_key") or _system_key(by_id.get(item.get("application_id")) or {})
-            system = by_key.get(system_key)
-            if not system:
-                continue
-            current = {**item, "application_id": str(system.get("id") or ""), "system_key": system_key}
-            progress = evaluate_record(current, system)
-            progress["history"] = _system_history(current, system_key, all_applications)
-            system_name = str(system.get("name") or system.get("url") or system_key)
-        else:
-            current = item
-            progress = evaluate_record(item, portfolio)
-            progress["history"] = _portfolio_history(item, all_applications, set(by_key))
-            system_name = ""
-        records.append({**current, "system_name": system_name, "progress": progress})
-    options = [
+def _record_payload(item: dict, by_id: dict, by_key: dict, portfolio: dict | None, all_applications: list[dict]) -> dict | None:
+    if item.get("scope") != "system":
+        progress = evaluate_record(item, portfolio)
+        progress["history"] = _portfolio_history(item, all_applications, set(by_key))
+        return {**item, "system_name": "", "progress": progress}
+    system_key = item.get("system_key") or _system_key(by_id.get(item.get("application_id")) or {})
+    system = by_key.get(system_key)
+    if not system:
+        return None
+    current = {**item, "application_id": str(system.get("id") or ""), "system_key": system_key}
+    progress = evaluate_record(current, system)
+    progress["history"] = _system_history(current, system_key, all_applications)
+    system_name = str(system.get("name") or system.get("url") or system_key)
+    return {**current, "system_name": system_name, "progress": progress}
+
+
+def _application_options(applications: list[dict]) -> list[dict]:
+    return [
         {
             "id": str(item.get("id") or ""),
             "name": str(item.get("name") or item.get("url") or item.get("id") or "System"),
@@ -210,11 +204,28 @@ def _records_payload() -> dict:
         }
         for item in applications
     ]
+
+
+def _catalogue_payload() -> dict:
+    return {name: {"label": label, "kind": kind, "min": low, "max": high} for name, (label, kind, low, high) in CATALOGUE.items()}
+
+
+def _records_payload() -> dict:
+    all_applications = _visible_applications()
+    applications = _latest_systems(all_applications)
+    by_id = {str(item.get("id") or ""): item for item in applications}
+    by_key = {_system_key(item): item for item in applications}
+    portfolio = _portfolio_measurement(applications, len(applications))
+    records = [
+        result for item in record_store.load()
+        if (result := _record_payload(item, by_id, by_key, portfolio, all_applications)) is not None
+    ]
+    records.sort(key=lambda item: (item.get("status") == "retired", item.get("name", "").lower()))
     return {
         "success": True,
-        "records": sorted(records, key=lambda item: (item.get("status") == "retired", item.get("name", "").lower())),
-        "applications": options,
-        "catalogue": {name: {"label": label, "kind": kind, "min": low, "max": high} for name, (label, kind, low, high) in CATALOGUE.items()},
+        "records": records,
+        "applications": _application_options(applications),
+        "catalogue": _catalogue_payload(),
         "measurement_window_days": MAX_AGE_DAYS,
         "can_edit": can_edit(),
         "aggregation": {
@@ -224,7 +235,6 @@ def _records_payload() -> dict:
             "history": "up to 50 scan snapshots, ordered by scan timestamp",
         },
     }
-
 
 def _allowed_application_ids() -> set[str]:
     return {str(item.get("id") or "") for item in _latest_systems(_visible_applications()) if item.get("id")}
