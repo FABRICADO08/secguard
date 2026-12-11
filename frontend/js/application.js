@@ -246,7 +246,7 @@ function governedObjectivesCard(data, applicationId) {
                             <td>${progress.actual === null || progress.actual === undefined ? "Unavailable" : escapeHtml(String(progress.actual))}</td>
                             <td>${escapeHtml(record.owner || "Unassigned")}</td>
                             <td>${escapeHtml(record.due_date || "—")}</td>
-                            <td><span class="pill ${variant}">${escapeHtml(titleCase(status))}</span><div class="row-meta">${escapeHtml(progress.reason || (progress.freshness === "fresh" ? "Fresh scan evidence" : "Scan evidence unavailable"))}</div></td>
+                            <td><span class="pill ${variant}">${escapeHtml(titleCase(status))}</span><div class="row-meta">${escapeHtml(progress.scan_id ? `Source scan ${progress.scan_id} · ${formatDateTime(progress.scan_updated_at)}` : "No source scan recorded")}</div><div class="row-meta">${escapeHtml(progress.reason || (progress.freshness === "fresh" ? "Fresh scan evidence" : "Scan evidence unavailable"))}</div></td>
                         </tr>
                     `;
                 }).join("")}</tbody>
