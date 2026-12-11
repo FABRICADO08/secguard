@@ -131,6 +131,17 @@ jobs:
             expected_status: "auto"
             source_ref: "527561f8e4e596d9467f169e659821b94c37f98d"
             mpr_blob_sha: "9cef8019c5d65d13081e7bf739ce6c819d126dd8"
+          - fixture_label: "mxcli-MPR-v1-project-auto"
+            source_repository: "mendixlabs/mxcli"
+            mpr_git_path: "modelsdk/mpr/testdata/v1-project/App.mpr"
+            mpr_path: "App.mpr"
+            project_directory: "mendix-app/modelsdk/mpr/testdata/v1-project"
+            sparse_checkout: "modelsdk/mpr/testdata/v1-project/App.mpr"
+            sparse_checkout_cone_mode: false
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "527561f8e4e596d9467f169e659821b94c37f98d"
+            mpr_blob_sha: "c866928549556cfc6130316dd6363f406ef1508b"
 
     steps:
       - name: Checkout SecGuard
