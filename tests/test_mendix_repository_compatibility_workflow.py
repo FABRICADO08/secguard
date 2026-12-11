@@ -39,6 +39,8 @@ def test_real_repository_workflow_exports_with_matching_mxbuild_and_checks_parse
     ).read_text(encoding="utf-8")
 
     assert "FABRICADO08/Mendix-App" in workflow
+    assert "FABRICADO08/Personal-Finance-Tracker-Budget-Planner" in workflow
+    assert "MPR_PATH" in workflow
     assert "mxbuild" in workflow.lower()
     assert "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1" in workflow
     assert "analysis_completed" in workflow
