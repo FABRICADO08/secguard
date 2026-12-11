@@ -149,6 +149,10 @@ def _scan_coverage_label(status: Any) -> str:
     return value.title() if value in {"partial", "failed", "cancelled", "unsupported", "unknown"} else "Complete"
 
 
+def _portfolio_metric_cell(scan: dict[str, Any], value: Any) -> str:
+    return str(value) if scan.get("metrics_available", True) else "Unavailable"
+
+
 def _portfolio_row(row: dict[str, Any]) -> list[str]:
     scan = row["scan"]
     if scan is None:
@@ -159,12 +163,12 @@ def _portfolio_row(row: dict[str, Any]) -> list[str]:
         row["name"],
         str(scan.get("scan_date") or "-")[:10],
         _scan_coverage_label(scan.get("status")),
-        str(scan.get("risk_score")) if scan.get("metrics_available", True) else "Unavailable",
-        _score((scan["health"] or {}).get("overall")) if scan.get("metrics_available", True) else "Unavailable",
-        str(counts.get("critical", 0)) if scan.get("metrics_available", True) else "Unavailable",
-        str(counts.get("high", 0)) if scan.get("metrics_available", True) else "Unavailable",
-        str(activity.get("new", 0)) if scan.get("metrics_available", True) else "Unavailable",
-        str(activity.get("resolved", 0)) if scan.get("metrics_available", True) else "Unavailable",
+        _portfolio_metric_cell(scan, scan.get("risk_score")),
+        _portfolio_metric_cell(scan, _score((scan["health"] or {}).get("overall"))),
+        _portfolio_metric_cell(scan, counts.get("critical", 0)),
+        _portfolio_metric_cell(scan, counts.get("high", 0)),
+        _portfolio_metric_cell(scan, activity.get("new", 0)),
+        _portfolio_metric_cell(scan, activity.get("resolved", 0)),
         _status(row["objectives"]["met"]),
     ]
 
