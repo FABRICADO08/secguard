@@ -191,6 +191,26 @@ def test_objective_record_api_retire_keeps_audit_history(client, tmp_path, monke
     assert retired["history"][-1]["action"] == "retired"
 
 
+def test_system_objective_survives_new_scan_and_exposes_history(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
+    first_id = auth_tests.ingest(client, tmp_path, "acme/api")
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
+    headers = {"X-API-Key": "token"}
+    system_record = _record("system", first_id)
+    created = client.post("/api/objective-records", json=system_record, headers=headers)
+    assert created.status_code == 201
+
+    monkeypatch.setattr(settings, "API_TOKEN", "")
+    second_id = auth_tests.ingest(client, tmp_path, "acme/api")
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
+    response = client.get("/api/objective-records", headers=headers)
+    record = next(item for item in response.get_json()["records"] if item["scope"] == "system")
+    assert second_id != first_id
+    assert record["application_id"] == second_id
+    assert record["system_key"] == "repository:acme/api"
+    assert len(record["progress"]["history"]) == 2
+
+
 def test_objective_gate_api_requires_authorization_and_returns_machine_decision(client, tmp_path, monkeypatch):
     headers = _api_headers(client, tmp_path, monkeypatch)
     assert client.post("/api/objective-gates/evaluate", json={}).status_code == 401
