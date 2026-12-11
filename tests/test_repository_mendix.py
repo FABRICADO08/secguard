@@ -215,3 +215,14 @@ def test_diagnostics_ignore_unknown_status_and_bound_fields(tmp_path):
     report = scan_repository(root, mendix_diagnostics=diagnostics)
     assert report["mendix"]["projects"][0]["status"] == "analysis_partial"
     assert "mxbuild" not in report["mendix"]["projects"][0]
+
+
+
+def test_repository_report_exposes_complete_mendix_element_type_inventory(tmp_path):
+    root = _mendix_repository(tmp_path)
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=FIXTURE)
+
+    inventory = report["mendix"]["projects"][0]["element_type_inventory"]
+    assert inventory
+    assert "DomainModels$Entity" in inventory
+    assert "DomainModels$AccessRule" in inventory
