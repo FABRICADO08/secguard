@@ -192,7 +192,7 @@ jobs:
         env:
           MPR_PATH: ${{ github.workspace }}/mendix-app/testdata/pedapp/PedApp.mpr
           MDL_PATH: ${{ runner.temp }}/secguard-nanoflow-probe.mdl
-          ANTLR4_TOOLS_ANTLR_VERSION: "4.13.2"
+          ANTLR4_TOOLS_ANTLR_VERSION: "4.13.1"
         run: |
           pip install 'antlr4-tools==0.2.2'
           make build
