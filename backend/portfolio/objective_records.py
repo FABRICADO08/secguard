@@ -66,19 +66,19 @@ def _clean_metric_target(metric: object, target: object) -> tuple[object, str]:
     return _number(metric, target)
 
 
-def _clean_scope(merged: dict, allowed_application_ids: set[str]) -> tuple[str, str, str]:
+def _clean_scope(merged: dict, allowed_application_ids: set[str]) -> tuple[str, str, str, str]:
     scope = merged.get("scope", "portfolio")
     if scope not in {"portfolio", "system"}:
-        return "", "", "Objective scope must be portfolio or system."
+        return "", "", "", "Objective scope must be portfolio or system."
     application_id = str(merged.get("application_id") or "").strip()
     if scope == "system" and (not application_id or application_id not in allowed_application_ids):
-        return "", "", "Choose a system that is visible in your portfolio."
+        return "", "", "", "Choose a system that is visible in your portfolio."
     if scope == "portfolio":
-        return scope, "", ""
+        return scope, "", "", ""
     system_key = str(merged.get("system_key") or application_id).strip()
     if not system_key:
-        return "", "", "Choose a stable system identity for this objective."
-    return scope, application_id, system_key
+        return "", "", "", "Choose a stable system identity for this objective."
+    return scope, application_id, system_key, ""
 
 
 def _clean_owner_due(merged: dict) -> tuple[str, str, str]:
@@ -115,9 +115,9 @@ def clean_record(payload: object, allowed_application_ids: set[str], existing: d
     target, problem = _clean_metric_target(merged.get("metric"), merged.get("target"))
     if problem or target is None:
         return {}, problem or "Objective target is required."
-    scope, application_id, system_key = _clean_scope(merged, allowed_application_ids)
-    if not scope:
-        return {}, application_id
+    scope, application_id, system_key, problem = _clean_scope(merged, allowed_application_ids)
+    if problem:
+        return {}, problem
     owner, due_date, problem = _clean_owner_due(merged)
     if problem:
         return {}, problem
