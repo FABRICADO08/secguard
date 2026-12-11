@@ -240,7 +240,6 @@ def register_routes(app):
             return jsonify({"success": False, "error": "Send a JSON object containing repository, head, base and generated_at."}), 400
         repository = str(payload.get("repository") or "").strip().lower()
         registered = latest_repository_scans().get(repository)
-        records = record_store.load()
         head, base = payload.get("head"), payload.get("base")
         if not isinstance(head, dict) or not isinstance(base, dict):
             return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
