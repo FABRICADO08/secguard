@@ -43,6 +43,7 @@ def _assert_real_repository_sources(workflow):
         "mendixlabs/embedded-mendix-demo-apps",
         "bhataparnak/MendixApp",
         "CristinaAriton/spendflow-mendix",
+        "mxlint/mxlint-cli",
     )
     for repository in repositories:
         assert repository in workflow
@@ -53,6 +54,8 @@ def _assert_export_workflow_contract(workflow):
         "build_failed",
         "unsupported_version",
         "MPR_PATH",
+        "MPR_GIT_PATH",
+        "sparse-checkout",
         "mxbuild",
         "analysis_completed",
         "EXPECTED_VERSION",
