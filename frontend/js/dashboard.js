@@ -166,6 +166,8 @@ function monthlyActivity(systems, months = periodMonths()) {
 
 function dimensionValue(scan, dimension) {
     if (dimension === "maintainability") {
+        const healthScore = scan.health?.maintainability?.score;
+        if (healthScore !== null && healthScore !== undefined) return Number(healthScore);
         return scan.maintainability === null || scan.maintainability === undefined
             ? null
             : Number(scan.maintainability) * 20;
@@ -560,7 +562,7 @@ function render(summary) {
 
         <section class="card">
             <div class="card__head"><h2>Health dimensions</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
-            <p class="card__subtitle">Average latest known score per selected system. Maintainability is converted from stars to a 0–100 scale.</p>
+            <p class="card__subtitle">Average latest known score per selected system. All four dimensions use the measured 0–100 health score when available.</p>
             <div id="dimensionTrend"></div>
         </section>
 
