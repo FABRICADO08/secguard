@@ -376,3 +376,9 @@ def _report_group(team_id: str | None, unit: str | None, unassigned: bool = Fals
         return {"__unassigned__"}, "Unassigned portfolio report"
     return _named_report_group(team_id, unit)
 
+
+def register_report_routes(app):
+    _register_scan_failure_route(app)
+    _register_notification_routes(app)
+    _register_alert_routes(app)
+    _register_pdf_routes(app)
