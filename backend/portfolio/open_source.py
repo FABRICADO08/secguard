@@ -40,10 +40,13 @@ def _moment(application: dict[str, Any]) -> str:
 
 
 def latest_repository_systems(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The newest scan of every repository-backed system."""
+    """Latest repository or supported low-code scan for each accessible system."""
+    supported = {REPOSITORY_PLATFORM, "Mendix", "OutSystems"}
     latest: dict[str, dict[str, Any]] = {}
     for application in applications:
-        if application.get("platform") != REPOSITORY_PLATFORM:
+        platform = str(application.get("platform") or "")
+        has_repository_data = isinstance(application.get("repository"), dict)
+        if platform not in supported and not has_repository_data:
             continue
         key = lineage_key(application)
         if key not in latest or _moment(application) >= _moment(latest[key]):
@@ -103,18 +106,35 @@ def _policy_evidence(dependency: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _update_status(dependency: dict[str, Any]) -> str:
+    freshness = dependency.get("freshness")
+    if not isinstance(freshness, dict) or not _text(freshness.get("latest")):
+        return "unknown"
+    if not isinstance(freshness.get("behind"), dict):
+        return "unknown"
+    return "behind" if any(_behind(dependency).values()) else "current"
+
+
 def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]:
+    provenance = dependency.get("license_provenance")
     return {
         "system_id": system["id"],
+        "scan_id": system["scan_id"],
         "system": system["name"],
+        "scan_date": system["scan_date"],
+        "manifest": _text(dependency.get("manifest")),
+        "line": _count(dependency.get("line")),
         "version": _text(dependency.get("version")) or _text(dependency.get("spec")),
         "direct": dependency.get("direct") is True,
         "scope": _text(dependency.get("scope")),
         "reachability": _text(dependency.get("reachability")) or "unknown",
         "behind": _behind(dependency),
+        "update_status": _update_status(dependency),
         "advisories": [advisory["id"] for advisory in _advisories(dependency)],
+        "advisory_status": system["advisory_status"],
+        "advisory_checked_at": system["advisory_checked_at"],
         "license_policy": _policy_evidence(dependency),
-        "license_provenance": dependency.get("license_provenance") or {},
+        "license_provenance": provenance if isinstance(provenance, dict) else {},
     }
 
 
@@ -182,6 +202,15 @@ def _library_policy_status(usages: list[dict[str, Any]]) -> str:
     return "unknown"
 
 
+def _library_update_status(usages: list[dict[str, Any]]) -> str:
+    statuses = {usage["update_status"] for usage in usages}
+    if "behind" in statuses:
+        return "behind"
+    if "unknown" in statuses:
+        return "unknown"
+    return "current"
+
+
 def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
     library.pop("_latest_at")
     names = library.pop("_names")
@@ -208,6 +237,7 @@ def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
         "advisories": advisories,
         "severity": _worst([item["severity"] for item in advisories]),
         "major_behind": max((usage["behind"]["major"] for usage in usages), default=0),
+        "update_status": _library_update_status(usages),
     }
 
 
@@ -232,10 +262,15 @@ def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict
     aspect = _mapping(_mapping(report, "health"), "open_source")
     advisory = _advisory_source(report)
     status = advisory["status"]
+    dependencies_available = isinstance(report.get("dependencies"), list)
     return {
         "id": str(summary.get("id") or ""),
+        "scan_id": str(summary.get("id") or ""),
         "name": str(summary.get("name") or summary.get("repository") or ""),
+        "platform": str(summary.get("platform") or "Unknown"),
         "scan_date": _moment(summary),
+        "component_inventory_status": "available" if dependencies_available else "not_provided",
+        "component_inventory_note": "" if dependencies_available else "This scan did not provide a package dependency inventory; zero components must not be interpreted as clean.",
         "rating": aspect.get("stars"),
         "libyears": freshness.get("libyears"),
         "freshness_index": freshness.get("freshness_index"),
@@ -364,6 +399,9 @@ def _totals(systems: list[dict[str, Any]], libraries: list[dict[str, Any]]) -> d
         "systems": len(systems),
         **_library_usage_totals(libraries),
         "advisory_incomplete": _incomplete_advisory_count(systems),
+        "inventory_unavailable": sum(
+            system["component_inventory_status"] != "available" for system in systems
+        ),
         "advisories": advisories,
         "license_categories": licences,
     }
