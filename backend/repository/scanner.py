@@ -728,16 +728,23 @@ def _apply_source_security_coverage(
     }
     scan["coverage"]["source_security"] = coverage
     skipped = int(coverage.get("files_skipped") or 0)
-    if not skipped:
+    archive_errors = coverage.get("archive_errors") or []
+    if not skipped and not archive_errors:
         return
+    reasons = []
+    if skipped:
+        reasons.append(
+            f"{skipped} source file or MPK archive member(s) were skipped because of "
+            f"the {coverage.get('max_file_bytes', 0)}-byte file limit or archive safety limits."
+        )
+    if archive_errors:
+        reasons.append(
+            f"{len(archive_errors)} MPK archive(s) could not be fully inspected."
+        )
     scan["limitations"].append({
         "platform": "Source security",
         "path": "",
-        "reason": (
-            f"{skipped} source file(s) exceeded the "
-            f"{coverage.get('max_file_bytes', 0)}-byte analysis limit and were skipped. "
-            "Code, secret and infrastructure checks are incomplete for those files."
-        ),
+        "reason": " ".join(reasons) + " Code, secret and infrastructure checks are incomplete for the skipped content.",
     })
     scan["status"] = "partial"
 
