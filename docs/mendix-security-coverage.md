@@ -54,10 +54,11 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | --- | --- | --- | --- |
 | `FABRICADO08/Mendix-App` historical revision | 10.24.1.74050 | Pinned commit and MPR blob SHA in the compatibility workflow | `analysis_completed`; model-area coverage remains partial |
 | `FABRICADO08/Mendix-App` current main revision | 11.16.0 | `ea7143b8424269252e9b5614b54c07fde5570978`; MPR blob `998d5b6af04d95640494a9ff771b3d0abfda275f` | `analysis_completed`; model-area coverage remains partial |
-| Below 10.4 | Rejected before export | No parser run | `unsupported_version` |
+| Below 10.0.0 | Rejected before export | No parser run | `unsupported_version` |
+| 10.0.0 and later | Select the matching versioned MxBuild distribution and run `mx dump-mpr` with a bounded timeout | Real repository exports currently validate 10.24.1.74050 and 11.16.0; other releases require their own compatibility evidence | Export path enabled; per-release schema compatibility remains unverified |
 
 
-The repository action reads the version stored in each `.mpr` file and selects the matching MxBuild distribution. The `mx dump-mpr` workflow currently enforces Mendix 10.4 or later. That minimum is an exporter requirement, not a claim that every later Studio Pro release has been validated.
+The repository action supports Mendix Studio Pro 10.0.0 and later: it reads the version stored in each `.mpr` file and selects the matching versioned MxBuild distribution without imposing a 10.4 minor-version floor. This is the product support floor, not a claim that every release has been validated. A missing MxBuild distribution, failed export or parser incompatibility is reported as an explicit incomplete/failed state; it must never be represented as a clean scan.
 
 Mendix documents that ordinary entity access rules are not inherited from generalizations. The scanner therefore reports each entity's explicit access rules and does not copy parent permissions to specializations. System.User is a documented exception: platform-enforced User-management access applies to specializations. Application user-role to module-role assignments are not currently exposed in the normalized model, so the scanner reports module-role access without claiming to resolve application-level role membership.
 
