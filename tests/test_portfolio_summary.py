@@ -223,6 +223,7 @@ def test_the_trend_buckets_each_scan_into_the_month_it_ran():
     assert trend["2026-08"]["new"] == 2
     assert trend["2026-09"] == {
         "month": "2026-09",
+        "scans": 1,
         "new": 0,
         "existing": 1,
         "regressed": 0,
