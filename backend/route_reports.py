@@ -233,6 +233,7 @@ def _register_pdf_routes(app):
 
         objectives = objective_store.load()
         rows = []
+        selected_ids = set()
         needle = search.lower()
         for system in summary["systems"]:
             application = load_application(str(system["id"])) or {}
@@ -264,6 +265,7 @@ def _register_pdf_routes(app):
                 "activity": system["activity"],
                 "component_exposure": system["component_exposure"],
             }
+            selected_ids.add(str(system["id"]))
             rows.append({
                 "name": application_name(repository_name, application) if repository_name else str(system["name"]),
                 "scan": scan,
@@ -275,12 +277,21 @@ def _register_pdf_routes(app):
             -int((row["scan"]["severity_counts"] or {}).get("high", 0)),
             row["name"].lower(),
         ))
+        selected_applications = [
+            application for application in visible
+            if str(application.get("id") or "") in selected_ids
+        ]
+        filtered_summary = portfolio_summary(
+            selected_applications,
+            lambda identifier: findings_by_scan.get(identifier, []),
+            months=months,
+        )
         freshness = max(
             (str(row["scan"].get("scan_date") or "") for row in rows),
             default="No scan data",
         )
         context = {
-            "generated_at": summary["generated_at"],
+            "generated_at": filtered_summary["generated_at"],
             "period_months": months,
             "filter": filter_key,
             "search": search,
@@ -292,7 +303,7 @@ def _register_pdf_routes(app):
             ),
         }
         return _pdf(
-            portfolio_report(rows, title, context=context, trend=summary["trend"]),
+            portfolio_report(rows, title, context=context, trend=filtered_summary["trend"]),
             "secguard-portfolio-report",
         )
 
