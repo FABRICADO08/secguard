@@ -317,7 +317,6 @@ def gate_evaluation(records: list[dict[str, Any]], payload: dict[str, Any], now:
     if problem:
         return problem
     head, base = payload["head"], payload["base"]
-    repository = str(payload.get("repository") or "").strip().lower()
     application_key = str(payload.get("application_key") or payload.get("application_id") or "")
     applicable = _applicable_objectives(records, application_key)
     if not applicable:
