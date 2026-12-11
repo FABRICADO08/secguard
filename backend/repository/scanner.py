@@ -598,15 +598,21 @@ class RepositoryScanner(SupplyChainScannerMixin):
 
 
 def _mendix_scan_limitations(projects: list[dict[str, Any]]) -> list[dict[str, str]]:
-    return [
-        {
-            "platform": "Mendix",
-            "path": item["path"],
-            "reason": item.get("reason", "Model analysis was not completed."),
-        }
-        for item in projects
-        if not item.get("analyzed")
-    ]
+    limitations = []
+    for item in projects:
+        if not item.get("analyzed"):
+            limitations.append({
+                "platform": "Mendix",
+                "path": item["path"],
+                "reason": item.get("reason", "Model analysis was not completed."),
+            })
+        for gap in item.get("coverage_limitations") or []:
+            limitations.append({
+                "platform": "Mendix model coverage",
+                "path": item["path"],
+                "reason": str(gap)[:300],
+            })
+    return limitations
 
 
 def _dependency_scan_limitations(
