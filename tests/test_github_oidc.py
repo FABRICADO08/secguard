@@ -181,3 +181,21 @@ def test_request_claims_exposes_verified_claims_for_failure_notifications(monkey
     ):
         assert github_oidc.request_claims() == claims
 
+
+
+
+def test_untrusted_github_workflow_gets_registration_guidance(client, monkeypatch):
+    from backend.config import settings
+
+    monkeypatch.setattr(github_oidc, "request_is_trusted_scan", lambda: False)
+    monkeypatch.setattr(settings, "API_TOKEN", "")
+    response = client.post(
+        "/api/repository/scans",
+        json={"schema": "secguard.repository-report/1"},
+        headers={"Authorization": "Bearer untrusted-github-oidc-token"},
+        environ_overrides={"REMOTE_ADDR": "203.0.113.10"},
+    )
+
+    assert response.status_code == 401
+    assert response.get_json()["code"] == "scan_identity_not_trusted"
+    assert "Register this exact repository" in response.get_json()["error"]
