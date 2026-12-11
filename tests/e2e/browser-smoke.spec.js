@@ -310,6 +310,9 @@ test("dashboard filters update metrics, charts, ranking and matching exports", a
   await mockApi(page, false, summary);
   await page.goto("/dashboard.html");
   await expect(page.getByRole("heading", { name: "Health dimensions" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Severity posture and deltas" })).toBeVisible();
+  await expect(page.locator("#severityTrend svg")).toHaveCount(1);
+  await expect(page.locator("#severityDeltaTable table")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Finding movement" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Monthly scan and remediation activity" })).toBeVisible();
   await expect(page.locator("#systemRows tr")).toHaveCount(3);
