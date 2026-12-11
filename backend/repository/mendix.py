@@ -76,11 +76,21 @@ def _analyse_project(
         for finding in result["findings"]
         if not _platform_owned(finding)
     ]
+    model = result["model"]
+    microflows = model.get("microflows") or []
     entry.update(
         analyzed=True,
         status="analysis_completed",
-        modules=len(result["model"]["modules"]),
-        entities=len(result["model"]["entities"]),
+        modules=len(model.get("modules") or []),
+        entities=len(model.get("entities") or []),
+        pages=len(model.get("pages") or []),
+        microflows=len(microflows),
+        nanoflows=len(model.get("nanoflows") or []),
+        java_action_calls=sum(
+            len(flow.get("java_action_calls") or [])
+            for flow in microflows
+            if isinstance(flow, dict)
+        ),
         findings=len(findings),
     )
     return entry, findings
