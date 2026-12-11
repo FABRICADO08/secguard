@@ -237,6 +237,9 @@ def gate_evaluation(
         status = str((report.get("scan") or {}).get("status") or "").lower()
         if status not in _COMPLETE_STATUSES:
             return {"passed": False, "code": "incomplete_scan", "reason": f"The {label} scan is not complete; objective gates fail closed.", "results": []}
+        report_day = _timestamp(report.get("generated_at"))
+        if report_day is None or report_day.date() != generated.date():
+            return {"passed": False, "code": "stale_scan", "reason": f"The {label} report was not generated on the current gate-evaluation day.", "results": []}
     applicable = [
         item for item in records
         if item.get("status") == "active"
