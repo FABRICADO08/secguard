@@ -16,7 +16,7 @@ Security rating is a presentation conversion of the risk score and is not used a
 
 ## Coverage and comparisons
 
-Only complete scans contribute to risk-score and health-dimension history. The portfolio rating chart includes the latest complete pre-period baseline, then updates the portfolio average at each complete scan event. Partial, failed, cancelled, unsupported and unknown scan states are labelled incomplete and are not included in the clean filter. Incomplete systems remain visible in the attention filter.
+Only complete scans contribute to risk-score and health-dimension history. When the latest scan is incomplete, current dashboard risk and severity metrics retain at least the last complete baseline and may include higher newly observed severity counts; an incomplete scan can never lower the displayed risk posture. If no complete baseline exists, those metrics are marked unavailable. The portfolio rating chart includes the latest complete pre-period baseline, then updates the portfolio average at each complete scan event. Partial, failed, cancelled, unsupported and unknown scan states are labelled incomplete and are not included in the clean filter. Incomplete systems remain visible in the attention filter.
 
 Finding movement distinguishes new, persistent, regressed and resolved findings. A severity increase is a regression; a severity reduction remains persistent. The monthly severity-posture chart carries forward the latest complete per-system counts, while the signed severity-delta table sums complete-scan changes for each month. Partial scan omissions are not treated as resolved findings or risk improvements.
 
