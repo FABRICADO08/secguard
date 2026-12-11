@@ -319,3 +319,18 @@ def test_update_status_distinguishes_current_from_unknown(client, tmp_path):
     assert libraries["current-lib"]["update_status"] == "current"
     assert libraries["unknown-lib"]["update_status"] == "unknown"
     assert libraries["range-lib"]["update_status"] == "unknown"
+
+
+def test_aggregated_library_keeps_unknown_licence_usages_visible(client, tmp_path):
+    _ingest(client, tmp_path, "acme/known", [
+        _dependency("shared-lib", "1.0.0", license_spdx="MIT", license_category="permissive")
+    ])
+    _ingest(client, tmp_path, "acme/unknown", [
+        _dependency("shared-lib", "1.0.0", license_spdx="", license_category="unknown", license_provenance={})
+    ])
+
+    library = client.get("/api/portfolio/open-source").get_json()["libraries"][0]
+
+    assert library["license_category"] == "permissive"
+    assert library["license_unknown_usages"] == 1
+    assert {usage["license_category"] for usage in library["usages"]} == {"permissive", "unknown"}
