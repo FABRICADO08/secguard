@@ -56,3 +56,15 @@ def load_findings(
             {"application_id": application_id, "findings": safe},
         )
     return safe
+
+
+
+def load_findings_many(application_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Load findings for multiple scans, batching Postgres reads when enabled."""
+    identifiers = list(dict.fromkeys(str(item) for item in application_ids if item))
+    if db.use_database():
+        return {
+            identifier: redact_sensitive_urls(items)
+            for identifier, items in db.load_findings_many(identifiers).items()
+        }
+    return {identifier: load_findings(identifier) for identifier in identifiers}
