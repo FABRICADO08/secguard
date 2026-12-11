@@ -218,7 +218,10 @@ def _register_pdf_routes(app):
             lambda identifier: findings_by_scan.get(identifier, []),
             months=months,
         )
-        group, title = _report_group(request.args.get("team"), request.args.get("unit"))
+        group, title = _report_group(
+            request.args.get("team"), request.args.get("unit"),
+            request.args.get("unassigned", "").lower() == "true",
+        )
         if group is None:
             return jsonify({"success": False, "error": "Team or business unit not found."}), 404
 
@@ -289,7 +292,11 @@ def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
     application = load_application(str(system["id"])) or {}
     repository = application.get("repository") or {}
     repository_name = github_auth.repository_name(application).lower()
-    if group != {"*"} and repository_name not in group:
+    if group == {"__unassigned__"}:
+        assigned = {key for team in team_store.load() for key in team.get("applications", [])}
+        if repository_name in assigned:
+            return None, set()
+    elif group != {"*"} and repository_name not in group:
         return None, set()
     if not _portfolio_pdf_included(system, filter_key, needle):
         return None, set()
@@ -347,8 +354,10 @@ def _portfolio_pdf_context(filtered_summary, rows, months, filter_key, search):
     }
 
 
-def _report_group(team_id: str | None, unit: str | None) -> tuple[set[str] | None, str]:
+def _report_group(team_id: str | None, unit: str | None, unassigned: bool = False) -> tuple[set[str] | None, str]:
     """Application keys of the requested team or business unit ({"*"} for all) and the report title."""
+    if unassigned and not team_id and not unit:
+        return {"__unassigned__"}, "Unassigned portfolio report"
     if not team_id and not unit:
         return {"*"}, "Portfolio report"
     field, value = ("id", team_id) if team_id else ("business_unit", unit)
