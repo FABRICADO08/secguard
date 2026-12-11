@@ -244,18 +244,21 @@ def _allowed_systems() -> dict[str, dict]:
     return {_system_key(item): item for item in _latest_systems(_visible_applications())}
 
 
+def _selected_objective_system(payload: dict, existing: dict | None, systems: dict[str, dict]) -> dict | None:
+    selected_id = str(payload.get("application_id") or (existing or {}).get("application_id") or "")
+    selected = next((item for item in systems.values() if str(item.get("id") or "") == selected_id), None)
+    if selected is not None:
+        return selected
+    existing_key = str((existing or {}).get("system_key") or "")
+    return systems.get(existing_key)
+
+
 def _normalise_objective_payload(payload: object, existing: dict | None = None) -> object:
     if not isinstance(payload, dict):
         return payload
-    merged = {**(existing or {}), **payload}
-    if merged.get("scope") != "system":
+    if payload.get("scope") != "system":
         return {**payload, "system_key": ""}
-    systems = _allowed_systems()
-    selected_id = str(payload.get("application_id") or (existing or {}).get("application_id") or "")
-    selected = next((item for item in systems.values() if str(item.get("id") or "") == selected_id), None)
-    if selected is None:
-        existing_key = str((existing or {}).get("system_key") or "")
-        selected = systems.get(existing_key)
+    selected = _selected_objective_system(payload, existing, _allowed_systems())
     if selected is None:
         return payload
     return {
@@ -263,7 +266,6 @@ def _normalise_objective_payload(payload: object, existing: dict | None = None) 
         "application_id": str(selected.get("id") or ""),
         "system_key": _system_key(selected),
     }
-
 
 def _audit_change(target: str, before: dict | None, after: dict) -> None:
     g.audit_target = target
