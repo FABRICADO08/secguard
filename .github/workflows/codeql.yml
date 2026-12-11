@@ -100,6 +100,16 @@ jobs:
       uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
       with:
         category: "/language:${{matrix.language}}"
+        # SARIF is retained locally and published by the dedicated-token step below.
+        upload: never
+
+    - name: Publish CodeQL SARIF with dedicated reporting token
+      if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+      shell: bash
+      env:
+        SECGUARD_REPORTING_TOKEN: ${{ secrets.SECGUARD_REPORTING_TOKEN }}
+      run: |
+        python scripts/upload_sarif.py --sarif ../results/*.sarif
 
     - name: Stage SARIF for pull-request security triage
       if: always()
