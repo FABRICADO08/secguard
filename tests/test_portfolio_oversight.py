@@ -94,3 +94,38 @@ def test_team_rollups_average_scores_only_from_measured_systems():
     unassigned = _team_rollup(result, "unassigned")
     assert web["measured_systems"] == 1 and web["maintainability_score"] == 4
     assert unassigned["measured_systems"] == 1 and unassigned["maintainability_score"] == 3
+
+
+
+def _two_system_team_rollup():
+    counts_a = {"critical": 1, "high": 0, "medium": 0, "low": 0, "info": 0}
+    counts_b = {"critical": 2, "high": 1, "medium": 0, "low": 0, "info": 0}
+    systems = [
+        {"id": "a", "severity_counts": counts_a, "total_findings": 1, "metrics_available": True,
+         "risk_score": 20, "health": {"overall": {"score": 80}}, "maintainability": {"rating": 4}},
+        {"id": "b", "severity_counts": counts_b, "total_findings": 3, "metrics_available": True,
+         "risk_score": 40, "health": {"overall": {"score": 60}}, "maintainability": {"rating": 3}},
+    ]
+    applications = {
+        "a": {"id": "a", "repository": "acme/web", "health": {"overall": {"score": 80}}},
+        "b": {"id": "b", "repository": "acme/api", "health": {"overall": {"score": 60}}},
+    }
+    sources = Sources(
+        lambda key: applications[key],
+        lambda key: [],
+        lambda key: {},
+        lambda application: application["repository"],
+        {"max_critical": 0},
+    )
+    teams = [{"id": "web", "name": "Web", "business_unit": "Retail", "applications": ["acme/web", "acme/api"]}]
+    return add_oversight({"systems": systems, "totals": {}}, sources, teams, TODAY)
+
+
+def test_team_rollup_averages_and_sums_multiple_systems():
+    team = _team_rollup(_two_system_team_rollup(), "web")
+    assert team["systems"] == 2 and team["measured_systems"] == 2
+    assert team["findings"] == 4
+    assert team["severity_counts"]["critical"] == 3 and team["severity_counts"]["high"] == 1
+    assert team["risk_score"] == 30 and team["health_score"] == 70
+    assert team["maintainability_score"] == 3.5
+    assert team["objectives"] == {"total": 2, "met": 0, "missed": 2, "unmeasured": 0}
