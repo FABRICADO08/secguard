@@ -397,6 +397,8 @@ function updatePdfExport() {
     const link = document.getElementById("exportPdf");
     if (!link) return;
     const params = new URLSearchParams({ filter: filterKey, months: String(periodMonths()) });
+    const search = document.getElementById("systemSearch")?.value?.trim();
+    if (search) params.set("search", search);
     if (activeTeamFilter.startsWith("team:")) params.set("team", activeTeamFilter.slice(5));
     if (activeTeamFilter.startsWith("unit:")) params.set("unit", activeTeamFilter.slice(5));
     if (activeTeamFilter === "unassigned") params.set("unassigned", "true");
