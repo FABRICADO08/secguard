@@ -323,6 +323,9 @@ test("dashboard filters update metrics, charts, ranking and matching exports", a
   await page.getByRole("button", { name: "Needs attention" }).click();
   await expect(page.locator("#systemRows tr")).toHaveCount(2);
   await expect(page.locator("#systemRows")).toContainText("Mendix Model");
+  const partialRow = page.locator("#systemRows tr").filter({ hasText: "Mendix Model" });
+  await expect(partialRow).toContainText("Partial");
+  await expect(partialRow).toContainText("10 / 100");
   await expect(page.locator("#systemRows")).not.toContainText("Web Portal");
 
   await page.locator("#systemSearch").fill("api");
