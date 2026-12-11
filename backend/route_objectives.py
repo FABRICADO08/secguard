@@ -406,6 +406,32 @@ def _objective_gate_failure(stage: str, error: Exception, status: int = 500):
     }), status
 
 
+def _objective_gate_data(payload: dict):
+    repository = str(payload.get("repository") or "").strip().lower()
+    head, base = payload.get("head"), payload.get("base")
+    if not isinstance(head, dict) or not isinstance(base, dict):
+        return None, None, (None, None)
+    try:
+        registered = latest_repository_scans().get(repository)
+    except Exception as error:
+        return None, None, ("repository_lookup", error)
+    try:
+        result = gate_evaluation(
+            record_store.load(),
+            {
+                **payload,
+                "repository": repository,
+                "application_id": str((registered or {}).get("id") or ""),
+                "application_key": _system_key(registered) if registered else "",
+                "head": head,
+                "base": base,
+            },
+        )
+    except Exception as error:
+        return None, None, ("evaluation", error)
+    return repository, result, None
+
+
 def _register_objective_gate_routes(app):
     @app.post("/api/objective-gates/evaluate")
     def evaluate_objective_gate():
@@ -418,28 +444,12 @@ def _register_objective_gate_routes(app):
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify({"success": False, "error": "Send a JSON object containing repository, head, base and generated_at."}), 400
-        repository = str(payload.get("repository") or "").strip().lower()
-        head, base = payload.get("head"), payload.get("base")
-        if not isinstance(head, dict) or not isinstance(base, dict):
+        repository, result, failure = _objective_gate_data(payload)
+        if failure:
+            stage, error = failure
+            return _objective_gate_failure(stage, error)
+        if result is None:
             return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
-        try:
-            registered = latest_repository_scans().get(repository)
-        except Exception as error:
-            return _objective_gate_failure("repository_lookup", error)
-        try:
-            result = gate_evaluation(
-                record_store.load(),
-                {
-                    **payload,
-                    "repository": repository,
-                    "application_id": str((registered or {}).get("id") or ""),
-                    "application_key": _system_key(registered) if registered else "",
-                    "head": head,
-                    "base": base,
-                },
-            )
-        except Exception as error:
-            return _objective_gate_failure("evaluation", error)
         g.audit_target = f"repository:{repository}"
         g.audit_metadata = {"after": {"status": result.get("code", "unknown")}}
         return jsonify({"success": True, **result}), 200 if result["passed"] else 409
