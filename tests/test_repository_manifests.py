@@ -1,4 +1,5 @@
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -530,3 +531,32 @@ def test_cyclonedx_sbom_with_unimported_ecosystems_reports_a_limitation(tmp_path
     assert len(limitations) == 1
     assert "npm" in limitations[0]["reason"]
     assert limitations[0]["path"] == "sbom.json"
+
+
+
+def test_mendix_mpk_package_json_and_lockfile_are_scanned(tmp_path):
+    widgets = tmp_path / "widgets"
+    widgets.mkdir()
+    path = widgets / "Badge.mpk"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "package.json",
+            json.dumps({"dependencies": {"lodash": "^4.17.0"}}),
+        )
+        archive.writestr(
+            "package-lock.json",
+            json.dumps({
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {"name": "badge-widget"},
+                    "node_modules/lodash": {"version": "4.17.21"},
+                },
+            }),
+        )
+
+    found, limitations = manifests.discover_dependencies_with_limitations(tmp_path)
+    lodash = next(item for item in found if item.name == "lodash")
+
+    assert lodash.version == "4.17.21"
+    assert lodash.manifest == "widgets/Badge.mpk!/package.json"
+    assert not limitations
