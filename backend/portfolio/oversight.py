@@ -39,7 +39,11 @@ def _overdue_count(
 
 
 def _rollup(team: dict[str, Any], systems: list[dict[str, Any]]) -> dict[str, Any]:
-    members = [system for system in systems if team["id"] in system["team_ids"]]
+    members = (
+        [system for system in systems if not system["team_ids"]]
+        if team["id"] == "unassigned"
+        else [system for system in systems if team["id"] in system["team_ids"]]
+    )
     counts = empty_severity_counts()
     for system in members:
         for severity in SEVERITIES:
@@ -48,6 +52,7 @@ def _rollup(team: dict[str, Any], systems: list[dict[str, Any]]) -> dict[str, An
         "id": team["id"],
         "name": team.get("name", ""),
         "business_unit": team.get("business_unit", ""),
+        "owner": team.get("owner", ""),
         "systems": len(members),
         "severity_counts": counts,
         "overdue": sum(system["overdue"] for system in members),
@@ -74,4 +79,10 @@ def add_oversight(
         )
     summary["totals"]["overdue"] = sum(system["overdue"] for system in summary["systems"])
     summary["teams"] = [_rollup(team, summary["systems"]) for team in teams]
+    unassigned = [system for system in summary["systems"] if not system["team_ids"]]
+    if unassigned:
+        summary["teams"].append(_rollup(
+            {"id": "unassigned", "name": "Unassigned", "business_unit": "", "owner": ""},
+            unassigned,
+        ))
     return summary

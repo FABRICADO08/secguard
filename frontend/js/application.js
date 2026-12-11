@@ -200,7 +200,7 @@ function objectivesCard(system) {
 }
 
 
-function summaryTop(application, findings, system) {
+function summaryTop(application, findings, system, objectiveRecords) {
     const security = application.security || {};
 
     return `
@@ -281,7 +281,7 @@ function render(application, statistics, system, findings, objectiveRecords) {
                 </div>`
             : ""}
 
-        ${summaryTop(application, findings, system)}
+        ${summaryTop(application, findings, system, objectiveRecords)}
 
         <section class="card">
 

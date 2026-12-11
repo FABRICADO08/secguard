@@ -296,6 +296,10 @@ function teamFieldset(team, scanned, index) {
                     <input id="teamName${index}" name="name" maxlength="80" value="${escapeHtml(team.name || "")}">
                 </div>
                 <div class="field">
+                    <label for="teamOwner${index}">Accountable owner (GitHub login)</label>
+                    <input id="teamOwner${index}" name="owner" maxlength="39" value="${escapeHtml(team.owner || "")}">
+                </div>
+                <div class="field">
                     <label for="teamUnit${index}">Business unit</label>
                     <input id="teamUnit${index}" name="business_unit" maxlength="80" value="${escapeHtml(team.business_unit || "")}">
                 </div>
@@ -323,6 +327,7 @@ function readTeams(form) {
     return [...form.querySelectorAll("[data-team]")].map(fieldset => ({
         name: fieldset.querySelector("[name=name]").value,
         business_unit: fieldset.querySelector("[name=business_unit]").value,
+        owner: fieldset.querySelector("[name=owner]").value.trim(),
         members: fieldset.querySelector("[name=members]").value.split(",").map(login => login.trim()).filter(Boolean),
         applications: [...fieldset.querySelectorAll("[name=applications]:checked")].map(box => box.value),
     }));
@@ -335,10 +340,9 @@ function renderTeams(data) {
     const intro = `
         <div class="card__head"><h2>Teams and business units</h2></div>
         <p class="muted">
-            Group applications by team and business unit. Members can read the
-            results of their team's applications even without GitHub access to
-            them; running scans and changing findings still need write access
-            on GitHub.
+            Assign each team an accountable GitHub owner and business unit. Members can read the
+            results of their team's applications even without GitHub access to them; the owner field
+            is governance metadata and does not grant access or scan permissions.
         </p>
     `;
 
@@ -367,7 +371,7 @@ function renderTeams(data) {
     const form = document.getElementById("teamsForm");
 
     document.getElementById("addTeam").addEventListener("click", () =>
-        renderTeams({ ...data, teams: [...readTeams(form), { name: "", applications: [], members: [] }] }));
+        renderTeams({ ...data, teams: [...readTeams(form), { name: "", business_unit: "", owner: "", applications: [], members: [] }] }));
 
     form.addEventListener("click", event => {
         const button = event.target.closest("[data-remove-team]");

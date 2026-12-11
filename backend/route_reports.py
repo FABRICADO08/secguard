@@ -218,7 +218,10 @@ def _register_pdf_routes(app):
             lambda identifier: findings_by_scan.get(identifier, []),
             months=months,
         )
-        group, title = _report_group(request.args.get("team"), request.args.get("unit"))
+        group, title = _report_group(
+            request.args.get("team"), request.args.get("unit"),
+            request.args.get("unassigned", "").lower() == "true",
+        )
         if group is None:
             return jsonify({"success": False, "error": "Team or business unit not found."}), 404
 
@@ -285,11 +288,21 @@ def _portfolio_pdf_scan(system: dict[str, Any], repository: dict[str, Any]) -> d
     }
 
 
+def _assigned_repositories() -> set[str]:
+    return {key for team in team_store.load() for key in team.get("applications", [])}
+
+
+def _in_report_group(repository_name: str, group: set[str]) -> bool:
+    if group == {"__unassigned__"}:
+        return repository_name not in _assigned_repositories()
+    return group == {"*"} or repository_name in group
+
+
 def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
     application = load_application(str(system["id"])) or {}
     repository = application.get("repository") or {}
     repository_name = github_auth.repository_name(application).lower()
-    if group != {"*"} and repository_name not in group:
+    if not _in_report_group(repository_name, group):
         return None, set()
     if not _portfolio_pdf_included(system, filter_key, needle):
         return None, set()
@@ -304,7 +317,6 @@ def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
         "scan": scan,
         "objectives": evaluate(objectives, scan),
     }, selected_ids
-
 
 def _portfolio_pdf_rows(systems, group, filter_key, search):
     objectives = objective_store.load()
@@ -347,8 +359,7 @@ def _portfolio_pdf_context(filtered_summary, rows, months, filter_key, search):
     }
 
 
-def _report_group(team_id: str | None, unit: str | None) -> tuple[set[str] | None, str]:
-    """Application keys of the requested team or business unit ({"*"} for all) and the report title."""
+def _named_report_group(team_id: str | None, unit: str | None) -> tuple[set[str] | None, str]:
     if not team_id and not unit:
         return {"*"}, "Portfolio report"
     field, value = ("id", team_id) if team_id else ("business_unit", unit)
@@ -359,21 +370,11 @@ def _report_group(team_id: str | None, unit: str | None) -> tuple[set[str] | Non
     return {key for team in teams for key in team["applications"]}, f"{label} portfolio report"
 
 
-def _portfolio_rows(keys: list[str], latest: dict[str, dict]) -> list[dict]:
-    objectives = objective_store.load()
-    rows = []
-    for key in keys:
-        summary = latest.get(key)
-        scan = _summary_scan(summary) if summary else None
-        rows.append(
-            {
-                "name": application_name(key, summary),
-                "scan": scan,
-                "objectives": evaluate(objectives, scan) if scan else {"met": None, "results": []},
-            }
-        )
-    rows.sort(key=lambda row: (row["scan"] is None, row["name"].lower()))
-    return rows
+def _report_group(team_id: str | None, unit: str | None, unassigned: bool = False) -> tuple[set[str] | None, str]:
+    """Application keys of the requested team or business unit and report title."""
+    if unassigned and not team_id and not unit:
+        return {"__unassigned__"}, "Unassigned portfolio report"
+    return _named_report_group(team_id, unit)
 
 
 def register_report_routes(app):

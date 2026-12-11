@@ -2,6 +2,7 @@ import pytest
 
 from backend.config import settings
 from backend.portfolio.teams import clean, granted, teams_for
+from backend.storage import audit
 from tests import test_github_auth as auth_tests
 
 github = auth_tests.github
@@ -15,7 +16,7 @@ TEAMS = {"teams": [
 def test_clean_normalises_teams():
     teams, problem = clean(TEAMS)
     assert problem == ""
-    assert teams[0] == {"id": "payments", "name": "Payments", "business_unit": "Retail",
+    assert teams[0] == {"id": "payments", "name": "Payments", "business_unit": "Retail", "owner": "",
                         "applications": ["acme/api", "acme/billing"], "members": ["octo"]}
     assert teams[1]["members"] == [] and teams[1]["business_unit"] == ""
 
@@ -28,6 +29,13 @@ def test_clean_normalises_teams():
 def test_clean_rejects_invalid_teams(payload):
     teams, problem = clean(payload)
     assert teams == [] and problem
+
+
+def test_team_owner_is_validated_and_does_not_grant_membership():
+    teams, problem = clean({"teams": [{"name": "Payments", "owner": "Anele-Simbela"}]})
+    assert problem == "" and teams[0]["owner"] == "anele-simbela"
+    assert granted("anele-simbela", teams) == set()
+    assert clean({"teams": [{"name": "Payments", "owner": "bad login!"}]})[1]
 
 
 def test_membership_grants_and_team_lookup():
@@ -83,9 +91,33 @@ def test_signed_out_users_cannot_read_teams(client, github, monkeypatch):
 def test_portfolio_pdf_filters_by_team(client, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
     auth_tests.ingest(client, tmp_path, "acme/api")
+    auth_tests.ingest(client, tmp_path, "acme/unassigned")
     client.put("/api/teams", json=TEAMS)
     response = client.get("/api/reports/portfolio.pdf?team=payments")
     assert response.status_code == 200 and response.data.startswith(b"%PDF")
     assert client.get("/api/reports/portfolio.pdf?team=missing").status_code == 404
     assert client.get("/api/reports/portfolio.pdf?unit=Retail").data.startswith(b"%PDF")
     assert client.get("/api/reports/portfolio.pdf?unit=Missing").status_code == 404
+    assert client.get("/api/reports/portfolio.pdf?unassigned=true").data.startswith(b"%PDF")
+
+
+
+def test_team_owner_and_assignment_changes_are_audited(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
+    monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
+    headers = {"X-API-Key": "token"}
+    client.put("/api/teams", json={"teams": [{"name": "Payments", "applications": ["acme/api"]}]}, headers=headers)
+    response = client.put(
+        "/api/teams",
+        json={"teams": [{"name": "Payments", "business_unit": "Retail", "owner": "Anele-Simbela", "applications": ["acme/api", "acme/billing"]}]},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    events, total = audit.search({"action": "portfolio.teams.update"}, limit=10)
+    assert total == 2
+    change = events[0]["metadata"]["teams"][0]
+    assert change["team_id"] == "payments"
+    assert change["before"]["owner"] == ""
+    assert change["after"]["owner"] == "anele-simbela"
+    assert change["before"]["applications"] == ["acme/api"]
+    assert change["after"]["applications"] == ["acme/api", "acme/billing"]

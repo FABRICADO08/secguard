@@ -83,12 +83,8 @@ def _scan_datetime(application: dict) -> datetime | None:
     return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
 
 
-def _portfolio_measurement(applications: list[dict], expected_count: int | None = None) -> dict | None:
-    """Aggregate latest system scans; incomplete systems or metrics fail closed."""
-    if not applications:
-        return None
-    complete = []
-    timestamps = []
+def _complete_portfolio_scans(applications: list[dict]) -> tuple[list[dict], list[str]]:
+    complete, timestamps = [], []
     for item in applications:
         scan = item.get("scan") if isinstance(item.get("scan"), dict) else {}
         status = str(scan.get("status") or item.get("status") or "").lower()
@@ -97,39 +93,55 @@ def _portfolio_measurement(applications: list[dict], expected_count: int | None 
         timestamp = str(item.get("updated_at") or item.get("created_at") or "")
         if timestamp:
             timestamps.append(timestamp)
-    severity_names = ("critical", "high", "medium", "low", "informational")
-    count_rows = [item.get("severity_counts") for item in complete]
-    counts = None
-    if all(isinstance(row, dict) and all(name in row for name in severity_names) for row in count_rows):
-        counts = {name: sum(int(row.get(name) or 0) for row in count_rows) for name in severity_names}
-    ratings, health_scores = [], []
-    for item in complete:
-        rating = item.get("maintainability")
-        if isinstance(rating, dict):
-            rating = rating.get("rating")
-        if isinstance(rating, (int, float)) and not isinstance(rating, bool):
-            ratings.append(float(rating))
-        health = item.get("health") or {}
-        overall = health.get("overall") or {}
-        score = overall.get("score")
-        if isinstance(score, (int, float)) and not isinstance(score, bool):
-            health_scores.append(float(score))
+    return complete, timestamps
+
+
+def _portfolio_severity_counts(complete: list[dict]) -> dict | None:
+    names = ("critical", "high", "medium", "low", "informational")
+    rows = [item.get("severity_counts") for item in complete]
+    if not all(isinstance(row, dict) and all(name in row for name in names) for row in rows):
+        return None
+    return {name: sum(int(row.get(name) or 0) for row in rows) for name in names}
+
+
+def _maintainability_score(item: dict) -> float | None:
+    value = item.get("maintainability")
+    value = value.get("rating") if isinstance(value, dict) else value
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _health_score(item: dict) -> float | None:
+    value = ((item.get("health") or {}).get("overall") or {}).get("score")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _portfolio_scores(complete: list[dict], expected: int) -> tuple[float | None, float | None]:
+    ratings = [value for item in complete if (value := _maintainability_score(item)) is not None]
+    health_scores = [value for item in complete if (value := _health_score(item)) is not None]
+    maintainability = fmean(ratings) if len(ratings) == expected and ratings else None
+    health = fmean(health_scores) if len(health_scores) == expected and health_scores else None
+    return maintainability, health
+
+def _portfolio_measurement(applications: list[dict], expected_count: int | None = None) -> dict | None:
+    """Aggregate latest system scans; incomplete systems or metrics fail closed."""
+    if not applications:
+        return None
+    complete, timestamps = _complete_portfolio_scans(applications)
     expected = expected_count if expected_count is not None else len(applications)
     is_complete = len(complete) == expected and len(timestamps) == expected
-    oldest = min(timestamps) if len(timestamps) == expected else ""
     status = "completed" if is_complete else "partial"
+    maintainability, health = _portfolio_scores(complete, expected)
     return {
         "id": "portfolio",
         "status": status,
-        "updated_at": oldest,
+        "updated_at": min(timestamps) if len(timestamps) == expected else "",
         "scan": {"status": status},
-        "severity_counts": counts,
-        "maintainability": fmean(ratings) if len(ratings) == expected and ratings else None,
-        "health": {"overall": {"score": fmean(health_scores) if len(health_scores) == expected and health_scores else None}},
+        "severity_counts": _portfolio_severity_counts(complete),
+        "maintainability": maintainability,
+        "health": {"overall": {"score": health}},
         "systems_total": expected,
         "systems_measured": len(complete),
     }
-
 
 def _history_point(record: dict, application: dict, at: datetime | None) -> dict:
     progress = evaluate_record(record, application, at)
@@ -166,30 +178,24 @@ def _portfolio_history(record: dict, applications: list[dict], expected_system_k
     return history[-50:]
 
 
-def _records_payload() -> dict:
-    all_applications = _visible_applications()
-    applications = _latest_systems(all_applications)
-    by_id = {str(item.get("id") or ""): item for item in applications}
-    by_key = {_system_key(item): item for item in applications}
-    portfolio = _portfolio_measurement(applications, len(applications))
-    records = []
-    for item in record_store.load():
-        if item.get("scope") == "system":
-            system_key = item.get("system_key") or _system_key(by_id.get(item.get("application_id")) or {})
-            system = by_key.get(system_key)
-            if not system:
-                continue
-            current = {**item, "application_id": str(system.get("id") or ""), "system_key": system_key}
-            progress = evaluate_record(current, system)
-            progress["history"] = _system_history(current, system_key, all_applications)
-            system_name = str(system.get("name") or system.get("url") or system_key)
-        else:
-            current = item
-            progress = evaluate_record(item, portfolio)
-            progress["history"] = _portfolio_history(item, all_applications, set(by_key))
-            system_name = ""
-        records.append({**current, "system_name": system_name, "progress": progress})
-    options = [
+def _record_payload(item: dict, by_id: dict, by_key: dict, portfolio: dict | None, all_applications: list[dict]) -> dict | None:
+    if item.get("scope") != "system":
+        progress = evaluate_record(item, portfolio)
+        progress["history"] = _portfolio_history(item, all_applications, set(by_key))
+        return {**item, "system_name": "", "progress": progress}
+    system_key = item.get("system_key") or _system_key(by_id.get(item.get("application_id")) or {})
+    system = by_key.get(system_key)
+    if not system:
+        return None
+    current = {**item, "application_id": str(system.get("id") or ""), "system_key": system_key}
+    progress = evaluate_record(current, system)
+    progress["history"] = _system_history(current, system_key, all_applications)
+    system_name = str(system.get("name") or system.get("url") or system_key)
+    return {**current, "system_name": system_name, "progress": progress}
+
+
+def _application_options(applications: list[dict]) -> list[dict]:
+    return [
         {
             "id": str(item.get("id") or ""),
             "name": str(item.get("name") or item.get("url") or item.get("id") or "System"),
@@ -199,11 +205,28 @@ def _records_payload() -> dict:
         }
         for item in applications
     ]
+
+
+def _catalogue_payload() -> dict:
+    return {name: {"label": label, "kind": kind, "min": low, "max": high} for name, (label, kind, low, high) in CATALOGUE.items()}
+
+
+def _records_payload() -> dict:
+    all_applications = _visible_applications()
+    applications = _latest_systems(all_applications)
+    by_id = {str(item.get("id") or ""): item for item in applications}
+    by_key = {_system_key(item): item for item in applications}
+    portfolio = _portfolio_measurement(applications, len(applications))
+    records = [
+        result for item in record_store.load()
+        if (result := _record_payload(item, by_id, by_key, portfolio, all_applications)) is not None
+    ]
+    records.sort(key=lambda item: (item.get("status") == "retired", item.get("name", "").lower()))
     return {
         "success": True,
-        "records": sorted(records, key=lambda item: (item.get("status") == "retired", item.get("name", "").lower())),
-        "applications": options,
-        "catalogue": {name: {"label": label, "kind": kind, "min": low, "max": high} for name, (label, kind, low, high) in CATALOGUE.items()},
+        "records": records,
+        "applications": _application_options(applications),
+        "catalogue": _catalogue_payload(),
         "measurement_window_days": MAX_AGE_DAYS,
         "can_edit": can_edit(),
         "aggregation": {
@@ -214,7 +237,6 @@ def _records_payload() -> dict:
         },
     }
 
-
 def _allowed_application_ids() -> set[str]:
     return {str(item.get("id") or "") for item in _latest_systems(_visible_applications()) if item.get("id")}
 
@@ -223,18 +245,21 @@ def _allowed_systems() -> dict[str, dict]:
     return {_system_key(item): item for item in _latest_systems(_visible_applications())}
 
 
+def _selected_objective_system(payload: dict, existing: dict | None, systems: dict[str, dict]) -> dict | None:
+    selected_id = str(payload.get("application_id") or (existing or {}).get("application_id") or "")
+    selected = next((item for item in systems.values() if str(item.get("id") or "") == selected_id), None)
+    if selected is not None:
+        return selected
+    existing_key = str((existing or {}).get("system_key") or "")
+    return systems.get(existing_key)
+
+
 def _normalise_objective_payload(payload: object, existing: dict | None = None) -> object:
     if not isinstance(payload, dict):
         return payload
-    merged = {**(existing or {}), **payload}
-    if merged.get("scope") != "system":
+    if payload.get("scope") != "system":
         return {**payload, "system_key": ""}
-    systems = _allowed_systems()
-    selected_id = str(payload.get("application_id") or (existing or {}).get("application_id") or "")
-    selected = next((item for item in systems.values() if str(item.get("id") or "") == selected_id), None)
-    if selected is None:
-        existing_key = str((existing or {}).get("system_key") or "")
-        selected = systems.get(existing_key)
+    selected = _selected_objective_system(payload, existing, _allowed_systems())
     if selected is None:
         return payload
     return {
@@ -242,7 +267,6 @@ def _normalise_objective_payload(payload: object, existing: dict | None = None) 
         "application_id": str(selected.get("id") or ""),
         "system_key": _system_key(selected),
     }
-
 
 def _audit_change(target: str, before: dict | None, after: dict) -> None:
     g.audit_target = target
@@ -252,9 +276,6 @@ def _audit_change(target: str, before: dict | None, after: dict) -> None:
         "after": {key: after.get(key) for key in fields if after.get(key) is not None},
     }
 
-
-def _allowed_application_ids() -> set[str]:
-    return {str(item.get("id") or "") for item in _visible_applications() if item.get("id")}
 
 
 def _signed_out():
@@ -266,7 +287,8 @@ def _not_allowed():
     return jsonify({"success": False, "error": "Sign in with GitHub or provide deployment credentials to manage objectives."}), 401
 
 
-def register_routes(app):
+def _register_objective_settings_routes(app):
+
     @app.get("/api/objectives")
     def get_objectives():
         if not can_edit():
@@ -274,7 +296,7 @@ def register_routes(app):
         return jsonify({
             "success": True,
             "objectives": objective_store.load(),
-            "catalogue": {name: {"label": label, "kind": kind, "min": low, "max": high} for name, (label, kind, low, high) in CATALOGUE.items()},
+            "catalogue": _catalogue_payload(),
             "can_edit": can_edit(),
         })
 
@@ -295,6 +317,9 @@ def register_routes(app):
             "catalogue": {name: {"label": label, "kind": kind, "min": low, "max": high} for name, (label, kind, low, high) in CATALOGUE.items()},
             "can_edit": can_edit(),
         })
+
+
+def _register_objective_record_read_create_routes(app):
 
     @app.get("/api/objective-records")
     def get_objective_records():
@@ -317,6 +342,8 @@ def register_routes(app):
         _audit_change(f"objective:{record['id']}", None, record)
         return jsonify(_records_payload()), 201
 
+
+def _register_objective_record_update_retire_routes(app):
     @app.patch("/api/objective-records/<objective_id>")
     def edit_objective_record(objective_id: str):
         if not can_edit():
@@ -356,6 +383,14 @@ def register_routes(app):
         _audit_change(f"objective:{objective_id}", before, records[index])
         return jsonify(_records_payload())
 
+
+def _register_objective_record_routes(app):
+    _register_objective_record_read_create_routes(app)
+    _register_objective_record_update_retire_routes(app)
+
+
+
+def _register_objective_gate_routes(app):
     @app.post("/api/objective-gates/evaluate")
     def evaluate_objective_gate():
         if not request_is_authorized(SCAN):
@@ -382,3 +417,9 @@ def register_routes(app):
         g.audit_target = f"repository:{repository}"
         g.audit_metadata = {"after": {"status": result.get("code", "unknown")}}
         return jsonify({"success": True, **result}), 200 if result["passed"] else 409
+
+
+def register_routes(app):
+    _register_objective_settings_routes(app)
+    _register_objective_record_routes(app)
+    _register_objective_gate_routes(app)
