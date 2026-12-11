@@ -129,6 +129,9 @@ The interface redesign starts with an approved mock-up ([#210](https://github.co
 | `GET /api/portfolio/open-source` | Third-party libraries across the latest scan of every visible GitHub-connected system: usages per system and version, advisories, version lag and the most restrictive licence, plus per-system open source totals. |
 | `GET /api/rules` | Catalogue of the rules the engine evaluates. |
 | `GET /api/objectives` | Portfolio objectives and whether the caller may change them. |
+| `GET /api/objective-records` | Governed portfolio/system objectives, owner, due date, status, source scan and audit history. |
+| `POST/PATCH /api/objective-records` | Create or update a governed objective; `POST /{id}/retire` retires it without deleting history. |
+| `POST /api/objective-gates/evaluate` | Machine-readable PR gate decision; rejects stale or incomplete scan evidence. |
 | `PUT /api/objectives` | Change the objectives. Administrators only. |
 | `POST /api/repository/scans` | Store a report from the repository scanner (GitHub Action or CLI). Authenticated, rate limited. |
 | `GET /api/applications/<id>/sbom?format=cyclonedx\|spdx` | SBOM of a scanned repository. |
