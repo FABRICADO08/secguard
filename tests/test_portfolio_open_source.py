@@ -30,13 +30,14 @@ LODASH_ADVISORY = {
 }
 
 
-def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available", scan_metadata=None):
+def _ingest(client, tmp_path, name, dependencies, **options):
     root = tmp_path / name.replace("/", "_")
     root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
     report = scan_repository(root, {"name": name, "provider": "github"})
     report["dependencies"] = dependencies
-    report["vulnerabilities"] = list(advisories)
+    report["vulnerabilities"] = list(options.get("advisories", ()))
+    advisory_status = options.get("advisory_status", "available")
     report["advisory_sources"] = {"osv": {
         "source": "OSV",
         "status": advisory_status,
@@ -45,6 +46,7 @@ def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status
     }}
     report["statistics"]["advisory_lookup_status"] = advisory_status
     report["statistics"]["advisory_coverage_complete"] = advisory_status in {"available", "not_applicable"}
+    scan_metadata = options.get("scan_metadata")
     if scan_metadata:
         report["scan"]["status"] = scan_metadata.get("status") or report["scan"]["status"]
         report["scan"]["coverage"]["unsupported_manifests"] = scan_metadata.get("unsupported_manifests", 0)
@@ -55,7 +57,7 @@ def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status
 
 def test_libraries_are_folded_across_systems(client, tmp_path):
     vulnerable = _dependency("lodash", "4.17.15", vulnerabilities=[LODASH_ADVISORY["id"]])
-    api = _ingest(client, tmp_path, "acme/api", [vulnerable, _dependency("left-pad", "1.3.0")], [LODASH_ADVISORY])
+    api = _ingest(client, tmp_path, "acme/api", [vulnerable, _dependency("left-pad", "1.3.0")], advisories=[LODASH_ADVISORY])
     web = _ingest(client, tmp_path, "acme/web", [_dependency("Lodash", "4.17.21"), _dependency(
         "gpl-lib", "1.0.0", license_spdx="GPL-3.0-only", license_category="strong-copyleft",
         freshness={"latest": "3.0.0", "behind": {"major": 2}},
@@ -162,7 +164,7 @@ def test_each_installed_version_keeps_its_own_fix(client, tmp_path):
         _dependency("demo", "1.0.0", vulnerabilities=["GHSA-lodash"], manifest="a/package.json"),
         _dependency("demo", "2.0.0", vulnerabilities=["GHSA-lodash"], manifest="b/package.json"),
     ]
-    _ingest(client, tmp_path, "acme/mono", dependencies, advisories)
+    _ingest(client, tmp_path, "acme/mono", dependencies, advisories=advisories)
 
     library = client.get("/api/portfolio/open-source").get_json()["libraries"][0]
 
@@ -292,7 +294,7 @@ def test_component_usage_preserves_scan_provenance_and_upgrade_lag(client, tmp_p
         },
     )
     application_id = _ingest(
-        client, tmp_path, "acme/provenance", [dependency], [LODASH_ADVISORY]
+        client, tmp_path, "acme/provenance", [dependency], advisories=[LODASH_ADVISORY]
     )
     payload = client.get("/api/portfolio/open-source").get_json()
     usage = payload["libraries"][0]["usages"][0]
