@@ -108,7 +108,7 @@ def _policy_evidence(dependency: dict[str, Any]) -> dict[str, Any]:
 
 def _update_status(dependency: dict[str, Any]) -> str:
     freshness = dependency.get("freshness")
-    if not isinstance(freshness, dict) or not _text(freshness.get("latest")):
+    if not _text(dependency.get("version")) or not isinstance(freshness, dict) or not _text(freshness.get("latest")):
         return "unknown"
     if not isinstance(freshness.get("behind"), dict):
         return "unknown"
