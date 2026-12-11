@@ -205,6 +205,8 @@ def register_routes(app):
         if index is None:
             return jsonify({"success": False, "error": "Objective not found."}), 404
         before = records[index]
+        if before.get("scope") == "system" and before.get("application_id") not in _allowed_application_ids():
+            return jsonify({"success": False, "error": "Objective not found."}), 404
         if before.get("status") == "retired":
             return jsonify({"success": False, "error": "Retired objectives cannot be edited."}), 409
         updated, problem = update_record(before, request.get_json(silent=True), _allowed_application_ids(), audit_actor())
@@ -224,6 +226,8 @@ def register_routes(app):
         if index is None:
             return jsonify({"success": False, "error": "Objective not found."}), 404
         before = records[index]
+        if before.get("scope") == "system" and before.get("application_id") not in _allowed_application_ids():
+            return jsonify({"success": False, "error": "Objective not found."}), 404
         if before.get("status") == "retired":
             return jsonify(_records_payload())
         records[index] = retire_record(before, audit_actor())
