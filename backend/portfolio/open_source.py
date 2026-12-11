@@ -13,6 +13,7 @@ licence any usage declares.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import asdict, dataclass
 from typing import Any
 
 from backend.portfolio.summary import lineage_key
@@ -33,6 +34,57 @@ from backend.risk.severity import (
 LICENCE_RISK = frozenset({STRONG_COPYLEFT, NETWORK_COPYLEFT, NON_COMMERCIAL})
 
 REPOSITORY_PLATFORM = "Repository"
+
+
+@dataclass(frozen=True)
+class ComponentUsage:
+    """One normalized package occurrence, linked to its system and source scan."""
+
+    system_id: str
+    scan_id: str
+    system: str
+    scan_date: str
+    manifest: str
+    line: int
+    dependency_path: str
+    detected_version: str
+    declared_spec: str
+    version: str
+    direct: bool
+    scope: str
+    reachability: str
+    behind: dict[str, int]
+    update_status: str
+    advisories: list[str]
+    advisory_status: str
+    advisory_checked_at: str
+    advisory_latest_record_modified_at: str
+    license_policy: dict[str, Any]
+    license_provenance: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class PortfolioComponent:
+    """A deduplicated package across systems, retaining all per-scan usages."""
+
+    ecosystem: str
+    name: str
+    latest: str
+    aliases: list[str]
+    systems: int
+    versions: list[str]
+    license: str
+    license_category: str
+    license_risk: bool
+    license_policy_status: str
+    license_policy_violations: int
+    license_policy_reviews: int
+    license_policy_exceptions: int
+    advisories: list[dict[str, Any]]
+    severity: str
+    major_behind: int
+    update_status: str
+    usages: list[dict[str, Any]]
 
 
 def _moment(application: dict[str, Any]) -> str:
@@ -116,27 +168,36 @@ def _update_status(dependency: dict[str, Any]) -> str:
 
 
 def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]:
-    provenance = dependency.get("license_provenance")
-    return {
-        "system_id": system["id"],
-        "scan_id": system["scan_id"],
-        "system": system["name"],
-        "scan_date": system["scan_date"],
-        "manifest": _text(dependency.get("manifest")),
-        "line": _count(dependency.get("line")),
-        "version": _text(dependency.get("version")) or _text(dependency.get("spec")),
-        "direct": dependency.get("direct") is True,
-        "scope": _text(dependency.get("scope")),
-        "reachability": _text(dependency.get("reachability")) or "unknown",
-        "behind": _behind(dependency),
-        "update_status": _update_status(dependency),
-        "advisories": [advisory["id"] for advisory in _advisories(dependency)],
-        "advisory_status": system["advisory_status"],
-        "advisory_checked_at": system["advisory_checked_at"],
-        "advisory_latest_record_modified_at": system["advisory_latest_record_modified_at"],
-        "license_policy": _policy_evidence(dependency),
-        "license_provenance": provenance if isinstance(provenance, dict) else {},
-    }
+    detected = _text(dependency.get("version"))
+    declared = _text(dependency.get("spec"))
+    model = ComponentUsage(
+        system_id=system["id"],
+        scan_id=system["scan_id"],
+        system=system["name"],
+        scan_date=system["scan_date"],
+        manifest=_text(dependency.get("manifest")),
+        line=_count(dependency.get("line")),
+        dependency_path=_text(dependency.get("dependency_path")) or "unknown",
+        detected_version=detected,
+        declared_spec=declared,
+        version=detected or declared,
+        direct=dependency.get("direct") is True,
+        scope=_text(dependency.get("scope")),
+        reachability=_text(dependency.get("reachability")) or "unknown",
+        behind=_behind(dependency),
+        update_status=_update_status(dependency),
+        advisories=[advisory["id"] for advisory in _advisories(dependency)],
+        advisory_status=system["advisory_status"],
+        advisory_checked_at=system["advisory_checked_at"],
+        advisory_latest_record_modified_at=system["advisory_latest_record_modified_at"],
+        license_policy=_policy_evidence(dependency),
+        license_provenance=(
+            dependency.get("license_provenance")
+            if isinstance(dependency.get("license_provenance"), dict)
+            else {}
+        ),
+    )
+    return asdict(model)
 
 
 def _worst(severities: list[str]) -> str:
@@ -213,33 +274,35 @@ def _library_update_status(usages: list[dict[str, Any]]) -> str:
 
 
 def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
-    library.pop("_latest_at")
     names = library.pop("_names")
     licences = library.pop("_licences")
     advisories = sorted(
         map(_with_fixes, library.pop("_advisories").values()),
         key=lambda item: (-SEVERITY_ORDER.get(item["severity"], 0), item["id"]),
     )
-    category = _most_restrictive(list(licences))
     usages = sorted(library["usages"], key=lambda usage: (usage["system"].lower(), usage["version"]))
-    return {
-        **library,
-        "usages": usages,
-        "aliases": sorted(names - {library["name"]}),
-        "systems": len({usage["system_id"] for usage in usages}),
-        "versions": sorted({usage["version"] for usage in usages if usage["version"]}),
-        "license": licences.get(category, ""),
-        "license_category": category,
-        "license_risk": category in LICENCE_RISK,
-        "license_policy_status": _library_policy_status(usages),
-        "license_policy_violations": sum(usage["license_policy"]["status"] == "violation" for usage in usages),
-        "license_policy_reviews": sum(usage["license_policy"]["status"] == "review_required" for usage in usages),
-        "license_policy_exceptions": sum(usage["license_policy"]["status"] == "compliant_with_exception" for usage in usages),
-        "advisories": advisories,
-        "severity": _worst([item["severity"] for item in advisories]),
-        "major_behind": max((usage["behind"]["major"] for usage in usages), default=0),
-        "update_status": _library_update_status(usages),
-    }
+    category = _most_restrictive(list(licences))
+    model = PortfolioComponent(
+        ecosystem=library["ecosystem"],
+        name=library["name"],
+        latest=library["latest"],
+        aliases=sorted(names - {library["name"]}),
+        systems=len({usage["system_id"] for usage in usages}),
+        versions=sorted({usage["version"] for usage in usages if usage["version"]}),
+        license=licences.get(category, ""),
+        license_category=category,
+        license_risk=category in LICENCE_RISK,
+        license_policy_status=_library_policy_status(usages),
+        license_policy_violations=sum(usage["license_policy"]["status"] == "violation" for usage in usages),
+        license_policy_reviews=sum(usage["license_policy"]["status"] == "review_required" for usage in usages),
+        license_policy_exceptions=sum(usage["license_policy"]["status"] == "compliant_with_exception" for usage in usages),
+        advisories=advisories,
+        severity=_worst([item["severity"] for item in advisories]),
+        major_behind=max((usage["behind"]["major"] for usage in usages), default=0),
+        update_status=_library_update_status(usages),
+        usages=usages,
+    )
+    return asdict(model)
 
 
 def _mapping(value: Any, key: str) -> dict[str, Any]:
