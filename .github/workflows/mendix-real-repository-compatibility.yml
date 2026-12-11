@@ -194,12 +194,12 @@ jobs:
           MDL_PATH: ${{ runner.temp }}/secguard-nanoflow-probe.mdl
         run: |
           cat > "$MDL_PATH" <<'EOF'
-          create module SecGuardProbe;
-          create nanoflow SecGuardProbe.NF_HealthCheck () returns Boolean
+          CREATE MODULE SecGuardProbe;
+          CREATE NANOFLOW SecGuardProbe.NF_HealthCheck () returns Boolean
           begin
             return true;
           end;
-          create nanoflow SecGuardProbe.NF_ShowNotice ()
+          CREATE NANOFLOW SecGuardProbe.NF_ShowNotice ()
           begin
             show message 'SecGuard nanoflow compatibility probe';
           end;
