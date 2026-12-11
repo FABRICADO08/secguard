@@ -52,6 +52,7 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 
 | Real application evidence | Studio Pro/MxBuild | Repository/MPR provenance | Export status |
 | --- | --- | --- | --- |
+| `FABRICADO08/Personal-Finance-Tracker-Budget-Planner` pinned revision | 10.0.0.9976 | `1db2d86f88a59fb37d6596ecf17e9a95a19a1342`; MPR blob `58fe311e56298ef3f0e4f2a911883e96cd691877` | `analysis_completed`; model-area coverage remains partial |
 | `FABRICADO08/Mendix-App` historical revision | 10.24.1.74050 | Pinned commit and MPR blob SHA in the compatibility workflow | `analysis_completed`; model-area coverage remains partial |
 | `FABRICADO08/Mendix-App` current main revision | 11.16.0 | `ea7143b8424269252e9b5614b54c07fde5570978`; MPR blob `998d5b6af04d95640494a9ff771b3d0abfda275f` | `analysis_completed`; model-area coverage remains partial |
 | Below 10.0.0 | Rejected before export | No parser run | `unsupported_version` |
