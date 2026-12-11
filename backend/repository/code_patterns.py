@@ -226,7 +226,9 @@ def _xpath_sink_line(lines: list[str], sink_pattern: re.Pattern[str], query_name
     return None
 
 
-def _mendix_xpath_issue(path, line, number, query_name, lines, sink_pattern, source_context):
+def _mendix_xpath_issue(path: str, candidate, context):
+    line, number, query_name = candidate
+    lines, sink_pattern, source_context = context
     sink_line = _xpath_sink_line(lines, sink_pattern, query_name)
     if sink_line is None:
         return None
@@ -260,6 +262,7 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
         r"\bretrieveXPathQuery(?:Async)?\s*\(\s*[^,]+,\s*(?P<name>[A-Za-z_]\w*)"
     )
     source_context = _xpath_source_context(lines)
+    issue_context = (lines, sink_pattern, source_context)
     issues = []
     for number, line in enumerate(lines, start=1):
         if _COMMENT.match(line) or suppressed(line):
@@ -267,9 +270,8 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
         assignment = assignment_pattern.search(line)
         if not assignment:
             continue
-        issue = _mendix_xpath_issue(
-            path, line, number, assignment.group("name"), lines, sink_pattern, source_context
-        )
+        candidate = (line, number, assignment.group("name"))
+        issue = _mendix_xpath_issue(path, candidate, issue_context)
         if issue is not None:
             issues.append(issue)
     return issues

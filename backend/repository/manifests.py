@@ -525,9 +525,10 @@ def parse_mendix_dependencies_json(text: str, manifest: str) -> list[Dependency]
 def _visit_cyclonedx_components(
     components: Any, manifest: str, dependencies: list[Dependency]
 ) -> None:
-    if not isinstance(components, list):
-        return
-    for component in components:
+    """Collect Maven components from a nested CycloneDX component tree."""
+    pending = list(reversed(components)) if isinstance(components, list) else []
+    while pending:
+        component = pending.pop()
         if not isinstance(component, dict):
             continue
         purl = str(component.get("purl") or "")
@@ -539,7 +540,9 @@ def _visit_cyclonedx_components(
                 name=f"{group}:{name}", ecosystem=MAVEN, version=version,
                 spec=version, manifest=manifest, line=0, direct=False, scope=RUNTIME,
             ))
-        _visit_cyclonedx_components(component.get("components"), manifest, dependencies)
+        children = component.get("components")
+        if isinstance(children, list):
+            pending.extend(reversed(children))
 
 
 def parse_cyclonedx_sbom(text: str, manifest: str) -> list[Dependency]:
