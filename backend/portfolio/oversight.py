@@ -112,7 +112,12 @@ def add_oversight(
         members = _teams_of(sources.repository(application).lower(), teams)
         system["team_ids"] = [team["id"] for team in members]
         system["teams"] = [team.get("name", "") for team in members]
-        scan = {**application, "severity_counts": system["severity_counts"]}
+        scan = {
+            **application,
+            "severity_counts": system["severity_counts"],
+            "health": system.get("health") or {},
+            "maintainability": system.get("maintainability"),
+        }
         system["objectives"] = evaluate(sources.objectives, scan)
         system["overdue"] = _overdue_count(
             application, sources.findings(str(system["id"])), sources.records, today
