@@ -130,9 +130,13 @@ def _safe_metadata() -> dict:
                 continue
             safe[phase] = {
                 key: str(values[key])[:128]
-                for key in ("status", "owner", "due_date", "scope", "application_id", "system_key", "scopes", "expires_at")
-                if values.get(key) is not None
+                for key in ("status", "owner", "due_date", "scope", "application_id", "system_key", "scopes", "expires_at", "business_unit")
+                if values.get(key) is not None and not isinstance(values[key], (list, dict))
             }
+            for key in ("applications", "members"):
+                items = values.get(key)
+                if isinstance(items, list):
+                    safe[phase][key] = sorted({str(item)[:100] for item in items if isinstance(item, str)})[:100]
         if safe:
             metadata["changes"] = safe
     return metadata
