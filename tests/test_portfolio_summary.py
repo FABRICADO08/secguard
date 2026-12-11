@@ -366,3 +366,34 @@ def test_severity_reduction_remains_persistent_not_regressed():
         "regressed": 0,
         "resolved": 0,
     }
+
+
+
+def test_score_and_component_deltas_compare_only_with_complete_scan_baseline():
+    applications = [
+        {
+            **scan("complete", "https://repo.test", "2026-08-01T00:00:00+00:00", 40),
+            "component_exposure": {"available": True, "components": 10, "vulnerabilities": 2, "affected_components": 1},
+        },
+        {
+            **scan("partial", "https://repo.test", "2026-09-01T00:00:00+00:00", 10),
+            "status": "partial",
+            "component_exposure": {"available": True, "components": 3, "vulnerabilities": 0, "affected_components": 0},
+        },
+        {
+            **scan("complete-next", "https://repo.test", "2026-09-15T00:00:00+00:00", 55),
+            "component_exposure": {"available": True, "components": 12, "vulnerabilities": 3, "affected_components": 2},
+        },
+    ]
+
+    system = summarize(applications, {})["systems"][0]
+    partial, completed = system["history"][-2:]
+
+    assert partial["risk_score_delta"] is None
+    assert partial["component_delta"] is None
+    assert completed["risk_score_delta"] == 15
+    assert completed["component_delta"] == {
+        "components": 2,
+        "vulnerabilities": 1,
+        "affected_components": 1,
+    }
