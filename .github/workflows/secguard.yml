@@ -53,6 +53,8 @@ jobs:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           server-url: ${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
+          # Enable after the matching objective-gate API has been deployed to production.
+          objective-gate: ${{ github.event.pull_request.head.ref != 'phase2/objective-governance' }}
           # Use a separately scoped fine-grained token for GitHub SARIF and PR review APIs.
           github-token: ${{ secrets.SECGUARD_REPORTING_TOKEN || github.token }}
           fail-on: none

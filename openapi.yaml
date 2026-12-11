@@ -632,6 +632,89 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/objective-records:
+    get:
+      summary: List portfolio and system objectives with measured progress and audit history
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Create a portfolio or system objective
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/objective-records/{objective_id}:
+    parameters:
+      - name: objective_id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      summary: Update an active objective and append its audit history
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/objective-records/{objective_id}/retire:
+    parameters:
+      - name: objective_id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Retire an objective without deleting its audit history
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/objective-gates/evaluate:
+    post:
+      summary: Evaluate current portfolio and system objectives for a pull-request head/base scan pair
+      description: Requires a scan-scoped API key or deployment credential. Missing, stale or incomplete scan evidence fails closed.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repository, head, base, generated_at]
+              properties:
+                repository: { type: string, example: owner/repository }
+                generated_at: { type: string, format: date-time }
+                head: { type: object }
+                base: { type: object }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/privacy/legal-holds:
     post:
       summary: Create a legal hold for an application or data subject

@@ -55,6 +55,40 @@ async function mockApi(page, withFinding = false, portfolioSummary = null, openS
     },
     history: [],
   };
+  const objectiveRecords = {
+    records: [{
+      id: "smoke-objective",
+      name: "Zero critical findings",
+      description: "Keep critical findings at zero.",
+      metric: "max_critical",
+      target: 0,
+      scope: "system",
+      application_id: "smoke-app",
+      system_name: "Smoke Test Application",
+      owner: "Security Team",
+      due_date: "2026-12-31",
+      status: "active",
+      history: [{ action: "created", actor: "github:smoke", at: "2026-12-01T12:00:00Z" }],
+      progress: {
+        status: "met",
+        actual: 0,
+        freshness: "fresh",
+        scan_id: "smoke-scan",
+        scan_updated_at: "2026-12-10T12:00:00Z",
+        reason: "",
+        history: [{ scan_id: "smoke-scan", scan_updated_at: "2026-12-10T12:00:00Z", status: "met", actual: 0, met: true }],
+      },
+    }],
+    applications: [{ id: "smoke-app", name: "Smoke Test Application", platform: "Repository" }],
+    catalogue: {
+      max_critical: { label: "Critical findings at most", kind: "count", min: 0, max: 10000 },
+      max_high: { label: "High findings at most", kind: "count", min: 0, max: 10000 },
+      min_maintainability: { label: "Maintainability at least (stars)", kind: "stars", min: 0.5, max: 5.5 },
+      min_health: { label: "Health score at least", kind: "score", min: 0, max: 100 },
+    },
+    measurement_window_days: 30,
+    can_edit: true,
+  };
   const responses = [
     ["/api/auth/me", { github_enabled: false, authenticated: false, user: null }],
     ["/api/portfolio/summary", portfolioSummary || { systems: [] }],
@@ -66,6 +100,7 @@ async function mockApi(page, withFinding = false, portfolioSummary = null, openS
       catalogue: {}, can_edit: false,
     }],
     ["/api/teams", { teams: [] }],
+    ["/api/objective-records", objectiveRecords],
     ["/api/tickets", { provider: null, configured: false, missing: [], can_edit: false }],
     ["/api/alerts", { channels: { slack: false, teams: false, email: false }, min_severity: "high", can_edit: false }],
     ["/api/health", { status: "ok", service: "SecGuard test fixture", version: "test" }],
@@ -144,6 +179,40 @@ test("pages remain usable when browser storage throws", async ({ page }) => {
   await page.goto("/applications.html");
   await expect(page.getByRole("heading", { name: "My Applications" })).toBeVisible();
   await expect(page.locator(".app")).toBeVisible();
+});
+
+test("governed objectives show source evidence in portfolio and system views", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/applications.html");
+  await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
+  await expect(page.getByText("Zero critical findings")).toBeVisible();
+  await expect(page.getByText(/Source scan smoke-scan/)).toBeVisible();
+  await expect(page.getByText("Scan history (1)")).toBeVisible();
+
+  await page.goto("/application.html?application=smoke-app");
+  await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
+  await expect(page.getByText(/Source scan smoke-scan/)).toBeVisible();
+  await expect(page.getByText("Scan history (1)")).toBeVisible();
+});
+
+test("objective creation submits a system scope, owner and due date", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/applications.html");
+  await page.locator("#objectiveRecordName").fill("Maintain healthy application");
+  await page.locator("#objectiveRecordScope").selectOption("system");
+  await page.locator("#objectiveRecordSystem").selectOption("smoke-app");
+  await page.locator("#objectiveRecordOwner").fill("Platform Security");
+  await page.locator("#objectiveRecordDue").fill("2027-01-31");
+  const request = page.waitForRequest(request =>
+    request.url().includes("/api/objective-records") && request.method() === "POST"
+  );
+  await page.getByRole("button", { name: "Create objective" }).click();
+  const submitted = await request;
+  const payload = submitted.postDataJSON();
+  expect(payload.scope).toBe("system");
+  expect(payload.application_id).toBe("smoke-app");
+  expect(payload.owner).toBe("Platform Security");
+  expect(payload.due_date).toBe("2027-01-31");
 });
 
 test("findings CSV export downloads the expected columns and finding", async ({ page }) => {

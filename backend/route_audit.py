@@ -50,6 +50,10 @@ _ACTIONS = {
     "github_issue_webhook": "integration.github_webhook.receive",
     "update_finding_workflow": "finding.workflow.update",
     "put_objectives": "policy.objectives.update",
+    "create_objective_record": "policy.objective.create",
+    "edit_objective_record": "policy.objective.update",
+    "retire_objective_record": "policy.objective.retire",
+    "evaluate_objective_gate": "policy.objective.gate.evaluate",
     "put_teams": "portfolio.teams.update",
     "create_api_key": "integration.api_key.create",
     "revoke_api_key": "integration.api_key.revoke",
@@ -126,7 +130,7 @@ def _safe_metadata() -> dict:
                 continue
             safe[phase] = {
                 key: str(values[key])[:128]
-                for key in ("status", "owner", "due_date", "scopes", "expires_at")
+                for key in ("status", "owner", "due_date", "scope", "application_id", "system_key", "scopes", "expires_at")
                 if values.get(key) is not None
             }
         if safe:

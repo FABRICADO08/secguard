@@ -24,6 +24,9 @@ inputs:
   api-token:
     description: "SecGuard API token for uploads. Leave empty to authenticate with GitHub OIDC (needs `id-token: write`)."
     default: ""
+  objective-gate:
+    description: "Evaluate app-defined portfolio and system objectives on same-repository pull requests (true/false)."
+    default: "true"
   upload-sarif:
     description: "Publish results to GitHub code scanning (needs `security-events: write`)."
     default: "true"
@@ -304,6 +307,53 @@ runs:
       if: ${{ steps.scan.outputs.status != '0' }}
       shell: bash
       run: exit 1
+
+    - name: Evaluate SecGuard portfolio and system objectives
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.server-url != '' && inputs.objective-gate == 'true' }}
+      shell: bash
+      env:
+        SECGUARD_SERVER: ${{ inputs.server-url }}
+        OBJECTIVE_GATE_TOKEN: ${{ inputs.api-token }}
+        HEAD_REPORT: ${{ steps.scan.outputs.report }}
+        BASE_REPORT: ${{ steps.base.outputs.report }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+      run: |
+        python - <<'PY'
+        import json
+        import os
+        import sys
+        from datetime import datetime, timezone
+
+        import requests
+
+        token = os.environ.get("OBJECTIVE_GATE_TOKEN", "").strip()
+        if not token:
+            print("SecGuard objective gate cannot run because the api-token input is empty.", file=sys.stderr)
+            sys.exit(1)
+        with open(os.environ["HEAD_REPORT"], encoding="utf-8") as stream:
+            head = json.load(stream)
+        with open(os.environ["BASE_REPORT"], encoding="utf-8") as stream:
+            base = json.load(stream)
+        response = requests.post(
+            os.environ["SECGUARD_SERVER"].rstrip("/") + "/api/objective-gates/evaluate",
+            json={
+                "repository": os.environ["GITHUB_REPOSITORY"],
+                "head": head,
+                "base": base,
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            headers={"Authorization": "Bearer " + token},
+            timeout=60,
+        )
+        try:
+            result = response.json()
+        except ValueError:
+            result = {"reason": "SecGuard returned a non-JSON objective gate response."}
+        print(json.dumps(result, indent=2))
+        if response.status_code >= 400 or result.get("passed") is not True:
+            print("SecGuard portfolio/system objective gate failed closed.", file=sys.stderr)
+            sys.exit(1)
+        PY
 
     - name: Notify SecGuard of scan failure
       if: ${{ failure() && steps.scan.outputs.status != '0' && steps.scan.outputs.scan_status != 'completed' && steps.scan.outputs.scan_status != 'partial' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.server-url != '' }}
