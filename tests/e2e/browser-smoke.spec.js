@@ -350,7 +350,9 @@ test("dashboard filters update metrics, charts, ranking and matching exports", a
 
 
 test("open-source inventory filters, provenance and CSV stay in the selected scope", async ({ page }) => {
-  const usage = (systemId, system, version, updateStatus, major, source) => ({
+  const usage = (systemId, system, version, updateStatus, major, source) => {
+    const affected = systemId === "api" && version === "4.17.15";
+    return {
     system_id: systemId,
     scan_id: systemId,
     system,
@@ -366,7 +368,11 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
     reachability: "imported",
     behind: { major, minor: 0, patch: 0 },
     update_status: updateStatus,
-    advisories: [],
+    advisories: affected ? ["GHSA-lodash"] : [],
+    advisory_details: affected ? [{
+      id: "GHSA-lodash", severity: "high", minimum_fix: "4.17.19",
+      source: "OSV", source_url: "https://osv.dev/", source_modified_at: "2026-12-07T00:00:00Z",
+    }] : [],
     advisory_status: "available",
     advisory_checked_at: "2026-12-08T00:00:00Z",
     advisory_latest_record_modified_at: "2026-12-07T00:00:00Z",
@@ -374,7 +380,8 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
     license_category: "permissive",
     license_policy: { status: "compliant" },
     license_provenance: { source, observed_at: "2026-12-07T00:00:00Z" },
-  });
+    };
+  };
   const openSourceOverview = {
     totals: {
       systems: 3, libraries: 3, usages: 4, vulnerable: 1, major_behind: 1,
@@ -478,6 +485,8 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
   const csv = await readFile(filePath, "utf8");
   expect(csv).toContain('"Library","Ecosystem","System","Scan ID","Scan date","Manifest"');
   expect(csv).toContain('"lodash"');
+  expect(csv).toContain('"4.17.19"');
+  expect(csv).toContain('"https://osv.dev/"');
   expect(csv).toContain('"API Service"');
   expect(csv).not.toContain('"Web Portal"');
   expect(csv).not.toContain('"requests"');
