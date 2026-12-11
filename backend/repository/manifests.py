@@ -489,6 +489,76 @@ def parse_go_mod(text: str, manifest: str) -> list[Dependency]:
     return dependencies
 
 
+
+
+
+def parse_mendix_dependencies_json(text: str, manifest: str) -> list[Dependency]:
+    """Parse Mendix JavaScript-action dependencies.json entries."""
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(document, list):
+        return []
+    dependencies = []
+    for item in document:
+        if not isinstance(item, dict):
+            continue
+        for name, metadata in item.items():
+            if not isinstance(name, str) or not name or not isinstance(metadata, dict):
+                continue
+            version = str(metadata.get("version") or "").strip()
+            dependencies.append(Dependency(
+                name=name,
+                ecosystem=NPM,
+                version=version,
+                spec=version,
+                manifest=manifest,
+                line=_line_of(text, f'"{name}"'),
+                direct=not bool(metadata.get("transitive", False)),
+                scope=RUNTIME,
+            ))
+    return dependencies
+
+
+def parse_cyclonedx_sbom(text: str, manifest: str) -> list[Dependency]:
+    """Import Maven components from a CycloneDX SBOM as resolved dependencies."""
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
+        return []
+    dependencies = []
+
+    def visit(components: Any) -> None:
+        if not isinstance(components, list):
+            return
+        for component in components:
+            if not isinstance(component, dict):
+                continue
+            purl = str(component.get("purl") or "")
+            if purl.startswith("pkg:maven/"):
+                group = str(component.get("group") or "")
+                name = str(component.get("name") or "")
+                version = str(component.get("version") or "")
+                if group and name:
+                    dependencies.append(Dependency(
+                        name=f"{group}:{name}",
+                        ecosystem=MAVEN,
+                        version=version,
+                        spec=version,
+                        manifest=manifest,
+                        line=0,
+                        direct=False,
+                        scope=RUNTIME,
+                    ))
+            visit(component.get("components"))
+
+    visit(document.get("components"))
+    return dependencies
+
+
 def parse_pom(text: str, manifest: str) -> list[Dependency]:
     """Parse Maven dependency coordinates and resolve local properties."""
     try:
@@ -545,6 +615,8 @@ PARSERS = (
     (re.compile(r"(^|/)Pipfile\.lock$"), parse_pipfile_lock),
     (re.compile(r"(^|/)package\.json$"), parse_package_json),
     (re.compile(r"(^|/)package-lock\.json$"), parse_package_lock),
+    (re.compile(r"(^|/)dependencies\.json$"), parse_mendix_dependencies_json),
+    (re.compile(r"(^|/)(?:vendorlib-sbom|sbom|bom|cyclonedx)\.json$|\.cdx\.json$"), parse_cyclonedx_sbom),
     (re.compile(r"(^|/)npm-shrinkwrap\.json$"), parse_package_lock),
     (re.compile(r"(^|/)go\.mod$"), parse_go_mod),
     (re.compile(r"(^|/)pom\.xml$"), parse_pom),
@@ -691,11 +763,19 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
     if name in {
         "package.json", "package-lock.json", "npm-shrinkwrap.json",
         "pipfile.lock", "composer.json", "composer.lock", "packages.lock.json",
-        "package.resolved",
+        "package.resolved", "dependencies.json", "vendorlib-sbom.json",
+        "sbom.json", "bom.json", "cyclonedx.json",
     }:
         document = json.loads(text)
         if name == "composer.json" and not isinstance(document, dict):
             raise ValueError("Composer manifest root must be an object.")
+        if name == "dependencies.json" and not isinstance(document, list):
+            raise ValueError("Mendix dependencies manifest root must be an array.")
+        if name in {"vendorlib-sbom.json", "sbom.json", "bom.json", "cyclonedx.json"}:
+            if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
+                raise ValueError("SBOM must be a CycloneDX document.")
+            if not isinstance(document.get("components"), list):
+                raise ValueError("CycloneDX components must be an array.")
     elif name in {"pyproject.toml", "cargo.toml", "cargo.lock", "libs.versions.toml"}:
         tomllib.loads(text)
     elif (
