@@ -161,6 +161,20 @@ def _dispatch_scan_notifications(application, previous_application, previous, fi
         log.warning("SecGuard finding notification processing failed: %s", type(error).__name__)
 
 
+def _scan_ingest_failure(stage: str, error: Exception):
+    """Return a safe stage code while keeping exception details out of the client response."""
+    log.error(
+        "SecGuard repository scan ingestion failed: stage=%s exception_type=%s",
+        stage,
+        type(error).__name__,
+    )
+    return jsonify({
+        "success": False,
+        "code": f"scan_ingest_{stage}_failed",
+        "error": "The scan report could not be stored. Retry the scan; if it persists, provide this error code to the SecGuard administrator.",
+    }), 500
+
+
 def _register_ingest_route(app, compatibility):
     @app.post("/api/repository/scans")
     @require_scope(SCAN)
@@ -173,10 +187,12 @@ def _register_ingest_route(app, compatibility):
                     "error": "Repository report exceeds the upload limit.",
                 }
             ), 413
+        stage = "report_validation"
         try:
             application, findings = application_from_report(
                 request.get_json(silent=True)
             )
+            stage = "policy_application"
             apply_current_policy(application.__dict__)
             findings = application.security.get("findings", [])
         except ValueError:
@@ -187,14 +203,42 @@ def _register_ingest_route(app, compatibility):
                     "Generate it with 'python -m backend.repository scan'.",
                 }
             ), 400
-        application.update_timestamp()
-        key = github_auth.repository_name(application.to_dict()).lower()
-        previous_application = _previous_application(key)
-        notifications_enabled = alerts.enabled()
-        previous = (previous_application.get("security") or {}).get("findings") or [] if previous_application and notifications_enabled else None
-        save_application(application.to_dict())
-        save_findings(application.id, findings)
-        ticket_sync.sync_in_background(application.to_dict(), findings)
+        except Exception as error:
+            return _scan_ingest_failure(stage, error)
+
+        stage = "previous_scan_lookup"
+        try:
+            application.update_timestamp()
+            key = github_auth.repository_name(application.to_dict()).lower()
+            previous_application = _previous_application(key)
+            notifications_enabled = alerts.enabled()
+            previous = (
+                (previous_application.get("security") or {}).get("findings") or []
+                if previous_application and notifications_enabled else None
+            )
+        except Exception as error:
+            return _scan_ingest_failure(stage, error)
+
+        stage = "persist_application"
+        try:
+            save_application(application.to_dict())
+        except Exception as error:
+            return _scan_ingest_failure(stage, error)
+
+        stage = "persist_findings"
+        try:
+            save_findings(application.id, findings)
+        except Exception as error:
+            return _scan_ingest_failure(stage, error)
+
+        try:
+            ticket_sync.sync_in_background(application.to_dict(), findings)
+        except Exception as error:
+            # Ticket sync is an optional side effect; the scan itself is already persisted.
+            log.warning(
+                "SecGuard ticket sync could not be started: exception_type=%s",
+                type(error).__name__,
+            )
         _dispatch_scan_notifications(
             application, previous_application, previous, findings, key, notifications_enabled
         )
