@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from backend.portfolio.objectives import CATALOGUE, _actual, gate
+from backend.portfolio.objectives import CATALOGUE, gate
 
 MAX_AGE_DAYS = 30
 MAX_HISTORY = 50
@@ -153,17 +153,21 @@ def _scan_time(application: dict[str, Any]) -> datetime | None:
 
 
 def _actual_from_application(metric: str, application: dict[str, Any]) -> float | None:
-    counts = application.get("severity_counts") or (application.get("summary") or {}).get("severity_counts") or {}
-    maintainability = application.get("maintainability")
-    if isinstance(maintainability, dict):
-        maintainability = maintainability.get("rating")
-    health = application.get("health") or {}
-    normalized = {
-        "severity_counts": counts,
-        "maintainability": maintainability,
-        "health": health,
-    }
-    return _actual(metric, normalized)
+    counts = application.get("severity_counts")
+    if not isinstance(counts, dict):
+        counts = (application.get("summary") or {}).get("severity_counts")
+    if metric == "max_critical":
+        value = counts.get("critical") if isinstance(counts, dict) else None
+    elif metric == "max_high":
+        value = counts.get("high") if isinstance(counts, dict) else None
+    elif metric == "min_maintainability":
+        value = application.get("maintainability")
+        if isinstance(value, dict):
+            value = value.get("rating")
+    else:
+        health = application.get("health") or {}
+        value = (health.get("overall") or {}).get("score")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 def evaluate_record(record: dict[str, Any], application: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any]:
@@ -242,17 +246,25 @@ def gate_evaluation(
         return {"passed": True, "code": "no_applicable_objectives", "reason": "No active objectives apply to this repository.", "results": []}
     results = []
     for item in applicable:
-        decision = gate(head, base, {item["metric"]: item["target"]}, severity="none")
+        base_actual = _actual_from_application(item["metric"], base)
+        head_actual = _actual_from_application(item["metric"], head)
+        if base_actual is None or head_actual is None:
+            problems = ["Required objective metric is missing from the head or base scan; the gate fails closed."]
+            passed = False
+        else:
+            decision = gate(head, base, {item["metric"]: item["target"]}, severity="none")
+            problems = decision["problems"]
+            passed = decision["passed"]
         results.append({
             "objective_id": item["id"],
             "name": item["name"],
             "scope": item["scope"],
             "metric": item["metric"],
             "target": item["target"],
-            "passed": decision["passed"],
-            "problems": decision["problems"],
-            "base_actual": _actual_from_application(item["metric"], base),
-            "head_actual": _actual_from_application(item["metric"], head),
+            "passed": passed,
+            "problems": problems,
+            "base_actual": base_actual,
+            "head_actual": head_actual,
         })
     failed = [item for item in results if not item["passed"]]
     return {
