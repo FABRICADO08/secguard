@@ -40,9 +40,12 @@ def _clean_team(raw: object) -> tuple[dict[str, Any], str]:
         return {}, f"Each team needs a name, and names and business units can have at most {MAX_LABEL} characters."
     applications, problem = _strings(raw.get("applications"), _APPLICATION, "Applications")
     members, member_problem = _strings(raw.get("members"), _LOGIN, "Members")
+    owner = _label(raw.get("owner")).lower()
     if problem or member_problem:
         return {}, problem or member_problem
-    return {"id": team_id(name), "name": name, "business_unit": unit, "applications": applications, "members": members}, ""
+    if owner and not _LOGIN.fullmatch(owner):
+        return {}, "Team owner must be a valid GitHub login."
+    return {"id": team_id(name), "name": name, "business_unit": unit, "owner": owner, "applications": applications, "members": members}, ""
 
 
 def clean(payload: object) -> tuple[list[dict[str, Any]], str]:
