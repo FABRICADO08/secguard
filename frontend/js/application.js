@@ -218,11 +218,46 @@ function summaryTop(application, findings, system) {
         </div>
 
         ${objectivesCard(system)}
+        ${governedObjectivesCard(objectiveRecords, application.id)}
     `;
 }
 
 
-function render(application, statistics, system, findings) {
+function governedObjectivesCard(data, applicationId) {
+    const records = (data?.records || []).filter(record =>
+        record.status === "active" &&
+        (record.scope === "portfolio" || (record.scope === "system" && record.application_id === applicationId))
+    );
+    if (!records.length) return "";
+    return `
+        <section class="card">
+            <div class="card__head"><h2>Governed objectives</h2></div>
+            <div class="table-wrap"><table class="data">
+                <thead><tr><th>Objective</th><th>Target</th><th>Actual</th><th>Owner</th><th>Due date</th><th>Status</th></tr></thead>
+                <tbody>${records.map(record => {
+                    const progress = record.progress || {};
+                    const status = String(progress.status || "unmeasured");
+                    const variant = status === "met" ? "pill--met"
+                        : ["missed", "overdue", "stale"].includes(status) ? "pill--missed" : "";
+                    return `
+                        <tr>
+                            <td><strong>${escapeHtml(record.name)}</strong><div class="row-meta">${escapeHtml(record.scope === "portfolio" ? "Portfolio objective" : "System objective")}</div></td>
+                            <td>${escapeHtml(String(record.target))}</td>
+                            <td>${progress.actual === null || progress.actual === undefined ? "Unavailable" : escapeHtml(String(progress.actual))}</td>
+                            <td>${escapeHtml(record.owner || "Unassigned")}</td>
+                            <td>${escapeHtml(record.due_date || "—")}</td>
+                            <td><span class="pill ${variant}">${escapeHtml(titleCase(status))}</span><div class="row-meta">${escapeHtml(progress.reason || (progress.freshness === "fresh" ? "Fresh scan evidence" : "Scan evidence unavailable"))}</div></td>
+                        </tr>
+                    `;
+                }).join("")}</tbody>
+            </table></div>
+            <p class="card__subtitle">Objective evidence must come from a complete scan no older than ${Number(data.measurement_window_days || 30)} days.</p>
+        </section>
+    `;
+}
+
+
+function render(application, statistics, system, findings, objectiveRecords) {
     const surface = application.attack_surface || {};
 
     const security = application.security || {};
@@ -400,7 +435,7 @@ async function load() {
     view.innerHTML = '<div class="card empty">Loading system…</div>';
 
     try {
-        const [details, summary, findingsPayload] = await Promise.all([
+        const [details, summary, findingsPayload, objectiveRecords] = await Promise.all([
             getJson(
                 `/api/applications/${encodeURIComponent(applicationId)}`
             ),
@@ -408,6 +443,7 @@ async function load() {
             getJson(
                 `/api/applications/${encodeURIComponent(applicationId)}/findings`
             ),
+            getJson("/api/objective-records").catch(() => ({ records: [], measurement_window_days: 30 })),
         ]);
 
         render(
@@ -416,7 +452,8 @@ async function load() {
             summary.systems.find(system =>
                 system.history.some(entry => entry.id === applicationId)
             ),
-            findingsPayload.findings || []
+            findingsPayload.findings || [],
+            objectiveRecords
         );
     } catch (error) {
         renderLoadError(view, error, "Could not load the system.");
