@@ -423,3 +423,17 @@ def test_portfolio_component_exposure_aggregates_known_inventory_only():
         "vulnerabilities": 3,
         "affected_components": 2,
     }
+
+
+
+def test_system_history_exposes_oldest_and_latest_retained_scan_dates():
+    applications = [
+        scan("first", "https://app.test", "2026-07-01T00:00:00+00:00"),
+        scan("second", "https://app.test", "2026-09-01T00:00:00+00:00"),
+    ]
+
+    system = summarize(applications, {})["systems"][0]
+
+    assert system["history_start"] == "2026-07-01T00:00:00+00:00"
+    assert system["history_end"] == "2026-09-01T00:00:00+00:00"
+    assert system["scan_count"] == 2
