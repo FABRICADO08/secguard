@@ -33,7 +33,9 @@ def _event(history: list[dict[str, Any]], moment: str, event: str, **details: An
 def _previous_scan_findings(application_id: str, system: str) -> list[dict[str, Any]]:
     previous = [
         item for item in list_applications()
-        if str(item.get("id") or "") != application_id and triage.system_key(item) == system
+        if str(item.get("id") or "") != application_id
+        and triage.system_key(item) == system
+        and str(item.get("status") or "").lower() not in {"partial", "failed", "cancelled", "unsupported"}
     ]
     previous.sort(key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""))
     return load_findings(str(previous[-1]["id"])) if previous else []
@@ -155,4 +157,8 @@ def record_scan(application_id: str, findings: list[dict[str, Any]]) -> None:
         )
         _save_observation(system, finding, status, digest, history, moment)
 
-    _resolve_missing(system, previous_keys, current_keys, records, moment)
+    # A partial scan can prove that an observed finding still exists, but it
+    # cannot prove that an unobserved finding has been fixed. Only complete
+    # scans are allowed to transition missing findings to resolved.
+    if str(application.get("status") or "").lower() != "partial":
+        _resolve_missing(system, previous_keys, current_keys, records, moment)

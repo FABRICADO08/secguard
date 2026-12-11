@@ -280,3 +280,27 @@ def test_systems_are_ranked_by_risk():
         "high",
         "low",
     ]
+
+
+
+def test_partial_scans_never_report_missing_findings_as_resolved_or_improved():
+    applications = [
+        scan("complete", "https://app.test", "2026-08-01T00:00:00+00:00", 70),
+        {**scan("partial", "https://app.test", "2026-09-01T00:00:00+00:00", 20), "status": "partial"},
+        scan("complete-next", "https://app.test", "2026-09-15T00:00:00+00:00", 10),
+    ]
+    findings = {
+        "complete": [finding("GEN-HDR-001", "high"), finding("GEN-SES-001", "critical")],
+        "partial": [finding("GEN-HDR-001", "high")],
+        "complete-next": [finding("GEN-HDR-001", "high")],
+    }
+
+    system = summarize(applications, findings)["systems"][0]
+    partial, completed = system["history"][-2:]
+
+    assert partial["activity"] == {"new": 0, "existing": 1, "resolved": 0}
+    assert partial["severity_deltas"]["critical"] == 0
+    assert partial["comparable"] is False
+    assert "Partial scan" in partial["coverage_note"]
+    assert completed["activity"] == {"new": 0, "existing": 1, "resolved": 1}
+    assert completed["comparable"] is True

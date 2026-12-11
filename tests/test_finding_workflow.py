@@ -43,12 +43,13 @@ def _store(application_id, detected="2026-01-01T00:00:00+00:00"):
 
 
 
-def _persist_lifecycle_scan(application_id, moment, findings=None, evidence=None):
+def _persist_lifecycle_scan(application_id, moment, findings=None, evidence=None, status="analyzed"):
     from backend.storage.findings import load_findings, save_findings
 
     _store(application_id, detected=moment)
     application = scans.load_application(application_id)
     application["updated_at"] = moment
+    application["status"] = status
     scans.save_application(application)
     observed = load_findings(application_id) if findings is None else findings
     if evidence is not None:
@@ -290,3 +291,31 @@ def test_legacy_triage_and_ticket_data_are_extended_without_being_lost(client):
     assert record["first_seen"]
     assert record["last_seen"] == "2026-12-02T00:00:00+00:00"
     assert triage.workflow({}, record, date(2026, 12, 2))["review_date"] == "2027-03-01"
+
+
+
+def test_partial_scan_does_not_resolve_missing_findings_or_replace_complete_baseline(client):
+    from backend.storage import triage as triage_store
+
+    _persist_lifecycle_scan("complete-1", "2026-01-01T00:00:00+00:00")
+    _persist_lifecycle_scan(
+        "partial-2",
+        "2026-01-02T00:00:00+00:00",
+        findings=[],
+        status="partial",
+    )
+
+    key = "GEN-TLS-001|https://portal.test|Weak TLS"
+    record = triage_store.load_system("https://portal.test")[key]
+    assert record["lifecycle_status"] == "new"
+    assert "resolved_at" not in record
+
+    _persist_lifecycle_scan(
+        "complete-3",
+        "2026-01-03T00:00:00+00:00",
+        findings=[],
+        status="analyzed",
+    )
+    record = triage_store.load_system("https://portal.test")[key]
+    assert record["lifecycle_status"] == "resolved"
+    assert record["resolved_at"] == "2026-01-03T00:00:00+00:00"
