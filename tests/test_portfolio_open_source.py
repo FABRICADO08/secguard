@@ -273,6 +273,8 @@ def _assert_usage_freshness_and_licence(usage):
     assert usage["behind"] == {"major": 0, "minor": 0, "patch": 6}
     assert usage["advisory_status"] == "available"
     assert usage["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
+    assert usage["advisory_details"][0]["minimum_fix"] == "4.17.19"
+    assert usage["advisory_details"][0]["source_url"] == LODASH_ADVISORY["url"]
     assert usage["license_provenance"]["source"] == "package.json"
 
 
