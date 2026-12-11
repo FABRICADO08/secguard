@@ -137,27 +137,43 @@ def _deltas(
     }
 
 
+def _severity_rank(finding: dict[str, Any]) -> int:
+    """Higher values represent greater severity; unknown levels rank lowest."""
+    return {
+        "informational": 0,
+        "info": 0,
+        "low": 1,
+        "medium": 2,
+        "high": 3,
+        "critical": 4,
+    }.get(normalize_severity(finding.get("severity")), 0)
+
+
 def _activity(
     current: list[dict[str, Any]],
     previous: list[dict[str, Any]] | None,
 ) -> dict[str, int]:
-    """Split the latest findings into new, existing and resolved."""
-
-    keys = {finding_key(finding) for finding in current}
-
+    """Classify new, persistent, regressed and resolved findings."""
+    current_by_key = {finding_key(item): item for item in current}
     if previous is None:
         return {
-            "new": len(current),
+            "new": len(current_by_key),
             "existing": 0,
+            "regressed": 0,
             "resolved": 0,
         }
 
-    previous_keys = {finding_key(finding) for finding in previous}
-
+    previous_by_key = {finding_key(item): item for item in previous}
+    common = current_by_key.keys() & previous_by_key.keys()
+    regressed = sum(
+        _severity_rank(current_by_key[key]) > _severity_rank(previous_by_key[key])
+        for key in common
+    )
     return {
-        "new": len(keys - previous_keys),
-        "existing": len(keys & previous_keys),
-        "resolved": len(previous_keys - keys),
+        "new": len(current_by_key.keys() - previous_by_key.keys()),
+        "existing": len(common) - regressed,
+        "regressed": regressed,
+        "resolved": len(previous_by_key.keys() - current_by_key.keys()),
     }
 
 
@@ -210,6 +226,7 @@ def portfolio_summary(
         )
     )
     totals = _portfolio_severity_counts(systems)
+    component_totals = _portfolio_component_exposure(systems)
     ratings = [system["rating"] for system in systems]
 
     return {
@@ -221,6 +238,7 @@ def portfolio_summary(
                 system["total_findings"] for system in systems
             ),
             "severity_counts": totals,
+            "component_exposure": component_totals,
             "rating": (
                 round(sum(ratings) / len(ratings), 1)
                 if ratings
@@ -230,7 +248,7 @@ def portfolio_summary(
                 key: sum(
                     system["activity"][key] for system in systems
                 )
-                for key in ("new", "existing", "resolved")
+                for key in ("new", "existing", "regressed", "resolved")
             },
         },
         "trend": [
@@ -251,7 +269,7 @@ def _group_lineages(
 
 def _empty_trend(months: list[str]) -> dict[str, dict[str, int]]:
     return {
-        label: {"new": 0, "existing": 0, "resolved": 0, "partial_scans": 0}
+        label: {"new": 0, "existing": 0, "regressed": 0, "resolved": 0, "partial_scans": 0}
         for label in months
     }
 
@@ -278,6 +296,67 @@ def _comparison_for_scan(
     return activity, deltas, baseline is not None and not partial, note
 
 
+def _record_scan_trend(
+    scan: dict[str, Any],
+    activity: dict[str, int],
+    trend: dict[str, dict[str, int]],
+) -> None:
+    month = _month_of(_scan_moment(scan))
+    if month not in trend:
+        return
+    for key, value in activity.items():
+        trend[month][key] += value
+    if str(scan.get("status") or "").lower() == "partial":
+        trend[month]["partial_scans"] += 1
+
+
+def _component_delta_for_scan(
+    scan: dict[str, Any],
+    baseline_scan: dict[str, Any] | None,
+    partial: bool,
+) -> dict[str, int | None] | None:
+    if baseline_scan is None or partial:
+        return None
+    current = scan.get("component_exposure") or {}
+    previous = baseline_scan.get("component_exposure") or {}
+    if current.get("available") is not True or previous.get("available") is not True:
+        return None
+    return {
+        key: (
+            int(current[key]) - int(previous[key])
+            if current.get(key) is not None and previous.get(key) is not None
+            else None
+        )
+        for key in ("components", "vulnerabilities", "affected_components")
+    }
+
+
+def _prepare_lineage_scan(
+    scan: dict[str, Any],
+    findings: list[dict[str, Any]],
+    baseline: list[dict[str, Any]] | None,
+    baseline_scan: dict[str, Any] | None,
+    trend: dict[str, dict[str, int]],
+) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
+    activity, deltas, comparable, note = _comparison_for_scan(scan, findings, baseline)
+    _record_scan_trend(scan, activity, trend)
+    scan["_findings"] = findings
+    scan["_activity"] = activity
+    scan["_previous"] = baseline
+    scan["_deltas"] = deltas
+    scan["_comparable"] = comparable
+    scan["_coverage_note"] = note
+    partial = str(scan.get("status") or "").lower() == "partial"
+    scan["_risk_score_delta"] = (
+        int(scan.get("risk_score") or 0) - int(baseline_scan.get("risk_score") or 0)
+        if baseline_scan is not None and not partial else None
+    )
+    scan["_component_delta"] = _component_delta_for_scan(scan, baseline_scan, partial)
+    if partial:
+        return baseline, baseline_scan
+    return findings, scan
+
+
 def _process_lineage(
     scans: list[dict[str, Any]],
     findings_for: Callable[[str], list[dict[str, Any]]],
@@ -285,27 +364,13 @@ def _process_lineage(
 ) -> dict[str, Any]:
     scans.sort(key=_scan_moment)
     baseline: list[dict[str, Any]] | None = None
+    baseline_scan: dict[str, Any] | None = None
     for scan in scans:
         findings = findings_for(str(scan.get("id") or ""))
-        activity, deltas, comparable, note = _comparison_for_scan(
-            scan, findings, baseline
+        baseline, baseline_scan = _prepare_lineage_scan(
+            scan, findings, baseline, baseline_scan, trend
         )
-        month = _month_of(_scan_moment(scan))
-        if month in trend:
-            for key, value in activity.items():
-                trend[month][key] += value
-            if str(scan.get("status") or "").lower() == "partial":
-                trend[month]["partial_scans"] += 1
-        scan["_findings"] = findings
-        scan["_activity"] = activity
-        scan["_previous"] = baseline
-        scan["_deltas"] = deltas
-        scan["_comparable"] = comparable
-        scan["_coverage_note"] = note
-        if str(scan.get("status") or "").lower() != "partial":
-            baseline = findings
     return _system_from_lineage(scans)
-
 
 def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
     latest = scans[-1]
@@ -317,8 +382,13 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
         "status": latest.get("status", "unknown"),
         "scan_date": _scan_moment(latest),
         "scan_count": len(scans),
+        "history_start": _scan_moment(scans[0]),
+        "history_end": _scan_moment(latest),
         "risk_score": latest.get("risk_score", 0),
         "risk_grade": latest.get("risk_grade", ""),
+        "risk_score_delta": latest["_risk_score_delta"],
+        "component_exposure": latest.get("component_exposure") or {"available": False},
+        "component_delta": latest["_component_delta"],
         "rating": rating_for(latest.get("risk_score", 0)),
         "total_findings": len(latest["_findings"]),
         "severity_counts": _counts(latest["_findings"]),
@@ -337,6 +407,9 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
                 "status": scan.get("status", "unknown"),
                 "comparable": scan["_comparable"],
                 "coverage_note": scan["_coverage_note"],
+                "risk_score_delta": scan["_risk_score_delta"],
+                "component_exposure": scan.get("component_exposure") or {"available": False},
+                "component_delta": scan["_component_delta"],
             }
             for scan in scans
         ],
@@ -351,3 +424,26 @@ def _portfolio_severity_counts(
         for severity, count in system["severity_counts"].items():
             totals[severity] += count
     return totals
+
+
+
+def _known_component_sum(items: list[dict[str, Any]], field: str) -> int:
+    return sum(int(item[field]) for item in items if item.get(field) is not None)
+
+
+def _portfolio_component_exposure(systems: list[dict[str, Any]]) -> dict[str, int]:
+    """Aggregate known component inventory without treating unknown as zero."""
+    available = [
+        system["component_exposure"]
+        for system in systems
+        if (system.get("component_exposure") or {}).get("available") is True
+    ]
+    return {
+        "systems_with_inventory": len(available),
+        "systems_with_vulnerability_data": sum(
+            item.get("vulnerabilities") is not None for item in available
+        ),
+        "components": _known_component_sum(available, "components"),
+        "vulnerabilities": _known_component_sum(available, "vulnerabilities"),
+        "affected_components": _known_component_sum(available, "affected_components"),
+    }

@@ -35,7 +35,7 @@ const finding = {
   evidence: { fixture: true },
 };
 
-async function mockApi(page, withFinding = false) {
+async function mockApi(page, withFinding = false, portfolioSummary = null) {
   const application = {
     id: "smoke-app",
     name: "Smoke Test Application",
@@ -57,7 +57,7 @@ async function mockApi(page, withFinding = false) {
   };
   const responses = [
     ["/api/auth/me", { github_enabled: false, authenticated: false, user: null }],
-    ["/api/portfolio/summary", { systems: [] }],
+    ["/api/portfolio/summary", portfolioSummary || { systems: [] }],
     ["/api/portfolio/security", { systems: [] }],
     ["/api/portfolio/open-source", { systems: [] }],
     ["/api/repositories", { github_enabled: false, repositories: [] }],
@@ -158,4 +158,104 @@ test("findings CSV export downloads the expected columns and finding", async ({ 
   const csv = await readFile(filePath, "utf8");
   expect(csv).toContain('"Rule","Title","Severity"');
   expect(csv).toContain('"SMOKE-001","Smoke test finding","high"');
+});
+
+
+
+test("portfolio security compares per-system history and excludes partial scans", async ({ page }) => {
+  const system = {
+    id: "smoke-app",
+    name: "Smoke Test Application",
+    url: "https://github.com/owner/repo",
+    platform: "Repository",
+    status: "analyzed",
+    scan_date: "2026-12-10T12:00:00Z",
+    scan_count: 3,
+    history_start: "2026-11-15T12:00:00Z",
+    risk_score: 35,
+    risk_score_delta: 5,
+    component_exposure: { available: true, components: 12, vulnerabilities: 3, affected_components: 2 },
+    component_delta: { components: 2, vulnerabilities: 1, affected_components: 1 },
+    rating: 3.4,
+    total_findings: 1,
+    severity_counts: { critical: 0, high: 1, medium: 0, low: 0, informational: 0 },
+    severity_deltas: { critical: 0, high: 1, medium: 0, low: 0, informational: 0 },
+    activity: { new: 0, existing: 0, regressed: 1, resolved: 0 },
+    comparison_comparable: true,
+    coverage_note: "",
+    history: [
+      {
+        id: "scan-old",
+        scan_date: "2026-11-15T12:00:00Z",
+        status: "analyzed",
+        risk_score: 30,
+        total_findings: 1,
+        severity_deltas: {},
+        activity: { new: 1, existing: 0, regressed: 0, resolved: 0 },
+        comparable: false,
+        risk_score_delta: null,
+        component_exposure: { available: true, components: 10, vulnerabilities: 2, affected_components: 1 },
+        component_delta: null,
+      },
+      {
+        id: "scan-partial",
+        scan_date: "2026-12-05T12:00:00Z",
+        status: "partial",
+        risk_score: 5,
+        total_findings: 0,
+        severity_deltas: {},
+        activity: { new: 0, existing: 0, regressed: 0, resolved: 0 },
+        comparable: false,
+        risk_score_delta: null,
+        component_exposure: { available: true, components: 2, vulnerabilities: 0, affected_components: 0 },
+        component_delta: null,
+      },
+      {
+        id: "scan-new",
+        scan_date: "2026-12-10T12:00:00Z",
+        status: "analyzed",
+        risk_score: 35,
+        total_findings: 1,
+        severity_deltas: { high: 1 },
+        activity: { new: 0, existing: 0, regressed: 1, resolved: 0 },
+        comparable: true,
+        risk_score_delta: 5,
+        component_exposure: { available: true, components: 12, vulnerabilities: 3, affected_components: 2 },
+        component_delta: { components: 2, vulnerabilities: 1, affected_components: 1 },
+      },
+    ],
+  };
+  const summary = {
+    systems: [system],
+    trend: [{
+      month: "2026-12",
+      new: 0,
+      existing: 0,
+      regressed: 1,
+      resolved: 0,
+      partial_scans: 1,
+    }],
+    totals: {
+      systems: 1,
+      findings: 1,
+      rating: 3.4,
+      severity_counts: { critical: 0, high: 1, medium: 0, low: 0, informational: 0 },
+      activity: { new: 0, existing: 0, regressed: 1, resolved: 0 },
+      component_exposure: {
+        systems_with_inventory: 1,
+        systems_with_vulnerability_data: 1,
+        components: 12,
+        vulnerabilities: 3,
+        affected_components: 2,
+      },
+    },
+  };
+
+  await mockApi(page, false, summary);
+  await page.goto("/portfolio-security.html");
+  await expect(page.getByRole("heading", { name: "System history comparison" })).toBeVisible();
+  await expect(page.locator("#systemRiskHistory svg")).toHaveCount(1);
+  await expect(page.locator("#systemComponentHistory svg")).toHaveCount(1);
+  await expect(page.locator("#systemHistoryNote")).toContainText("Showing 2 complete scans");
+  await expect(page.locator("#systemHistoryNote")).toContainText("partial scans are excluded");
 });

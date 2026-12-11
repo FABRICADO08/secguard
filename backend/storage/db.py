@@ -301,11 +301,37 @@ def delete_application(application_id: str) -> bool:
             return cursor.rowcount > 0
 
 
+def _component_exposure_summary(repository: dict[str, Any]) -> dict[str, Any]:
+    dependencies = repository.get("dependencies")
+    vulnerabilities = repository.get("vulnerabilities")
+    affected = _affected_component_count(vulnerabilities)
+    return {
+        "available": isinstance(dependencies, list),
+        "components": len(dependencies) if isinstance(dependencies, list) else None,
+        "vulnerabilities": len(vulnerabilities) if isinstance(vulnerabilities, list) else None,
+        "affected_components": affected if isinstance(vulnerabilities, list) else None,
+    }
+
+
+def _affected_component_count(vulnerabilities: Any) -> int:
+    if not isinstance(vulnerabilities, list):
+        return 0
+    affected = set()
+    for item in vulnerabilities:
+        if not isinstance(item, dict):
+            continue
+        package = item.get("package") or item.get("name")
+        if package:
+            affected.add((str(item.get("ecosystem") or "").lower(), str(package).lower()))
+    return len(affected)
+
+
 def application_summary(data: dict[str, Any]) -> dict[str, Any]:
     """Build the public portfolio summary for one stored application."""
     data = redact_sensitive_urls(data)
     security = data.get("security") or {}
     repository = data.get("repository") or {}
+    component_exposure = _component_exposure_summary(repository)
 
     return {
         "id": data.get("id"),
@@ -328,6 +354,7 @@ def application_summary(data: dict[str, Any]) -> dict[str, Any]:
         "health": repository.get("health") or {},
         "maintainability": (repository.get("maintainability") or {}).get("rating"),
         "scan": repository.get("scan") or {},
+        "component_exposure": component_exposure,
     }
 
 
@@ -399,6 +426,32 @@ def load_findings(application_id: str) -> list[dict[str, Any]]:
                     (safe, application_id),
                 )
     return safe.get("findings", [])
+
+
+def load_findings_many(application_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Load scan findings for a portfolio in one database round trip."""
+    identifiers = list(dict.fromkeys(str(item) for item in application_ids if item))
+    if not identifiers:
+        return {}
+    with _connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT application_id, data FROM findings WHERE application_id = ANY(%s)",
+                (identifiers,),
+            )
+            rows = cursor.fetchall()
+    result = {}
+    for application_id, raw in rows:
+        data = _as_dict(raw)
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            with _connection() as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE findings SET data = %s WHERE application_id = %s",
+                    (safe, application_id),
+                )
+        result[str(application_id)] = safe.get("findings", [])
+    return result
 
 
 # ---------------------------------------------------------- application names

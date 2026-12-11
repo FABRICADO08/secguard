@@ -143,7 +143,7 @@ def test_activity_compares_the_latest_scan_with_its_predecessor():
 
     activity = summarize(applications, findings)["systems"][0]["activity"]
 
-    assert activity == {"new": 1, "existing": 1, "resolved": 1}
+    assert activity == {"new": 1, "existing": 1, "regressed": 0, "resolved": 1}
 
 
 def test_every_scan_in_the_history_carries_its_own_comparison():
@@ -162,9 +162,9 @@ def test_every_scan_in_the_history_carries_its_own_comparison():
     history = summarize(applications, findings)["systems"][0]["history"]
 
     assert [entry["activity"] for entry in history] == [
-        {"new": 1, "existing": 0, "resolved": 0},
-        {"new": 1, "existing": 1, "resolved": 0},
-        {"new": 0, "existing": 1, "resolved": 1},
+        {"new": 1, "existing": 0, "regressed": 0, "resolved": 0},
+        {"new": 1, "existing": 1, "regressed": 0, "resolved": 0},
+        {"new": 0, "existing": 1, "regressed": 0, "resolved": 1},
     ]
     assert history[0]["severity_deltas"]["high"] == 0
     assert history[1]["severity_deltas"]["low"] == 1
@@ -180,7 +180,7 @@ def test_a_first_scan_reports_every_finding_as_new():
 
     activity = summarize(applications, findings)["systems"][0]["activity"]
 
-    assert activity == {"new": 1, "existing": 0, "resolved": 0}
+    assert activity == {"new": 1, "existing": 0, "regressed": 0, "resolved": 0}
 
 
 def test_severity_deltas_are_measured_against_the_previous_scan():
@@ -225,6 +225,7 @@ def test_the_trend_buckets_each_scan_into_the_month_it_ran():
         "month": "2026-09",
         "new": 0,
         "existing": 1,
+        "regressed": 0,
         "resolved": 1,
         "partial_scans": 0,
     }
@@ -299,11 +300,11 @@ def test_partial_scans_never_report_missing_findings_as_resolved_or_improved():
     system = summarize(applications, findings)["systems"][0]
     partial, completed = system["history"][-2:]
 
-    assert partial["activity"] == {"new": 0, "existing": 1, "resolved": 0}
+    assert partial["activity"] == {"new": 0, "existing": 1, "regressed": 0, "resolved": 0}
     assert partial["severity_deltas"]["critical"] == 0
     assert partial["comparable"] is False
     assert "Partial scan" in partial["coverage_note"]
-    assert completed["activity"] == {"new": 0, "existing": 1, "resolved": 1}
+    assert completed["activity"] == {"new": 0, "existing": 1, "regressed": 0, "resolved": 1}
     assert completed["comparable"] is True
 
 
@@ -320,5 +321,119 @@ def test_monthly_trend_counts_partial_scans_without_counting_missing_findings_as
     trend = {entry["month"]: entry for entry in summarize(applications, findings)["trend"]}
 
     assert trend["2026-09"]["partial_scans"] == 1
+    assert trend["2026-09"]["regressed"] == 0
     assert trend["2026-09"]["resolved"] == 0
     assert trend["2026-09"]["existing"] == 1
+
+
+
+def test_severity_increase_is_classified_as_regression_not_persistence():
+    applications = [
+        scan("before", "https://app.test", "2026-08-01T00:00:00+00:00"),
+        scan("after", "https://app.test", "2026-09-01T00:00:00+00:00"),
+    ]
+    findings = {
+        "before": [finding("GEN-AUTH-001", "medium")],
+        "after": [finding("GEN-AUTH-001", "critical")],
+    }
+
+    system = summarize(applications, findings)["systems"][0]
+
+    assert system["activity"] == {
+        "new": 0,
+        "existing": 0,
+        "regressed": 1,
+        "resolved": 0,
+    }
+    assert system["history"][-1]["activity"]["regressed"] == 1
+
+
+def test_severity_reduction_remains_persistent_not_regressed():
+    applications = [
+        scan("before", "https://app.test", "2026-08-01T00:00:00+00:00"),
+        scan("after", "https://app.test", "2026-09-01T00:00:00+00:00"),
+    ]
+    findings = {
+        "before": [finding("GEN-AUTH-001", "critical")],
+        "after": [finding("GEN-AUTH-001", "medium")],
+    }
+
+    activity = summarize(applications, findings)["systems"][0]["activity"]
+
+    assert activity == {
+        "new": 0,
+        "existing": 1,
+        "regressed": 0,
+        "resolved": 0,
+    }
+
+
+
+def test_score_and_component_deltas_compare_only_with_complete_scan_baseline():
+    applications = [
+        {
+            **scan("complete", "https://repo.test", "2026-08-01T00:00:00+00:00", 40),
+            "component_exposure": {"available": True, "components": 10, "vulnerabilities": 2, "affected_components": 1},
+        },
+        {
+            **scan("partial", "https://repo.test", "2026-09-01T00:00:00+00:00", 10),
+            "status": "partial",
+            "component_exposure": {"available": True, "components": 3, "vulnerabilities": 0, "affected_components": 0},
+        },
+        {
+            **scan("complete-next", "https://repo.test", "2026-09-15T00:00:00+00:00", 55),
+            "component_exposure": {"available": True, "components": 12, "vulnerabilities": 3, "affected_components": 2},
+        },
+    ]
+
+    system = summarize(applications, {})["systems"][0]
+    partial, completed = system["history"][-2:]
+
+    assert partial["risk_score_delta"] is None
+    assert partial["component_delta"] is None
+    assert completed["risk_score_delta"] == 15
+    assert completed["component_delta"] == {
+        "components": 2,
+        "vulnerabilities": 1,
+        "affected_components": 1,
+    }
+
+
+
+def test_portfolio_component_exposure_aggregates_known_inventory_only():
+    applications = [
+        {
+            **scan("repo", "https://repo.test", "2026-09-01T00:00:00+00:00"),
+            "component_exposure": {
+                "available": True,
+                "components": 20,
+                "vulnerabilities": 3,
+                "affected_components": 2,
+            },
+        },
+        scan("web", "https://web.test", "2026-09-02T00:00:00+00:00"),
+    ]
+
+    totals = summarize(applications, {})["totals"]["component_exposure"]
+
+    assert totals == {
+        "systems_with_inventory": 1,
+        "systems_with_vulnerability_data": 1,
+        "components": 20,
+        "vulnerabilities": 3,
+        "affected_components": 2,
+    }
+
+
+
+def test_system_history_exposes_oldest_and_latest_retained_scan_dates():
+    applications = [
+        scan("first", "https://app.test", "2026-07-01T00:00:00+00:00"),
+        scan("second", "https://app.test", "2026-09-01T00:00:00+00:00"),
+    ]
+
+    system = summarize(applications, {})["systems"][0]
+
+    assert system["history_start"] == "2026-07-01T00:00:00+00:00"
+    assert system["history_end"] == "2026-09-01T00:00:00+00:00"
+    assert system["scan_count"] == 2

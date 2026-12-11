@@ -71,6 +71,11 @@ function trendChart(trend) {
                 values: months.map(entry => entry.existing),
             },
             {
+                name: "Regressed findings",
+                color: "#b45309",
+                values: months.map(entry => entry.regressed || 0),
+            },
+            {
                 name: "Resolved findings",
                 color: "#2e9e5b",
                 values: months.map(entry => entry.resolved),
@@ -144,6 +149,14 @@ function systemRow(system) {
                 ${escapeHtml(formatDate(system.scan_date))}
             </td>
             <td data-label="Rating">${ratingMarkup(system.rating)}</td>
+            <td data-label="Risk score">
+                ${Number(system.risk_score || 0)}
+                ${system.risk_score_delta === null ? '<span class="muted">No baseline</span>' : deltaMarkup(system.risk_score_delta)}
+            </td>
+            <td data-label="Components">
+                ${system.component_exposure?.available ? Number(system.component_exposure.components || 0) : "Unknown"}
+                ${system.component_delta ? deltaMarkup(system.component_delta.components) : '<span class="muted">—</span>'}
+            </td>
             <td data-label="Findings">
                 <strong>${system.total_findings}</strong>
             </td>
@@ -164,7 +177,13 @@ function exportRows() {
             "URL",
             "Platform",
             "Scan date",
+            "History available from",
+            "Retained scans",
             "Rating",
+            "Risk score",
+            "Risk score delta",
+            "Components",
+            "Component delta",
             "Findings",
             "Scan coverage",
             "Comparison baseline",
@@ -178,7 +197,13 @@ function exportRows() {
             system.url,
             platformLabel(system.platform),
             system.scan_date,
+            system.history_start,
+            system.scan_count,
             system.rating,
+            system.risk_score,
+            system.risk_score_delta ?? "",
+            system.component_exposure?.available ? system.component_exposure.components : "",
+            system.component_delta?.components ?? "",
             system.total_findings,
             system.status,
             system.comparison_comparable ? "Previous complete scan" : "Not comparable",
@@ -188,6 +213,92 @@ function exportRows() {
             system.severity_counts.low,
         ]),
     ];
+}
+
+
+function historyInSelectedPeriod(history) {
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth() - periodMonths() + 1, 1);
+    return history.filter(scan => {
+        const date = new Date(scan.scan_date);
+        return !Number.isNaN(date.getTime()) && date >= start;
+    });
+}
+
+
+function renderSystemHistory() {
+    const select = document.getElementById("systemHistorySelect");
+    if (!select) return;
+    const system = summary.systems.find(item => item.id === select.value) || summary.systems[0];
+    if (!system) return;
+    select.value = system.id;
+
+    const selected = historyInSelectedPeriod(system.history || []);
+    const complete = selected.filter(scan => scan.status !== "partial");
+    const dates = complete.map(scan => formatDate(scan.scan_date));
+    const risk = document.getElementById("systemRiskHistory");
+    const components = document.getElementById("systemComponentHistory");
+    const note = document.getElementById("systemHistoryNote");
+
+    risk.innerHTML = complete.length
+        ? barChart(
+            [{ name: "Risk score", color: "#b45309", values: complete.map(scan => Number(scan.risk_score || 0)) }],
+            dates,
+            { title: "System risk score history" }
+        )
+        : '<p class="muted">No complete scans in this period. Partial scans are excluded from comparison charts.</p>';
+
+    const componentScans = complete.filter(scan =>
+        scan.component_exposure?.available === true &&
+        scan.component_exposure.components !== null &&
+        scan.component_exposure.affected_components !== null
+    );
+    components.innerHTML = componentScans.length
+        ? barChart(
+            [
+                { name: "Components", color: "#1665d8", values: componentScans.map(scan => Number(scan.component_exposure.components || 0)) },
+                { name: "Affected components", color: "#b45309", values: componentScans.map(scan => Number(scan.component_exposure.affected_components || 0)) },
+            ],
+            componentScans.map(scan => formatDate(scan.scan_date)),
+            { title: "System component exposure history" }
+        )
+        : '<p class="muted">Component inventory is unavailable for complete scans in this period.</p>';
+
+    const latest = complete[complete.length - 1];
+    const scoreDelta = latest?.risk_score_delta;
+    const deltaText = scoreDelta === null || scoreDelta === undefined
+        ? "No previous complete scan is available as a score baseline."
+        : `Latest risk-score change versus the previous complete scan: ${scoreDelta > 0 ? "+" : ""}${scoreDelta}.`;
+    note.textContent = `${periodLabel()}. Showing ${complete.length} complete scan${complete.length === 1 ? "" : "s"} for ${system.name}; partial scans are excluded from these comparison charts. ${deltaText} Available retained history starts ${formatDate(system.history_start)}.`;
+}
+
+
+function systemHistorySection() {
+    const options = summary.systems.map(system =>
+        `<option value="${escapeHtml(system.id)}">${escapeHtml(system.name)}</option>`
+    ).join("");
+    return `
+        <section class="card">
+            <div class="card__head">
+                <h2>System history comparison</h2>
+                <label class="toolbar" for="systemHistorySelect">
+                    <span class="muted">System</span>
+                    <select id="systemHistorySelect">${options}</select>
+                </label>
+            </div>
+            <div class="grid-two">
+                <div>
+                    <p class="card__title">Risk score over time</p>
+                    <div id="systemRiskHistory"></div>
+                </div>
+                <div>
+                    <p class="card__title">Component exposure over time</p>
+                    <div id="systemComponentHistory"></div>
+                </div>
+            </div>
+            <p class="card__subtitle" id="systemHistoryNote"></p>
+        </section>
+    `;
 }
 
 
@@ -210,7 +321,7 @@ function render() {
                         Are you keeping pace with security findings?
                     </p>
                     <p class="card__subtitle">
-                        New, existing and resolved findings for every scan
+                        New, persistent, regressed and resolved findings for every scan
                         recorded in the month.
                     </p>
                     <div id="trendChart">${trendChart(summary.trend)}</div>
@@ -231,6 +342,8 @@ function render() {
 
         </section>
 
+        ${systemHistorySection()}
+
         <section class="card">
 
             ${systemsCardHeader(csvExportButton())}
@@ -242,6 +355,8 @@ function render() {
                             <th>System</th>
                             <th>Scan date</th>
                             <th>Rating</th>
+                            <th>Risk score</th>
+                            <th>Components</th>
                             <th>Findings</th>
                             <th>Coverage</th>
                             <th>Critical risk</th>
@@ -272,7 +387,7 @@ function render() {
             ? matching.map(systemRow).join("")
             : `
                 <tr>
-                    <td colspan="9" class="empty">
+                    <td colspan="11" class="empty">
                         No system matches this search.
                     </td>
                 </tr>
@@ -280,6 +395,8 @@ function render() {
     };
 
     search.addEventListener("input", paint);
+    document.getElementById("systemHistorySelect").addEventListener("change", renderSystemHistory);
+    renderSystemHistory();
 
     document
         .getElementById("exportCsv")
@@ -298,6 +415,7 @@ window.addEventListener("periodchange", () => {
         chart.innerHTML = trendChart(summary.trend);
         document.getElementById("trendPeriod").textContent = periodLabel();
         document.getElementById("coverageSummary").textContent = coverageSummary(summary.trend);
+        renderSystemHistory();
     }
 });
 

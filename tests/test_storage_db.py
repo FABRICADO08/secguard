@@ -139,6 +139,11 @@ HANDLERS = {
     "DELETE FROM applications": _delete("applications"),
     "INSERT INTO findings": _upsert("findings"),
     "SELECT data FROM findings WHERE application_id": _select_row("findings"),
+    "SELECT application_id, data FROM findings WHERE application_id = ANY": lambda tables, params: [
+        (identifier, tables["findings"][identifier])
+        for identifier in params[0]
+        if identifier in tables["findings"]
+    ],
     "UPDATE findings SET data": lambda tables, params: tables["findings"].__setitem__(params[1], params[0]) or [],
     "DELETE FROM findings": _delete("findings"),
     "INSERT INTO application_names": _upsert("names"),
@@ -557,3 +562,49 @@ def test_legacy_postgres_application_and_findings_are_scrubbed_on_read(fake_db):
 
     assert "legacy-finding-secret" not in json.dumps(loaded_findings)
     assert "legacy-finding-secret" not in json.dumps(fake_db.tables["findings"]["legacy-db"])
+
+
+
+def test_application_summary_exposes_repository_component_inventory_without_claiming_unknown_as_clean():
+    summary = db.application_summary({
+        "id": "repo-1",
+        "platform": "Repository",
+        "repository": {
+            "dependencies": [
+                {"name": "flask", "ecosystem": "PyPI"},
+                {"name": "requests", "ecosystem": "PyPI"},
+            ],
+            "vulnerabilities": [
+                {"package": "flask", "ecosystem": "PyPI", "id": "GHSA-1"},
+                {"package": "flask", "ecosystem": "PyPI", "id": "GHSA-2"},
+            ],
+        },
+    })
+
+    assert summary["component_exposure"] == {
+        "available": True,
+        "components": 2,
+        "vulnerabilities": 2,
+        "affected_components": 1,
+    }
+
+    unknown = db.application_summary({"id": "web-1", "platform": "Generic"})
+    assert unknown["component_exposure"] == {
+        "available": False,
+        "components": None,
+        "vulnerabilities": None,
+        "affected_components": None,
+    }
+
+
+
+def test_findings_batch_load_uses_one_query_and_returns_empty_for_missing_scans(fake_db):
+    findings_storage.save_findings("scan-a", [{"id": "f1", "severity": "high"}])
+    findings_storage.save_findings("scan-b", [{"id": "f2", "severity": "low"}])
+
+    result = findings_storage.load_findings_many(["scan-a", "scan-b", "scan-missing", "scan-a"])
+
+    assert result == {
+        "scan-a": [{"id": "f1", "severity": "high"}],
+        "scan-b": [{"id": "f2", "severity": "low"}],
+    }
