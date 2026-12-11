@@ -9,8 +9,8 @@ def _summary():
     counts = {"critical": 1, "high": 0, "medium": 0, "low": 0, "info": 0}
     return {
         "systems": [
-            {"id": "a", "severity_counts": dict(counts)},
-            {"id": "b", "severity_counts": dict(counts)},
+            {"id": "a", "severity_counts": dict(counts), "total_findings": 1, "metrics_available": True, "risk_score": 25, "health": {"overall": {"score": 80}}, "maintainability": {"rating": 4}},
+            {"id": "b", "severity_counts": dict(counts), "total_findings": 2, "metrics_available": True, "risk_score": 40, "health": {"overall": {"score": 60}}, "maintainability": {"rating": 3}},
         ],
         "totals": {},
     }
@@ -22,7 +22,10 @@ def _finding(identifier):
 
 
 def _run(records):
-    apps = {"a": {"id": "a", "repository": "Acme/Web"}, "b": {"id": "b", "repository": "acme/api"}}
+    apps = {
+        "a": {"id": "a", "repository": "Acme/Web", "health": {"overall": {"score": 80}}},
+        "b": {"id": "b", "repository": "acme/api", "health": {"overall": {"score": 60}}},
+    }
     teams = [
         {"id": "web", "name": "Web", "business_unit": "Retail", "applications": ["acme/web"]},
         {"id": "empty", "name": "Empty", "applications": []},
@@ -32,7 +35,7 @@ def _run(records):
         lambda key: [_finding(key)],
         lambda key: records,
         lambda application: application["repository"],
-        {"max_critical": 0},
+        {"max_critical": 0, "min_health": 70},
     )
     return add_oversight(_summary(), sources, teams, TODAY)
 
@@ -52,8 +55,13 @@ def _assert_team_rollup(result):
     empty = _team_rollup(result, "empty")
     unassigned = _team_rollup(result, "unassigned")
     assert web["systems"] == 1 and web["severity_counts"]["critical"] == 1
-    assert empty["systems"] == 0
+    assert web["findings"] == 1 and web["risk_score"] == 25 and web["health_score"] == 80
+    assert web["objectives"] == {"total": 2, "met": 1, "missed": 1, "unmeasured": 0}
+    assert empty["systems"] == 0 and empty["risk_score"] is None
+    assert empty["objectives"] == {"total": 0, "met": 0, "missed": 0, "unmeasured": 0}
     assert unassigned["systems"] == 1 and unassigned["severity_counts"]["critical"] == 1
+    assert unassigned["findings"] == 2 and unassigned["risk_score"] == 40 and unassigned["health_score"] == 60
+    assert unassigned["objectives"] == {"total": 2, "met": 0, "missed": 2, "unmeasured": 0}
 
 
 def test_team_rollup_counts_systems_and_findings():
@@ -77,3 +85,12 @@ def test_each_system_is_measured_against_the_objectives():
     objectives = result["systems"][0]["objectives"]
     assert objectives["met"] is False
     assert objectives["results"][0]["actual"] == 1
+
+
+
+def test_team_rollups_average_scores_only_from_measured_systems():
+    result = _run({})
+    web = _team_rollup(result, "web")
+    unassigned = _team_rollup(result, "unassigned")
+    assert web["measured_systems"] == 1 and web["maintainability_score"] == 4
+    assert unassigned["measured_systems"] == 1 and unassigned["maintainability_score"] == 3
