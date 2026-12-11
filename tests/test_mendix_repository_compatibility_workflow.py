@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _assert_repository_snapshot(item):
-    assert item["repository"] == "https://github.com/FABRICADO08/Mendix-App"
+    assert item["repository"].startswith("https://github.com/")
     assert len(item["ref"]) == 40
     assert len(item["mpr_blob_sha"]) == 40
     assert item["mpr_path"] == "App.mpr"
@@ -20,7 +20,7 @@ def _assert_repository_snapshot(item):
 
 def _assert_supported_repository_versions(fixtures):
     by_version = {item["studio_pro_version"]: item for item in fixtures}
-    assert set(by_version) == {"10.24.1.74050", "11.16.0"}
+    assert set(by_version) == {"10.0.0.9976", "10.24.1.74050", "11.16.0"}
     for item in fixtures:
         _assert_repository_snapshot(item)
 
@@ -30,7 +30,7 @@ def test_real_mendix_repository_snapshots_are_versioned_and_pinned():
         (ROOT / "tests/fixtures/mendix/manifest.json").read_text(encoding="utf-8")
     )
     fixtures = manifest["repository_fixtures"]
-    assert len(fixtures) == 2
+    assert len(fixtures) == 3
     _assert_supported_repository_versions(fixtures)
 
 def _assert_real_repository_sources(workflow):
