@@ -10,7 +10,7 @@ SecGuard sends workspace notifications through the server-configured Slack, Micr
 | Repository scan failure | The installed main-branch GitHub Actions workflow reports a failed scan using a verified OIDC identity. | Repository, run number/attempt and GitHub Actions run link. No logs, source snippets or credentials. |
 | Objective regression | A new scan changes an objective from met to missed. | Objective label, target, measured value and authenticated application link. |
 | Overdue objective | An objective remains missed for the configured number of days (default 30). | Objective label, target, latest value and authenticated application link. |
-| Portfolio digest | The notification worker reaches the configured daily or weekly period. | Portfolio health, objective status, open critical/high findings and findings added in the selected one-day or seven-day window. |
+| Portfolio digest | The notification worker reaches the configured daily or weekly period. | Portfolio health, objective status, open critical/high findings and findings added in the selected one-day or seven-day window, grouped by team/business unit with unassigned systems called out. Each application line includes a deep link to its SecGuard health record when `SECGUARD_PUBLIC_URL` is configured. |
 
 The notification worker checks overdue objectives and digest cadence. Daily/weekly periods are evaluated in UTC. Scan ingestion queues finding and objective-regression events. Scan-failure events are accepted only from registered repositories using the trusted main-branch `secguard.yml` GitHub Actions OIDC identity. Pull-request scans do not upload to the server and do not send scan-failure callbacks.
 
@@ -24,7 +24,7 @@ The notification worker checks overdue objectives and digest cadence. Daily/week
 
 Webhook delivery requires HTTPS and redirects are disabled. SMTP uses STARTTLS on port 587 and implicit TLS on port 465. Credentials are read only from the server environment; the UI shows whether a channel is configured but never reveals its secret. Delivery logs retain only the exception type, not raw provider error text or webhook URLs.
 
-Set `SECGUARD_PUBLIC_URL` to the public HTTPS SecGuard base URL so notifications can link back to authenticated application pages. The GitHub scan-failure callback obtains a short-lived OIDC token for that server audience; it does not require a long-lived token in the repository.
+Set `SECGUARD_PUBLIC_URL` to the public HTTPS SecGuard base URL so notifications can link back to authenticated application pages. The GitHub scan-failure callback obtains a short-lived OIDC token for the fixed SecGuard audience (`api://secguard`); it does not require a long-lived token in the repository.
 
 ## Configure subscriptions
 
@@ -35,6 +35,7 @@ Open **Settings → Alerts and digest** as a workspace administrator.
 - Set digest frequency to `off`, `daily` or `weekly`.
 - Set duplicate suppression from 5 to 1440 minutes (default 60).
 - Set the overdue-objective threshold from 1 to 365 days (default 30).
+- Set the maximum delivery attempts from 1 to 10 (default 5) and retry base delay from 15 to 600 seconds (default 60); retry delays double after each failure and cap at one hour.
 - Use **Send test notification** to test configured channels and **Send digest now** for an immediate manual digest.
 
 These are workspace-wide subscriptions. Per-team and per-system recipient ACLs are not enabled because fine-grained team membership/role enforcement is currently paused. The application/team grouping used in portfolio views does not imply a notification authorization boundary.
@@ -49,8 +50,8 @@ The worker claims due rows atomically in PostgreSQL. Local JSON storage is suppo
 Delivery is at-least-once: if a worker crashes after a provider accepts a message but before the sent status is committed, the stale claim is retried and a duplicate may be delivered. Event idempotency and deduplication prevent duplicate queue creation; provider-side delivery itself cannot be guaranteed exactly once.
 
 - The worker sends at most 10 messages per channel per run. Overflow is deferred for at least 60 seconds without consuming a retry attempt.
-- A failed delivery becomes eligible for retry after 60, 120, 240 and 480 seconds; the worker polling interval may delay the actual attempt.
-- Five failed attempts move the delivery to `dead` (dead-letter) status.
+- A failed delivery becomes eligible for retry after `base`, `2 × base`, `4 × base` and subsequent exponential intervals, capped at one hour; the worker polling interval may delay the actual attempt. The base delay is configurable from 15 to 600 seconds (default 60).
+- The maximum attempt count is configurable from 1 to 10 (default 5); exhausted deliveries move to `dead` (dead-letter) status.
 - A delivery stuck in `sending` for more than 15 minutes is made eligible for retry.
 - The Settings page shows recent event/channel, status, attempt count and safe error type. It does not display message bodies or credentials.
 - Test delivery is synchronous and reports the result per configured channel.
@@ -87,4 +88,4 @@ The endpoint processes due digests, overdue-objective checks and a bounded batch
 
 ## Privacy and safety
 
-Notifications contain summary-level metadata and authenticated deep links. They do not include secret values, scanner evidence snippets, raw workflow logs or webhook credentials. Slack, Teams and email delivery failures never change scan success, scan persistence or policy-gate outcomes. Delivery errors are isolated, retried and made visible in the queue.
+Notifications contain summary-level metadata and authenticated deep links to the relevant application records. Portfolio digests group applications by accountable team/business unit and label unassigned systems; summary totals are calculated once per application even when an application belongs to multiple teams. They do not include secret values, scanner evidence snippets, raw workflow logs or webhook credentials. Slack, Teams and email delivery failures never change scan success, scan persistence or policy-gate outcomes. Delivery errors are isolated, retried and made visible in the queue.

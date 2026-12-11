@@ -9,6 +9,7 @@ from backend.notifications import alerts, channels
 from backend.notifications.channels import Message
 from backend.reports.__main__ import main as reports_main
 from backend.reports.digest import digest_message, digest_rows
+from backend.reports.documents import portfolio_report
 from backend.reports.pdf import Document
 from backend.repository.scanner import scan_repository
 from backend.storage.scans import load_application, save_application
@@ -410,3 +411,161 @@ def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client
     _assert_pdf_excludes(searched.data, b"(web)")
     assert client.get("/api/reports/portfolio.pdf?filter=unknown").status_code == 400
     assert client.get("/api/reports/portfolio.pdf?months=5").status_code == 400
+
+
+def test_portfolio_pdf_includes_ownership_and_sanitized_material_risks(client, tmp_path, monkeypatch):
+    application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "executive-report")
+    monkeypatch.setattr(
+        "backend.route_reports.team_store.load",
+        lambda: [{
+            "id": "team-platform",
+            "name": "Platform",
+            "business_unit": "Digital",
+            "owner": "anelegit",
+            "applications": ["acme/api"],
+        }],
+    )
+    monkeypatch.setattr(
+        "backend.route_reports.load_findings_many",
+        lambda identifiers: {
+            application_id: [{
+                "severity": "critical",
+                "title": "password=super-secret-value",
+                "rule_id": "REPO-SEC-001",
+                "evidence": "do-not-export-this-evidence",
+                "location": "src/config.py",
+            }]
+        },
+    )
+    response = client.get("/api/reports/portfolio.pdf")
+    _assert_pdf_response(response)
+    _assert_pdf_contains(
+        response.data,
+        b"Management actions",
+        b"Material risks",
+        b"Accountable ownership",
+        b"Platform",
+        b"Digital",
+        b"anelegit",
+        b"CRITICAL",
+        b"REPO-SEC-001",
+        b"[REDACTED]",
+    )
+    _assert_pdf_excludes(
+        response.data,
+        b"super-secret-value",
+        b"do-not-export-this-evidence",
+        b"src/config.py",
+    )
+
+
+def test_digest_groups_by_team_and_links_to_application_records(client, tmp_path, monkeypatch):
+    application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "digest-deep-link")
+    monkeypatch.setattr(settings, "PUBLIC_URL", "https://secguard.example/")
+    monkeypatch.setattr(
+        "backend.reports.digest.team_store.load",
+        lambda: [{
+            "name": "Platform",
+            "business_unit": "Digital",
+            "owner": "anelegit",
+            "applications": ["acme/api"],
+        }],
+    )
+    rows = digest_rows()
+    assert rows[0]["application_id"] == application_id
+    assert rows[0]["teams"] == [{
+        "name": "Platform",
+        "business_unit": "Digital",
+        "owner": "anelegit",
+    }]
+    message = digest_message(rows)
+    assert any(line.startswith("Platform · Digital · owner anelegit") for line in message.lines)
+    assert any(
+        f"application={application_id}" in line
+        and "Open: https://secguard.example/application-health.html" in line
+        for line in message.lines
+    )
+    assert message.link == "https://secguard.example/applications.html"
+
+
+def test_executive_portfolio_report_paginates_for_large_portfolios():
+    rows = []
+    for index in range(45):
+        rows.append({
+            "name": f"service-{index:02d}",
+            "scan": {
+                "severity_counts": {"critical": index % 3, "high": index % 5, "medium": 2, "low": 1},
+                "health": {"overall": {"score": 90 - index % 20, "grade": "A"}},
+                "risk_score": 10 + index,
+                "status": "complete",
+                "scan_date": "2026-12-10T12:00:00Z",
+                "activity": {"new": index % 2, "resolved": 0},
+                "license_policy": {"violations": 0},
+            },
+            "objectives": {"met": index % 2 == 0, "results": [{"met": index % 2 == 0}]},
+            "ownership": [{
+                "team": "Platform",
+                "business_unit": "Digital",
+                "owner": "anelegit",
+            }],
+        })
+    content = portfolio_report(
+        rows,
+        context={
+            "generated_at": "2026-12-11 12:00 UTC",
+            "period_months": 12,
+            "filter": "all",
+            "freshness": "2026-12-10",
+        },
+        trend=[{
+            "month": f"2026-{month:02d}",
+            "scans": 45,
+            "new": 2,
+            "existing": 4,
+            "regressed": 1,
+            "resolved": 1,
+            "partial_scans": 0,
+            "systems_with_severity_history": 45,
+            "severity_counts": {"critical": 3, "high": 8, "medium": 12, "low": 4, "informational": 0},
+            "severity_deltas": {"critical": 1, "high": 0, "medium": -1, "low": 0, "informational": 0},
+        } for month in range(1, 7)],
+        material_risks=[{
+            "system": "service-00",
+            "severity": "critical",
+            "title": "SQL injection",
+            "rule_id": "REPO-SEC-001",
+        }],
+    )
+    assert content.startswith(b"%PDF-1.4") and content.endswith(b"%%EOF\n")
+    assert b"Management actions" in content
+    assert b"Material risks" in content
+    assert b"Accountable ownership" in content
+    assert b"service-44" in content
+    assert re.search(rb"/Count [2-9][0-9]*", content)
+
+
+def test_team_pdf_ownership_does_not_disclose_other_team_assignments(client, tmp_path, monkeypatch):
+    ingest(client, tmp_path, "acme/api", VULNERABLE, "team-ownership-scope")
+    monkeypatch.setattr(
+        "backend.route_reports.team_store.load",
+        lambda: [
+            {
+                "id": "team-platform",
+                "name": "Platform",
+                "business_unit": "Digital",
+                "owner": "platform-owner",
+                "applications": ["acme/api"],
+            },
+            {
+                "id": "team-security",
+                "name": "Restricted Team",
+                "business_unit": "Restricted BU",
+                "owner": "restricted-owner",
+                "applications": ["acme/api"],
+            },
+        ],
+    )
+    response = client.get("/api/reports/portfolio.pdf?team=team-platform")
+    _assert_pdf_response(response)
+    _assert_pdf_contains(response.data, b"Platform", b"platform-owner")
+    _assert_pdf_excludes(response.data, b"Restricted Team", b"restricted-owner", b"Restricted BU")

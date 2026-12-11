@@ -241,6 +241,106 @@ def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]
         [0.20, 0.08, 0.08, 0.08, 0.12, 0.07, 0.07, 0.08, 0.08, 0.14],
     )
 
+def _portfolio_finding_actions(scanned: list[dict[str, Any]]) -> list[str]:
+    critical = _total(scanned, "critical")
+    high = _total(scanned, "high")
+    if not (critical or high):
+        return []
+    return [f"Prioritise remediation of {critical} critical and {high} high findings, starting with the highest-risk systems."]
+
+
+def _portfolio_objective_actions(scanned: list[dict[str, Any]]) -> list[str]:
+    missed = sum(
+        result.get("met") is False
+        for row in scanned
+        for result in (row.get("objectives", {}).get("results") or [])
+    )
+    if not missed:
+        return []
+    return [f"Review {missed} missed objective results with the accountable system owners."]
+
+
+def _portfolio_scan_actions(rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> list[str]:
+    incomplete = sum(_scan_coverage_label(row["scan"].get("status")) != "Complete" for row in scanned)
+    unscanned = max(0, len(rows) - len(scanned))
+    actions = []
+    if incomplete:
+        actions.append(f"Investigate or rerun {incomplete} incomplete scans before treating their systems as healthy.")
+    if unscanned:
+        actions.append(f"Register or rerun {unscanned} systems with no usable scan before drawing portfolio-wide conclusions.")
+    return actions
+
+
+def _portfolio_policy_actions(scanned: list[dict[str, Any]]) -> list[str]:
+    violations = _portfolio_policy_violations(scanned)
+    if not violations:
+        return []
+    return [f"Resolve or formally review {violations} licence-policy violations."]
+
+
+def _portfolio_management_action_items(rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> list[str]:
+    return (
+        _portfolio_finding_actions(scanned)
+        + _portfolio_objective_actions(scanned)
+        + _portfolio_scan_actions(rows, scanned)
+        + _portfolio_policy_actions(scanned)
+    )
+
+
+def _portfolio_management_actions(document: Document, rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> None:
+    document.heading("Management actions")
+    actions = _portfolio_management_action_items(rows, scanned)
+    for action in actions or ["No immediate action is flagged by the current measured data. Continue scheduled scans and review the next reporting period."]:
+        document.paragraph(f"- {action}", 9)
+
+
+def _portfolio_material_risks(document: Document, risks: list[dict[str, Any]]) -> None:
+    document.heading("Material risks")
+    if not risks:
+        document.paragraph(
+            "No critical or high findings were returned by the available scans. Unscanned or incomplete systems are not evidence of no risk.",
+            9,
+        )
+        return
+    document.table(
+        ["System", "Severity", "Risk", "Rule"],
+        [[
+            str(item.get("system") or "Unknown"),
+            str(item.get("severity") or "").upper(),
+            str(item.get("title") or "Untitled finding"),
+            str(item.get("rule_id") or "-"),
+        ] for item in risks[:25]],
+        [0.22, 0.10, 0.50, 0.18],
+    )
+    if len(risks) > 25:
+        document.paragraph(f"Showing the 25 highest-priority material risks of {len(risks)} in scope.", 8)
+
+
+def _portfolio_ownership_table(document: Document, rows: list[dict[str, Any]]) -> None:
+    document.heading("Accountable ownership")
+    ownership_rows = []
+    for row in rows:
+        assignments = row.get("ownership") or []
+        if not assignments:
+            ownership_rows.append([row["name"], "Unassigned", "-", "-"])
+            continue
+        for assignment in assignments:
+            ownership_rows.append([
+                row["name"],
+                str(assignment.get("team") or "Unassigned"),
+                str(assignment.get("business_unit") or "-"),
+                str(assignment.get("owner") or "-"),
+            ])
+    if not ownership_rows:
+        document.paragraph("No systems matched the selected report scope.", 9)
+        return
+    document.table(
+        ["System", "Team", "Business unit", "Accountable owner"],
+        ownership_rows,
+        [0.32, 0.23, 0.23, 0.22],
+    )
+
+
 def _portfolio_trend_tables(document: Document, trend: list[dict[str, Any]]) -> None:
     if not trend:
         return
@@ -290,8 +390,9 @@ def portfolio_report(
     title: str = "Portfolio report",
     context: dict[str, Any] | None = None,
     trend: list[dict[str, Any]] | None = None,
+    material_risks: list[dict[str, Any]] | None = None,
 ) -> bytes:
-    """Render a filtered portfolio report with trend, freshness and metric context."""
+    """Render a filtered portfolio report with trend, risks, ownership and metric context."""
     context = context or {}
     trend = trend or []
     scanned, measured, meeting = _portfolio_report_sets(rows)
@@ -309,6 +410,9 @@ def portfolio_report(
     )
     document.paragraph(str(context.get("metric_definitions") or "Risk score is 0–100; higher values indicate greater risk."), 8)
     _portfolio_summary(document, rows, scanned, measured, meeting)
+    _portfolio_management_actions(document, rows, scanned)
     _portfolio_trend_tables(document, trend)
+    _portfolio_material_risks(document, material_risks or [])
+    _portfolio_ownership_table(document, rows)
     _portfolio_applications_table(document, rows)
     return document.render()

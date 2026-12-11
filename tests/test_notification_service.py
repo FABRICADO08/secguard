@@ -42,6 +42,8 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
         "digest_frequency": "daily",
         "dedupe_window_minutes": 90,
         "overdue_after_days": 45,
+        "retry_max_attempts": 7,
+        "retry_base_delay_seconds": 30,
     }
     result, problem = service.update_preferences(payload)
     assert not problem
@@ -49,11 +51,25 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
     assert result["channels"]["slack"] is False
     assert result["digest_frequency"] == "daily"
     assert saved["overdue_after_days"] == 45
+    assert saved["retry_max_attempts"] == 7
+    assert saved["retry_base_delay_seconds"] == 30
 
+
+def test_notification_preferences_reject_invalid_frequency_and_dedupe(monkeypatch):
+    monkeypatch.setattr(service.portfolio_settings, "load", lambda key: {})
     _, problem = service.update_preferences({"digest_frequency": "hourly"})
     assert "off, daily or weekly" in problem
     _, problem = service.update_preferences({"dedupe_window_minutes": 2})
     assert "between 5 and 1440" in problem
+
+
+def test_notification_preferences_reject_invalid_retry_policy(monkeypatch):
+    monkeypatch.setattr(service.portfolio_settings, "load", lambda key: {})
+    _, problem = service.update_preferences({"retry_max_attempts": 11})
+    assert "between 1 and 10" in problem
+    _, problem = service.update_preferences({"retry_base_delay_seconds": 5})
+    assert "between 15 and 600" in problem
+
 
 
 def test_delivery_queue_deduplicates_within_configured_window(tmp_path, monkeypatch):
@@ -71,8 +87,8 @@ def _retry_delivery_to_dead_letter(identifier, now):
     for attempt in range(1, 6):
         result = notification_deliveries.finish(
             identifier,
-            error_type="ConnectionError",
-            max_attempts=5,
+            notification_deliveries.DeliveryOutcome(error_type="ConnectionError"),
+            notification_deliveries.RetryPolicy(max_attempts=5),
             now=now,
         )
         if attempt < 5:
@@ -95,6 +111,21 @@ def test_delivery_queue_retries_with_bounded_backoff(tmp_path, monkeypatch):
     assert result["attempts"] == 5 and result["status"] == "dead"
     history = notification_deliveries.recent(limit=10)
     assert any(item["status"] == "dead" and item["last_error"] == "ConnectionError" for item in history)
+
+
+def test_delivery_retry_delay_uses_configured_base(tmp_path, monkeypatch):
+    _use_file_queue(tmp_path, monkeypatch)
+    now = datetime(2026, 12, 10, 12, 0, tzinfo=timezone.utc)
+    assert notification_deliveries.enqueue(_sample_enqueue_request(), now=now)
+    claimed = notification_deliveries.claim_due(limit=1, now=now)
+    result = notification_deliveries.finish(
+        claimed[0]["id"],
+        notification_deliveries.DeliveryOutcome(error_type="ConnectionError"),
+        notification_deliveries.RetryPolicy(max_attempts=7, base_delay_seconds=30),
+        now=now,
+    )
+    assert result["status"] == "retry"
+    assert datetime.fromisoformat(result["next_attempt_at"]) == now + timedelta(seconds=30)
 
 
 def test_enqueue_event_respects_event_and_channel_subscriptions(monkeypatch):
@@ -127,12 +158,13 @@ def test_worker_retries_failed_channel_and_reports_dead_letter(monkeypatch):
     monkeypatch.setattr(
         service.notification_deliveries,
         "finish",
-        lambda identifier, **kwargs: finished.append((identifier, kwargs)) or {"status": "retry"},
+        lambda identifier, outcome, policy, **kwargs: finished.append((identifier, outcome, policy, kwargs)) or {"status": "retry"},
     )
     monkeypatch.setattr(channels, "send_channel", lambda channel, message: "failed (ConnectionError)")
     result = service.drain_pending()
     assert result == {"sent": 0, "retry": 1, "dead": 0, "suppressed": 0, "deferred": 0}
-    assert finished[0][1]["error_type"] == "ConnectionError"
+    assert finished[0][1].error_type == "ConnectionError"
+    assert finished[0][2].max_attempts == 5
 
 
 def test_objective_regression_is_queued_and_overdue_timer_is_started(monkeypatch):
@@ -275,7 +307,7 @@ def test_worker_enforces_per_channel_batch_rate_limit(monkeypatch):
     monkeypatch.setattr(
         service.notification_deliveries,
         "finish",
-        lambda identifier, **kwargs: {"status": "sent"},
+        lambda identifier, outcome, policy, **kwargs: {"status": "sent"},
     )
     monkeypatch.setattr(channels, "send_channel", lambda channel, message: sent.append(channel) or "sent")
 
