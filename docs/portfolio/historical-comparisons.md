@@ -31,4 +31,4 @@ Systems are ordered by the current risk score, highest risk first, with the syst
 
 ## Retention caveat
 
-Historical comparisons can only use scan records that remain stored. The retention policy keeps the newest scan for each system and may remove older snapshots. When older snapshots have been pruned, comparisons across the removed period cannot be reconstructed from the remaining scan data. Reports should use the available scan dates and avoid implying complete history beyond the retained window.
+Historical comparisons can only use scan records that remain stored. The retention policy keeps the newest scan for each system and may remove older snapshots. When older snapshots have been pruned, comparisons across the removed period cannot be reconstructed from the remaining scan data. Each system summary therefore exposes the oldest and newest retained scan timestamps and retained scan count. Reports should use those dates and avoid implying complete history beyond the retained window.
