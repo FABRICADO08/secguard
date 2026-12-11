@@ -139,6 +139,28 @@ def _safe_metadata() -> dict:
                     safe[phase][key] = sorted({str(item)[:100] for item in items if isinstance(item, str)})[:100]
         if safe:
             metadata["changes"] = safe
+        team_changes = changes.get("teams")
+        if isinstance(team_changes, list):
+            metadata["teams"] = [
+                {
+                    "team_id": str(item.get("team_id") or "")[:100],
+                    **{
+                        phase: {
+                            key: (
+                                sorted({str(value)[:100] for value in item[phase].get(key, []) if isinstance(value, str)})[:100]
+                                if key in {"applications", "members"} and isinstance(item[phase].get(key), list)
+                                else str(item[phase].get(key) or "")[:128]
+                            )
+                            for key in ("owner", "business_unit", "applications", "members")
+                            if key in item[phase]
+                        }
+                        for phase in ("before", "after")
+                        if isinstance(item.get(phase), dict)
+                    },
+                }
+                for item in team_changes[:200]
+                if isinstance(item, dict)
+            ]
     return metadata
 
 
