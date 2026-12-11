@@ -359,10 +359,7 @@ def _portfolio_pdf_context(filtered_summary, rows, months, filter_key, search):
     }
 
 
-def _report_group(team_id: str | None, unit: str | None, unassigned: bool = False) -> tuple[set[str] | None, str]:
-    """Application keys of the requested team or business unit ({"*"} for all) and the report title."""
-    if unassigned and not team_id and not unit:
-        return {"__unassigned__"}, "Unassigned portfolio report"
+def _named_report_group(team_id: str | None, unit: str | None) -> tuple[set[str] | None, str]:
     if not team_id and not unit:
         return {"*"}, "Portfolio report"
     field, value = ("id", team_id) if team_id else ("business_unit", unit)
@@ -373,25 +370,9 @@ def _report_group(team_id: str | None, unit: str | None, unassigned: bool = Fals
     return {key for team in teams for key in team["applications"]}, f"{label} portfolio report"
 
 
-def _portfolio_rows(keys: list[str], latest: dict[str, dict]) -> list[dict]:
-    objectives = objective_store.load()
-    rows = []
-    for key in keys:
-        summary = latest.get(key)
-        scan = _summary_scan(summary) if summary else None
-        rows.append(
-            {
-                "name": application_name(key, summary),
-                "scan": scan,
-                "objectives": evaluate(objectives, scan) if scan else {"met": None, "results": []},
-            }
-        )
-    rows.sort(key=lambda row: (row["scan"] is None, row["name"].lower()))
-    return rows
+def _report_group(team_id: str | None, unit: str | None, unassigned: bool = False) -> tuple[set[str] | None, str]:
+    """Application keys of the requested team or business unit and report title."""
+    if unassigned and not team_id and not unit:
+        return {"__unassigned__"}, "Unassigned portfolio report"
+    return _named_report_group(team_id, unit)
 
-
-def register_report_routes(app):
-    _register_scan_failure_route(app)
-    _register_notification_routes(app)
-    _register_alert_routes(app)
-    _register_pdf_routes(app)
