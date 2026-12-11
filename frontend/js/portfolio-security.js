@@ -376,29 +376,21 @@ function render() {
         </section>
     `;
 
-    const rows = document.getElementById("systemRows");
-    const search = document.getElementById("systemSearch");
-
-    const paint = () => {
-        const term = search.value.trim().toLowerCase();
-
-        const matching = summary.systems.filter(
-            system => !term ||
-                String(system.name).toLowerCase().includes(term)
-        );
-
-        rows.innerHTML = matching.length
-            ? matching.map(systemRow).join("")
-            : `
-                <tr>
-                    <td colspan="11" class="empty">
-                        No system matches this search.
-                    </td>
-                </tr>
-            `;
-    };
-
-    search.addEventListener("input", paint);
+    const paint = bindSearchableRows({
+        rows: document.getElementById("systemRows"),
+        search: document.getElementById("systemSearch"),
+        select: term => summary.systems.filter(
+            system => !term || String(system.name).toLowerCase().includes(term.toLowerCase())
+        ),
+        render: systemRow,
+        emptyRow: `
+            <tr>
+                <td colspan="11" class="empty">
+                    No system matches this search.
+                </td>
+            </tr>
+        `,
+    });
     document.getElementById("systemHistorySelect").addEventListener("change", renderSystemHistory);
     renderSystemHistory();
 
@@ -408,7 +400,6 @@ function render() {
             downloadCsv("secguard-portfolio.csv", exportRows())
         );
 
-    paint();
 }
 
 
