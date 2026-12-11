@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "description": "Fixture provenance inventory for Mendix dump-mpr parser tests. Synthetic fixtures are not evidence of Studio Pro release compatibility.",
+  "description": "Synthetic JSON fixtures are unit-test inputs only. Pinned real Mendix repositories are exported by the Mendix compatibility workflow with their matching MxBuild versions; raw model exports are ephemeral and are not uploaded or committed.",
   "fixtures": [
     {
       "id": "mendix_model",
@@ -33,6 +33,34 @@
       "studio_pro_version": null,
       "mxbuild_version": null,
       "provenance": "Inline hand-authored model structure in the test module; the test name describes the expected dump-mpr shape, not a captured real export."
+    }
+  ],
+  "repository_fixtures": [
+    {
+      "id": "mendix_app_studio_pro_10_24_1",
+      "repository": "https://github.com/FABRICADO08/Mendix-App",
+      "ref": "175106f170c4b97b9cc9809731ddf0f2c45b989f",
+      "mpr_path": "App.mpr",
+      "mpr_blob_sha": "526c126284235d54b221563a8fd289aa850df300",
+      "source_kind": "real_repository_snapshot",
+      "studio_pro_version": "10.24.1.74050",
+      "mxbuild_version": "10.24.1.74050",
+      "provenance": "Pinned historical Mendix-App commit. Its build-mda.yml specifies MxBuild 10.24.1.74050 and the corresponding MDA build run completed successfully. CI independently runs mx dump-mpr and verifies the version read from App.mpr.",
+      "raw_export_retention": "ephemeral",
+      "raw_export_uploaded": false
+    },
+    {
+      "id": "mendix_app_studio_pro_11_16_0",
+      "repository": "https://github.com/FABRICADO08/Mendix-App",
+      "ref": "d6125c36025072c2c1b9a12e0c800167e80538a0",
+      "mpr_path": "App.mpr",
+      "mpr_blob_sha": "998d5b6af04d95640494a9ff771b3d0abfda275f",
+      "source_kind": "real_repository_snapshot",
+      "studio_pro_version": "11.16.0",
+      "mxbuild_version": "11.16.0",
+      "provenance": "Pinned historical Mendix-App commit. Its build-mda.yml specifies MxBuild 11.16.0 and its MDA build run completed successfully. CI independently runs mx dump-mpr and verifies the version read from App.mpr.",
+      "raw_export_retention": "ephemeral",
+      "raw_export_uploaded": false
     }
   ]
 }

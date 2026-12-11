@@ -1,0 +1,130 @@
+name: Mendix real repository compatibility
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - action.yml
+      - backend/platforms/mendix/**
+      - backend/repository/mendix.py
+      - tests/fixtures/mendix/manifest.json
+      - .github/workflows/mendix-real-repository-compatibility.yml
+      - tests/test_mendix_repository_compatibility_workflow.py
+
+permissions:
+  contents: read
+
+jobs:
+  real-project:
+    name: Studio Pro ${{ matrix.studio_pro_version }} real project export
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - studio_pro_version: "10.24.1.74050"
+            source_ref: "175106f170c4b97b9cc9809731ddf0f2c45b989f"
+            mpr_blob_sha: "526c126284235d54b221563a8fd289aa850df300"
+          - studio_pro_version: "11.16.0"
+            source_ref: "d6125c36025072c2c1b9a12e0c800167e80538a0"
+            mpr_blob_sha: "998d5b6af04d95640494a9ff771b3d0abfda275f"
+
+    steps:
+      - name: Checkout SecGuard
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout pinned real Mendix project
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: FABRICADO08/Mendix-App
+          ref: ${{ matrix.source_ref }}
+          path: mendix-app
+          persist-credentials: false
+
+      - name: Verify fixture provenance
+        env:
+          EXPECTED_REF: ${{ matrix.source_ref }}
+          EXPECTED_MPR_BLOB: ${{ matrix.mpr_blob_sha }}
+        run: |
+          test "$(git -C mendix-app rev-parse HEAD)" = "$EXPECTED_REF"
+          test "$(git -C mendix-app rev-parse HEAD:App.mpr)" = "$EXPECTED_MPR_BLOB"
+
+      - name: Export and scan the real Mendix project
+        id: secguard
+        uses: ./
+        with:
+          path: mendix-app
+          upload-sarif: "false"
+          review-pull-requests: "false"
+          gate: "false"
+          fail-on: "none"
+          exclude-paths: "javascriptsource/nanoflowcommons/actions/node_modules"
+
+      - name: Validate real export and parser coverage
+        env:
+          REPORT_PATH: ${{ steps.secguard.outputs.report }}
+          EXPECTED_VERSION: ${{ matrix.studio_pro_version }}
+          SOURCE_REF: ${{ matrix.source_ref }}
+          MPR_BLOB_SHA: ${{ matrix.mpr_blob_sha }}
+          SUMMARY_PATH: ${{ runner.temp }}/mendix-compatibility-summary.json
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          report_path = Path(os.environ["REPORT_PATH"])
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          mendix = report.get("mendix") or {}
+          projects = mendix.get("projects") or []
+          project = next((item for item in projects if item.get("path") == "App.mpr"), None)
+          if project is None:
+              raise SystemExit(f"App.mpr missing from Mendix report: {projects!r}")
+          if project.get("status") != "analysis_completed" or project.get("analyzed") is not True:
+              raise SystemExit(f"Real Mendix export was not analysed: {project!r}")
+          diagnostic = project.get("mxbuild") or {}
+          expected_version = os.environ["EXPECTED_VERSION"]
+          if diagnostic.get("version") != expected_version:
+              raise SystemExit(
+                  f"App.mpr version mismatch: expected {expected_version}, "
+                  f"got {diagnostic.get('version')!r}"
+              )
+          if project.get("modules", 0) < 1 or project.get("entities", 0) < 1:
+              raise SystemExit(f"Real export parsed without modules/entities: {project!r}")
+
+          coverage = {
+              key: int(project.get(key, 0))
+              for key in (
+                  "modules", "entities", "pages", "microflows",
+                  "nanoflows", "java_action_calls", "findings"
+              )
+          }
+          summary = {
+              "source_repository": "FABRICADO08/Mendix-App",
+              "source_ref": os.environ["SOURCE_REF"],
+              "mpr_blob_sha": os.environ["MPR_BLOB_SHA"],
+              "studio_pro_version": expected_version,
+              "mxbuild_version": diagnostic.get("version"),
+              "export_status": diagnostic.get("status"),
+              "analysis_status": project.get("status"),
+              "coverage": coverage,
+              "raw_export_retained": False,
+          }
+          Path(os.environ["SUMMARY_PATH"]).write_text(
+              json.dumps(summary, indent=2) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(summary, indent=2))
+          PY
+
+      - name: Retain non-sensitive compatibility evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mendix-compatibility-${{ matrix.studio_pro_version }}
+          path: ${{ runner.temp }}/mendix-compatibility-summary.json
+          if-no-files-found: ignore
+          retention-days: 30
