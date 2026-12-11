@@ -130,7 +130,7 @@ function usageMarkup(usage) {
             </span>
             <span class="row-meta">Source: ${escapeHtml(usage.manifest || "manifest unavailable")}${usage.line ? `:${Number(usage.line)}` : ""}${dependencyPath} · Scan: ${escapeHtml(formatDate(usage.scan_date))}</span>
             <span class="row-meta">Advisories: ${escapeHtml(usage.advisory_status || "unknown")} · checked ${escapeHtml(usage.advisory_checked_at ? formatDateTime(usage.advisory_checked_at) : "date unavailable")} · record updated ${escapeHtml(usage.advisory_latest_record_modified_at ? formatDateTime(usage.advisory_latest_record_modified_at) : "unknown")}</span>
-            <span class="row-meta">Licence: ${escapeHtml(provenance.source || "source unavailable")}${sourceDate ? ` · observed ${escapeHtml(formatDateTime(sourceDate))}` : ""} · policy ${escapeHtml(policy.status || "unknown")}</span>
+            <span class="row-meta">Licence: ${escapeHtml(usage.license_spdx || "unknown")} · ${escapeHtml(usage.license_category || "unknown")} · ${escapeHtml(provenance.source || "source unavailable")}${sourceDate ? ` · observed ${escapeHtml(formatDateTime(sourceDate))}` : ""} · policy ${escapeHtml(policy.status || "unknown")}</span>
         </div>
     `;
 }
@@ -163,6 +163,7 @@ function libraryRow(library) {
                     <div class="row-meta">
                         ${escapeHtml(library.license_category)}
                         ${library.license_risk ? '<span class="pill">licence risk</span>' : ""}
+                        ${Number(library.license_unknown_usages || 0) ? `<div class="row-meta">${Number(library.license_unknown_usages)} usage(s) have unknown licence metadata</div>` : ""}
                     </div>
                 </div>
             </td>
@@ -231,7 +232,7 @@ function tableMarkup(headers, bodyId) {
 
 function libraryCsvRows(libraries) {
     return [
-        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Detected version", "Declared spec", "Dependency path", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisories", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Licence source", "Licence observed at", "Policy status"],
+        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Detected version", "Declared spec", "Dependency path", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisories", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Usage licence", "Usage licence category", "Licence source", "Licence observed at", "Policy status"],
         ...libraries.flatMap(library => library.usages.map(usage => [
             library.name,
             library.ecosystem,
@@ -258,6 +259,8 @@ function libraryCsvRows(libraries) {
             library.latest,
             library.license,
             library.license_category,
+            usage.license_spdx,
+            usage.license_category,
             (usage.license_provenance || {}).source || "",
             (usage.license_provenance || {}).observed_at || (usage.license_provenance || {}).checked_at || "",
             usage.license_policy.status,
