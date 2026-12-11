@@ -415,6 +415,10 @@ def model_summary(model: MendixModel) -> dict[str, Any]:
         "module_roles": _identity(model.module_roles),
         "access_rules": _model_access_rules(model),
         "element_type_inventory": dict(sorted(model.element_type_counts.items())),
+        "element_type_field_inventory": {
+            key: list(value)
+            for key, value in sorted(model.element_type_field_inventory.items())
+        },
         "model_area_coverage": _model_area_coverage(model.element_type_counts),
         "entity_role_access": _model_entity_role_access(model),
         "security_semantics": {
