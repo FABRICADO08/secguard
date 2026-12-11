@@ -21,7 +21,7 @@ def _instructions(text: str) -> list[tuple[int, str, str]]:
     result: list[tuple[int, str, str]] = []
     buffer, start = "", 0
     heredocs: list[tuple[str, bool]] = []
-    heredoc_pattern = re.compile(r"<<(?P<tabs>-?)(?:'(?P<single>[^']+)'|\"(?P<double>[^\"]+)\"|(?P<bare>[A-Za-z_][\\w.-]*))")
+    heredoc_pattern = re.compile(r"<<(?P<tabs>-?)(?:'(?P<single>[^']+)'|\"(?P<double>[^\"]+)\"|(?P<bare>[A-Za-z_][\w.-]*))")
     for number, raw in enumerate(text.splitlines(), start=1):
         if heredocs:
             delimiter, strip_tabs = heredocs[0]
@@ -34,8 +34,8 @@ def _instructions(text: str) -> list[tuple[int, str, str]]:
             continue
         if not buffer:
             start = number
-        buffer += " " + line.rstrip("\\\\").strip()
-        if line.endswith("\\\\"):
+        buffer += " " + line.rstrip("\\").strip()
+        if line.endswith("\\"):
             continue
         parts = buffer.strip().split(None, 1)
         instruction = parts[0].upper()
