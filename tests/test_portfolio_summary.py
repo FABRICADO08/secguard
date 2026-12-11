@@ -498,3 +498,18 @@ def test_history_retains_severity_counts_and_signed_deltas_for_dashboard_trends(
     assert history[-1]["severity_counts"]["high"] == 1
     assert history[-1]["severity_deltas"]["critical"] == 1
     assert history[-1]["severity_deltas"]["medium"] == -1
+
+
+
+def test_partial_first_scan_has_no_inferred_risk_baseline_or_finding_movement():
+    applications = [
+        {**scan("partial-first", "https://new-app.test", "2026-09-01T00:00:00+00:00"), "status": "partial"},
+    ]
+    findings = {"partial-first": [finding("GEN-HDR-001", "high")]}
+
+    system = summarize(applications, findings)["systems"][0]
+
+    assert system["metrics_available"] is False
+    assert system["risk_score"] is None
+    assert system["rating"] is None
+    assert system["activity"] == {"new": 0, "existing": 0, "regressed": 0, "resolved": 0}
