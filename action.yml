@@ -128,11 +128,18 @@ runs:
             record_status "$project" unsupported_version "$version" "$reason" ""
             continue
           fi
-          tools="$RUNNER_TEMP/mxbuild-$version"
+          export_version="$version"
+          if (( major == 10 && minor < 4 )); then
+            # dump-mpr was introduced in Studio Pro 10.4. A newer MxBuild can read
+            # older 10.x MPRs without changing the project file.
+            export_version="10.24.1.74050"
+            echo "::notice::$project uses Mendix $version; exporting with compatible MxBuild $export_version."
+          fi
+          tools="$RUNNER_TEMP/mxbuild-$export_version"
           if [ ! -x "$tools/modeler/mx" ]; then
             mkdir -p "$tools"
-            if ! curl --connect-timeout 15 --max-time 180 -fsSL "https://cdn.mendix.com/runtime/mxbuild-$version.tar.gz" | tar -xz -C "$tools"; then
-              reason="Could not download MxBuild $version."
+            if ! curl --connect-timeout 15 --max-time 180 -fsSL "https://cdn.mendix.com/runtime/mxbuild-$export_version.tar.gz" | tar -xz -C "$tools"; then
+              reason="Could not download MxBuild $export_version."
               echo "::warning::$project: $reason"
               record_status "$project" tool_unavailable "$version" "$reason" ""
               continue
@@ -160,10 +167,10 @@ runs:
             rm -f "$exports/$project.json"
             if [ "$export_status" -eq 124 ] || [ "$export_status" -eq 137 ]; then
               state=build_timeout
-              reason="mx dump-mpr exceeded the 300 second time limit."
+              reason="MxBuild $export_version dump-mpr exceeded the 300 second time limit."
             else
               state=build_failed
-              reason="mx dump-mpr exited with status $export_status."
+              reason="MxBuild $export_version dump-mpr exited with status $export_status."
             fi
             # Preserve a bounded, single-line MxBuild diagnostic in the JSON evidence.
             diagnostic_summary=$(python - "$RUNNER_TEMP/secguard/mendix-export.err" "$RUNNER_TEMP/secguard/mendix-export.out" <<'PY'
@@ -186,7 +193,7 @@ runs:
             record_status "$project" "$state" "$version" "$reason" "$export_status"
           else
             mv "$RUNNER_TEMP/secguard/mendix-export.out" "$exports/$project.json"
-            record_status "$project" analysis_completed "$version" "mx dump-mpr completed." "$export_status"
+            record_status "$project" analysis_completed "$version" "mx dump-mpr completed using MxBuild $export_version." "$export_status"
           fi
         done
 
