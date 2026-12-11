@@ -183,8 +183,10 @@ function objectiveRecordStatus(progress) {
     const actual = progress.actual === null || progress.actual === undefined
         ? "No current measurement"
         : `Actual: ${progress.actual}`;
+    const source = progress.scan_id ? `Source scan ${progress.scan_id} · ${formatDateTime(progress.scan_updated_at)}` : "No source scan recorded";
     return `<span class="pill ${variant}">${escapeHtml(titleCase(status))}</span>
         <span class="row-meta">${escapeHtml(actual)}</span>
+        <span class="row-meta">${escapeHtml(source)}</span>
         <span class="row-meta">${escapeHtml(progress.reason || (progress.freshness === "fresh" ? "Fresh scan evidence" : "Scan evidence unavailable"))}</span>`;
 }
 
