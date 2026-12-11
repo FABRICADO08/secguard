@@ -305,7 +305,7 @@ def _finish_file(
             attempts = int(row.get("attempts") or 0)
             row["attempts"] = attempts
             row["status"] = _finished_status(attempts, success, suppressed, max_attempts)
-            delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
+            delay = min(3600, max(1, base_delay_seconds) * (2 ** max(attempts - 1, 0)))
             row["next_attempt_at"] = (current + timedelta(seconds=delay)).isoformat()
             row["last_error"] = "" if success or suppressed else error_type
             row["updated_at"] = current.isoformat()
