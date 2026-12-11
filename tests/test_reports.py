@@ -387,6 +387,8 @@ def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client
     assert clean.status_code == 200 and b"(web)" in clean.data and b"(api)" not in clean.data
     assert searched.status_code == 200 and b"(api)" in searched.data and b"(web)" not in searched.data
     assert b"Data freshness:" in attention.data
+    assert b"Monthly severity posture" in attention.data
+    assert b"Monthly severity deltas" in attention.data
     assert b"88/100" in attention.data
     assert client.get("/api/reports/portfolio.pdf?filter=unknown").status_code == 400
     assert client.get("/api/reports/portfolio.pdf?months=5").status_code == 400
