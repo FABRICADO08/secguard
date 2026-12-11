@@ -119,48 +119,75 @@ def _target() -> str:
     return request.endpoint or "unmatched-route"
 
 
+_AUDIT_SCALAR_FIELDS = (
+    "status", "owner", "due_date", "scope", "application_id", "system_key",
+    "scopes", "expires_at", "business_unit",
+)
+
+
+def _safe_list(values: object) -> list[str]:
+    if not isinstance(values, list):
+        return []
+    return sorted({str(item)[:100] for item in values if isinstance(item, str)})[:100]
+
+
+def _safe_phase(values: object) -> dict:
+    if not isinstance(values, dict):
+        return {}
+    result = {
+        key: str(values[key])[:128]
+        for key in _AUDIT_SCALAR_FIELDS
+        if values.get(key) is not None and not isinstance(values[key], (list, dict))
+    }
+    for key in ("applications", "members"):
+        if isinstance(values.get(key), list):
+            result[key] = _safe_list(values[key])
+    return result
+
+
+def _safe_team_phase(values: object) -> dict:
+    if not isinstance(values, dict):
+        return {}
+    result = {}
+    for key in ("owner", "business_unit"):
+        if key in values:
+            result[key] = str(values.get(key) or "")[:128]
+    for key in ("applications", "members"):
+        if isinstance(values.get(key), list):
+            result[key] = _safe_list(values[key])
+    return result
+
+
+def _safe_team_changes(changes: object) -> list[dict]:
+    if not isinstance(changes, list):
+        return []
+    result = []
+    for item in changes[:200]:
+        if not isinstance(item, dict):
+            continue
+        entry = {"team_id": str(item.get("team_id") or "")[:100]}
+        for phase in ("before", "after"):
+            if isinstance(item.get(phase), dict):
+                entry[phase] = _safe_team_phase(item[phase])
+        result.append(entry)
+    return result
+
+
 def _safe_metadata() -> dict:
     metadata = {"endpoint": request.endpoint or "unmatched"}
     changes = getattr(g, "audit_metadata", {})
-    if isinstance(changes, dict):
-        safe = {}
-        for phase in ("before", "after"):
-            values = changes.get(phase)
-            if not isinstance(values, dict):
-                continue
-            safe[phase] = {
-                key: str(values[key])[:128]
-                for key in ("status", "owner", "due_date", "scope", "application_id", "system_key", "scopes", "expires_at", "business_unit")
-                if values.get(key) is not None and not isinstance(values[key], (list, dict))
-            }
-            for key in ("applications", "members"):
-                items = values.get(key)
-                if isinstance(items, list):
-                    safe[phase][key] = sorted({str(item)[:100] for item in items if isinstance(item, str)})[:100]
-        if safe:
-            metadata["changes"] = safe
-        team_changes = changes.get("teams")
-        if isinstance(team_changes, list):
-            metadata["teams"] = [
-                {
-                    "team_id": str(item.get("team_id") or "")[:100],
-                    **{
-                        phase: {
-                            key: (
-                                sorted({str(value)[:100] for value in item[phase].get(key, []) if isinstance(value, str)})[:100]
-                                if key in {"applications", "members"} and isinstance(item[phase].get(key), list)
-                                else str(item[phase].get(key) or "")[:128]
-                            )
-                            for key in ("owner", "business_unit", "applications", "members")
-                            if key in item[phase]
-                        }
-                        for phase in ("before", "after")
-                        if isinstance(item.get(phase), dict)
-                    },
-                }
-                for item in team_changes[:200]
-                if isinstance(item, dict)
-            ]
+    if not isinstance(changes, dict):
+        return metadata
+    safe = {
+        phase: _safe_phase(changes.get(phase))
+        for phase in ("before", "after")
+        if isinstance(changes.get(phase), dict)
+    }
+    if safe:
+        metadata["changes"] = safe
+    teams = _safe_team_changes(changes.get("teams"))
+    if teams:
+        metadata["teams"] = teams
     return metadata
 
 
