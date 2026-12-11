@@ -510,3 +510,23 @@ def test_repository_discovery_includes_mendix_action_manifest_and_vendorlib_sbom
     assert by_name["react-native-geocoder"].ecosystem == "npm"
     assert by_name["org.apache.poi:poi"].ecosystem == "maven"
     assert by_name["org.apache.poi:poi"].version == "5.4.0"
+
+
+
+def test_cyclonedx_sbom_with_unimported_ecosystems_reports_a_limitation(tmp_path):
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.4",
+        "components": [
+            {"type": "library", "name": "unknown-npm", "version": "1.0.0", "purl": "pkg:npm/unknown-npm@1.0.0"},
+        ],
+    }
+    path = tmp_path / "sbom.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    found, limitations = manifests.discover_dependencies_with_limitations(tmp_path)
+
+    assert found == []
+    assert len(limitations) == 1
+    assert "npm" in limitations[0]["reason"]
+    assert limitations[0]["path"] == "sbom.json"
