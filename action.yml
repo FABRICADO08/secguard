@@ -348,7 +348,12 @@ runs:
         try:
             result = response.json()
         except ValueError:
-            result = {"reason": "SecGuard returned a non-JSON objective gate response."}
+            result = {
+                "reason": "SecGuard returned a non-JSON objective gate response.",
+                "status_code": response.status_code,
+                "content_type": response.headers.get("Content-Type", ""),
+                "final_url": response.url,
+            }
         print(json.dumps(result, indent=2))
         if response.status_code >= 400 or result.get("passed") is not True:
             print("SecGuard portfolio/system objective gate failed closed.", file=sys.stderr)
