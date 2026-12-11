@@ -54,14 +54,22 @@ def test_notification_preferences_validate_and_persist(monkeypatch):
     assert saved["retry_max_attempts"] == 7
     assert saved["retry_base_delay_seconds"] == 30
 
+
+def test_notification_preferences_reject_invalid_frequency_and_dedupe(monkeypatch):
+    monkeypatch.setattr(service.portfolio_settings, "load", lambda key: {})
     _, problem = service.update_preferences({"digest_frequency": "hourly"})
     assert "off, daily or weekly" in problem
     _, problem = service.update_preferences({"dedupe_window_minutes": 2})
     assert "between 5 and 1440" in problem
+
+
+def test_notification_preferences_reject_invalid_retry_policy(monkeypatch):
+    monkeypatch.setattr(service.portfolio_settings, "load", lambda key: {})
     _, problem = service.update_preferences({"retry_max_attempts": 11})
     assert "between 1 and 10" in problem
     _, problem = service.update_preferences({"retry_base_delay_seconds": 5})
     assert "between 15 and 600" in problem
+
 
 
 def test_delivery_queue_deduplicates_within_configured_window(tmp_path, monkeypatch):
