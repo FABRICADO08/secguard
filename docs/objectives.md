@@ -11,7 +11,7 @@ SecGuard keeps the original four portfolio-wide numeric thresholds for backwards
 | `min_maintainability` | Minimum maintainability rating (0.5–5.5 stars) | Higher is better |
 | `min_health` | Minimum health score (0–100) | Higher is better |
 
-A governed record includes a name, metric, target, scope, optional description, accountable owner, due date, lifecycle status, timestamps, actor identities and a bounded history of changes. System scope is bound to a stored application ID that the signed-in user can see. Retiring a record preserves its history; retired records cannot be edited or used as active gates.
+A governed record includes a name, metric, target, scope, optional description, accountable owner, due date, lifecycle status, timestamps, actor identities and a bounded history of changes. System scope is bound to a stable platform/system key derived from a visible application, not a single scan record ID. New scans therefore remain attached to the same objective, and up to 50 historical scan measurements are retained in the progress response. Retiring a record preserves its history; retired records cannot be edited or used as active gates.
 
 ## Progress and freshness
 
