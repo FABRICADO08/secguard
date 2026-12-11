@@ -626,3 +626,23 @@ def test_static_mendix_xpath_query_is_not_reported():
 List<IMendixObject> results = Core.retrieveXPathQueryAsync(context, xpath, 1, 0, Collections.emptyMap(), 0).get();
 '''
     assert not pattern_issues("javasource/actions/Import.java", source, "Java")
+
+
+
+def test_mendix_xpath_tainted_spreadsheet_value_is_reported_as_source_to_sink():
+    source = '''String customerId = getCellValue(row.getCell(2));
+IMendixObject customer = retrieveSingleObject(context, Customer.entityName, "CustomerID", customerId);
+private IMendixObject retrieveSingleObject(IContext context, String entityName, String attr, String value) throws Exception {
+    String xpath = "//" + entityName + "[" + attr + "='" + value + "']";
+    List<IMendixObject> results = Core.retrieveXPathQueryAsync(context, xpath, 1, 0, Collections.emptyMap(), 0).get();
+    return results.isEmpty() ? null : results.get(0);
+}
+'''
+    (issue,) = pattern_issues("javasource/actions/Import.java", source, "Java")
+
+    assert issue.rule_id == "REPO-SEC-011"
+    assert issue.confidence == "firm"
+    assert issue.details["source_api"] == "spreadsheet/request value passed into XPath query parameter"
+    assert issue.details["analysis"] == "same-file source-to-method-parameter-to-XPath-sink"
+    assert issue.details["source_line"] == 1
+    assert issue.details["sink_line"] == 5
