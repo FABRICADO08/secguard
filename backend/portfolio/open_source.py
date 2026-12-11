@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from hashlib import sha256
 from typing import Any
 
 from backend.portfolio.summary import lineage_key
@@ -41,6 +42,7 @@ class ComponentUsage:
     """One normalized package occurrence, linked to its system and source scan."""
 
     system_id: str
+    system_key: str
     scan_id: str
     system: str
     scan_date: str
@@ -178,6 +180,7 @@ def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]
     advisories = _advisories(dependency)
     model = ComponentUsage(
         system_id=system["id"],
+        system_key=system["system_key"],
         scan_id=system["scan_id"],
         system=system["name"],
         scan_date=system["scan_date"],
@@ -343,6 +346,10 @@ def _component_inventory_status(report: dict[str, Any]) -> tuple[str, str, int]:
     return "available", "", unsupported
 
 
+def _system_key(summary: dict[str, Any]) -> str:
+    return sha256(lineage_key(summary).encode("utf-8")).hexdigest()[:16]
+
+
 def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
     report = _mapping(application, "repository")
     freshness = _mapping(report, "freshness")
@@ -352,6 +359,7 @@ def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict
     inventory_status, inventory_note, unsupported = _component_inventory_status(report)
     return {
         "id": str(summary.get("id") or ""),
+        "system_key": _system_key(summary),
         "scan_id": str(summary.get("id") or ""),
         "name": str(summary.get("name") or summary.get("repository") or ""),
         "platform": str(summary.get("platform") or "Unknown"),
