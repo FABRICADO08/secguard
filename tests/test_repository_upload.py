@@ -70,3 +70,20 @@ def test_upload_does_not_bypass_rejected_oidc_with_api_token(monkeypatch):
         repository_cli.upload({"findings": []}, "https://secguard.example", "fallback-api-token")
 
     assert calls == ["Bearer untrusted-oidc-token"]
+
+
+
+def test_upload_401_explains_that_the_report_was_not_saved(monkeypatch):
+    monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: "untrusted-oidc-token")
+    monkeypatch.setattr(
+        repository_cli.requests,
+        "post",
+        lambda *args, **kwargs: SimpleNamespace(
+            status_code=401,
+            text='{"code":"scan_identity_not_trusted"}',
+            json=lambda: {},
+        ),
+    )
+
+    with pytest.raises(SystemExit, match="Register this exact repository"):
+        repository_cli.upload({"findings": []}, "https://secguard.example", "")
