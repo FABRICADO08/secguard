@@ -139,8 +139,9 @@ runs:
             fi
           fi
           mkdir -p "$exports/$(dirname "$project")"
+          rm -f "$RUNNER_TEMP/secguard/mendix-export.out" "$RUNNER_TEMP/secguard/mendix-export.err"
           set +e
-          python - "$exports/$project.json" "$RUNNER_TEMP/secguard/mendix-export.err" "$tools/modeler/mx" dump-mpr "$project" <<'PY'
+          python - "$RUNNER_TEMP/secguard/mendix-export.out" "$RUNNER_TEMP/secguard/mendix-export.err" "$tools/modeler/mx" dump-mpr "$project" <<'PY'
         import subprocess
         import sys
         
@@ -165,21 +166,26 @@ runs:
               reason="mx dump-mpr exited with status $export_status."
             fi
             # Preserve a bounded, single-line MxBuild diagnostic in the JSON evidence.
-            stderr_summary=$(python - "$RUNNER_TEMP/secguard/mendix-export.err" <<'PY'
+            diagnostic_summary=$(python - "$RUNNER_TEMP/secguard/mendix-export.err" "$RUNNER_TEMP/secguard/mendix-export.out" <<'PY'
         import sys
         from pathlib import Path
 
-        path = Path(sys.argv[1])
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
-        text = " | ".join(line.strip() for line in lines[-20:] if line.strip())
-        text = "".join(ch if ch.isprintable() else " " for ch in text)
-        print(text[:2000] or "MxBuild produced no stderr output.")
+        sections = []
+        for label, name in (("stderr", sys.argv[1]), ("stdout", sys.argv[2])):
+            path = Path(name)
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+            text = " | ".join(line.strip() for line in lines[-20:] if line.strip())
+            text = "".join(ch if ch.isprintable() else " " for ch in text)
+            if text:
+                sections.append(f"{label}: {text}")
+        print(" ; ".join(sections)[:2000] or "MxBuild produced no stdout or stderr output.")
         PY
             )
-            reason="$reason Diagnostic: $stderr_summary"
+            reason="$reason Diagnostic: $diagnostic_summary"
             echo "::warning::$project: $state (see retained Mendix export diagnostics artifact)"
             record_status "$project" "$state" "$version" "$reason" "$export_status"
           else
+            mv "$RUNNER_TEMP/secguard/mendix-export.out" "$exports/$project.json"
             record_status "$project" analysis_completed "$version" "mx dump-mpr completed." "$export_status"
           fi
         done
