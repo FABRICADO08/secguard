@@ -73,6 +73,13 @@ jobs:
             expected_status: "auto"
             source_ref: "1a0123d6c4739d39961a75a88ec29b5c22d5b6ef"
             mpr_blob_sha: "87ad9b468826dcb1cf991d08c6f50c575f62d313"
+          - fixture_label: "FirstMedix-auto"
+            source_repository: "bhataparnak/MendixApp"
+            mpr_path: "FirstMedix App.mpr"
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "8912322e170e5babb4bf77461242ae51b555ca42"
+            mpr_blob_sha: "3ce65e33e4b6f99bd358f810501366cba7a37ab1"
 
     steps:
       - name: Checkout SecGuard
