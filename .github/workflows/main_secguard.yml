@@ -270,3 +270,69 @@ jobs:
               raise SystemExit("Production readiness endpoint did not confirm healthy storage.")
           print("Production /api/health/ready returned HTTP 200 with Postgres storage=ok.")
           PY
+
+      - name: Smoke-test Flask scan and objective-gate authorization
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+          SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_API_TOKEN }}
+          OIDC_AUDIENCE: api://secguard
+        run: |
+          set -Eeuo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          host="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query defaultHostName -o tsv)"
+          python - "https://$host" <<'PY'
+          import json
+          import os
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+          import sys
+
+          base = sys.argv[1].rstrip("/")
+          request_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+          request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+          if not request_url or not request_token:
+              raise SystemExit("GitHub Actions OIDC token request is unavailable; verify id-token: write permission.")
+          separator = "&" if "?" in request_url else "?"
+          token_request = Request(
+              request_url + separator + urlencode({"audience": os.environ["OIDC_AUDIENCE"]}),
+              headers={"Authorization": f"Bearer {request_token}"},
+          )
+          with urlopen(token_request, timeout=20) as response:
+              oidc_token = json.load(response)["value"]
+
+          def post(path, token):
+              request = Request(
+                  base + path,
+                  data=b"{}",
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urlopen(request, timeout=30) as response:
+                      return response.status, response.headers, response.read()
+              except HTTPError as error:
+                  return error.code, error.headers, error.read()
+
+          def require_json_validation_response(label, path, token):
+              status, headers, body = post(path, token)
+              content_type = headers.get("Content-Type", "")
+              try:
+                  payload = json.loads(body.decode("utf-8"))
+              except (UnicodeDecodeError, json.JSONDecodeError):
+                  payload = {}
+              if status != 400 or "application/json" not in content_type.lower():
+                  code = payload.get("code") or payload.get("reason") or "non-json-or-unexpected-response"
+                  raise SystemExit(
+                      f"{label} smoke test failed: HTTP {status}, content-type={content_type or 'missing'}, code={code}. "
+                      "Check Flask authorization, App Service Easy Auth exclusions and repository trust."
+                  )
+              print(f"{label} route reached Flask and returned its expected JSON validation response.")
+
+          require_json_validation_response("OIDC scan-ingestion", "/api/repository/scans", oidc_token)
+          api_token = os.environ.get("SECGUARD_API_TOKEN", "")
+          if not api_token:
+              raise SystemExit("SECGUARD_API_TOKEN is not available to the deployment smoke test.")
+          require_json_validation_response("API-token objective-gate", "/api/objective-gates/evaluate", api_token)
+          PY
