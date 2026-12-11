@@ -183,6 +183,15 @@ def _portfolio_policy_violations(scanned: list[dict[str, Any]]) -> int:
     return sum((row["scan"].get("license_policy") or {}).get("violations", 0) for row in scanned)
 
 
+def _portfolio_dimension_score(scanned, dimension: str) -> tuple[int | None, int]:
+    values = [
+        float(((row["scan"].get("health") or {}).get(dimension) or {}).get("score"))
+        for row in scanned
+        if isinstance(((row["scan"].get("health") or {}).get(dimension) or {}).get("score"), (int, float))
+    ]
+    return (round(sum(values) / len(values)), len(values)) if values else (None, 0)
+
+
 def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> None:
     policy_violations = _portfolio_policy_violations(scanned)
     incomplete = sum(
@@ -197,6 +206,18 @@ def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> 
         ("High findings", str(_total(scanned, "high"))),
         ("Incomplete scans", str(incomplete)),
     ])
+    dimension_labels = (
+        ("overall", "Overall"),
+        ("security", "Security"),
+        ("open_source", "Open source"),
+        ("maintainability", "Maintainability"),
+    )
+    dimension_summary = []
+    for key, label in dimension_labels:
+        score, measured_count = _portfolio_dimension_score(scanned, key)
+        value = f"{score}/100" if score is not None else "Unavailable"
+        dimension_summary.append(f"{label}: {value} ({measured_count}/{len(rows)} measured)")
+    document.paragraph("Health dimensions · " + " · ".join(dimension_summary), 9)
     document.paragraph(f"Licence policy violations: {policy_violations}", 9)
 
 
