@@ -233,7 +233,10 @@ def portfolio_summary(
     )
     totals = _portfolio_severity_counts(systems)
     component_totals = _portfolio_component_exposure(systems)
-    ratings = [system["rating"] for system in systems]
+    ratings = [
+        system["rating"] for system in systems
+        if system.get("rating") is not None
+    ]
 
     return {
         "generated_at": today.isoformat(),
@@ -248,7 +251,7 @@ def portfolio_summary(
             "rating": (
                 round(sum(ratings) / len(ratings), 1)
                 if ratings
-                else BEST_RATING
+                else None
             ),
             "activity": {
                 key: sum(
