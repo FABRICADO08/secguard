@@ -158,12 +158,13 @@ def test_worker_retries_failed_channel_and_reports_dead_letter(monkeypatch):
     monkeypatch.setattr(
         service.notification_deliveries,
         "finish",
-        lambda identifier, **kwargs: finished.append((identifier, kwargs)) or {"status": "retry"},
+        lambda identifier, outcome, policy, **kwargs: finished.append((identifier, outcome, policy, kwargs)) or {"status": "retry"},
     )
     monkeypatch.setattr(channels, "send_channel", lambda channel, message: "failed (ConnectionError)")
     result = service.drain_pending()
     assert result == {"sent": 0, "retry": 1, "dead": 0, "suppressed": 0, "deferred": 0}
-    assert finished[0][1]["error_type"] == "ConnectionError"
+    assert finished[0][1].error_type == "ConnectionError"
+    assert finished[0][2].max_attempts == 5
 
 
 def test_objective_regression_is_queued_and_overdue_timer_is_started(monkeypatch):
@@ -306,7 +307,7 @@ def test_worker_enforces_per_channel_batch_rate_limit(monkeypatch):
     monkeypatch.setattr(
         service.notification_deliveries,
         "finish",
-        lambda identifier, **kwargs: {"status": "sent"},
+        lambda identifier, outcome, policy, **kwargs: {"status": "sent"},
     )
     monkeypatch.setattr(channels, "send_channel", lambda channel, message: sent.append(channel) or "sent")
 
