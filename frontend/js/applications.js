@@ -7,6 +7,7 @@
 */
 
 let view = null;
+let objectiveRecordsData = { records: [], applications: [], catalogue: {}, can_edit: false };
 
 
 const OBJECTIVE_FIELDS = [
@@ -155,6 +156,170 @@ function bindObjectivesForm() {
 
 
 let teamsData = { teams: [] };
+
+
+
+function objectiveScopeOptions(data, selected = "portfolio") {
+    return `
+        <option value="portfolio" ${selected === "portfolio" ? "selected" : ""}>Portfolio</option>
+        <option value="system" ${selected === "system" ? "selected" : ""}>Single system</option>
+    `;
+}
+
+
+function objectiveSystemOptions(data, selected = "") {
+    return data.applications.map(application => `
+        <option value="${escapeHtml(application.id)}" ${selected === application.id ? "selected" : ""}>
+            ${escapeHtml(application.name)} · ${escapeHtml(application.platform)}
+        </option>
+    `).join("");
+}
+
+
+function objectiveRecordStatus(progress) {
+    const status = String(progress.status || "unmeasured");
+    const variant = status === "met" ? "pill--met"
+        : ["missed", "overdue", "stale"].includes(status) ? "pill--missed" : "";
+    const actual = progress.actual === null || progress.actual === undefined
+        ? "No current measurement"
+        : `Actual: ${progress.actual}`;
+    return `<span class="pill ${variant}">${escapeHtml(titleCase(status))}</span>
+        <span class="row-meta">${escapeHtml(actual)}</span>
+        <span class="row-meta">${escapeHtml(progress.reason || (progress.freshness === "fresh" ? "Fresh scan evidence" : "Scan evidence unavailable"))}</span>`;
+}
+
+
+function objectiveRecordsCard(data) {
+    const rows = (data.records || []).map(record => {
+        const entry = data.catalogue[record.metric] || {};
+        const progress = record.progress || {};
+        const system = record.scope === "system" ? record.system_name : "All visible systems";
+        const history = (record.history || []).map(item => `
+            <li><strong>${escapeHtml(titleCase(item.action))}</strong> ·
+                ${escapeHtml(item.actor)} · ${escapeHtml(formatDateTime(item.at))}
+            </li>
+        `).join("");
+        const edit = data.can_edit && record.status !== "retired" ? `
+            <details class="objective-record-edit">
+                <summary>Edit objective</summary>
+                <form data-objective-update="${escapeHtml(record.id)}" class="objectives-form">
+                    <div class="field"><label>Name</label><input name="name" maxlength="120" required value="${escapeHtml(record.name)}"></div>
+                    <div class="field"><label>Metric</label><select name="metric" required>
+                        ${Object.entries(data.catalogue).map(([key, item]) => `<option value="${escapeHtml(key)}" ${key === record.metric ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
+                    </select></div>
+                    <div class="field"><label>Target</label><input name="target" type="number" min="${entry.min}" max="${entry.max}" step="${entry.kind === "stars" ? "0.1" : "1"}" required value="${escapeHtml(String(record.target))}"></div>
+                    <div class="field"><label>Scope</label><select name="scope">${objectiveScopeOptions(data, record.scope)}</select></div>
+                    <div class="field"><label>System</label><select name="application_id"><option value="">Select system</option>${objectiveSystemOptions(data, record.application_id)}</select></div>
+                    <div class="field"><label>Owner</label><input name="owner" maxlength="80" value="${escapeHtml(record.owner || "")}"></div>
+                    <div class="field"><label>Due date</label><input name="due_date" type="date" value="${escapeHtml(record.due_date || "")}"></div>
+                    <div class="field"><label>Description</label><input name="description" maxlength="500" value="${escapeHtml(record.description || "")}"></div>
+                    <div class="toolbar"><button class="button" type="submit">Save changes</button></div>
+                </form>
+            </details>
+            <button class="button button--ghost" type="button" data-objective-retire="${escapeHtml(record.id)}">Retire</button>
+        ` : '<span class="muted">Read only</span>';
+        return `
+            <tr>
+                <td data-label="Objective"><strong>${escapeHtml(record.name)}</strong><div class="row-meta">${escapeHtml(entry.label || record.metric)}</div></td>
+                <td data-label="Scope">${escapeHtml(system)}</td>
+                <td data-label="Target">${escapeHtml(String(record.target))}</td>
+                <td data-label="Owner">${escapeHtml(record.owner || "Unassigned")}</td>
+                <td data-label="Due date">${escapeHtml(record.due_date || "No due date")}</td>
+                <td data-label="Progress">${objectiveRecordStatus(progress)}</td>
+                <td data-label="Actions">${edit}
+                    <details><summary>Audit history (${(record.history || []).length})</summary><ol>${history}</ol></details>
+                </td>
+            </tr>
+        `;
+    }).join("");
+    const form = data.can_edit ? `
+        <form id="objectiveRecordCreate" class="objectives-form">
+            <div class="field"><label for="objectiveRecordName">Objective name</label><input id="objectiveRecordName" name="name" maxlength="120" required placeholder="e.g. No critical vulnerabilities"></div>
+            <div class="field"><label for="objectiveRecordMetric">Metric</label><select id="objectiveRecordMetric" name="metric" required>
+                ${Object.entries(data.catalogue).map(([key, item]) => `<option value="${escapeHtml(key)}">${escapeHtml(item.label)}</option>`).join("")}
+            </select></div>
+            <div class="field"><label for="objectiveRecordTarget">Target</label><input id="objectiveRecordTarget" name="target" type="number" min="0" max="10000" step="1" required value="0"></div>
+            <div class="field"><label for="objectiveRecordScope">Scope</label><select id="objectiveRecordScope" name="scope">${objectiveScopeOptions(data)}</select></div>
+            <div class="field"><label for="objectiveRecordSystem">System</label><select id="objectiveRecordSystem" name="application_id"><option value="">Select system</option>${objectiveSystemOptions(data)}</select></div>
+            <div class="field"><label for="objectiveRecordOwner">Owner</label><input id="objectiveRecordOwner" name="owner" maxlength="80" placeholder="Team or accountable owner"></div>
+            <div class="field"><label for="objectiveRecordDue">Due date</label><input id="objectiveRecordDue" name="due_date" type="date"></div>
+            <div class="field"><label for="objectiveRecordDescription">Description</label><input id="objectiveRecordDescription" name="description" maxlength="500"></div>
+            <div class="toolbar"><button class="button" type="submit">Create objective</button></div>
+        </form>
+        <div id="objectiveRecordNotice" aria-live="polite"></div>
+    ` : "";
+    return `
+        <section class="card">
+            <div class="card__head"><h2>Governed objectives</h2><span class="muted">${(data.records || []).filter(item => item.status === "active").length} active</span></div>
+            <p class="card__subtitle">Progress uses complete scan evidence no older than ${Number(data.measurement_window_days || 30)} days. Missing, incomplete or stale evidence is never treated as a pass.</p>
+            <p class="row-meta">Portfolio counts are summed across visible systems. Health and maintainability scores use the arithmetic mean of measured systems; portfolio progress is unavailable if any visible system lacks a fresh complete scan.</p>
+            ${form}
+            <div class="table-wrap"><table class="data">
+                <thead><tr><th>Objective</th><th>Scope</th><th>Target</th><th>Owner</th><th>Due date</th><th>Progress</th><th>Actions</th></tr></thead>
+                <tbody>${rows || '<tr><td colspan="7" class="empty">No governed objectives have been created.</td></tr>'}</tbody>
+            </table></div>
+        </section>
+    `;
+}
+
+
+function bindObjectiveRecords() {
+    const createForm = document.getElementById("objectiveRecordCreate");
+    createForm?.addEventListener("submit", async event => {
+        event.preventDefault();
+        const payload = Object.fromEntries(new FormData(createForm).entries());
+        payload.target = Number(payload.target);
+        try {
+            const response = await apiFetch("/api/objective-records", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || "Could not create the objective.");
+            await load();
+        } catch (error) {
+            const notice = document.getElementById("objectiveRecordNotice");
+            if (notice) notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
+        }
+    });
+    document.querySelectorAll("[data-objective-update]").forEach(form => {
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            const payload = Object.fromEntries(new FormData(form).entries());
+            payload.target = Number(payload.target);
+            try {
+                const response = await apiFetch(`/api/objective-records/${encodeURIComponent(form.dataset.objectiveUpdate)}`, {
+                    method: "PATCH",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(payload),
+                });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || "Could not update the objective.");
+                await load();
+            } catch (error) {
+                const notice = document.getElementById("objectiveRecordNotice");
+                if (notice) notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
+                else window.alert(error.message);
+            }
+        });
+    });
+    document.querySelectorAll("[data-objective-retire]").forEach(button => {
+        button.addEventListener("click", async () => {
+            if (!window.confirm("Retire this objective? Its audit history will be retained.")) return;
+            button.disabled = true;
+            try {
+                const response = await apiFetch(`/api/objective-records/${encodeURIComponent(button.dataset.objectiveRetire)}/retire`, { method: "POST" });
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || "Could not retire the objective.");
+                await load();
+            } catch (error) {
+                button.disabled = false;
+                window.alert(error.message);
+            }
+        });
+    });
+}
 
 
 function teamOptions() {
@@ -451,6 +616,7 @@ function render(data, settings) {
             </section>
 
             ${objectivesCard(settings, data.repositories)}
+            ${objectiveRecordsCard(objectiveRecordsData)}
 
         ${teamsCard(data.repositories)}
 
@@ -660,6 +826,7 @@ function render(data, settings) {
     });
 
     bindObjectivesForm();
+    bindObjectiveRecords();
 
     paint();
 }
@@ -700,13 +867,15 @@ async function load() {
     view.innerHTML = '<div class="card empty">Loading applications…</div>';
 
     try {
-        const [data, settings, teams] = await Promise.all([
+        const [data, settings, teams, objectiveRecords] = await Promise.all([
             getJson("/api/repositories"),
             getJson("/api/objectives"),
             getJson("/api/teams").catch(() => ({ teams: [] })),
+            getJson("/api/objective-records").catch(() => ({ records: [], applications: [], catalogue: {}, can_edit: false })),
         ]);
 
         teamsData = teams;
+        objectiveRecordsData = objectiveRecords;
 
         render(data, settings);
     } catch (error) {
