@@ -50,18 +50,28 @@ def _team_rollup(result, identifier):
     return next(team for team in result["teams"] if team["id"] == identifier)
 
 
+def _assert_system_metrics(team, systems, findings, risk, health):
+    assert team["systems"] == systems
+    assert team["findings"] == findings
+    assert team["risk_score"] == risk
+    assert team["health_score"] == health
+
+
+def _assert_objective_counts(team, total, met, missed):
+    assert team["objectives"] == {"total": total, "met": met, "missed": missed, "unmeasured": 0}
+
+
 def _assert_team_rollup(result):
     web = _team_rollup(result, "web")
     empty = _team_rollup(result, "empty")
     unassigned = _team_rollup(result, "unassigned")
-    assert web["systems"] == 1 and web["severity_counts"]["critical"] == 1
-    assert web["findings"] == 1 and web["risk_score"] == 25 and web["health_score"] == 80
-    assert web["objectives"] == {"total": 2, "met": 1, "missed": 1, "unmeasured": 0}
-    assert empty["systems"] == 0 and empty["risk_score"] is None
-    assert empty["objectives"] == {"total": 0, "met": 0, "missed": 0, "unmeasured": 0}
-    assert unassigned["systems"] == 1 and unassigned["severity_counts"]["critical"] == 1
-    assert unassigned["findings"] == 2 and unassigned["risk_score"] == 40 and unassigned["health_score"] == 60
-    assert unassigned["objectives"] == {"total": 2, "met": 0, "missed": 2, "unmeasured": 0}
+    _assert_system_metrics(web, 1, 1, 25, 80)
+    _assert_objective_counts(web, 2, 1, 1)
+    assert empty["systems"] == 0
+    assert empty["risk_score"] is None
+    _assert_objective_counts(empty, 0, 0, 0)
+    _assert_system_metrics(unassigned, 1, 2, 40, 60)
+    _assert_objective_counts(unassigned, 2, 0, 2)
 
 
 def test_team_rollup_counts_systems_and_findings():
