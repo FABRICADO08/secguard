@@ -344,8 +344,9 @@ function dashboardCsvRows(systems, term) {
     const freshness = systems.map(system => String(system.scan_date || "")).filter(Boolean).sort().at(-1) || "No scan data";
     const filterLabel = FILTERS.find(entry => entry[0] === filterKey)?.[1] || "All systems";
     const headers = [
-        "System", "URL", "Platform", "Last scan", "Coverage", "Risk score", "Security rating",
-        "Open findings", "Critical", "High", "Medium", "Low", "New", "Persistent",
+        "System", "URL", "Platform", "Last scan", "Coverage", "Risk score",
+        "Overall health", "Security health", "Open-source health", "Maintainability health",
+        "Security rating", "Open findings", "Critical", "High", "Medium", "Low", "New", "Persistent",
         "Regressed", "Resolved", "Generated at", "Reporting period", "System filter",
         "Search", "Portfolio data freshness", "Metric definitions",
     ];
@@ -355,6 +356,10 @@ function dashboardCsvRows(systems, term) {
         ...systems.map(system => [
             system.name, system.url || "", platformLabel(system.platform), system.scan_date || "",
             coverageLabel(system), system.risk_score ?? "",
+            system.health?.overall?.score ?? "",
+            system.health?.security?.score ?? "",
+            system.health?.open_source?.score ?? "",
+            system.health?.maintainability?.score ?? "",
             system.rating, system.total_findings, system.severity_counts.critical,
             system.severity_counts.high, system.severity_counts.medium, system.severity_counts.low,
             system.activity.new, system.activity.existing, system.activity.regressed,
