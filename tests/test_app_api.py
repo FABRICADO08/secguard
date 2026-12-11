@@ -296,7 +296,7 @@ def test_portfolio_summary_describes_each_stored_system(
     assert system["id"] == "app-1"
     assert system["total_findings"] == 2
     assert system["rating"] == 1.9
-    assert system["activity"] == {"new": 2, "existing": 0, "resolved": 0}
+    assert system["activity"] == {"new": 2, "existing": 0, "regressed": 0, "resolved": 0}
     assert len(payload["trend"]) == 12
 
 
