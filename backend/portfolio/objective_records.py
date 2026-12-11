@@ -106,37 +106,24 @@ def clean_record(payload: object, allowed_application_ids: set[str], existing: d
         return {}, "Send the objective as a JSON object."
     current = existing or {}
     merged = {**current, **payload}
-    name, problem = _clean_name(merged.get("name"))
-    if problem:
-        return {}, problem
-    description, problem = _clean_description(merged.get("description", ""))
-    if problem:
-        return {}, problem
-    target, problem = _clean_metric_target(merged.get("metric"), merged.get("target"))
-    if problem or target is None:
-        return {}, problem or "Objective target is required."
-    scope, application_id, system_key, problem = _clean_scope(merged, allowed_application_ids)
-    if problem:
-        return {}, problem
-    owner, due_date, problem = _clean_owner_due(merged)
+    name, name_problem = _clean_name(merged.get("name"))
+    description, description_problem = _clean_description(merged.get("description", ""))
+    target, target_problem = _clean_metric_target(merged.get("metric"), merged.get("target"))
+    scope, application_id, system_key, scope_problem = _clean_scope(merged, allowed_application_ids)
+    owner, due_date, owner_problem = _clean_owner_due(merged)
+    problem = name_problem or description_problem or target_problem or scope_problem or owner_problem
+    if target is None and not problem:
+        problem = "Objective target is required."
     if problem:
         return {}, problem
     return {
         "id": str(current.get("id") or uuid4().hex),
-        "name": name,
-        "description": description,
-        "metric": merged["metric"],
-        "target": target,
-        "scope": scope,
-        "application_id": application_id,
-        "system_key": system_key,
-        "owner": owner,
-        "due_date": due_date,
+        "name": name, "description": description, "metric": merged["metric"], "target": target,
+        "scope": scope, "application_id": application_id, "system_key": system_key,
+        "owner": owner, "due_date": due_date,
         "status": str(current.get("status") or "active"),
-        "created_at": current.get("created_at", ""),
-        "updated_at": current.get("updated_at", ""),
-        "created_by": current.get("created_by", ""),
-        "updated_by": current.get("updated_by", ""),
+        "created_at": current.get("created_at", ""), "updated_at": current.get("updated_at", ""),
+        "created_by": current.get("created_by", ""), "updated_by": current.get("updated_by", ""),
         "history": list(current.get("history") or []),
     }, ""
 
