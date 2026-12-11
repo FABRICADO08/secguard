@@ -360,6 +360,29 @@ def test_nanoflow_activity_inventory_is_reported_without_server_side_rule_claims
 
 
 
+def _mendix_fixture_paths(repository_root):
+    fixture_root = repository_root / "tests/fixtures"
+    paths = (*fixture_root.glob("mendix*.json"), *(fixture_root / "mendix").glob("*.json"))
+    return {
+        str(path.relative_to(repository_root))
+        for path in paths
+        if path.name != "manifest.json"
+    }
+
+
+def _assert_fixture_provenance(entry):
+    assert entry["provenance"].strip()
+    if entry["source_kind"] == "real_release_export":
+        assert entry["studio_pro_version"]
+        assert entry["mxbuild_version"]
+        assert entry["path"].endswith(".json")
+        return
+
+    assert entry["source_kind"] == "synthetic"
+    assert entry["studio_pro_version"] is None
+    assert entry["mxbuild_version"] is None
+
+
 def test_fixture_manifest_tracks_provenance_and_never_mislabels_synthetic_exports():
     repository_root = Path(__file__).resolve().parents[1]
     manifest_path = repository_root / "tests/fixtures/mendix/manifest.json"
@@ -368,26 +391,10 @@ def test_fixture_manifest_tracks_provenance_and_never_mislabels_synthetic_export
     assert manifest["schema_version"] == 1
     entries = manifest["fixtures"]
     by_path = {entry["path"]: entry for entry in entries}
-    fixture_root = repository_root / "tests/fixtures"
-    expected_paths = {
-        str(path.relative_to(repository_root))
-        for path in (
-            *fixture_root.glob("mendix*.json"),
-            *(fixture_root / "mendix").glob("*.json"),
-        )
-        if path.name != "manifest.json"
-    }
-    assert expected_paths <= set(by_path)
+    expected_paths = _mendix_fixture_paths(repository_root)
 
+    assert expected_paths <= set(by_path)
     for entry in entries:
-        assert entry["provenance"].strip()
-        if entry["source_kind"] == "real_release_export":
-            assert entry["studio_pro_version"]
-            assert entry["mxbuild_version"]
-            assert entry["path"].endswith(".json")
-        else:
-            assert entry["source_kind"] == "synthetic"
-            assert entry["studio_pro_version"] is None
-            assert entry["mxbuild_version"] is None
+        _assert_fixture_provenance(entry)
 
     assert all(by_path[path]["source_kind"] == "synthetic" for path in expected_paths)
