@@ -368,7 +368,7 @@ def test_trusted_github_scan_failure_is_queued_without_logs_or_secrets(client, m
 def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client, tmp_path):
     application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "filtered-api")
     application = load_application(application_id)
-    application["health"] = {
+    application["repository"]["health"] = {
         "overall": {"score": 88, "grade": "A"},
         "security": {"score": 82, "grade": "B"},
         "open_source": {"score": 91, "grade": "A"},
