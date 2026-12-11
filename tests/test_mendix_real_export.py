@@ -398,3 +398,14 @@ def test_fixture_manifest_tracks_provenance_and_never_mislabels_synthetic_export
         _assert_fixture_provenance(entry)
 
     assert all(by_path[path]["source_kind"] == "synthetic" for path in expected_paths)
+
+
+
+def test_parser_inventories_every_typed_node_in_the_original_export():
+    model = MendixModelParser(EXPORT).parse()
+
+    assert model.element_type_counts["Projects$Module"] == 2
+    assert model.element_type_counts["Pages$Page"] == 2
+    assert model.element_type_counts["Microflows$Microflow"] == 1
+    assert model.element_type_counts["DomainModels$Entity"] == 1
+    assert model.element_type_counts["DomainModels$AccessRule"] == 1
