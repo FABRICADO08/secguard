@@ -9,6 +9,7 @@ from backend.notifications import alerts, channels
 from backend.notifications.channels import Message
 from backend.reports.__main__ import main as reports_main
 from backend.reports.digest import digest_message, digest_rows
+from backend.reports.documents import portfolio_report
 from backend.reports.pdf import Document
 from backend.repository.scanner import scan_repository
 from backend.storage.scans import load_application, save_application
@@ -485,3 +486,59 @@ def test_digest_groups_by_team_and_links_to_application_records(client, tmp_path
         for line in message.lines
     )
     assert message.link == "https://secguard.example/applications.html"
+
+
+def test_executive_portfolio_report_paginates_for_large_portfolios():
+    rows = []
+    for index in range(45):
+        rows.append({
+            "name": f"service-{index:02d}",
+            "scan": {
+                "severity_counts": {"critical": index % 3, "high": index % 5, "medium": 2, "low": 1},
+                "health": {"overall": {"score": 90 - index % 20, "grade": "A"}},
+                "risk_score": 10 + index,
+                "status": "complete",
+                "scan_date": "2026-12-10T12:00:00Z",
+                "activity": {"new": index % 2, "resolved": 0},
+                "license_policy": {"violations": 0},
+            },
+            "objectives": {"met": index % 2 == 0, "results": [{"met": index % 2 == 0}]},
+            "ownership": [{
+                "team": "Platform",
+                "business_unit": "Digital",
+                "owner": "anelegit",
+            }],
+        })
+    content = portfolio_report(
+        rows,
+        context={
+            "generated_at": "2026-12-11 12:00 UTC",
+            "period_months": 12,
+            "filter": "all",
+            "freshness": "2026-12-10",
+        },
+        trend=[{
+            "month": f"2026-{month:02d}",
+            "scans": 45,
+            "new": 2,
+            "existing": 4,
+            "regressed": 1,
+            "resolved": 1,
+            "partial_scans": 0,
+            "systems_with_severity_history": 45,
+            "severity_counts": {"critical": 3, "high": 8, "medium": 12, "low": 4, "informational": 0},
+            "severity_deltas": {"critical": 1, "high": 0, "medium": -1, "low": 0, "informational": 0},
+        } for month in range(1, 7)],
+        material_risks=[{
+            "system": "service-00",
+            "severity": "critical",
+            "title": "SQL injection",
+            "rule_id": "REPO-SEC-001",
+        }],
+    )
+    assert content.startswith(b"%PDF-1.4") and content.endswith(b"%%EOF\n")
+    assert b"Management actions" in content
+    assert b"Material risks" in content
+    assert b"Accountable ownership" in content
+    assert b"service-44" in content
+    assert re.search(rb"/Count [2-9][0-9]*", content)
