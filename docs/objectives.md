@@ -27,7 +27,7 @@ The API exposes the measurement window, source scan ID and timestamp, freshness,
 
 ## Pull-request gates
 
-The GitHub Action continues to run its local change gate. When a same-repository pull request has a configured SecGuard server URL and API token, it also submits the head/base report pair to `POST /api/objective-gates/evaluate`. The endpoint is evaluation-only: it does not persist either report.
+The GitHub Action continues to run its local change gate. When a same-repository pull request has a configured SecGuard server URL, API token and `objective-gate: true` input, it also submits the head/base report pair to `POST /api/objective-gates/evaluate`. The endpoint is evaluation-only: it does not persist either report. The self-scan workflow keeps this input disabled until the matching API has been deployed, then enables it through the `SECGUARD_OBJECTIVE_GATE_ENABLED` repository variable. If enabled but the token is missing or the API is unavailable, the gate fails closed.
 
 The gate:
 1. Requires a recent server-time evaluation timestamp.
