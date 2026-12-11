@@ -263,7 +263,7 @@ def _portfolio_management_action_items(scanned: list[dict[str, Any]]) -> list[st
     return actions
 
 
-def _portfolio_management_actions(document: Document, rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> None:
+def _portfolio_management_actions(document: Document, scanned: list[dict[str, Any]]) -> None:
     document.heading("Management actions")
     actions = _portfolio_management_action_items(scanned)
     for action in actions or ["No immediate action is flagged by the current measured data. Continue scheduled scans and review the next reporting period."]:
@@ -383,7 +383,7 @@ def portfolio_report(
     )
     document.paragraph(str(context.get("metric_definitions") or "Risk score is 0–100; higher values indicate greater risk."), 8)
     _portfolio_summary(document, rows, scanned, measured, meeting)
-    _portfolio_management_actions(document, rows, scanned)
+    _portfolio_management_actions(document, scanned)
     _portfolio_trend_tables(document, trend)
     _portfolio_material_risks(document, material_risks or [])
     _portfolio_ownership_table(document, rows)
