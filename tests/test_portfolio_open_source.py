@@ -259,6 +259,7 @@ def test_supported_platform_scans_are_visible_when_package_inventory_is_unavaila
 
 def _assert_usage_scan_source(usage, application_id):
     assert usage["system_id"] == application_id
+    assert len(usage["system_key"]) == 16
     assert usage["scan_id"] == application_id
     assert usage["manifest"] == "package.json"
     assert usage["line"] == 9
