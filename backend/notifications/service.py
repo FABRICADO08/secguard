@@ -101,9 +101,19 @@ def _validate_subscription_map(value: object, allowed: set[str], label: str) -> 
     return ""
 
 
+def _validate_retry_policy(payload: dict[str, Any], current: dict[str, Any]) -> tuple[int, int, str]:
+    attempts = payload.get("retry_max_attempts", current["retry_max_attempts"])
+    if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 10:
+        return 0, 0, "Retry attempts must be between 1 and 10."
+    delay = payload.get("retry_base_delay_seconds", current["retry_base_delay_seconds"])
+    if isinstance(delay, bool) or not isinstance(delay, int) or not 15 <= delay <= 600:
+        return 0, 0, "Retry base delay must be between 15 and 600 seconds."
+    return attempts, delay, ""
+
+
 def _validate_scalar_preferences(payload: dict[str, Any], current: dict[str, Any]) -> tuple[str, int, int, int, int, str]:
     frequency = payload.get("digest_frequency", current["digest_frequency"])
-    if not isinstance(frequency, str) or frequency not in {"off", "daily", "weekly"}:
+    if frequency not in ("off", "daily", "weekly"):
         return "", 0, 0, 0, 0, "Digest frequency must be off, daily or weekly."
     dedupe = payload.get("dedupe_window_minutes", current["dedupe_window_minutes"])
     if isinstance(dedupe, bool) or not isinstance(dedupe, int) or not 5 <= dedupe <= 1440:
@@ -111,12 +121,9 @@ def _validate_scalar_preferences(payload: dict[str, Any], current: dict[str, Any
     overdue = payload.get("overdue_after_days", current["overdue_after_days"])
     if isinstance(overdue, bool) or not isinstance(overdue, int) or not 1 <= overdue <= 365:
         return "", 0, 0, 0, 0, "Overdue threshold must be between 1 and 365 days."
-    attempts = payload.get("retry_max_attempts", current["retry_max_attempts"])
-    if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 10:
-        return "", 0, 0, 0, 0, "Retry attempts must be between 1 and 10."
-    delay = payload.get("retry_base_delay_seconds", current["retry_base_delay_seconds"])
-    if isinstance(delay, bool) or not isinstance(delay, int) or not 15 <= delay <= 600:
-        return "", 0, 0, 0, 0, "Retry base delay must be between 15 and 600 seconds."
+    attempts, delay, problem = _validate_retry_policy(payload, current)
+    if problem:
+        return "", 0, 0, 0, 0, problem
     return frequency, dedupe, overdue, attempts, delay, ""
 
 
