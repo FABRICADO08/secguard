@@ -52,13 +52,13 @@
     {
       "id": "mendix_app_studio_pro_11_16_0",
       "repository": "https://github.com/FABRICADO08/Mendix-App",
-      "ref": "d6125c36025072c2c1b9a12e0c800167e80538a0",
+      "ref": "ea7143b8424269252e9b5614b54c07fde5570978",
       "mpr_path": "App.mpr",
       "mpr_blob_sha": "998d5b6af04d95640494a9ff771b3d0abfda275f",
       "source_kind": "real_repository_snapshot",
       "studio_pro_version": "11.16.0",
       "mxbuild_version": "11.16.0",
-      "provenance": "Pinned historical Mendix-App commit. Its build-mda.yml specifies MxBuild 11.16.0 and its MDA build run completed successfully. CI independently runs mx dump-mpr and verifies the version read from App.mpr.",
+      "provenance": "Pinned current Mendix-App main commit. Its build-mda.yml specifies MxBuild 11.16.0 and its MDA build run completed successfully. CI independently runs mx dump-mpr and verifies the version read from App.mpr.",
       "raw_export_retention": "ephemeral",
       "raw_export_uploaded": false
     }
