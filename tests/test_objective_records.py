@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
 from backend.config import settings
+from backend import route_objectives
 from backend.portfolio.objective_records import (
     create,
     evaluate_record,
@@ -236,3 +237,34 @@ def test_objective_gate_api_requires_authorization_and_returns_machine_decision(
     assert response.status_code == 409
     assert response.get_json()["passed"] is False
     assert response.get_json()["code"] == "objective_gate_failed"
+
+
+def test_objective_gate_authorization_backend_failure_returns_safe_json(client, monkeypatch):
+    def unavailable(scope):
+        raise RuntimeError("private authorization detail")
+
+    monkeypatch.setattr(route_objectives, "request_is_authorized", unavailable)
+    response = client.post("/api/objective-gates/evaluate", json={})
+    assert response.status_code == 503
+    assert response.get_json()["code"] == "objective_gate_authorization_failed"
+    assert "private authorization detail" not in response.get_data(as_text=True)
+
+
+def test_objective_gate_repository_lookup_failure_returns_safe_json(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+
+    def unavailable():
+        raise RuntimeError("private storage detail")
+
+    monkeypatch.setattr(route_objectives, "latest_repository_scans", unavailable)
+    now = datetime.now(timezone.utc)
+    payload = {
+        "repository": "acme/api",
+        "head": _report(critical=1),
+        "base": _report(critical=0),
+        "generated_at": now.isoformat(),
+    }
+    response = client.post("/api/objective-gates/evaluate", json=payload, headers=headers)
+    assert response.status_code == 500
+    assert response.get_json()["code"] == "objective_gate_repository_lookup_failed"
+    assert "private storage detail" not in response.get_data(as_text=True)
