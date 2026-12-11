@@ -269,6 +269,8 @@ test("dashboard filters update metrics, charts, ranking and matching exports", a
     risk_score: risk,
     status,
     activity: { new: 1, existing: 1, regressed: 0, resolved: 0 },
+    severity_counts: { critical: 0, high: 1, medium: 0, low: 0, informational: 0 },
+    severity_deltas: { critical: 0, high: 1, medium: 0, low: 0, informational: 0 },
     health: {
       overall: { score: 100 - risk, grade: "B" },
       security: { score: 90 - risk, grade: "B" },
