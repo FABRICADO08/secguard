@@ -306,7 +306,7 @@ runs:
       run: exit 1
 
     - name: Evaluate SecGuard portfolio and system objectives
-      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.server-url != '' }}
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.server-url != '' && inputs.objective-gate == 'true' }}
       shell: bash
       env:
         SECGUARD_SERVER: ${{ inputs.server-url }}
