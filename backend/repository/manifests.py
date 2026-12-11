@@ -522,6 +522,32 @@ def parse_mendix_dependencies_json(text: str, manifest: str) -> list[Dependency]
     return dependencies
 
 
+def _cyclonedx_maven_dependency(
+    component: Any, manifest: str
+) -> Dependency | None:
+    """Convert one Maven CycloneDX component into a resolved dependency."""
+    if not isinstance(component, dict):
+        return None
+    purl = str(component.get("purl") or "")
+    group = str(component.get("group") or "")
+    name = str(component.get("name") or "")
+    if not (purl.startswith("pkg:maven/") and group and name):
+        return None
+    version = str(component.get("version") or "")
+    return Dependency(
+        name=f"{group}:{name}", ecosystem=MAVEN, version=version,
+        spec=version, manifest=manifest, line=0, direct=False, scope=RUNTIME,
+    )
+
+
+def _cyclonedx_child_components(component: Any) -> list[Any]:
+    """Return nested components in source order for depth-first traversal."""
+    if not isinstance(component, dict):
+        return []
+    children = component.get("components")
+    return children if isinstance(children, list) else []
+
+
 def _visit_cyclonedx_components(
     components: Any, manifest: str, dependencies: list[Dependency]
 ) -> None:
@@ -529,20 +555,10 @@ def _visit_cyclonedx_components(
     pending = list(reversed(components)) if isinstance(components, list) else []
     while pending:
         component = pending.pop()
-        if not isinstance(component, dict):
-            continue
-        purl = str(component.get("purl") or "")
-        group = str(component.get("group") or "")
-        name = str(component.get("name") or "")
-        if purl.startswith("pkg:maven/") and group and name:
-            version = str(component.get("version") or "")
-            dependencies.append(Dependency(
-                name=f"{group}:{name}", ecosystem=MAVEN, version=version,
-                spec=version, manifest=manifest, line=0, direct=False, scope=RUNTIME,
-            ))
-        children = component.get("components")
-        if isinstance(children, list):
-            pending.extend(reversed(children))
+        dependency = _cyclonedx_maven_dependency(component, manifest)
+        if dependency is not None:
+            dependencies.append(dependency)
+        pending.extend(reversed(_cyclonedx_child_components(component)))
 
 
 def parse_cyclonedx_sbom(text: str, manifest: str) -> list[Dependency]:
