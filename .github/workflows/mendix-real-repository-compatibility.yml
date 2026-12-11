@@ -109,15 +109,17 @@ jobs:
             expected_status: "auto"
             source_ref: "e0d17cc42fe69f8865ee79df96946c17508473d3"
             mpr_blob_sha: "f0106a5c0932d96082e79a355a5839f9880ef630"
-          - fixture_label: "mxcli-PedApp-auto"
+          - fixture_label: "mxcli-PedApp-generated-nanoflows"
             source_repository: "mendixlabs/mxcli"
             mpr_git_path: "testdata/pedapp/PedApp.mpr"
             mpr_path: "PedApp.mpr"
             project_directory: "mendix-app/testdata/pedapp"
             sparse_checkout: "testdata/pedapp/"
             sparse_checkout_cone_mode: true
-            expected_version: ""
-            expected_status: "auto"
+            expected_version: "11.13.0"
+            expected_status: "analysis_completed"
+            generate_nanoflows: true
+            expect_nanoflows: true
             source_ref: "527561f8e4e596d9467f169e659821b94c37f98d"
             mpr_blob_sha: "868763702846fa45b56e7063797f0b2a81fdccf7"
           - fixture_label: "mxcli-TestApp-views-auto"
@@ -168,6 +170,42 @@ jobs:
           test "$(git -C mendix-app rev-parse HEAD)" = "$EXPECTED_REF"
           test "$(git -C mendix-app rev-parse "HEAD:$EXPECTED_MPR_PATH")" = "$EXPECTED_MPR_BLOB"
 
+      - name: Checkout mxcli Nanoflow fixture generator
+        if: matrix.generate_nanoflows == true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mendixlabs/mxcli
+          ref: 527561f8e4e596d9467f169e659821b94c37f98d
+          path: mxcli-tools
+          persist-credentials: false
+
+      - name: Set up Go for mxcli model fixture generation
+        if: matrix.generate_nanoflows == true
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Generate Nanoflow model units in the real MPR
+        if: matrix.generate_nanoflows == true
+        working-directory: mxcli-tools
+        env:
+          MPR_PATH: ${{ github.workspace }}/mendix-app/testdata/pedapp/PedApp.mpr
+          MDL_PATH: ${{ runner.temp }}/secguard-nanoflow-probe.mdl
+        run: |
+          cat > "$MDL_PATH" <<'EOF'
+          create module SecGuardProbe;
+          create nanoflow SecGuardProbe.NF_HealthCheck () returns Boolean
+          begin
+            return true;
+          end;
+          create nanoflow SecGuardProbe.NF_ShowNotice ()
+          begin
+            show message 'SecGuard nanoflow compatibility probe';
+          end;
+          EOF
+          go run ./cmd/mxcli exec -p "$MPR_PATH" "$MDL_PATH"
+
       - name: Export and scan the real Mendix project
         id: secguard
         uses: ./
@@ -184,6 +222,8 @@ jobs:
           REPORT_PATH: ${{ steps.secguard.outputs.report }}
           EXPECTED_VERSION: ${{ matrix.expected_version }}
           EXPECTED_STATUS: ${{ matrix.expected_status }}
+          EXPECT_NANOFLOWS: ${{ matrix.expect_nanoflows }}
+          GENERATE_NANOFLOWS: ${{ matrix.generate_nanoflows }}
           SOURCE_REPOSITORY: ${{ matrix.source_repository }}
           MPR_PATH: ${{ matrix.mpr_path }}
           MPR_GIT_PATH: ${{ matrix.mpr_git_path || matrix.mpr_path }}
@@ -230,6 +270,8 @@ jobs:
                   raise SystemExit(f"Completed export is not marked analysed: {project!r}")
               if project.get("modules", 0) < 1 or project.get("entities", 0) < 1:
                   raise SystemExit(f"Real export parsed without modules/entities: {project!r}")
+              if os.environ.get("EXPECT_NANOFLOWS") == "true" and project.get("nanoflows", 0) < 1:
+                  raise SystemExit(f"Expected a real dump-mpr export containing nanoflows: {project!r}")
           elif not diagnostic.get("reason"):
               raise SystemExit(f"Non-completed project has no actionable diagnostic: {project!r}")
 
@@ -249,6 +291,8 @@ jobs:
               "studio_pro_version": actual_version,
               "expected_version": expected_version or None,
               "expected_status": expected_status,
+              "generated_nanoflows": os.environ.get("GENERATE_NANOFLOWS") == "true",
+              "nanoflow_generation_tool": "mendixlabs/mxcli MDL executor" if os.environ.get("GENERATE_NANOFLOWS") == "true" else None,
               "mxbuild_version": diagnostic.get("version"),
               "export_status": diagnostic.get("status"),
               "analysis_status": project.get("status"),
