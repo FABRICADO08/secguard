@@ -381,7 +381,7 @@ def _model_area_coverage(element_type_counts: dict[str, int]) -> dict[str, dict[
                 if page_unparsed else []
             ),
         },
-        "nanoflows": area(("Nanoflows$",), "partial", "Nanoflow action inventory is not yet a complete client-side security analysis."),
+        "nanoflows": area(("Nanoflows$", "Microflows$Nanoflow"), "partial", "Nanoflow action inventory is not yet a complete client-side security analysis."),
         "java_actions": area(("JavaActions$",), "inventory_only", "Java-action definitions are inventoried; source-level implementation review is performed separately by repository code scanning."),
         "javascript_actions": area(("JavaScriptActions$",), "inventory_only", "JavaScript-action model metadata is inventoried; source-level implementation review is performed separately by repository code scanning."),
         "custom_widgets": area(("CustomWidgets$",), "inventory_only", "Custom-widget model properties and runtime behaviour are inventoried but not semantically analysed; packaged source files are scanned separately from MPK archives."),
