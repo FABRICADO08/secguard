@@ -376,7 +376,7 @@ function render() {
         </section>
     `;
 
-    const paint = bindSearchableRows({
+    bindSearchableRows({
         rows: document.getElementById("systemRows"),
         search: document.getElementById("systemSearch"),
         select: term => summary.systems.filter(
