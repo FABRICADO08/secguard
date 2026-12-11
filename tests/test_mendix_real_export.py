@@ -446,3 +446,41 @@ def test_parser_recognizes_nanoflows_in_the_microflows_namespace():
     assert model.nanoflows[0].qualified_name == "Sales.CalculateTax"
     assert len(model.nanoflows[0].activities) == 1
     assert model.element_type_counts["Microflows$Nanoflow"] == 1
+
+
+
+def test_nanoflow_model_summary_exposes_javascript_and_nanoflow_calls():
+    from backend.platforms.mendix.service import analyze_model
+
+    export = {
+        "units": [{
+            "$Type": "Microflows$Nanoflow",
+            "$QualifiedName": "Sales.CalculateTax",
+            "name": "CalculateTax",
+            "objectCollection": {
+                "$Type": "Microflows$MicroflowObjectCollection",
+                "objects": [
+                    {
+                        "$Type": "Microflows$ActionActivity",
+                        "action": {
+                            "$Type": "Microflows$JavaScriptActionCallAction",
+                            "javaScriptAction": {"$QualifiedName": "Sales.CalculateTaxClient"},
+                        },
+                    },
+                    {
+                        "$Type": "Microflows$ActionActivity",
+                        "action": {
+                            "$Type": "Microflows$NanoflowCallAction",
+                            "nanoflowCall": {"nanoflow": {"$QualifiedName": "Sales.ValidateTax"}},
+                        },
+                    },
+                ],
+            },
+        }]
+    }
+
+    result = analyze_model(export)
+    nanoflow = result["model"]["nanoflows"][0]
+
+    assert nanoflow["javascript_action_calls"][0]["javascript_action"] == "Sales.CalculateTaxClient"
+    assert nanoflow["nanoflow_calls"][0]["called_nanoflow"] == "Sales.ValidateTax"
