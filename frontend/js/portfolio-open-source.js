@@ -124,7 +124,7 @@ function usageMarkup(usage) {
                 · ${usage.direct ? "direct" : "transitive"}${escapeHtml(lag)}
             </span>
             <span class="row-meta">Source: ${escapeHtml(usage.manifest || "manifest unavailable")}${usage.line ? `:${Number(usage.line)}` : ""} · Scan: ${escapeHtml(formatDate(usage.scan_date))}</span>
-            <span class="row-meta">Advisories: ${escapeHtml(usage.advisory_status || "unknown")} · checked ${escapeHtml(usage.advisory_checked_at ? formatDateTime(usage.advisory_checked_at) : "date unavailable")}</span>
+            <span class="row-meta">Advisories: ${escapeHtml(usage.advisory_status || "unknown")} · checked ${escapeHtml(usage.advisory_checked_at ? formatDateTime(usage.advisory_checked_at) : "date unavailable")} · record updated ${escapeHtml(usage.advisory_latest_record_modified_at ? formatDateTime(usage.advisory_latest_record_modified_at) : "unknown")}</span>
             <span class="row-meta">Licence: ${escapeHtml(provenance.source || "source unavailable")}${sourceDate ? ` · observed ${escapeHtml(formatDateTime(sourceDate))}` : ""} · policy ${escapeHtml(policy.status || "unknown")}</span>
         </div>
     `;
@@ -173,7 +173,7 @@ function systemRow(system) {
                 <a class="row-title" href="${escapeHtml(healthLink(system.id))}">
                     ${escapeHtml(system.name)}
                 </a>
-                <div class="row-meta">${escapeHtml(formatDate(system.scan_date))}</div>
+                <div class="row-meta">${escapeHtml(system.platform || "Unknown platform")} · ${escapeHtml(formatDate(system.scan_date))}</div>
             </td>
             <td data-label="Rating">
                 ${system.rating === null || system.rating === undefined
@@ -226,7 +226,7 @@ function tableMarkup(headers, bodyId) {
 
 function libraryCsvRows(libraries) {
     return [
-        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisories", "Advisory source status", "Advisory checked at", "Latest release", "Licence", "Licence category", "Licence source", "Licence observed at", "Policy status"],
+        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisories", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Licence source", "Licence observed at", "Policy status"],
         ...libraries.flatMap(library => library.usages.map(usage => [
             library.name,
             library.ecosystem,
@@ -246,6 +246,7 @@ function libraryCsvRows(libraries) {
             usage.advisories.join(" "),
             usage.advisory_status,
             usage.advisory_checked_at,
+            usage.advisory_latest_record_modified_at,
             library.latest,
             library.license,
             library.license_category,
