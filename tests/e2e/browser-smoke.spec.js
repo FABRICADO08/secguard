@@ -257,7 +257,7 @@ test("portfolio security compares per-system history and excludes partial scans"
   await expect(page.locator("#systemRiskHistory svg")).toHaveCount(1);
   await expect(page.locator("#systemComponentHistory svg")).toHaveCount(1);
   await expect(page.locator("#systemHistoryNote")).toContainText("Showing 2 complete scans");
-  await expect(page.locator("#systemHistoryNote")).toContainText("partial scans are excluded");
+  await expect(page.locator("#systemHistoryNote")).toContainText("incomplete scans are excluded");
 });
 
 
