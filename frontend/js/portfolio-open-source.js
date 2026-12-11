@@ -566,7 +566,7 @@ function render() {
             ${kpi("Review required", totals.license_policy_reviews, "dependencies needing legal review", "span-3")}
             ${kpi("Exceptions", totals.license_policy_exceptions, "time-bound approvals", "span-3")}
             ${kpi("Advisory gaps", totals.advisory_incomplete, "systems with incomplete OSV coverage", "span-3")}
-            ${kpi("Inventory unavailable", totals.inventory_unavailable, "systems without package metadata", "span-3")}
+            ${kpi("Inventory gaps", totals.inventory_unavailable, "systems with partial or missing package metadata", "span-3")}
         </div>
 
         ${supplyChainCard()}
