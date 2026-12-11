@@ -289,7 +289,8 @@ def _not_allowed():
     return jsonify({"success": False, "error": "Sign in with GitHub or provide deployment credentials to manage objectives."}), 401
 
 
-def register_routes(app):
+def _register_objective_settings_routes(app):
+
     @app.get("/api/objectives")
     def get_objectives():
         if not can_edit():
@@ -297,7 +298,7 @@ def register_routes(app):
         return jsonify({
             "success": True,
             "objectives": objective_store.load(),
-            "catalogue": {name: {"label": label, "kind": kind, "min": low, "max": high} for name, (label, kind, low, high) in CATALOGUE.items()},
+            "catalogue": _catalogue_payload(),
             "can_edit": can_edit(),
         })
 
@@ -319,6 +320,8 @@ def register_routes(app):
             "can_edit": can_edit(),
         })
 
+
+def _register_objective_record_routes(app):
     @app.get("/api/objective-records")
     def get_objective_records():
         if not can_edit():
@@ -379,6 +382,8 @@ def register_routes(app):
         _audit_change(f"objective:{objective_id}", before, records[index])
         return jsonify(_records_payload())
 
+
+def _register_objective_gate_routes(app):
     @app.post("/api/objective-gates/evaluate")
     def evaluate_objective_gate():
         if not request_is_authorized(SCAN):
@@ -405,3 +410,9 @@ def register_routes(app):
         g.audit_target = f"repository:{repository}"
         g.audit_metadata = {"after": {"status": result.get("code", "unknown")}}
         return jsonify({"success": True, **result}), 200 if result["passed"] else 409
+
+
+def register_routes(app):
+    _register_objective_settings_routes(app)
+    _register_objective_record_routes(app)
+    _register_objective_gate_routes(app)
