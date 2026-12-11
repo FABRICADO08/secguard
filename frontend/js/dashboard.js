@@ -169,6 +169,82 @@ function monthlyActivity(systems, months = periodMonths()) {
 }
 
 
+
+function monthlySeverity(systems, months = periodMonths()) {
+    const labels = monthLabels(months);
+    const start = periodStart(months);
+    const latest = new Map();
+    const events = Object.fromEntries(labels.map(month => [month, new Map()]));
+    const keys = ["critical", "high", "medium", "low"];
+
+    systems.forEach(system => {
+        const history = [...(system.history || [])]
+            .sort((left, right) => String(left.scan_date).localeCompare(String(right.scan_date)));
+        const baseline = history
+            .filter(scan => isCompleteScan(scan) && new Date(scan.scan_date) < start)
+            .at(-1);
+        if (baseline) latest.set(system.id, baseline.severity_counts || {});
+        history.filter(scan => isCompleteScan(scan) && new Date(scan.scan_date) >= start)
+            .forEach(scan => {
+                const month = String(scan.scan_date || "").slice(0, 7);
+                if (events[month]) events[month].set(system.id, scan.severity_counts || {});
+            });
+    });
+
+    return labels.map(month => {
+        for (const [systemId, counts] of events[month]) latest.set(systemId, counts);
+        const totals = Object.fromEntries(keys.map(key => [key, 0]));
+        latest.forEach(counts => {
+            keys.forEach(key => { totals[key] += Number(counts[key] || 0); });
+        });
+        return { month, ...totals };
+    });
+}
+
+
+function monthlySeverityDeltas(systems, months = periodMonths()) {
+    const labels = monthLabels(months);
+    const values = Object.fromEntries(labels.map(month => [month, {
+        critical: 0, high: 0, medium: 0, low: 0,
+    }]));
+    systems.forEach(system => {
+        (system.history || []).forEach(scan => {
+            if (!isCompleteScan(scan)) return;
+            const month = String(scan.scan_date || "").slice(0, 7);
+            if (!values[month]) return;
+            const deltas = scan.severity_deltas || {};
+            for (const key of ["critical", "high", "medium", "low"]) {
+                values[month][key] += Number(deltas[key] || 0);
+            }
+        });
+    });
+    return labels.map(month => ({ month, ...values[month] }));
+}
+
+
+function severityDeltaTable(items) {
+    const format = value => value > 0 ? \`+\${value}\` : String(value);
+    return \`
+        <div class="table-wrap">
+            <table class="data data--compact">
+                <thead><tr><th>Month</th><th>Critical Δ</th><th>High Δ</th><th>Medium Δ</th><th>Low Δ</th></tr></thead>
+                <tbody>
+                    \${items.map(item => \`
+                        <tr>
+                            <td>\${escapeHtml(item.month)}</td>
+                            <td>\${format(item.critical)}</td>
+                            <td>\${format(item.high)}</td>
+                            <td>\${format(item.medium)}</td>
+                            <td>\${format(item.low)}</td>
+                        </tr>
+                    \`).join("")}
+                </tbody>
+            </table>
+        </div>
+    \`;
+}
+
+
 function dimensionValue(scan, dimension) {
     if (dimension === "maintainability") {
         const healthScore = scan.health?.maintainability?.score;
@@ -323,6 +399,20 @@ function updateDashboardCharts(systems, term) {
         dimensions.map(item => item.month),
         { title: "Portfolio health dimension scores over time (0–100)" }
     ) : '<p class="muted">Health dimension history is unavailable for the selected systems and period.</p>';
+
+    const severity = monthlySeverity(systems);
+    document.getElementById("severityTrend").innerHTML = barChart(
+        [
+            { name: "Critical", color: "#b91c1c", values: severity.map(item => item.critical) },
+            { name: "High", color: "#b45309", values: severity.map(item => item.high) },
+            { name: "Medium", color: "#ca8a04", values: severity.map(item => item.medium) },
+            { name: "Low", color: "#64748b", values: severity.map(item => item.low) },
+        ],
+        severity.map(item => item.month),
+        { title: "Monthly severity counts for the selected portfolio" }
+    );
+    const severityDeltas = monthlySeverityDeltas(systems);
+    document.getElementById("severityDeltaTable").innerHTML = severityDeltaTable(severityDeltas);
 
     const activity = monthlyActivity(systems);
     const categories = activity.map(item => item.month);
