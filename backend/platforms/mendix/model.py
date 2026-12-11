@@ -660,23 +660,34 @@ class MendixModel:
     # SERIALIZATION
     # ========================================================
 
-    def to_dict(self) -> Dict[str, Any]:
-        """Serialize model collections to JSON-compatible dictionaries."""
+    @staticmethod
+    def _serialize_items(items: list[Any]) -> list[dict[str, Any]]:
+        return [item.__dict__ for item in items]
+
+    def _serialize_collections(self) -> dict[str, Any]:
+        collection_names = (
+            "modules", "entities", "attributes", "associations", "microflows",
+            "nanoflows", "pages", "module_roles", "access_rules",
+        )
         return {
-            "modules": [item.__dict__ for item in self.modules],
-            "entities": [item.__dict__ for item in self.entities],
-            "attributes": [item.__dict__ for item in self.attributes],
-            "associations": [item.__dict__ for item in self.associations],
-            "microflows": [item.__dict__ for item in self.microflows],
-            "nanoflows": [item.__dict__ for item in self.nanoflows],
-            "pages": [item.__dict__ for item in self.pages],
-            "module_roles": [item.__dict__ for item in self.module_roles],
-            "access_rules": [item.__dict__ for item in self.access_rules],
+            name: self._serialize_items(getattr(self, name))
+            for name in collection_names
+        }
+
+    def _serialize_inventories(self) -> dict[str, Any]:
+        return {
             "element_type_inventory": dict(sorted(self.element_type_counts.items())),
             "element_type_field_inventory": {
                 key: list(value)
                 for key, value in sorted(self.element_type_field_inventory.items())
             },
+        }
+
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize model collections to JSON-compatible dictionaries."""
+        return {
+            **self._serialize_collections(),
+            **self._serialize_inventories(),
             "statistics": self.statistics(),
             "security_statistics": self.security_statistics(),
         }

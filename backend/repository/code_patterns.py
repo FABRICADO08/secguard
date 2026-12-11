@@ -218,6 +218,36 @@ def _xpath_source_evidence(
     )
 
 
+def _xpath_sink_line(lines: list[str], sink_pattern: re.Pattern[str], query_name: str) -> int | None:
+    for number, candidate in enumerate(lines, start=1):
+        sink = sink_pattern.search(candidate)
+        if sink and sink.group("name") == query_name:
+            return number
+    return None
+
+
+def _mendix_xpath_issue(path, line, number, query_name, lines, sink_pattern, source_context):
+    sink_line = _xpath_sink_line(lines, sink_pattern, query_name)
+    if sink_line is None:
+        return None
+    tainted, methods, calls = source_context
+    source_line, source_api, confidence, analysis = _xpath_source_evidence(
+        line, tainted, methods, calls, lines, number
+    )
+    return SecurityIssue(
+        "REPO-SEC-011", path, number,
+        "Mendix XPath query text is assembled by string concatenation and passed to a Core XPath query API; untrusted values may alter the query.",
+        snippet(line), confidence,
+        {
+            "source_line": source_line or number,
+            "source_api": source_api,
+            "sink_line": sink_line,
+            "sink": "Mendix Core.retrieveXPathQuery",
+            "analysis": analysis,
+        },
+    )
+
+
 def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
     """Detect concatenated XPath variables passed to Mendix Core query APIs."""
     if language not in JVM:
@@ -229,7 +259,7 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
     sink_pattern = re.compile(
         r"\bretrieveXPathQuery(?:Async)?\s*\(\s*[^,]+,\s*(?P<name>[A-Za-z_]\w*)"
     )
-    tainted, methods, calls = _xpath_source_context(lines)
+    source_context = _xpath_source_context(lines)
     issues = []
     for number, line in enumerate(lines, start=1):
         if _COMMENT.match(line) or suppressed(line):
@@ -237,34 +267,11 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
         assignment = assignment_pattern.search(line)
         if not assignment:
             continue
-        query_name = assignment.group("name")
-        sink_line = next(
-            (
-                sink_number for sink_number, candidate in enumerate(lines, start=1)
-                if (sink := sink_pattern.search(candidate)) and sink.group("name") == query_name
-            ),
-            None,
+        issue = _mendix_xpath_issue(
+            path, line, number, assignment.group("name"), lines, sink_pattern, source_context
         )
-        if sink_line is None:
-            continue
-        source_line, source_api, confidence, analysis = _xpath_source_evidence(
-            line, tainted, methods, calls, lines, number
-        )
-        issues.append(SecurityIssue(
-            "REPO-SEC-011",
-            path,
-            number,
-            "Mendix XPath query text is assembled by string concatenation and passed to a Core XPath query API; untrusted values may alter the query.",
-            snippet(line),
-            confidence,
-            {
-                "source_line": source_line or number,
-                "source_api": source_api,
-                "sink_line": sink_line,
-                "sink": "Mendix Core.retrieveXPathQuery",
-                "analysis": analysis,
-            },
-        ))
+        if issue is not None:
+            issues.append(issue)
     return issues
 
 

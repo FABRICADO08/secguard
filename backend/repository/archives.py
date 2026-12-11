@@ -32,30 +32,36 @@ class ArchiveTextMember:
     content: str
 
 
-def _mpk_skip_reason(info: zipfile.ZipInfo, total_uncompressed: int) -> str | None:
-    if info.is_dir():
-        return "directory"
-    raw_name = info.filename.replace("\\", "/")
-    member_path = PurePosixPath(raw_name)
+def _mpk_member_path_is_unsafe(info: zipfile.ZipInfo, member_path: PurePosixPath) -> bool:
     mode = info.external_attr >> 16
-    unsafe = (
+    return (
         member_path.is_absolute()
         or any(part in {"", ".", ".."} for part in member_path.parts)
         or any(part.lower() in SKIPPED_PARTS for part in member_path.parts)
         or stat.S_ISLNK(mode)
     )
-    if unsafe:
+
+
+def _mpk_member_exceeds_limits(info: zipfile.ZipInfo, total_uncompressed: int) -> bool:
+    ratio = info.file_size / max(info.compress_size, 1)
+    return (
+        info.file_size > MAX_MPK_MEMBER_BYTES
+        or total_uncompressed + info.file_size > MAX_MPK_UNCOMPRESSED_BYTES
+        or ratio > MAX_COMPRESSION_RATIO
+    )
+
+
+def _mpk_skip_reason(info: zipfile.ZipInfo, total_uncompressed: int) -> str | None:
+    if info.is_dir():
+        return "directory"
+    member_path = PurePosixPath(info.filename.replace("\\", "/"))
+    if _mpk_member_path_is_unsafe(info, member_path):
         return "unsafe-path-or-link"
     if member_path.suffix.lower() not in TEXT_SUFFIXES:
         return "unsupported-file-type"
     if info.flag_bits & 0x1:
         return "encrypted"
-    ratio = info.file_size / max(info.compress_size, 1)
-    if (
-        info.file_size > MAX_MPK_MEMBER_BYTES
-        or total_uncompressed + info.file_size > MAX_MPK_UNCOMPRESSED_BYTES
-        or ratio > MAX_COMPRESSION_RATIO
-    ):
+    if _mpk_member_exceeds_limits(info, total_uncompressed):
         return "size-or-compression-limit"
     return None
 

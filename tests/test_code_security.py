@@ -244,18 +244,22 @@ def safe():
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-010"]
 
 
+def _assert_security_rule_guidance(rule_id: str, expected_severity: str) -> None:
+    assert rule_id in RULE_CATALOGUE
+    assert RULE_CATALOGUE[rule_id]["cwe"].startswith("CWE-")
+    assert RULE_CATALOGUE[rule_id]["owasp"]
+    assert CODE_SECURITY_SEVERITY[rule_id] == expected_severity
+    assert CODE_SECURITY_RECOMMENDATIONS[rule_id]
+    guidance = verification_guidance({"rule_id": rule_id})
+    assert guidance["source"] == "repository-rule-family"
+    assert guidance["step"]
+    assert guidance["expected_result"]
+
+
 def test_ssrf_template_and_xpath_rules_have_catalogue_recommendations_and_verification():
-    for rule_id in ("REPO-SEC-009", "REPO-SEC-010", "REPO-SEC-011"):
-        assert rule_id in RULE_CATALOGUE
-        assert RULE_CATALOGUE[rule_id]["cwe"].startswith("CWE-")
-        assert RULE_CATALOGUE[rule_id]["owasp"]
-        expected_severity = "medium" if rule_id == "REPO-SEC-011" else "high"
-        assert CODE_SECURITY_SEVERITY[rule_id] == expected_severity
-        assert CODE_SECURITY_RECOMMENDATIONS[rule_id]
-        guidance = verification_guidance({"rule_id": rule_id})
-        assert guidance["source"] == "repository-rule-family"
-        assert guidance["step"]
-        assert guidance["expected_result"]
+    for rule_id in ("REPO-SEC-009", "REPO-SEC-010"):
+        _assert_security_rule_guidance(rule_id, "high")
+    _assert_security_rule_guidance("REPO-SEC-011", "medium")
 
 
 def test_django_debug_setting_and_unparsable_files():

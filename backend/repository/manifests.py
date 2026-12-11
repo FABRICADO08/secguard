@@ -522,6 +522,26 @@ def parse_mendix_dependencies_json(text: str, manifest: str) -> list[Dependency]
     return dependencies
 
 
+def _visit_cyclonedx_components(
+    components: Any, manifest: str, dependencies: list[Dependency]
+) -> None:
+    if not isinstance(components, list):
+        return
+    for component in components:
+        if not isinstance(component, dict):
+            continue
+        purl = str(component.get("purl") or "")
+        group = str(component.get("group") or "")
+        name = str(component.get("name") or "")
+        if purl.startswith("pkg:maven/") and group and name:
+            version = str(component.get("version") or "")
+            dependencies.append(Dependency(
+                name=f"{group}:{name}", ecosystem=MAVEN, version=version,
+                spec=version, manifest=manifest, line=0, direct=False, scope=RUNTIME,
+            ))
+        _visit_cyclonedx_components(component.get("components"), manifest, dependencies)
+
+
 def parse_cyclonedx_sbom(text: str, manifest: str) -> list[Dependency]:
     """Import Maven components from a CycloneDX SBOM as resolved dependencies."""
     try:
@@ -530,33 +550,8 @@ def parse_cyclonedx_sbom(text: str, manifest: str) -> list[Dependency]:
         return []
     if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
         return []
-    dependencies = []
-
-    def visit(components: Any) -> None:
-        if not isinstance(components, list):
-            return
-        for component in components:
-            if not isinstance(component, dict):
-                continue
-            purl = str(component.get("purl") or "")
-            if purl.startswith("pkg:maven/"):
-                group = str(component.get("group") or "")
-                name = str(component.get("name") or "")
-                version = str(component.get("version") or "")
-                if group and name:
-                    dependencies.append(Dependency(
-                        name=f"{group}:{name}",
-                        ecosystem=MAVEN,
-                        version=version,
-                        spec=version,
-                        manifest=manifest,
-                        line=0,
-                        direct=False,
-                        scope=RUNTIME,
-                    ))
-            visit(component.get("components"))
-
-    visit(document.get("components"))
+    dependencies: list[Dependency] = []
+    _visit_cyclonedx_components(document.get("components"), manifest, dependencies)
     return dependencies
 
 
@@ -855,6 +850,48 @@ def _parse_manifest_file(
     )
 
 
+def _mpk_manifest_dependencies(member) -> tuple[list[Dependency], list[dict[str, str]]]:
+    for pattern, parser in PARSERS:
+        if not pattern.search(member.path):
+            continue
+        try:
+            _validate_manifest_syntax(member.path, member.content)
+        except (ValueError, tomllib.TOMLDecodeError, ElementTree.ParseError) as error:
+            return [], [{
+                "platform": "Dependencies", "path": member.path,
+                "reason": f"MPK dependency manifest syntax is invalid ({type(error).__name__}).",
+            }]
+        return (
+            parser(member.content, member.path),
+            _cyclonedx_unsupported_components(member.content, member.path),
+        )
+    return [], []
+
+
+def _mpk_dependency_discovery(path: Path, relative: str):
+    members, coverage = read_mpk_text_members(path, relative)
+    dependencies: list[Dependency] = []
+    limitations: list[dict[str, str]] = []
+    if coverage["files_skipped"] or coverage["errors"]:
+        details = coverage["errors"][:2] or ["one or more archive members were skipped."]
+        limitations.append({
+            "platform": "Dependencies", "path": relative,
+            "reason": "MPK archive dependency coverage is partial: " + "; ".join(details),
+        })
+    for member in members:
+        found, gaps = _mpk_manifest_dependencies(member)
+        dependencies.extend(found)
+        limitations.extend(gaps)
+    return dependencies, limitations
+
+
+def _manifest_dependencies(root: Path, path: Path, relative: str):
+    for pattern, parser in PARSERS:
+        if pattern.search(relative):
+            return _parse_manifest_file(root, path, relative, parser)
+    return [], []
+
+
 def discover_dependencies_with_limitations(
     root: Path, exclude_paths: tuple[str, ...] = ()
 ) -> tuple[list[Dependency], list[dict[str, str]]]:
@@ -865,37 +902,11 @@ def discover_dependencies_with_limitations(
     for path in iter_files(root, exclude_paths=exclude_paths):
         relative = path.relative_to(root).as_posix()
         if path.suffix.lower() == ".mpk":
-            members, archive_coverage = read_mpk_text_members(path, relative)
-            if archive_coverage["files_skipped"] or archive_coverage["errors"]:
-                limitations.append({
-                    "platform": "Dependencies",
-                    "path": relative,
-                    "reason": "MPK archive dependency coverage is partial: "
-                    + "; ".join(archive_coverage["errors"][:2] or ["one or more archive members were skipped."]),
-                })
-            for member in members:
-                for pattern, parser in PARSERS:
-                    if not pattern.search(member.path):
-                        continue
-                    try:
-                        _validate_manifest_syntax(member.path, member.content)
-                    except (ValueError, tomllib.TOMLDecodeError, ElementTree.ParseError) as error:
-                        limitations.append({
-                            "platform": "Dependencies",
-                            "path": member.path,
-                            "reason": f"MPK dependency manifest syntax is invalid ({type(error).__name__}).",
-                        })
-                        break
-                    found.extend(parser(member.content, member.path))
-                    limitations.extend(_cyclonedx_unsupported_components(member.content, member.path))
-                    break
-            continue
-        for pattern, parser in PARSERS:
-            if pattern.search(relative):
-                dependencies, gaps = _parse_manifest_file(root, path, relative, parser)
-                found.extend(dependencies)
-                limitations.extend(gaps)
-                break
+            dependencies, gaps = _mpk_dependency_discovery(path, relative)
+        else:
+            dependencies, gaps = _manifest_dependencies(root, path, relative)
+        found.extend(dependencies)
+        limitations.extend(gaps)
     return _merge(found), limitations
 
 
