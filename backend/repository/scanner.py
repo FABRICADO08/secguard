@@ -802,8 +802,11 @@ def _scan_coverage_metrics(
         "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
         "ecosystem_coverage": _ecosystem_coverage(records, advisory_state),
         "mendix_projects": len(projects),
-        "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
-        "mendix_projects_incomplete": len(mendix_limitations),
+        "mendix_projects_analyzed": sum(bool(item.get("analyzed")) for item in projects),
+        "mendix_projects_incomplete": sum(
+            not item.get("analyzed") or item.get("coverage_status") == "partial"
+            for item in projects
+        ),
         "advisory_source": advisory.get("source", "OSV"),
         "advisory_status": advisory_state,
         "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
