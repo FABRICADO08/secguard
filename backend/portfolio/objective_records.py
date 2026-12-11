@@ -100,32 +100,43 @@ def _clean_owner_due(merged: dict) -> tuple[str, str, str]:
     return owner, due_date, ""
 
 
-def clean_record(payload: object, allowed_application_ids: set[str], existing: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
-    """Validate a create/update payload without accepting caller-supplied audit fields."""
+def _validated_record_fields(payload: object, current: dict, allowed_application_ids: set[str]) -> tuple[dict | None, str]:
     if not isinstance(payload, dict):
-        return {}, "Send the objective as a JSON object."
-    current = existing or {}
+        return None, "Send the objective as a JSON object."
     merged = {**current, **payload}
     name, name_problem = _clean_name(merged.get("name"))
     description, description_problem = _clean_description(merged.get("description", ""))
     target, target_problem = _clean_metric_target(merged.get("metric"), merged.get("target"))
     scope, application_id, system_key, scope_problem = _clean_scope(merged, allowed_application_ids)
     owner, due_date, owner_problem = _clean_owner_due(merged)
-    problem = name_problem or description_problem or target_problem or scope_problem or owner_problem
+    problem = next((item for item in (name_problem, description_problem, target_problem, scope_problem, owner_problem) if item), "")
     if target is None and not problem:
         problem = "Objective target is required."
-    if problem:
-        return {}, problem
     return {
-        "id": str(current.get("id") or uuid4().hex),
-        "name": name, "description": description, "metric": merged["metric"], "target": target,
+        "name": name, "description": description, "metric": merged.get("metric"), "target": target,
         "scope": scope, "application_id": application_id, "system_key": system_key,
         "owner": owner, "due_date": due_date,
+    }, problem
+
+
+def _build_record(current: dict, fields: dict) -> dict[str, Any]:
+    return {
+        "id": str(current.get("id") or uuid4().hex),
+        **fields,
         "status": str(current.get("status") or "active"),
         "created_at": current.get("created_at", ""), "updated_at": current.get("updated_at", ""),
         "created_by": current.get("created_by", ""), "updated_by": current.get("updated_by", ""),
         "history": list(current.get("history") or []),
-    }, ""
+    }
+
+
+def clean_record(payload: object, allowed_application_ids: set[str], existing: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+    """Validate a create/update payload without accepting caller-supplied audit fields."""
+    current = existing or {}
+    fields, problem = _validated_record_fields(payload, current, allowed_application_ids)
+    if problem or fields is None:
+        return {}, problem
+    return _build_record(current, fields), ""
 
 def create(payload: object, allowed_application_ids: set[str], actor: str, now: datetime | None = None):
     at = _utc_now(now)
