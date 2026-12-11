@@ -149,6 +149,14 @@ function systemRow(system) {
                 ${escapeHtml(formatDate(system.scan_date))}
             </td>
             <td data-label="Rating">${ratingMarkup(system.rating)}</td>
+            <td data-label="Risk score">
+                ${Number(system.risk_score || 0)}
+                ${system.risk_score_delta === null ? '<span class="muted">No baseline</span>' : deltaMarkup(system.risk_score_delta)}
+            </td>
+            <td data-label="Components">
+                ${system.component_exposure?.available ? Number(system.component_exposure.components || 0) : "Unknown"}
+                ${system.component_delta ? deltaMarkup(system.component_delta.components) : '<span class="muted">—</span>'}
+            </td>
             <td data-label="Findings">
                 <strong>${system.total_findings}</strong>
             </td>
@@ -170,6 +178,10 @@ function exportRows() {
             "Platform",
             "Scan date",
             "Rating",
+            "Risk score",
+            "Risk score delta",
+            "Components",
+            "Component delta",
             "Findings",
             "Scan coverage",
             "Comparison baseline",
@@ -184,6 +196,10 @@ function exportRows() {
             platformLabel(system.platform),
             system.scan_date,
             system.rating,
+            system.risk_score,
+            system.risk_score_delta ?? "",
+            system.component_exposure?.available ? system.component_exposure.components : "",
+            system.component_delta?.components ?? "",
             system.total_findings,
             system.status,
             system.comparison_comparable ? "Previous complete scan" : "Not comparable",
@@ -247,6 +263,8 @@ function render() {
                             <th>System</th>
                             <th>Scan date</th>
                             <th>Rating</th>
+                            <th>Risk score</th>
+                            <th>Components</th>
                             <th>Findings</th>
                             <th>Coverage</th>
                             <th>Critical risk</th>
@@ -277,7 +295,7 @@ function render() {
             ? matching.map(systemRow).join("")
             : `
                 <tr>
-                    <td colspan="9" class="empty">
+                    <td colspan="11" class="empty">
                         No system matches this search.
                     </td>
                 </tr>
