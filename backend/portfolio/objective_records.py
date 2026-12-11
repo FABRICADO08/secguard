@@ -46,62 +46,86 @@ def _event(action: str, actor: str, at: datetime, before: dict | None, after: di
     }
 
 
-def clean_record(
-    payload: object,
-    allowed_application_ids: set[str],
-    existing: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any], str]:
-    """Validate a create/update payload without accepting caller-supplied audit fields."""
-    if not isinstance(payload, dict):
-        return {}, "Send the objective as a JSON object."
-    current = existing or {}
-    merged = {**current, **payload}
-    name = merged.get("name")
-    name = re.sub(r"\s+", " ", name).strip() if isinstance(name, str) else ""
+def _clean_name(value: object) -> tuple[str, str]:
+    name = re.sub(r"\\s+", " ", value).strip() if isinstance(value, str) else ""
     if not name or len(name) > _NAME_LIMIT:
-        return {}, f"Objective name is required and must be at most {_NAME_LIMIT} characters."
-    description = merged.get("description", "")
-    if not isinstance(description, str) or len(description) > _DESCRIPTION_LIMIT:
-        return {}, f"Description must be text with at most {_DESCRIPTION_LIMIT} characters."
-    metric = merged.get("metric")
+        return "", f"Objective name is required and must be at most {_NAME_LIMIT} characters."
+    return name, ""
+
+
+def _clean_description(value: object) -> tuple[str, str]:
+    if not isinstance(value, str) or len(value) > _DESCRIPTION_LIMIT:
+        return "", f"Description must be text with at most {_DESCRIPTION_LIMIT} characters."
+    return value.strip(), ""
+
+
+def _clean_metric_target(metric: object, target: object) -> tuple[object, str]:
     if metric not in CATALOGUE:
-        return {}, "Choose a supported objective metric."
-    target = merged.get("target")
+        return None, "Choose a supported objective metric."
     from backend.portfolio.objectives import _number
-    target, problem = _number(metric, target)
-    if problem or target is None:
-        return {}, problem or "Objective target is required."
+    return _number(metric, target)
+
+
+def _clean_scope(merged: dict, allowed_application_ids: set[str]) -> tuple[str, str, str]:
     scope = merged.get("scope", "portfolio")
     if scope not in {"portfolio", "system"}:
-        return {}, "Objective scope must be portfolio or system."
+        return "", "", "Objective scope must be portfolio or system."
     application_id = str(merged.get("application_id") or "").strip()
     if scope == "system" and (not application_id or application_id not in allowed_application_ids):
-        return {}, "Choose a system that is visible in your portfolio."
+        return "", "", "Choose a system that is visible in your portfolio."
     if scope == "portfolio":
-        application_id = ""
-    system_key = str(merged.get("system_key") or application_id).strip() if scope == "system" else ""
-    if scope == "system" and not system_key:
-        return {}, "Choose a stable system identity for this objective."
+        return scope, "", ""
+    system_key = str(merged.get("system_key") or application_id).strip()
+    if not system_key:
+        return "", "", "Choose a stable system identity for this objective."
+    return scope, application_id, system_key
+
+
+def _clean_owner_due(merged: dict) -> tuple[str, str, str]:
     owner = merged.get("owner", "")
     if not isinstance(owner, str) or len(owner.strip()) > _OWNER_LIMIT:
-        return {}, f"Owner must be text with at most {_OWNER_LIMIT} characters."
-    owner = re.sub(r"\s+", " ", owner).strip()
+        return "", "", f"Owner must be text with at most {_OWNER_LIMIT} characters."
+    owner = re.sub(r"\\s+", " ", owner).strip()
     due_date = merged.get("due_date", "")
     if due_date is None:
         due_date = ""
     if not isinstance(due_date, str):
-        return {}, "Due date must be an ISO-8601 date."
+        return "", "", "Due date must be an ISO-8601 date."
     due_date = due_date.strip()
     if due_date:
         try:
             date.fromisoformat(due_date)
         except ValueError:
-            return {}, "Due date must be an ISO-8601 date (YYYY-MM-DD)."
+            return "", "", "Due date must be an ISO-8601 date (YYYY-MM-DD)."
+    return owner, due_date, ""
+
+
+def clean_record(payload: object, allowed_application_ids: set[str], existing: dict[str, Any] | None = None) -> tuple[dict[str, Any], str]:
+    """Validate a create/update payload without accepting caller-supplied audit fields."""
+    if not isinstance(payload, dict):
+        return {}, "Send the objective as a JSON object."
+    current = existing or {}
+    merged = {**current, **payload}
+    name, problem = _clean_name(merged.get("name"))
+    if problem:
+        return {}, problem
+    description, problem = _clean_description(merged.get("description", ""))
+    if problem:
+        return {}, problem
+    target, problem = _clean_metric_target(merged.get("metric"), merged.get("target"))
+    if problem or target is None:
+        return {}, problem or "Objective target is required."
+    scope, application_id, system_key = _clean_scope(merged, allowed_application_ids)
+    if not scope:
+        return {}, application_id
+    owner, due_date, problem = _clean_owner_due(merged)
+    if problem:
+        return {}, problem
     return {
         "id": str(current.get("id") or uuid4().hex),
         "name": name,
-        "description": description.strip(),
-        "metric": metric,
+        "description": description,
+        "metric": merged["metric"],
         "target": target,
         "scope": scope,
         "application_id": application_id,
@@ -115,7 +139,6 @@ def clean_record(
         "updated_by": current.get("updated_by", ""),
         "history": list(current.get("history") or []),
     }, ""
-
 
 def create(payload: object, allowed_application_ids: set[str], actor: str, now: datetime | None = None):
     at = _utc_now(now)
