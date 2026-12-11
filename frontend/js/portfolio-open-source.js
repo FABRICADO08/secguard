@@ -274,30 +274,45 @@ function _libraryLag(library) {
 }
 
 
+function _matchesLibrarySearch(library, term) {
+    return !term
+        || library.name.toLowerCase().includes(term)
+        || (library.aliases || []).some(alias => alias.toLowerCase().includes(term))
+        || library.advisories.some(advisory => advisory.id.toLowerCase().includes(term));
+}
+
+
+function _matchesLibraryMetadata(library, filters) {
+    return filters.risk[1](library)
+        && (!filters.ecosystem || library.ecosystem === filters.ecosystem)
+        && (!filters.severity || (library.severity || "unknown") === filters.severity)
+        && (!filters.licence || library.license_category === filters.licence)
+        && (!filters.update || library.update_status === filters.update);
+}
+
+
+function _matchesLibraryScope(library, systemId) {
+    return !systemId || library.usages.some(usage => usage.system_id === systemId);
+}
+
+
 function matchingLibraries() {
-    const term = document.getElementById("librarySearch").value.trim().toLowerCase();
-    const filter = LIBRARY_FILTERS[document.getElementById("libraryFilter").value] || LIBRARY_FILTERS.all;
-    const ecosystem = document.getElementById("libraryEcosystem").value;
-    const severity = document.getElementById("librarySeverity").value;
-    const licence = document.getElementById("libraryLicence").value;
-    const update = document.getElementById("libraryUpdate").value;
-    const systemId = document.getElementById("librarySystem").value;
+    const filters = {
+        term: document.getElementById("librarySearch").value.trim().toLowerCase(),
+        risk: LIBRARY_FILTERS[document.getElementById("libraryFilter").value] || LIBRARY_FILTERS.all,
+        ecosystem: document.getElementById("libraryEcosystem").value,
+        severity: document.getElementById("librarySeverity").value,
+        licence: document.getElementById("libraryLicence").value,
+        update: document.getElementById("libraryUpdate").value,
+        systemId: document.getElementById("librarySystem").value,
+    };
     const matching = overview.libraries.filter(library =>
-        filter[1](library)
-        && (!ecosystem || library.ecosystem === ecosystem)
-        && (!severity || (library.severity || "unknown") === severity)
-        && (!licence || library.license_category === licence)
-        && (!update || library.update_status === update)
-        && (!systemId || library.usages.some(usage => usage.system_id === systemId))
-        && (
-            !term
-            || library.name.toLowerCase().includes(term)
-            || (library.aliases || []).some(alias => alias.toLowerCase().includes(term))
-            || library.advisories.some(advisory => advisory.id.toLowerCase().includes(term))
-        )
+        _matchesLibraryMetadata(library, filters)
+        && _matchesLibraryScope(library, filters.systemId)
+        && _matchesLibrarySearch(library, filters.term)
     ).map(library => {
-        const usages = systemId
-            ? library.usages.filter(usage => usage.system_id === systemId)
+        const usages = filters.systemId
+            ? library.usages.filter(usage => usage.system_id === filters.systemId)
             : library.usages;
         return { ...library, usages, systems: new Set(usages.map(usage => usage.system_id)).size };
     });
