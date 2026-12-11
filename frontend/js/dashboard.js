@@ -379,7 +379,7 @@ function attentionItem(system) {
 
 function attentionCard(systems) {
     const worst = systems
-        .filter(system => acuteCount(system) > 0 || system.status === "partial")
+        .filter(system => acuteCount(system) > 0 || !isCompleteScan(system))
         .sort((left, right) =>
             Number(!isCompleteScan(right)) - Number(!isCompleteScan(left)) ||
             right.severity_counts.critical - left.severity_counts.critical ||
@@ -408,9 +408,9 @@ function filterChips() {
 
 function systemRow(system) {
     const link = \`/system-security.html?application=\${encodeURIComponent(system.id)}\`;
-    const coverage = system.status === "partial"
-        ? '<span class="pill pill--missed">Partial</span>'
-        : '<span class="pill pill--met">Complete</span>';
+    const coverage = isCompleteScan(system)
+        ? '<span class="pill pill--met">Complete</span>'
+        : `<span class="pill pill--missed">${escapeHtml(coverageLabel(system))}</span>`;
 
     return \`
         <tr class="row-\${system.severity_counts.critical ? "critical" : system.severity_counts.high ? "high" : "low"}">
