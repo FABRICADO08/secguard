@@ -177,6 +177,7 @@ jobs:
                   f"file={finding.get('File')}",
                   f"line={finding.get('StartLine')}",
                   f"commit={finding.get('Commit')}",
+                  f"fingerprint={finding.get('Fingerprint')}",
               )
           PY
           fi
