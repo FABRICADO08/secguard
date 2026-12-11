@@ -33,10 +33,9 @@ jobs:
     # Consider using larger runners or machines with greater resources for possible analysis time improvements.
     runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
     permissions:
-      # Required to upload SARIF and read workflow metadata for private repositories.
-      security-events: write
-      actions: read
+      # Minimal permissions for checkout and SARIF upload.
       contents: read
+      security-events: write
 
     strategy:
       fail-fast: false
