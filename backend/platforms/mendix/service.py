@@ -313,6 +313,87 @@ def _system_user_specializations(model: MendixModel) -> list[str]:
     )
 
 
+def _model_area_coverage(element_type_counts: dict[str, int]) -> dict[str, dict[str, Any]]:
+    """Expose which Mendix model areas are analysed versus only inventoried."""
+    counts = element_type_counts
+
+    def total(prefixes: tuple[str, ...]) -> int:
+        return sum(
+            count for node_type, count in counts.items()
+            if any(node_type.startswith(prefix) for prefix in prefixes)
+        )
+
+    def area(prefixes: tuple[str, ...], status: str, limitation: str) -> dict[str, Any]:
+        count = total(prefixes)
+        if not count:
+            return {"status": "not_present", "elements": 0, "limitations": []}
+        return {
+            "status": status,
+            "elements": count,
+            "limitations": [limitation] if limitation else [],
+        }
+
+    microflow_actions = {
+        "Microflows$CreateChangeAction", "Microflows$CreateObjectAction",
+        "Microflows$ChangeAction", "Microflows$ChangeObjectAction",
+        "Microflows$DeleteAction", "Microflows$DeleteObjectAction",
+        "Microflows$CommitAction", "Microflows$CommitObjectsAction",
+        "Microflows$RetrieveAction", "Microflows$MicroflowCallAction",
+        "Microflows$CallMicroflowAction", "Microflows$JavaScriptActionCallAction",
+        "Microflows$CallJavaAction", "Microflows$JavaActionCallAction",
+    }
+    unparsed_actions = sorted(
+        node_type for node_type, count in counts.items()
+        if count and node_type.startswith("Microflows$")
+        and (node_type.endswith("Action") or node_type.endswith("Export") or node_type.endswith("Import"))
+        and node_type not in microflow_actions
+    )
+    microflow_count = total(("Microflows$",))
+    page_count = total(("Pages$",))
+    page_unparsed = page_count - counts.get("Pages$Page", 0)
+    domain_unparsed = total((
+        "DomainModels$ValidationRule", "DomainModels$Index",
+        "DomainModels$IndexedAttribute", "Enumerations$",
+    ))
+    return {
+        "domain_model": {
+            "status": "partial" if domain_unparsed else ("analysed" if total(("DomainModels$",)) else "not_present"),
+            "elements": total(("DomainModels$", "Enumerations$")),
+            "limitations": (
+                ["Validation rules, indexes and enumeration semantics are inventoried but not fully normalized."]
+                if domain_unparsed else []
+            ),
+        },
+        "microflows": {
+            "status": "partial" if unparsed_actions else ("analysed" if microflow_count else "not_present"),
+            "elements": counts.get("Microflows$Microflow", 0),
+            "unparsed_action_types": unparsed_actions,
+            "limitations": (
+                ["Some microflow activity types are inventoried but not yet mapped to normalized operations."]
+                if unparsed_actions else []
+            ),
+        },
+        "pages_and_client_actions": {
+            "status": "partial" if page_unparsed else ("analysed" if page_count else "not_present"),
+            "elements": page_count,
+            "limitations": (
+                ["Page widget trees, client actions, conditional visibility and widget data sources are inventoried but not fully security-analysed."]
+                if page_unparsed else []
+            ),
+        },
+        "nanoflows": area(("Nanoflows$",), "partial", "Nanoflow action inventory is not yet a complete client-side security analysis."),
+        "java_actions": area(("JavaActions$",), "inventory_only", "Java-action definitions are inventoried; source-level implementation review is performed separately by repository code scanning."),
+        "javascript_actions": area(("JavaScriptActions$",), "inventory_only", "JavaScript-action model metadata is inventoried; source-level implementation review is performed separately by repository code scanning."),
+        "custom_widgets": area(("CustomWidgets$",), "inventory_only", "Custom-widget model properties and runtime behaviour are inventoried but not semantically analysed."),
+        "published_services": area(("ODataPublish$", "WebServices$"), "inventory_only", "Published OData and SOAP service exposure, operations and role policies are inventoried but not security-analysed."),
+        "import_export_mappings": area(("ImportMappings$", "ExportMappings$"), "inventory_only", "Import/export mapping semantics and data exposure are inventoried but not security-analysed."),
+        "security_configuration": area(("Security$ProjectSecurity", "Security$UserRole", "Security$PasswordPolicy", "Security$FileDocumentAccessRule", "Security$ImageAccessRule"), "inventory_only", "Project security, user-role assignment, password policy and file/image access settings are inventoried but not fully resolved."),
+        "constants": area(("Constants$",), "inventory_only", "Constant values and secret-like configuration are inventoried but not analysed."),
+        "project_settings": area(("Settings$",), "inventory_only", "Runtime, certificate, integration and deployment settings are inventoried but not security-analysed."),
+        "navigation": area(("Navigation$", "Menus$"), "inventory_only", "Navigation profiles, menus and entry visibility are inventoried but not security-analysed."),
+    }
+
+
 def model_summary(model: MendixModel) -> dict[str, Any]:
     """
     JSON-safe projection of the parsed model.
@@ -334,6 +415,7 @@ def model_summary(model: MendixModel) -> dict[str, Any]:
         "module_roles": _identity(model.module_roles),
         "access_rules": _model_access_rules(model),
         "element_type_inventory": dict(sorted(model.element_type_counts.items())),
+        "model_area_coverage": _model_area_coverage(model.element_type_counts),
         "entity_role_access": _model_entity_role_access(model),
         "security_semantics": {
             "entity_access_rules_inherited": False,
