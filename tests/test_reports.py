@@ -362,3 +362,51 @@ def test_trusted_github_scan_failure_is_queued_without_logs_or_secrets(client, m
     assert "12345" in captured["message"].link
     assert "SECGUARD_API_TOKEN" not in str(captured["message"].lines)
 
+
+
+
+def _assert_pdf_response(response):
+    assert response.status_code == 200
+    assert response.mimetype == "application/pdf"
+
+
+def _assert_pdf_contains(content, *fragments):
+    for fragment in fragments:
+        assert fragment in content
+
+
+def _assert_pdf_excludes(content, *fragments):
+    for fragment in fragments:
+        assert fragment not in content
+
+
+def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client, tmp_path):
+    application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "filtered-api")
+    application = load_application(application_id)
+    application["repository"]["health"] = {
+        "overall": {"score": 88, "grade": "A"},
+        "security": {"score": 82, "grade": "B"},
+        "open_source": {"score": 91, "grade": "A"},
+        "maintainability": {"score": 86, "grade": "A"},
+    }
+    save_application(application)
+    ingest(client, tmp_path, "acme/web", "def main():\n    return 1\n", "filtered-web")
+
+    attention = client.get("/api/reports/portfolio.pdf?filter=attention&months=3")
+    clean = client.get("/api/reports/portfolio.pdf?filter=clean&months=3")
+    searched = client.get("/api/reports/portfolio.pdf?filter=all&search=api&months=6")
+
+    _assert_pdf_response(attention)
+    _assert_pdf_contains(
+        attention.data, b"(api)", b"attention", b"Period: last 3 months",
+        b"Data freshness:", b"Monthly severity posture", b"Monthly severity deltas", b"88/100",
+    )
+    _assert_pdf_excludes(attention.data, b"(web)")
+    _assert_pdf_response(clean)
+    _assert_pdf_contains(clean.data, b"(web)")
+    _assert_pdf_excludes(clean.data, b"(api)")
+    _assert_pdf_response(searched)
+    _assert_pdf_contains(searched.data, b"(api)")
+    _assert_pdf_excludes(searched.data, b"(web)")
+    assert client.get("/api/reports/portfolio.pdf?filter=unknown").status_code == 400
+    assert client.get("/api/reports/portfolio.pdf?months=5").status_code == 400

@@ -123,16 +123,18 @@ function systemRow(system) {
         system.id
     )}`;
 
-    const counts = system.severity_counts;
-    const deltas = system.severity_deltas;
-    const coverage = system.status === "partial"
-        ? '<span class="coverage-status coverage-status--partial">Partial</span>'
+    const counts = system.severity_counts || {};
+    const deltas = system.severity_deltas || {};
+    const incomplete = ["partial", "failed", "cancelled", "unsupported", "unknown"]
+        .includes(String(system.status || "").toLowerCase());
+    const coverage = incomplete
+        ? `<span class="coverage-status coverage-status--partial">${escapeHtml(String(system.status || "Incomplete"))}</span>`
         : '<span class="coverage-status coverage-status--complete">Complete</span>';
 
     const cell = severity => `
         <td data-label="${titleCase(severity)}">
-            ${counts[severity]}
-            ${deltaMarkup(deltas[severity])}
+            ${system.metrics_available === false ? "Unavailable" : counts[severity] ?? 0}
+            ${system.metrics_available === false ? "" : deltaMarkup(deltas[severity])}
         </td>
     `;
 
@@ -148,17 +150,17 @@ function systemRow(system) {
             <td data-label="Scan date">
                 ${escapeHtml(formatDate(system.scan_date))}
             </td>
-            <td data-label="Rating">${ratingMarkup(system.rating)}</td>
+            <td data-label="Rating">${system.metrics_available === false ? '<span class="muted">Unavailable</span>' : ratingMarkup(system.rating)}</td>
             <td data-label="Risk score">
-                ${Number(system.risk_score || 0)}
-                ${system.risk_score_delta === null ? '<span class="muted">No baseline</span>' : deltaMarkup(system.risk_score_delta)}
+                ${system.metrics_available === false ? '<span class="muted">Unavailable</span>' : Number(system.risk_score || 0)}
+                ${system.metrics_available === false ? "" : system.risk_score_delta === null ? '<span class="muted">No baseline</span>' : deltaMarkup(system.risk_score_delta)}
             </td>
             <td data-label="Components">
-                ${system.component_exposure?.available ? Number(system.component_exposure.components || 0) : "Unknown"}
-                ${system.component_delta ? deltaMarkup(system.component_delta.components) : '<span class="muted">—</span>'}
+                ${system.metrics_available === false ? "Unavailable" : system.component_exposure?.available ? Number(system.component_exposure.components || 0) : "Unknown"}
+                ${system.metrics_available === false ? "" : system.component_delta ? deltaMarkup(system.component_delta.components) : '<span class="muted">—</span>'}
             </td>
             <td data-label="Findings">
-                <strong>${system.total_findings}</strong>
+                <strong>${system.metrics_available === false ? "Unavailable" : system.total_findings}</strong>
             </td>
             <td data-label="Coverage">${coverage}</td>
             ${cell("critical")}
@@ -199,18 +201,18 @@ function exportRows() {
             system.scan_date,
             system.history_start,
             system.scan_count,
-            system.rating,
-            system.risk_score,
-            system.risk_score_delta ?? "",
-            system.component_exposure?.available ? system.component_exposure.components : "",
-            system.component_delta?.components ?? "",
-            system.total_findings,
+            system.metrics_available === false ? "" : system.rating,
+            system.metrics_available === false ? "" : system.risk_score,
+            system.metrics_available === false ? "" : system.risk_score_delta ?? "",
+            system.metrics_available === false || !system.component_exposure?.available ? "" : system.component_exposure.components,
+            system.metrics_available === false ? "" : system.component_delta?.components ?? "",
+            system.metrics_available === false ? "" : system.total_findings,
             system.status,
             system.comparison_comparable ? "Previous complete scan" : "Not comparable",
-            system.severity_counts.critical,
-            system.severity_counts.high,
-            system.severity_counts.medium,
-            system.severity_counts.low,
+            system.metrics_available === false ? "" : system.severity_counts.critical,
+            system.metrics_available === false ? "" : system.severity_counts.high,
+            system.metrics_available === false ? "" : system.severity_counts.medium,
+            system.metrics_available === false ? "" : system.severity_counts.low,
         ]),
     ];
 }
@@ -234,7 +236,9 @@ function renderSystemHistory() {
     select.value = system.id;
 
     const selected = historyInSelectedPeriod(system.history || []);
-    const complete = selected.filter(scan => scan.status !== "partial");
+    const complete = selected.filter(scan =>
+        !["partial", "failed", "cancelled", "unsupported", "unknown"].includes(String(scan.status || "").toLowerCase())
+    );
     const dates = complete.map(scan => formatDate(scan.scan_date));
     const risk = document.getElementById("systemRiskHistory");
     const components = document.getElementById("systemComponentHistory");
@@ -269,7 +273,7 @@ function renderSystemHistory() {
     const deltaText = scoreDelta === null || scoreDelta === undefined
         ? "No previous complete scan is available as a score baseline."
         : `Latest risk-score change versus the previous complete scan: ${scoreDelta > 0 ? "+" : ""}${scoreDelta}.`;
-    note.textContent = `${periodLabel()}. Showing ${complete.length} complete scan${complete.length === 1 ? "" : "s"} for ${system.name}; partial scans are excluded from these comparison charts. ${deltaText} Available retained history starts ${formatDate(system.history_start)}.`;
+    note.textContent = `${periodLabel()}. Showing ${complete.length} complete scan${complete.length === 1 ? "" : "s"} for ${system.name}; incomplete scans are excluded from these comparison charts. ${deltaText} Available retained history starts ${formatDate(system.history_start)}.`;
 }
 
 
@@ -372,29 +376,21 @@ function render() {
         </section>
     `;
 
-    const rows = document.getElementById("systemRows");
-    const search = document.getElementById("systemSearch");
-
-    const paint = () => {
-        const term = search.value.trim().toLowerCase();
-
-        const matching = summary.systems.filter(
-            system => !term ||
-                String(system.name).toLowerCase().includes(term)
-        );
-
-        rows.innerHTML = matching.length
-            ? matching.map(systemRow).join("")
-            : `
-                <tr>
-                    <td colspan="11" class="empty">
-                        No system matches this search.
-                    </td>
-                </tr>
-            `;
-    };
-
-    search.addEventListener("input", paint);
+    bindSearchableRows({
+        rows: document.getElementById("systemRows"),
+        search: document.getElementById("systemSearch"),
+        select: term => summary.systems.filter(
+            system => !term || String(system.name).toLowerCase().includes(term.toLowerCase())
+        ),
+        render: systemRow,
+        emptyRow: `
+            <tr>
+                <td colspan="11" class="empty">
+                    No system matches this search.
+                </td>
+            </tr>
+        `,
+    });
     document.getElementById("systemHistorySelect").addEventListener("change", renderSystemHistory);
     renderSystemHistory();
 
@@ -404,7 +400,6 @@ function render() {
             downloadCsv("secguard-portfolio.csv", exportRows())
         );
 
-    paint();
 }
 
 

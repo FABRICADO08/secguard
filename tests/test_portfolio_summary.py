@@ -223,11 +223,20 @@ def test_the_trend_buckets_each_scan_into_the_month_it_ran():
     assert trend["2026-08"]["new"] == 2
     assert trend["2026-09"] == {
         "month": "2026-09",
+        "scans": 1,
+        "systems_with_severity_history": 1,
+        "severity_counts": {
+            "critical": 0, "high": 1, "medium": 0, "low": 0, "informational": 0,
+        },
+        "severity_deltas": {
+            "critical": 0, "high": -1, "medium": 0, "low": 0, "informational": 0,
+        },
         "new": 0,
         "existing": 1,
         "regressed": 0,
         "resolved": 1,
         "partial_scans": 0,
+        "incomplete_scans": 0,
     }
     assert trend["2026-07"]["new"] == 0
 
@@ -303,7 +312,7 @@ def test_partial_scans_never_report_missing_findings_as_resolved_or_improved():
     assert partial["activity"] == {"new": 0, "existing": 1, "regressed": 0, "resolved": 0}
     assert partial["severity_deltas"]["critical"] == 0
     assert partial["comparable"] is False
-    assert "Partial scan" in partial["coverage_note"]
+    assert "Incomplete scan" in partial["coverage_note"]
     assert completed["activity"] == {"new": 0, "existing": 1, "regressed": 0, "resolved": 1}
     assert completed["comparable"] is True
 
@@ -321,6 +330,9 @@ def test_monthly_trend_counts_partial_scans_without_counting_missing_findings_as
     trend = {entry["month"]: entry for entry in summarize(applications, findings)["trend"]}
 
     assert trend["2026-09"]["partial_scans"] == 1
+    assert trend["2026-09"]["systems_with_severity_history"] == 1
+    assert trend["2026-09"]["severity_counts"]["high"] == 2
+    assert trend["2026-09"]["severity_deltas"]["high"] == 0
     assert trend["2026-09"]["regressed"] == 0
     assert trend["2026-09"]["resolved"] == 0
     assert trend["2026-09"]["existing"] == 1
@@ -437,3 +449,70 @@ def test_system_history_exposes_oldest_and_latest_retained_scan_dates():
     assert system["history_start"] == "2026-07-01T00:00:00+00:00"
     assert system["history_end"] == "2026-09-01T00:00:00+00:00"
     assert system["scan_count"] == 2
+
+
+
+def test_portfolio_history_includes_health_dimensions_and_monthly_scan_counts():
+    applications = [
+        {
+            **scan("scan-a", "https://app.test", "2026-09-01T00:00:00+00:00", 30),
+            "health": {
+                "overall": {"score": 80, "grade": "B"},
+                "security": {"score": 75, "grade": "B"},
+                "open_source": {"score": 90, "grade": "A"},
+            },
+            "maintainability": 4.2,
+        },
+        {
+            **scan("scan-b", "https://app.test", "2026-09-10T00:00:00+00:00", 25),
+            "health": {
+                "overall": {"score": 85, "grade": "A"},
+                "security": {"score": 80, "grade": "A"},
+                "open_source": {"score": 92, "grade": "A"},
+            },
+            "maintainability": 4.4,
+        },
+    ]
+
+    result = summarize(applications, {})
+    system = result["systems"][0]
+
+    assert system["history"][-1]["health"]["overall"]["score"] == 85
+    assert system["history"][-1]["maintainability"] == 4.4
+    assert result["trend"][-1]["scans"] == 2
+
+
+
+def test_history_retains_severity_counts_and_signed_deltas_for_dashboard_trends():
+    applications = [
+        scan("baseline", "https://app.test", "2026-08-01T00:00:00+00:00"),
+        scan("current", "https://app.test", "2026-09-01T00:00:00+00:00"),
+    ]
+    findings = {
+        "baseline": [finding("GEN-AUTH-001", "medium")],
+        "current": [finding("GEN-AUTH-001", "high"), finding("GEN-XSS-001", "critical")],
+    }
+
+    history = summarize(applications, findings)["systems"][0]["history"]
+
+    assert history[-1]["severity_counts"]["critical"] == 1
+    assert history[-1]["severity_counts"]["high"] == 1
+    assert history[-1]["severity_deltas"]["critical"] == 1
+    assert history[-1]["severity_deltas"]["medium"] == -1
+
+
+
+def test_partial_first_scan_has_no_inferred_risk_baseline_or_finding_movement():
+    applications = [
+        {**scan("partial-first", "https://new-app.test", "2026-09-01T00:00:00+00:00"), "status": "partial"},
+    ]
+    findings = {"partial-first": [finding("GEN-HDR-001", "high")]}
+
+    summary = summarize(applications, findings)
+    system = summary["systems"][0]
+
+    assert system["metrics_available"] is False
+    assert system["risk_score"] is None
+    assert system["rating"] is None
+    assert summary["totals"]["rating"] is None
+    assert system["activity"] == {"new": 0, "existing": 0, "regressed": 0, "resolved": 0}

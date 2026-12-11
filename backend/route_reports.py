@@ -5,14 +5,16 @@ from __future__ import annotations
 import re
 
 from datetime import datetime, timezone
+from typing import Any
 
 from flask import Response, jsonify, request
 
 from backend.config import settings
 from backend.notifications import alerts, service as notification_service
 from backend.notifications.channels import Message, configured, send
-from backend.portfolio.applications import application_name, latest_repository_scans
+from backend.portfolio.applications import application_name
 from backend.portfolio.objectives import evaluate
+from backend.portfolio.summary import portfolio_summary
 from backend.reports.digest import digest_message, digest_rows
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
@@ -21,11 +23,18 @@ from backend.security.auth import SCAN, request_is_authorized
 from backend.security.rate_limit import rate_limited
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
-from backend.storage.scans import application_exists, load_application
+from backend.storage.findings import load_findings_many
+from backend.storage.scans import application_exists, list_applications, load_application
 
 _SIGN_IN = "Sign in with GitHub to continue."
 _ADMIN_ONLY = "Only SecGuard administrators can send alerts and digests."
 _NO_CHANNEL = "No alert channel is configured. Set a Slack or Teams webhook or SMTP settings on the server."
+
+
+def _scan_incomplete(system: dict[str, Any]) -> bool:
+    return str(system.get("status") or "").lower() in {
+        "partial", "failed", "cancelled", "unsupported", "unknown"
+    }
 
 
 def _pdf(content: bytes, name: str) -> Response:
@@ -194,19 +203,148 @@ def _register_pdf_routes(app):
 
     @app.get("/api/reports/portfolio.pdf")
     def portfolio_pdf():
-        latest = latest_repository_scans()
-        if github_auth.enabled():
-            user = github_auth.current_user()
-            if user is None:
-                return jsonify({"success": False, "error": _SIGN_IN}), 401
-            keys = sorted(github_auth.readable_keys(user))
-        else:
-            keys = list(latest)
+        if github_auth.enabled() and github_auth.current_user() is None:
+            return jsonify({"success": False, "error": _SIGN_IN}), 401
+        options, error = _portfolio_pdf_options()
+        if error:
+            return error
+        filter_key, search, months = options
+        visible = github_auth.visible(list_applications())
+        findings_by_scan = load_findings_many(
+            [str(application.get("id") or "") for application in visible]
+        )
+        summary = portfolio_summary(
+            visible,
+            lambda identifier: findings_by_scan.get(identifier, []),
+            months=months,
+        )
         group, title = _report_group(request.args.get("team"), request.args.get("unit"))
         if group is None:
             return jsonify({"success": False, "error": "Team or business unit not found."}), 404
-        rows = _portfolio_rows([key for key in keys if group == {"*"} or key in group], latest)
-        return _pdf(portfolio_report(rows, title), "secguard-portfolio-report")
+
+        rows, selected_ids = _portfolio_pdf_rows(
+            summary["systems"], group, filter_key, search
+        )
+        selected_applications = [
+            application for application in visible
+            if str(application.get("id") or "") in selected_ids
+        ]
+        filtered_summary = portfolio_summary(
+            selected_applications,
+            lambda identifier: findings_by_scan.get(identifier, []),
+            months=months,
+        )
+        context = _portfolio_pdf_context(filtered_summary, rows, months, filter_key, search)
+        return _pdf(
+            portfolio_report(rows, title, context=context, trend=filtered_summary["trend"]),
+            "secguard-portfolio-report",
+        )
+
+
+def _portfolio_pdf_options():
+    filter_key = str(request.args.get("filter") or "all").lower()
+    if filter_key not in {"all", "attention", "clean"}:
+        return None, (jsonify({"success": False, "error": "filter must be all, attention or clean."}), 400)
+    search = str(request.args.get("search") or "").strip()
+    if len(search) > 200:
+        return None, (jsonify({"success": False, "error": "search must be 200 characters or fewer."}), 400)
+    try:
+        months = int(request.args.get("months", "12"))
+    except ValueError:
+        return None, (jsonify({"success": False, "error": "months must be 3, 6 or 12."}), 400)
+    if months not in {3, 6, 12}:
+        return None, (jsonify({"success": False, "error": "months must be 3, 6 or 12."}), 400)
+    return (filter_key, search, months), None
+
+
+def _portfolio_pdf_included(system: dict[str, Any], filter_key: str, needle: str) -> bool:
+    incomplete = _scan_incomplete(system)
+    acute = system["severity_counts"]["critical"] + system["severity_counts"]["high"]
+    if filter_key == "attention" and not incomplete and acute == 0:
+        return False
+    if filter_key == "clean" and (incomplete or acute > 0):
+        return False
+    return (
+        not needle
+        or needle in str(system["name"]).lower()
+        or needle in str(system.get("url") or "").lower()
+    )
+
+
+def _portfolio_pdf_scan(system: dict[str, Any], repository: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "severity_counts": system["severity_counts"],
+        "maintainability": system.get("maintainability"),
+        "health": system.get("health") or {},
+        "license_policy": repository.get("license_policy") or {},
+        "risk_score": system["risk_score"],
+        "status": system["status"],
+        "scan_date": system["scan_date"],
+        "activity": system["activity"],
+        "component_exposure": system["component_exposure"],
+    }
+
+
+def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
+    application = load_application(str(system["id"])) or {}
+    repository = application.get("repository") or {}
+    repository_name = github_auth.repository_name(application).lower()
+    if group != {"*"} and repository_name not in group:
+        return None, set()
+    if not _portfolio_pdf_included(system, filter_key, needle):
+        return None, set()
+    scan = _portfolio_pdf_scan(system, repository)
+    selected_ids = {
+        str(item.get("id") or "")
+        for item in system.get("history", [])
+        if item.get("id")
+    }
+    return {
+        "name": application_name(repository_name, application) if repository_name else str(system["name"]),
+        "scan": scan,
+        "objectives": evaluate(objectives, scan),
+    }, selected_ids
+
+
+def _portfolio_pdf_rows(systems, group, filter_key, search):
+    objectives = objective_store.load()
+    rows = []
+    selected_ids = set()
+    needle = search.lower()
+    for system in systems:
+        row, identifiers = _portfolio_pdf_row(
+            system, group, filter_key, needle, objectives
+        )
+        if row is None:
+            continue
+        rows.append(row)
+        selected_ids.update(identifiers)
+    rows.sort(key=lambda row: (
+        -int(row["scan"].get("risk_score") or 0),
+        -int((row["scan"]["severity_counts"] or {}).get("critical", 0)),
+        -int((row["scan"]["severity_counts"] or {}).get("high", 0)),
+        row["name"].lower(),
+    ))
+    return rows, selected_ids
+
+
+def _portfolio_pdf_context(filtered_summary, rows, months, filter_key, search):
+    freshness = max(
+        (str(row["scan"].get("scan_date") or "") for row in rows),
+        default="No scan data",
+    )
+    return {
+        "generated_at": filtered_summary["generated_at"],
+        "period_months": months,
+        "filter": filter_key,
+        "search": search,
+        "freshness": freshness,
+        "metric_definitions": (
+            "Risk score is 0–100 with higher values indicating greater risk. "
+            "Ranking is worst-first by risk score, then critical and high findings, then system name. "
+            "Incomplete scans are not treated as clean or as remediation."
+        ),
+    }
 
 
 def _report_group(team_id: str | None, unit: str | None) -> tuple[set[str] | None, str]:

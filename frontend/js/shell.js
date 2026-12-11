@@ -74,6 +74,20 @@ function periodLabel() {
     return `${format(start)} - ${format(end)}`;
 }
 
+function bindSearchableRows({ rows, search, select, render, emptyRow, afterRender }) {
+    const paint = () => {
+        const term = search.value.trim();
+        const matching = select(term);
+        rows.innerHTML = matching.length
+            ? matching.map(render).join("")
+            : emptyRow;
+        if (afterRender) afterRender(matching, term);
+    };
+    search.addEventListener("input", paint);
+    paint();
+    return paint;
+}
+
 
 function navigationFor(applicationId) {
     const suffix = applicationId
