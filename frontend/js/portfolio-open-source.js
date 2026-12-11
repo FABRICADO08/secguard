@@ -130,6 +130,7 @@ function usageMarkup(usage) {
             </span>
             <span class="row-meta">Source: ${escapeHtml(usage.manifest || "manifest unavailable")}${usage.line ? `:${Number(usage.line)}` : ""}${dependencyPath} · Scan: ${escapeHtml(formatDate(usage.scan_date))}</span>
             <span class="row-meta">Advisories: ${escapeHtml(usage.advisory_status || "unknown")} · checked ${escapeHtml(usage.advisory_checked_at ? formatDateTime(usage.advisory_checked_at) : "date unavailable")} · record updated ${escapeHtml(usage.advisory_latest_record_modified_at ? formatDateTime(usage.advisory_latest_record_modified_at) : "unknown")}</span>
+            ${(usage.advisory_details || []).map(advisory => `<span class="row-meta">${escapeHtml(advisory.id)} · fixed in ${escapeHtml(advisory.minimum_fix || "unknown")}</span>`).join("")}
             <span class="row-meta">Licence: ${escapeHtml(usage.license_spdx || "unknown")} · ${escapeHtml(usage.license_category || "unknown")} · ${escapeHtml(provenance.source || "source unavailable")}${sourceDate ? ` · observed ${escapeHtml(formatDateTime(sourceDate))}` : ""} · policy ${escapeHtml(policy.status || "unknown")}</span>
         </div>
     `;
@@ -232,39 +233,47 @@ function tableMarkup(headers, bodyId) {
 
 function libraryCsvRows(libraries) {
     return [
-        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Detected version", "Declared spec", "Dependency path", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisories", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Usage licence", "Usage licence category", "Licence source", "Licence observed at", "Policy status"],
-        ...libraries.flatMap(library => library.usages.map(usage => [
-            library.name,
-            library.ecosystem,
-            usage.system,
-            usage.scan_id,
-            usage.scan_date,
-            usage.manifest,
-            usage.line,
-            usage.detected_version,
-            usage.declared_spec,
-            usage.dependency_path,
-            usage.version,
-            usage.direct ? "yes" : "no",
-            usage.scope,
-            usage.reachability,
-            usage.update_status,
-            usage.behind.major,
-            usage.behind.minor,
-            usage.behind.patch,
-            usage.advisories.join(" "),
-            usage.advisory_status,
-            usage.advisory_checked_at,
-            usage.advisory_latest_record_modified_at,
-            library.latest,
-            library.license,
-            library.license_category,
-            usage.license_spdx,
-            usage.license_category,
-            (usage.license_provenance || {}).source || "",
-            (usage.license_provenance || {}).observed_at || (usage.license_provenance || {}).checked_at || "",
-            usage.license_policy.status,
-        ])),
+        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Detected version", "Declared spec", "Dependency path", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisory IDs", "Advisory severities", "Advisory fixed versions", "Advisory sources", "Advisory source URLs", "Advisory source modified at", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Usage licence", "Usage licence category", "Licence source", "Licence observed at", "Policy status"],
+        ...libraries.flatMap(library => library.usages.map(usage => {
+            const details = usage.advisory_details || [];
+            return [
+                library.name,
+                library.ecosystem,
+                usage.system,
+                usage.scan_id,
+                usage.scan_date,
+                usage.manifest,
+                usage.line,
+                usage.detected_version,
+                usage.declared_spec,
+                usage.dependency_path,
+                usage.version,
+                usage.direct ? "yes" : "no",
+                usage.scope,
+                usage.reachability,
+                usage.update_status,
+                usage.behind.major,
+                usage.behind.minor,
+                usage.behind.patch,
+                usage.advisories.join(" "),
+                details.map(item => item.severity).join(" "),
+                details.map(item => item.minimum_fix).join(" "),
+                details.map(item => item.source).join(" "),
+                details.map(item => item.source_url).join(" "),
+                details.map(item => item.source_modified_at).join(" "),
+                usage.advisory_status,
+                usage.advisory_checked_at,
+                usage.advisory_latest_record_modified_at,
+                library.latest,
+                library.license,
+                library.license_category,
+                usage.license_spdx,
+                usage.license_category,
+                (usage.license_provenance || {}).source || "",
+                (usage.license_provenance || {}).observed_at || (usage.license_provenance || {}).checked_at || "",
+                usage.license_policy.status,
+            ];
+        })),
     ];
 }
 
