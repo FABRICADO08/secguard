@@ -285,27 +285,45 @@ def _library_update_status(usages: list[dict[str, Any]]) -> str:
     return "current"
 
 
-def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
-    names = library.pop("_names")
-    licences = library.pop("_licences")
-    advisories = sorted(
+def _sorted_library_advisories(library: dict[str, Any]) -> list[dict[str, Any]]:
+    return sorted(
         map(_with_fixes, library.pop("_advisories").values()),
         key=lambda item: (-SEVERITY_ORDER.get(item["severity"], 0), item["id"]),
     )
-    usages = sorted(library["usages"], key=lambda usage: (usage["system"].lower(), usage["version"]))
-    category = _most_restrictive(list(licences))
+
+
+def _sorted_library_usages(library: dict[str, Any]) -> list[dict[str, Any]]:
+    return sorted(
+        library["usages"],
+        key=lambda usage: (usage["system"].lower(), usage["version"]),
+    )
+
+
+def _detected_versions(usages: list[dict[str, Any]]) -> list[str]:
+    return sorted({usage["detected_version"] for usage in usages if usage["detected_version"]})
+
+
+def _declared_specs(usages: list[dict[str, Any]]) -> list[str]:
+    return sorted({usage["declared_spec"] for usage in usages if usage["declared_spec"]})
+
+
+def _unknown_licence_usages(usages: list[dict[str, Any]]) -> int:
+    return sum(usage["license_category"] == UNKNOWN for usage in usages)
+
+
+def _portfolio_component(library, names, licences, advisories, usages, category):
     model = PortfolioComponent(
         ecosystem=library["ecosystem"],
         name=library["name"],
         latest=library["latest"],
         aliases=sorted(names - {library["name"]}),
         systems=len({usage["system_id"] for usage in usages}),
-        versions=sorted({usage["detected_version"] for usage in usages if usage["detected_version"]}),
-        declared_specs=sorted({usage["declared_spec"] for usage in usages if usage["declared_spec"]}),
+        versions=_detected_versions(usages),
+        declared_specs=_declared_specs(usages),
         license=licences.get(category, ""),
         license_category=category,
         license_risk=category in LICENCE_RISK,
-        license_unknown_usages=sum(usage["license_category"] == UNKNOWN for usage in usages),
+        license_unknown_usages=_unknown_licence_usages(usages),
         license_policy_status=_library_policy_status(usages),
         license_policy_violations=sum(usage["license_policy"]["status"] == "violation" for usage in usages),
         license_policy_reviews=sum(usage["license_policy"]["status"] == "review_required" for usage in usages),
@@ -317,6 +335,15 @@ def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
         usages=usages,
     )
     return asdict(model)
+
+
+def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
+    names = library.pop("_names")
+    licences = library.pop("_licences")
+    advisories = _sorted_library_advisories(library)
+    usages = _sorted_library_usages(library)
+    category = _most_restrictive(list(licences))
+    return _portfolio_component(library, names, licences, advisories, usages, category)
 
 
 def _mapping(value: Any, key: str) -> dict[str, Any]:
