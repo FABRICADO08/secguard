@@ -41,6 +41,7 @@ def _assert_real_repository_sources(workflow):
         "FABRICADO08/MENDIX-TEMPLATE",
         "FABRICADO08/soccersquard",
         "mendixlabs/embedded-mendix-demo-apps",
+        "bhataparnak/MendixApp",
     )
     for repository in repositories:
         assert repository in workflow
