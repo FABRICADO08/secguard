@@ -99,6 +99,37 @@ def _rollup(team: dict[str, Any], systems: list[dict[str, Any]]) -> dict[str, An
         "overdue": sum(system["overdue"] for system in members),
     }
 
+def _enrich_system(system: dict[str, Any], sources: Sources, today: date) -> None:
+    application = sources.application(str(system["id"]))
+    members = _teams_of(sources.repository(application).lower(), sources.teams)
+    system["team_ids"] = [team["id"] for team in members]
+    system["teams"] = [team.get("name", "") for team in members]
+    scan = {
+        **application, "severity_counts": system["severity_counts"],
+        "health": system.get("health") or {}, "maintainability": system.get("maintainability"),
+    }
+    system["objectives"] = evaluate(sources.objectives, scan)
+    system["overdue"] = _overdue_count(
+        application, sources.findings(str(system["id"])), sources.records, today
+    )
+
+
+def _enrich_systems(systems: list[dict[str, Any]], sources: Sources, today: date) -> None:
+    for system in systems:
+        _enrich_system(system, sources, today)
+
+
+def _team_rollups(teams: list[dict[str, Any]], systems: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    rollups = [_rollup(team, systems) for team in teams]
+    unassigned = [system for system in systems if not system["team_ids"]]
+    if unassigned:
+        rollups.append(_rollup(
+            {"id": "unassigned", "name": "Unassigned", "business_unit": "", "owner": ""},
+            unassigned,
+        ))
+    return rollups
+
+
 def add_oversight(
     summary: dict[str, Any],
     sources: Sources,
@@ -106,28 +137,10 @@ def add_oversight(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Add overdue counts and team membership to every system, plus a team rollup."""
-    today = today or datetime.now(timezone.utc).date()
-    for system in summary["systems"]:
-        application = sources.application(str(system["id"]))
-        members = _teams_of(sources.repository(application).lower(), teams)
-        system["team_ids"] = [team["id"] for team in members]
-        system["teams"] = [team.get("name", "") for team in members]
-        scan = {
-            **application,
-            "severity_counts": system["severity_counts"],
-            "health": system.get("health") or {},
-            "maintainability": system.get("maintainability"),
-        }
-        system["objectives"] = evaluate(sources.objectives, scan)
-        system["overdue"] = _overdue_count(
-            application, sources.findings(str(system["id"])), sources.records, today
-        )
-    summary["totals"]["overdue"] = sum(system["overdue"] for system in summary["systems"])
-    summary["teams"] = [_rollup(team, summary["systems"]) for team in teams]
-    unassigned = [system for system in summary["systems"] if not system["team_ids"]]
-    if unassigned:
-        summary["teams"].append(_rollup(
-            {"id": "unassigned", "name": "Unassigned", "business_unit": "", "owner": ""},
-            unassigned,
-        ))
+    current_day = today or datetime.now(timezone.utc).date()
+    systems = summary["systems"]
+    sources.teams = teams
+    _enrich_systems(systems, sources, current_day)
+    summary["totals"]["overdue"] = sum(system["overdue"] for system in systems)
+    summary["teams"] = _team_rollups(teams, systems)
     return summary
