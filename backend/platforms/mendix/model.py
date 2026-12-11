@@ -660,66 +660,23 @@ class MendixModel:
     # SERIALIZATION
     # ========================================================
 
-    def to_dict(
-        self,
-    ) -> Dict[str, Any]:
+    def to_dict(self) -> Dict[str, Any]:
         """Serialize model collections to JSON-compatible dictionaries."""
-
         return {
-            "modules": [
-                module.__dict__
-                for module in self.modules
-            ],
-
-            "entities": [
-                entity.__dict__
-                for entity in self.entities
-            ],
-
-            "attributes": [
-                attribute.__dict__
-                for attribute in self.attributes
-            ],
-
-            "associations": [
-                association.__dict__
-                for association in self.associations
-            ],
-
-            "microflows": [
-                microflow.__dict__
-                for microflow in self.microflows
-            ],
-
-            "nanoflows": [
-                nanoflow.__dict__
-                for nanoflow in self.nanoflows
-            ],
-
-            "pages": [
-                page.__dict__
-                for page in self.pages
-            ],
-
-            "module_roles": [
-                role.__dict__
-                for role in self.module_roles
-            ],
-
-            "access_rules": [
-                rule.__dict__
-                for rule in self.access_rules
-            ],
-
+            "modules": [item.__dict__ for item in self.modules],
+            "entities": [item.__dict__ for item in self.entities],
+            "attributes": [item.__dict__ for item in self.attributes],
+            "associations": [item.__dict__ for item in self.associations],
+            "microflows": [item.__dict__ for item in self.microflows],
+            "nanoflows": [item.__dict__ for item in self.nanoflows],
+            "pages": [item.__dict__ for item in self.pages],
+            "module_roles": [item.__dict__ for item in self.module_roles],
+            "access_rules": [item.__dict__ for item in self.access_rules],
             "element_type_inventory": dict(sorted(self.element_type_counts.items())),
             "element_type_field_inventory": {
                 key: list(value)
                 for key, value in sorted(self.element_type_field_inventory.items())
             },
-
-            "statistics":
-                self.statistics(),
-
-            "security_statistics":
-                self.security_statistics(),
+            "statistics": self.statistics(),
+            "security_statistics": self.security_statistics(),
         }
