@@ -141,9 +141,9 @@ def test_objective_record_api_create_edit_retire_and_audit(client, tmp_path, mon
 
 
 def test_objective_gate_api_requires_authorization_and_returns_machine_decision(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "API_TOKEN", "token")
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
     auth_tests.ingest(client, tmp_path, "acme/api")
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
     assert client.post("/api/objective-gates/evaluate", json={}).status_code == 401
     headers = {"X-API-Key": "token"}
     create_response = client.post("/api/objective-records", json=_record(), headers=headers)
