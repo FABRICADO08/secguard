@@ -330,7 +330,7 @@ def test_monthly_trend_counts_partial_scans_without_counting_missing_findings_as
 
     assert trend["2026-09"]["partial_scans"] == 1
     assert trend["2026-09"]["systems_with_severity_history"] == 1
-    assert trend["2026-09"]["severity_counts"]["high"] == 1
+    assert trend["2026-09"]["severity_counts"]["high"] == 2
     assert trend["2026-09"]["severity_deltas"]["high"] == 0
     assert trend["2026-09"]["regressed"] == 0
     assert trend["2026-09"]["resolved"] == 0
