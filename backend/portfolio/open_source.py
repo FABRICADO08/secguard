@@ -76,6 +76,7 @@ class PortfolioComponent:
     aliases: list[str]
     systems: int
     versions: list[str]
+    declared_specs: list[str]
     license: str
     license_category: str
     license_risk: bool
@@ -296,7 +297,8 @@ def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
         latest=library["latest"],
         aliases=sorted(names - {library["name"]}),
         systems=len({usage["system_id"] for usage in usages}),
-        versions=sorted({usage["version"] for usage in usages if usage["version"]}),
+        versions=sorted({usage["detected_version"] for usage in usages if usage["detected_version"]}),
+        declared_specs=sorted({usage["declared_spec"] for usage in usages if usage["declared_spec"]}),
         license=licences.get(category, ""),
         license_category=category,
         license_risk=category in LICENCE_RISK,
