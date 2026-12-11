@@ -771,18 +771,18 @@ function render(summary) {
 
     const rows = document.getElementById("systemRows");
     const search = document.getElementById("systemSearch");
-    const paint = () => {
-        const term = search.value.trim();
-        const matching = filteredSystems(summary.systems, term);
-        rows.innerHTML = matching.length
-            ? matching.map(systemRow).join("")
-            : `<tr><td colspan="${COLUMN_COUNT}" class="empty">No system matches this filter.</td></tr>`;
-        updateDashboardCharts(matching, term);
-        document.getElementById("teamContainer").innerHTML =
-            filterKey === "all" && !term ? teamCard(summary.teams || []) : "";
-    };
-
-    search.addEventListener("input", paint);
+    const paint = bindSearchableRows({
+        rows,
+        search,
+        select: term => filteredSystems(summary.systems, term),
+        render: systemRow,
+        emptyRow: `<tr><td colspan="${COLUMN_COUNT}" class="empty">No system matches this filter.</td></tr>`,
+        afterRender: (matching, term) => {
+            updateDashboardCharts(matching, term);
+            document.getElementById("teamContainer").innerHTML =
+                filterKey === "all" && !term ? teamCard(summary.teams || []) : "";
+        },
+    });
     document.getElementById("addSystemForm").addEventListener("submit", submitAddSystem);
     view.querySelector(".filter-chips").addEventListener("click", event => {
         const chip = event.target.closest("[data-filter]");
@@ -820,7 +820,6 @@ function render(summary) {
         }
     });
 
-    paint();
 }
 
 async function load() {
