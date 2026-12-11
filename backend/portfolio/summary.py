@@ -267,9 +267,19 @@ def _group_lineages(
     return lineages
 
 
-def _empty_trend(months: list[str]) -> dict[str, dict[str, int]]:
+def _empty_trend(months: list[str]) -> dict[str, dict[str, Any]]:
     return {
-        label: {"scans": 0, "new": 0, "existing": 0, "regressed": 0, "resolved": 0, "partial_scans": 0}
+        label: {
+            "scans": 0,
+            "new": 0,
+            "existing": 0,
+            "regressed": 0,
+            "resolved": 0,
+            "partial_scans": 0,
+            "systems_with_severity_history": 0,
+            "severity_counts": empty_severity_counts(),
+            "severity_deltas": empty_severity_counts(),
+        }
         for label in months
     }
 
@@ -299,7 +309,7 @@ def _comparison_for_scan(
 def _record_scan_trend(
     scan: dict[str, Any],
     activity: dict[str, int],
-    trend: dict[str, dict[str, int]],
+    trend: dict[str, dict[str, Any]],
 ) -> None:
     month = _month_of(_scan_moment(scan))
     if month not in trend:
@@ -309,6 +319,29 @@ def _record_scan_trend(
         trend[month][key] += value
     if str(scan.get("status") or "").lower() == "partial":
         trend[month]["partial_scans"] += 1
+
+
+def _aggregate_lineage_severity(
+    scans: list[dict[str, Any]],
+    trend: dict[str, dict[str, Any]],
+) -> None:
+    latest: dict[str, int] | None = None
+    index = 0
+    for month in sorted(trend):
+        while index < len(scans) and _month_of(_scan_moment(scans[index])) <= month:
+            scan = scans[index]
+            scan_month = _month_of(_scan_moment(scan))
+            if str(scan.get("status") or "").lower() != "partial":
+                latest = _counts(scan.get("_findings") or [])
+                if scan_month == month:
+                    for key, value in (scan.get("_deltas") or {}).items():
+                        trend[month]["severity_deltas"][key] += value
+            index += 1
+        if latest is None:
+            continue
+        trend[month]["systems_with_severity_history"] += 1
+        for key, value in latest.items():
+            trend[month]["severity_counts"][key] += value
 
 
 def _component_delta_for_scan(
@@ -337,7 +370,7 @@ def _prepare_lineage_scan(
     findings: list[dict[str, Any]],
     baseline: list[dict[str, Any]] | None,
     baseline_scan: dict[str, Any] | None,
-    trend: dict[str, dict[str, int]],
+    trend: dict[str, dict[str, Any]],
 ) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
     activity, deltas, comparable, note = _comparison_for_scan(scan, findings, baseline)
     _record_scan_trend(scan, activity, trend)
@@ -361,7 +394,7 @@ def _prepare_lineage_scan(
 def _process_lineage(
     scans: list[dict[str, Any]],
     findings_for: Callable[[str], list[dict[str, Any]]],
-    trend: dict[str, dict[str, int]],
+    trend: dict[str, dict[str, Any]],
 ) -> dict[str, Any]:
     scans.sort(key=_scan_moment)
     baseline: list[dict[str, Any]] | None = None
@@ -371,6 +404,7 @@ def _process_lineage(
         baseline, baseline_scan = _prepare_lineage_scan(
             scan, findings, baseline, baseline_scan, trend
         )
+    _aggregate_lineage_severity(scans, trend)
     return _system_from_lineage(scans)
 
 def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
