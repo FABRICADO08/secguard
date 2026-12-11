@@ -115,6 +115,12 @@ def _month_of(moment: str) -> str:
     return moment[:7]
 
 
+def _is_incomplete_scan(scan: dict[str, Any]) -> bool:
+    return str(scan.get("status") or "").lower() in {
+        "partial", "failed", "cancelled", "unsupported", "unknown"
+    }
+
+
 def _counts(findings: Iterable[dict[str, Any]]) -> dict[str, int]:
     counts = empty_severity_counts()
 
@@ -276,6 +282,7 @@ def _empty_trend(months: list[str]) -> dict[str, dict[str, Any]]:
             "regressed": 0,
             "resolved": 0,
             "partial_scans": 0,
+            "incomplete_scans": 0,
             "systems_with_severity_history": 0,
             "severity_counts": empty_severity_counts(),
             "severity_deltas": empty_severity_counts(),
@@ -289,23 +296,23 @@ def _comparison_for_scan(
     findings: list[dict[str, Any]],
     baseline: list[dict[str, Any]] | None,
 ) -> tuple[dict[str, int], dict[str, int], bool, str]:
-    partial = str(scan.get("status") or "").lower() == "partial"
+    incomplete = _is_incomplete_scan(scan)
     activity = _activity(findings, baseline)
-    if partial and baseline is None:
+    if incomplete and baseline is None:
         activity = {"new": 0, "existing": 0, "regressed": 0, "resolved": 0}
-    elif partial:
+    elif incomplete:
         activity["resolved"] = 0
     deltas = _deltas(
         _counts(findings),
         _counts(baseline) if baseline is not None else None,
     )
-    if partial:
+    if incomplete:
         deltas = {key: max(value, 0) for key, value in deltas.items()}
     note = (
-        "Partial scan: missing findings and lower severity counts are not treated as resolved or improved."
-        if partial else ""
+        "Incomplete scan: missing findings and lower severity counts are not treated as resolved or improved."
+        if incomplete else ""
     )
-    return activity, deltas, baseline is not None and not partial, note
+    return activity, deltas, baseline is not None and not incomplete, note
 
 
 def _record_scan_trend(
@@ -319,8 +326,11 @@ def _record_scan_trend(
     trend[month]["scans"] += 1
     for key, value in activity.items():
         trend[month][key] += value
-    if str(scan.get("status") or "").lower() == "partial":
+    status = str(scan.get("status") or "").lower()
+    if status == "partial":
         trend[month]["partial_scans"] += 1
+    if _is_incomplete_scan(scan):
+        trend[month]["incomplete_scans"] += 1
 
 
 def _apply_lineage_scans_for_month(
@@ -333,7 +343,7 @@ def _apply_lineage_scans_for_month(
     while index < len(scans) and _month_of(_scan_moment(scans[index])) <= month:
         scan = scans[index]
         scan_month = _month_of(_scan_moment(scan))
-        if str(scan.get("status") or "").lower() != "partial":
+        if not _is_incomplete_scan(scan):
             latest = _counts(scan.get("_findings") or [])
             if scan_month == month:
                 _add_severity_deltas(trend[month], scan.get("_deltas") or {})
@@ -403,14 +413,14 @@ def _prepare_lineage_scan(
     scan["_deltas"] = deltas
     scan["_comparable"] = comparable
     scan["_coverage_note"] = note
-    partial = str(scan.get("status") or "").lower() == "partial"
+    incomplete = _is_incomplete_scan(scan)
     scan["_baseline_scan"] = baseline_scan
     scan["_risk_score_delta"] = (
         int(scan.get("risk_score") or 0) - int(baseline_scan.get("risk_score") or 0)
-        if baseline_scan is not None and not partial else None
+        if baseline_scan is not None and not incomplete else None
     )
-    scan["_component_delta"] = _component_delta_for_scan(scan, baseline_scan, partial)
-    if partial:
+    scan["_component_delta"] = _component_delta_for_scan(scan, baseline_scan, incomplete)
+    if incomplete:
         return baseline, baseline_scan
     return findings, scan
 
