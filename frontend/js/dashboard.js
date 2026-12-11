@@ -71,8 +71,8 @@ function emptyPortfolio() {
 const COLUMN_COUNT = 10;
 const FILTERS = [
     ["all", "All systems", () => true],
-    ["attention", "Needs attention", system => acuteCount(system) > 0 || system.status === "partial"],
-    ["clean", "No critical or high (complete)", system => system.status !== "partial" && acuteCount(system) === 0],
+    ["attention", "Needs attention", system => acuteCount(system) > 0 || !isCompleteScan(system)],
+    ["clean", "No critical or high (complete)", system => isCompleteScan(system) && acuteCount(system) === 0],
 ];
 
 let filterKey = "all";
@@ -91,10 +91,15 @@ function periodStart(months = periodMonths()) {
 
 
 function isCompleteScan(scan) {
-    return scan.status !== "partial" &&
-        scan.status !== "failed" &&
-        scan.status !== "cancelled" &&
-        scan.status !== "unsupported";
+    return !["partial", "failed", "cancelled", "unsupported", "unknown"]
+        .includes(String(scan.status || "").toLowerCase());
+}
+
+
+function coverageLabel(scan) {
+    const status = String(scan.status || "").toLowerCase();
+    if (isCompleteScan(scan)) return "Complete";
+    return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Incomplete";
 }
 
 
@@ -146,7 +151,7 @@ function monthLabels(months = periodMonths()) {
 function monthlyActivity(systems, months = periodMonths()) {
     const labels = monthLabels(months);
     const values = Object.fromEntries(labels.map(month => [month, {
-        scans: 0, new: 0, existing: 0, regressed: 0, resolved: 0, partial_scans: 0,
+        scans: 0, new: 0, existing: 0, regressed: 0, resolved: 0, incomplete_scans: 0,
     }]));
     systems.forEach(system => {
         (system.history || []).forEach(scan => {
@@ -157,7 +162,7 @@ function monthlyActivity(systems, months = periodMonths()) {
             for (const key of ["new", "existing", "regressed", "resolved"]) {
                 values[month][key] += Number(activity[key] || 0);
             }
-            if (scan.status === "partial") values[month].partial_scans += 1;
+            if (!isCompleteScan(scan)) values[month].incomplete_scans += 1;
         });
     });
     return labels.map(month => ({ month, ...values[month] }));
@@ -273,7 +278,7 @@ function dashboardCsvRows(systems, term) {
         headers,
         ...systems.map(system => [
             system.name, system.url || "", platformLabel(system.platform), system.scan_date || "",
-            system.status === "partial" ? "Partial" : "Complete", system.risk_score ?? "",
+            coverageLabel(system), system.risk_score ?? "",
             system.rating, system.total_findings, system.severity_counts.critical,
             system.severity_counts.high, system.severity_counts.medium, system.severity_counts.low,
             system.activity.new, system.activity.existing, system.activity.regressed,
@@ -335,14 +340,14 @@ function updateDashboardCharts(systems, term) {
         [
             { name: "Scans", color: "#174ea6", values: activity.map(item => item.scans) },
             { name: "Remediated findings", color: "#15803d", values: activity.map(item => item.resolved) },
-            { name: "Partial scans", color: "#b45309", values: activity.map(item => item.partial_scans) },
+            { name: "Incomplete scans", color: "#b45309", values: activity.map(item => item.incomplete_scans) },
         ],
         categories,
         { title: "Monthly scan and remediation activity" }
     );
-    const partial = activity.reduce((sum, item) => sum + item.partial_scans, 0);
+    const partial = activity.reduce((sum, item) => sum + item.incomplete_scans, 0);
     document.getElementById("dashboardCoverageNote").textContent =
-        \`\${periodLabel()} · \${partial} partial scans are shown separately and excluded from score and finding-resolution comparisons.\`;
+        \`\${periodLabel()} · \${partial} incomplete scans are shown separately and excluded from score and finding-resolution comparisons.\`;
 
     const pdf = document.getElementById("exportPdf");
     const params = new URLSearchParams({
@@ -364,7 +369,7 @@ function attentionItem(system) {
             href="/system-security.html?application=${encodeURIComponent(system.id)}">
             <span class="row-title">${escapeHtml(system.name)}</span>
             <span class="row-meta">
-                ${system.status === "partial" ? "Incomplete scan coverage · " : ""}
+                ${!isCompleteScan(system) ? "Incomplete scan coverage · " : ""}
                 ${system.severity_counts.critical} critical, ${system.severity_counts.high} high · ${escapeHtml(change)}
             </span>
         </a>
@@ -376,7 +381,7 @@ function attentionCard(systems) {
     const worst = systems
         .filter(system => acuteCount(system) > 0 || system.status === "partial")
         .sort((left, right) =>
-            Number(right.status === "partial") - Number(left.status === "partial") ||
+            Number(!isCompleteScan(right)) - Number(!isCompleteScan(left)) ||
             right.severity_counts.critical - left.severity_counts.critical ||
             acuteCount(right) - acuteCount(left))
         .slice(0, 4);
