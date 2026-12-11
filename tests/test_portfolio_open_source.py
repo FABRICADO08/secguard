@@ -339,7 +339,7 @@ def test_aggregated_library_keeps_unknown_licence_usages_visible(client, tmp_pat
 
     library = client.get("/api/portfolio/open-source").get_json()["libraries"][0]
 
-    assert library["license_category"] == "permissive"
+    assert library["license_category"] == "unknown"
     assert library["license_unknown_usages"] == 1
     assert {usage["license_category"] for usage in library["usages"]} == {"permissive", "unknown"}
 
