@@ -238,8 +238,12 @@ def _register_pdf_routes(app):
             months=months,
         )
         context = _portfolio_pdf_context(filtered_summary, rows, months, filter_key, search)
+        material_risks = _portfolio_pdf_material_risks(rows, findings_by_scan)
         return _pdf(
-            portfolio_report(rows, title, context=context, trend=filtered_summary["trend"]),
+            portfolio_report(
+                rows, title, context=context, trend=filtered_summary["trend"],
+                material_risks=material_risks,
+            ),
             "secguard-portfolio-report",
         )
 
@@ -288,21 +292,39 @@ def _portfolio_pdf_scan(system: dict[str, Any], repository: dict[str, Any]) -> d
     }
 
 
-def _assigned_repositories() -> set[str]:
-    return {key for team in team_store.load() for key in team.get("applications", [])}
+def _assigned_repositories(teams: list[dict[str, Any]] | None = None) -> set[str]:
+    return {
+        str(key).lower()
+        for team in (teams if teams is not None else team_store.load())
+        for key in team.get("applications", [])
+    }
 
 
-def _in_report_group(repository_name: str, group: set[str]) -> bool:
+def _in_report_group(repository_name: str, group: set[str], teams: list[dict[str, Any]]) -> bool:
     if group == {"__unassigned__"}:
-        return repository_name not in _assigned_repositories()
+        return repository_name not in _assigned_repositories(teams)
     return group == {"*"} or repository_name in group
 
 
-def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
+def _portfolio_ownership(repository_name: str, teams: list[dict[str, Any]]) -> list[dict[str, str]]:
+    ownership = []
+    for team in teams:
+        applications = {str(key).lower() for key in team.get("applications", [])}
+        if repository_name not in applications:
+            continue
+        ownership.append({
+            "team": str(team.get("name") or "Unnamed team"),
+            "business_unit": str(team.get("business_unit") or ""),
+            "owner": str(team.get("owner") or ""),
+        })
+    return sorted(ownership, key=lambda item: (item["business_unit"].casefold(), item["team"].casefold()))
+
+
+def _portfolio_pdf_row(system, group, filter_key, needle, objectives, teams):
     application = load_application(str(system["id"])) or {}
     repository = application.get("repository") or {}
     repository_name = github_auth.repository_name(application).lower()
-    if not _in_report_group(repository_name, group):
+    if not _in_report_group(repository_name, group, teams):
         return None, set()
     if not _portfolio_pdf_included(system, filter_key, needle):
         return None, set()
@@ -314,18 +336,21 @@ def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
     }
     return {
         "name": application_name(repository_name, application) if repository_name else str(system["name"]),
+        "application_id": str(system.get("id") or ""),
+        "ownership": _portfolio_ownership(repository_name, teams),
         "scan": scan,
         "objectives": evaluate(objectives, scan),
     }, selected_ids
 
 def _portfolio_pdf_rows(systems, group, filter_key, search):
     objectives = objective_store.load()
+    teams = team_store.load()
     rows = []
     selected_ids = set()
     needle = search.lower()
     for system in systems:
         row, identifiers = _portfolio_pdf_row(
-            system, group, filter_key, needle, objectives
+            system, group, filter_key, needle, objectives, teams
         )
         if row is None:
             continue
@@ -338,6 +363,28 @@ def _portfolio_pdf_rows(systems, group, filter_key, search):
         row["name"].lower(),
     ))
     return rows, selected_ids
+
+
+def _portfolio_pdf_material_risks(rows, findings_by_scan):
+    risks = []
+    severity_order = {"critical": 0, "high": 1}
+    for row in rows:
+        for finding in findings_by_scan.get(row.get("application_id"), []):
+            severity = str(finding.get("severity") or "").lower()
+            if severity not in severity_order:
+                continue
+            risks.append({
+                "system": row["name"],
+                "severity": severity,
+                "title": alerts._safe_finding_title(finding.get("title")),
+                "rule_id": str(finding.get("rule_id") or "SECURITY-FINDING")[:80],
+            })
+    risks.sort(key=lambda item: (
+        severity_order[item["severity"]],
+        item["system"].casefold(),
+        item["rule_id"],
+    ))
+    return risks[:100]
 
 
 def _portfolio_pdf_context(filtered_summary, rows, months, filter_key, search):
