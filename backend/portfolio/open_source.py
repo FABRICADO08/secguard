@@ -133,6 +133,7 @@ def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]
         "advisories": [advisory["id"] for advisory in _advisories(dependency)],
         "advisory_status": system["advisory_status"],
         "advisory_checked_at": system["advisory_checked_at"],
+        "advisory_latest_record_modified_at": system["advisory_latest_record_modified_at"],
         "license_policy": _policy_evidence(dependency),
         "license_provenance": provenance if isinstance(provenance, dict) else {},
     }
