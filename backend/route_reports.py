@@ -288,15 +288,21 @@ def _portfolio_pdf_scan(system: dict[str, Any], repository: dict[str, Any]) -> d
     }
 
 
+def _assigned_repositories() -> set[str]:
+    return {key for team in team_store.load() for key in team.get("applications", [])}
+
+
+def _in_report_group(repository_name: str, group: set[str]) -> bool:
+    if group == {"__unassigned__"}:
+        return repository_name not in _assigned_repositories()
+    return group == {"*"} or repository_name in group
+
+
 def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
     application = load_application(str(system["id"])) or {}
     repository = application.get("repository") or {}
     repository_name = github_auth.repository_name(application).lower()
-    if group == {"__unassigned__"}:
-        assigned = {key for team in team_store.load() for key in team.get("applications", [])}
-        if repository_name in assigned:
-            return None, set()
-    elif group != {"*"} and repository_name not in group:
+    if not _in_report_group(repository_name, group):
         return None, set()
     if not _portfolio_pdf_included(system, filter_key, needle):
         return None, set()
@@ -311,7 +317,6 @@ def _portfolio_pdf_row(system, group, filter_key, needle, objectives):
         "scan": scan,
         "objectives": evaluate(objectives, scan),
     }, selected_ids
-
 
 def _portfolio_pdf_rows(systems, group, filter_key, search):
     objectives = objective_store.load()
