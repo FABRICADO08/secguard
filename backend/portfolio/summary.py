@@ -321,27 +321,48 @@ def _record_scan_trend(
         trend[month]["partial_scans"] += 1
 
 
+def _apply_lineage_scans_for_month(
+    scans: list[dict[str, Any]],
+    index: int,
+    month: str,
+    latest: dict[str, int] | None,
+    trend: dict[str, dict[str, Any]],
+) -> tuple[int, dict[str, int] | None]:
+    while index < len(scans) and _month_of(_scan_moment(scans[index])) <= month:
+        scan = scans[index]
+        scan_month = _month_of(_scan_moment(scan))
+        if str(scan.get("status") or "").lower() != "partial":
+            latest = _counts(scan.get("_findings") or [])
+            if scan_month == month:
+                _add_severity_deltas(trend[month], scan.get("_deltas") or {})
+        index += 1
+    return index, latest
+
+
+def _add_severity_deltas(month: dict[str, Any], deltas: dict[str, int]) -> None:
+    for key, value in deltas.items():
+        month["severity_deltas"][key] += value
+
+
+def _record_lineage_severity(month: dict[str, Any], latest: dict[str, int] | None) -> None:
+    if latest is None:
+        return
+    month["systems_with_severity_history"] += 1
+    for key, value in latest.items():
+        month["severity_counts"][key] += value
+
+
 def _aggregate_lineage_severity(
     scans: list[dict[str, Any]],
     trend: dict[str, dict[str, Any]],
 ) -> None:
     latest: dict[str, int] | None = None
     index = 0
-    for month in sorted(trend):
-        while index < len(scans) and _month_of(_scan_moment(scans[index])) <= month:
-            scan = scans[index]
-            scan_month = _month_of(_scan_moment(scan))
-            if str(scan.get("status") or "").lower() != "partial":
-                latest = _counts(scan.get("_findings") or [])
-                if scan_month == month:
-                    for key, value in (scan.get("_deltas") or {}).items():
-                        trend[month]["severity_deltas"][key] += value
-            index += 1
-        if latest is None:
-            continue
-        trend[month]["systems_with_severity_history"] += 1
-        for key, value in latest.items():
-            trend[month]["severity_counts"][key] += value
+    for month_name in sorted(trend):
+        index, latest = _apply_lineage_scans_for_month(
+            scans, index, month_name, latest, trend
+        )
+        _record_lineage_severity(trend[month_name], latest)
 
 
 def _component_delta_for_scan(
