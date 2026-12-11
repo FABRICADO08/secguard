@@ -1,69 +1,56 @@
-# Mendix security analysis coverage
+# Mendix coverage audit (Phase 1 baseline)
 
-> Audit baseline for issue #98. This matrix describes what the current parser and analyzer demonstrably implement; it does not imply full Studio Pro model coverage.
+> This page replaces the original issue #98 audit snapshot. The current, maintained implementation matrix is [Mendix security analysis coverage](../mendix-security-coverage.md). Keep this page as a short audit entry point; do not use the historical baseline below to describe current parser capabilities.
 
-## Current coverage
+## Current implementation
 
-| Model area | Current implementation | Evidence / limitation | Next coverage work |
-| --- | --- | --- | --- |
-| Modules and module roles | Parsed and indexed from dump-mpr JSON; roles referenced by access rules are resolved where present | `backend/platforms/mendix/parser_*.py`; model summary currently exposes module roles separately and leaves the top-level `roles` collection empty | Validate role inheritance and module-to-application role mapping against exported fixtures |
-| Entities and attributes | Entity identity, attributes, type/owner metadata and generalization are represented | `model.py`, `parser_entities.py`; coverage depends on fields present in the JSON export | Add inherited access and attribute-access fixtures |
-| Entity access rules | CRUD flags, default member rights, member access, module-role references and XPath constraints are parsed | MXSEC-101/102/106; current logic focuses on explicit entity rules and does not prove effective inherited access | Resolve effective access across generalization/module structures and add role matrix tests |
-| Sensitive data | Keyword-based categories for credentials, personal, identity, financial and authentication fields | MXSEC-102/106; heuristic classification can miss domain-specific names and can overmatch | Add documented confidence boundaries and semantic positive/negative fixtures |
-| Associations | Association endpoints and delete behaviour are resolved | MXSEC-401; unresolved references and version-specific representations need explicit coverage | Add malformed/unresolved association and delete-behaviour fixtures |
-| Microflows | Name, module, allowed roles and apply-entity-access flag are represented | MXSEC-201 now flags flows that disable entity access and have no module-role allow-list; it does not inspect every activity inside a flow | Analyze security-sensitive activities and verify explicit object-level checks |
-| Pages | Name, module and allowed module roles are represented | No dedicated page exposure rule is currently registered | Add role-visibility and navigation exposure checks with false-positive controls |
-| Nanoflows | Model summary currently emits an empty collection | Not currently analyzed | Inventory client-side flow structures before defining rules |
-| Java actions | No Java-action model is currently exposed in the normalized summary or analyzer | No supported Java-action security rule is currently registered | Determine which Java action metadata is available in supported exports; do not infer source-level safety |
-| MxBuild | Optional process adapter exists in `backend/platforms/mendix/mxbuild.py`; not yet wired into the scan pipeline | Adapter distinguishes unavailable, unsupported version, timeout and build failure; successful build is `build_succeeded`, not a completed security analysis | Wire adapter into project ingestion with a tested CLI/version matrix and guaranteed temporary-workspace cleanup |
+SecGuard consumes JSON produced by Mendix `mx dump-mpr`. The repository workflow discovers `.mpr` projects, resolves the project version, selects the matching MxBuild distribution, runs the export with a bounded timeout, parses the resulting JSON, and preserves per-project failure/partial states. A successful MxBuild invocation is not by itself a completed security analysis.
 
-## Export and version support
+The current parser/analyzer represents:
 
-| Input | Current status | Required handling |
+- Modules and module roles.
+- Entities, attributes, generalization, associations and entity access rules, including CRUD permissions, member rights and XPath constraints.
+- Pages and their explicit module-role allow-lists.
+- Microflows, allowed module roles, entity-access settings and security-sensitive object activities.
+- Nanoflow action inventories, with an explicit client-side authorization boundary.
+- Java-action call references, without claiming to inspect Java source.
+- MxBuild tool/version/timeout/build/export diagnostics.
+
+Current rule families include MXSEC-101, MXSEC-102, MXSEC-106, MXSEC-201, MXSEC-202, MXSEC-203 and MXSEC-401. Refer to the maintained matrix for rule evidence, severity, confidence and limitations.
+
+## Version compatibility: evidence versus support
+
+The repository has unit tests for MxBuild version-output parsing (including 10.24.1 and 11.0.0-shaped outputs), and synthetic parser tests that resemble `dump-mpr` model structures. These tests demonstrate adapter behavior and the parser's expected structural contract; they do **not** establish that a complete model export from those Studio Pro releases is compatible.
+
+The exporter workflow currently has a minimum-version gate of Mendix 10.4. This is an execution requirement, not a claim that every later release has been validated. The current documented status is:
+
+| Evidence | What it proves | What it does not prove |
 | --- | --- | --- |
-| dump-mpr JSON object | Implemented input to `MendixModelParser` | Validate structural variants with fixtures |
-| JSON with non-object root | Rejected | Return a categorized invalid-export diagnostic |
-| Malformed JSON | Rejected by upload/parser boundary | Preserve a safe, actionable diagnostic |
-| Partial or unreadable repository export | Repository scan is marked partial / not analysed | Never report a clean Mendix result |
-| Studio Pro / dump-mpr version | No explicit supported-version registry or compatibility gate found in the current parser | Detect version metadata when present and report unknown/unsupported versions explicitly |
-| Native `.mpr` build | Not implemented | MxBuild must be optional and its absence must not masquerade as a successful analysis |
+| MxBuild version-output unit tests | Recognized version-string shapes and configured allow-list behavior | Model schema compatibility |
+| Synthetic `dump-mpr`-shaped fixtures | Behavior for the explicitly represented model structures | Compatibility with a Studio Pro release |
+| Sanitized, release-tagged real exports | Not yet present in the repository | Until supplied and tested, no per-release compatibility claim is made |
 
-The parser is currently a structural dump-mpr JSON parser. A definitive Studio Pro version range cannot be claimed until version-tagged fixtures are added and exercised in CI.
+Do not list a Studio Pro release as validated until its sanitized real export is checked into the fixture suite with exact Studio Pro version, exact MxBuild version, provenance, and passing parser compatibility tests.
 
-## Rule catalogue baseline
+## Required Phase 1 evidence
 
-| Rule | Current scope |
-| --- | --- |
-| MXSEC-101 | Broad entity write/delete access, with severity informed by sensitive-data context and XPath restriction |
-| MXSEC-102 | Sensitive entity without explicit access rules |
-| MXSEC-106 | Sensitive attributes exposed through entity member access |
-| MXSEC-201 | Server microflow disables entity access and has no module-role allow-list |
-| MXSEC-401 | Association cascading-delete behaviour |
+Issue [#293](https://github.com/FABRICADO08/secguard/issues/293) remains open until the repository contains, at minimum:
 
-## Diagnostic contract to implement
+1. A sanitized real `mx dump-mpr` JSON export from Studio Pro 10.24.x.
+2. A second sanitized real export from another explicitly supported Studio Pro release.
+3. Exact Studio Pro and MxBuild versions and export command/tool provenance for each fixture.
+4. Compatibility tests covering entity access, module roles, pages, microflows, nanoflows and Java-action call metadata.
+5. Explicit partial/unsupported diagnostics for changed or unknown structures; no unsupported export may be reported as a clean analysis.
 
-MxBuild and export processing must distinguish at least:
+Sanitization must preserve model structure and security semantics, including role references, permission flags, activity types and IDs, while removing project-identifying values, credentials, endpoint secrets and personal data. Never commit production secrets.
 
-- `tool_unavailable`: executable is not installed or cannot be resolved.
-- `unsupported_version`: detected Studio Pro/MxBuild version is outside the tested compatibility matrix.
-- `build_timeout`: execution exceeded the configured wall-clock limit.
-- `build_failed`: MxBuild returned a non-zero exit code.
-- `invalid_export`: output is missing, malformed or structurally invalid.
-- `analysis_partial`: some projects/elements could not be analysed.
-- `analysis_completed`: all discovered projects were successfully analyzed.
+## Semantic boundaries
 
-Only `analysis_completed` may be represented as a completed Mendix analysis. Diagnostics must include a safe project path, detected version when known, exit code when available, and a redacted bounded log excerpt. They must not include environment secrets or unrestricted process output.
+- Entity access rules are evaluated as explicitly exported; the scanner does not assume ordinary access-rule inheritance through generalizations.
+- Application user-role to module-role membership is not fully resolved by the normalized export.
+- Page visibility without an explicit module-role allow-list is not automatically called public.
+- Nanoflow mutations are client-side inventory and are not treated as proof of server-side entity-access bypass.
+- Java-action call sites are review boundaries; Java source and its internal authorization checks are not available from `dump-mpr` JSON.
+- Static model analysis cannot prove authorization inside arbitrary expressions, called flows or runtime code.
 
-## Fixture requirements
-
-Maintain sanitized fixtures for:
-- each supported Studio Pro/dump-mpr version;
-- inherited entity access and module-role relationships;
-- CRUD and member-level permissions, with and without XPath constraints;
-- microflows that apply or bypass entity access, with role restrictions;
-- pages with restricted and unrestricted visibility;
-- associations with each supported delete behaviour and unresolved references;
-- partial, malformed and empty exports;
-- MxBuild missing, unsupported version, timeout, non-zero exit, successful build and cleanup.
-
-This matrix is intentionally conservative. Update it only when the corresponding fixture and CI test demonstrate the behavior.
+For implementation details and the complete coverage matrix, see [../mendix-security-coverage.md](../mendix-security-coverage.md).
