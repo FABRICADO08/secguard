@@ -141,6 +141,11 @@ def _allowed_application_ids() -> set[str]:
     return {str(item.get("id") or "") for item in _visible_applications() if item.get("id")}
 
 
+def _signed_out():
+    """Preserve the shared authentication helper imported by existing route tests."""
+    return github_auth.enabled() and github_auth.current_user() is None
+
+
 def _not_allowed():
     return jsonify({"success": False, "error": "Sign in with GitHub or provide deployment credentials to manage objectives."}), 401
 
