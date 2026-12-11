@@ -144,6 +144,11 @@ def application_report(name: str, application: dict[str, Any], objectives: dict[
     return document.render()
 
 
+def _scan_coverage_label(status: Any) -> str:
+    value = str(status or "").lower()
+    return value.title() if value in {"partial", "failed", "cancelled", "unsupported", "unknown"} else "Complete"
+
+
 def _portfolio_row(row: dict[str, Any]) -> list[str]:
     scan = row["scan"]
     if scan is None:
@@ -153,7 +158,7 @@ def _portfolio_row(row: dict[str, Any]) -> list[str]:
     return [
         row["name"],
         str(scan.get("scan_date") or "-")[:10],
-        "Partial" if scan.get("status") == "partial" else "Complete",
+        _scan_coverage_label(scan.get("status")),
         str(scan.get("risk_score", "-")),
         _score((scan["health"] or {}).get("overall")),
         str(counts.get("critical", 0)),
@@ -180,14 +185,17 @@ def _portfolio_policy_violations(scanned: list[dict[str, Any]]) -> int:
 
 def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> None:
     policy_violations = _portfolio_policy_violations(scanned)
-    partial = sum(row["scan"].get("status") == "partial" for row in scanned)
+    incomplete = sum(
+        _scan_coverage_label(row["scan"].get("status")) != "Complete"
+        for row in scanned
+    )
     document.heading("Summary")
     document.tiles([
         ("Applications", str(len(rows))),
         ("Meeting objectives", f"{len(meeting)} of {len(measured)}"),
         ("Critical findings", str(_total(scanned, "critical"))),
         ("High findings", str(_total(scanned, "high"))),
-        ("Partial scans", str(partial)),
+        ("Incomplete scans", str(incomplete)),
     ])
     document.paragraph(f"Licence policy violations: {policy_violations}", 9)
 
