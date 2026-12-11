@@ -30,6 +30,12 @@ _ADMIN_ONLY = "Only SecGuard administrators can send alerts and digests."
 _NO_CHANNEL = "No alert channel is configured. Set a Slack or Teams webhook or SMTP settings on the server."
 
 
+def _scan_incomplete(system: dict[str, Any]) -> bool:
+    return str(system.get("status") or "").lower() in {
+        "partial", "failed", "cancelled", "unsupported", "unknown"
+    }
+
+
 def _pdf(content: bytes, name: str) -> Response:
     filename = re.sub(r"[^A-Za-z0-9_.-]+", "_", name).strip("_") or "secguard"
     return Response(
@@ -234,12 +240,12 @@ def _register_pdf_routes(app):
             if group != {"*"} and repository_name not in group:
                 continue
             if filter_key == "attention" and (
-                system["status"] != "partial"
+                not _scan_incomplete(system)
                 and system["severity_counts"]["critical"] + system["severity_counts"]["high"] == 0
             ):
                 continue
             if filter_key == "clean" and (
-                system["status"] == "partial"
+                _scan_incomplete(system)
                 or system["severity_counts"]["critical"] + system["severity_counts"]["high"] > 0
             ):
                 continue
@@ -281,7 +287,7 @@ def _register_pdf_routes(app):
             "metric_definitions": (
                 "Risk score is 0–100 with higher values indicating greater risk. "
                 "Ranking is worst-first by risk score, then critical and high findings, then system name. "
-                "Partial scans are not treated as clean or as remediation."
+                "Incomplete scans are not treated as clean or as remediation."
             ),
         }
         return _pdf(
