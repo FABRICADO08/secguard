@@ -12,7 +12,7 @@ The portfolio open-source inventory groups dependency records from the latest ac
 
 ## Identity and aggregation
 
-Package identity is `(ecosystem, normalize_package(ecosystem, name))`. This folds spelling variants only where the ecosystem's naming rules permit it. The API emits a typed normalized `PortfolioComponent` with `ComponentUsage` records linking each occurrence to its system, scan, manifest, line and dependency path. Detected version and declared range are separate fields; aggregate `versions` contains only detected versions, while `declared_specs` contains manifest ranges. When the scanner does not provide a dependency path, it is explicitly `unknown`.
+Package identity is `(ecosystem, normalize_package(ecosystem, name))`. This folds spelling variants only where the ecosystem's naming rules permit it. The API emits a typed normalized `PortfolioComponent` with `ComponentUsage` records linking each occurrence to its stable opaque system key, scan ID, manifest, line and dependency path. Detected version and declared range are separate fields; aggregate `versions` contains only detected versions, while `declared_specs` contains manifest ranges. When the scanner does not provide a dependency path, it is explicitly `unknown`.
 
 Each library retains its observed aliases, distinct versions, affected systems and per-system usage records. A package appearing in two systems counts as one library and two usages. A package appearing at two versions in one system retains both source usages.
 
