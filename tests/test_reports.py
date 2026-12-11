@@ -542,3 +542,30 @@ def test_executive_portfolio_report_paginates_for_large_portfolios():
     assert b"Accountable ownership" in content
     assert b"service-44" in content
     assert re.search(rb"/Count [2-9][0-9]*", content)
+
+
+def test_team_pdf_ownership_does_not_disclose_other_team_assignments(client, tmp_path, monkeypatch):
+    ingest(client, tmp_path, "acme/api", VULNERABLE, "team-ownership-scope")
+    monkeypatch.setattr(
+        "backend.route_reports.team_store.load",
+        lambda: [
+            {
+                "id": "team-platform",
+                "name": "Platform",
+                "business_unit": "Digital",
+                "owner": "platform-owner",
+                "applications": ["acme/api"],
+            },
+            {
+                "id": "team-security",
+                "name": "Security",
+                "business_unit": "Risk",
+                "owner": "security-owner",
+                "applications": ["acme/api"],
+            },
+        ],
+    )
+    response = client.get("/api/reports/portfolio.pdf?team=team-platform")
+    _assert_pdf_response(response)
+    _assert_pdf_contains(response.data, b"Platform", b"platform-owner")
+    _assert_pdf_excludes(response.data, b"Security", b"security-owner", b"Risk")
