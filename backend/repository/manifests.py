@@ -792,15 +792,6 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
         ElementTree.fromstring(text)
 
 
-def _cyclonedx_unsupported_components(text: str, relative: str) -> list[dict[str, str]]:
-    if not re.search(r"(?:vendorlib-sbom|sbom|bom|cyclonedx)\.json$|\.cdx\.json$", relative, re.IGNORECASE):
-        return []
-    try:
-        document = json.loads(text)
-    except (ValueError, TypeError):
-        return []
-    unsupported = set()
-
 def _collect_unsupported_cyclonedx(
     components: Any, unsupported: set[str]
 ) -> None:
@@ -819,9 +810,16 @@ def _collect_unsupported_cyclonedx(
         _collect_unsupported_cyclonedx(component.get("components"), unsupported)
 
 
-
-
-    visit(document.get("components") if isinstance(document, dict) else None)
+def _cyclonedx_unsupported_components(text: str, relative: str) -> list[dict[str, str]]:
+    if not re.search(r"(?:vendorlib-sbom|sbom|bom|cyclonedx)\.json$|\.cdx\.json$", relative, re.IGNORECASE):
+        return []
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    unsupported: set[str] = set()
+    components = document.get("components") if isinstance(document, dict) else None
+    _collect_unsupported_cyclonedx(components, unsupported)
     if not unsupported:
         return []
     ecosystems = ", ".join(sorted(unsupported))
