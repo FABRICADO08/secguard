@@ -79,6 +79,9 @@ def clean_record(
         return {}, "Choose a system that is visible in your portfolio."
     if scope == "portfolio":
         application_id = ""
+    system_key = str(merged.get("system_key") or application_id).strip() if scope == "system" else ""
+    if scope == "system" and not system_key:
+        return {}, "Choose a stable system identity for this objective."
     owner = merged.get("owner", "")
     if not isinstance(owner, str) or len(owner.strip()) > _OWNER_LIMIT:
         return {}, f"Owner must be text with at most {_OWNER_LIMIT} characters."
@@ -102,6 +105,7 @@ def clean_record(
         "target": target,
         "scope": scope,
         "application_id": application_id,
+        "system_key": system_key,
         "owner": owner,
         "due_date": due_date,
         "status": str(current.get("status") or "active"),
@@ -243,7 +247,7 @@ def gate_evaluation(
     applicable = [
         item for item in records
         if item.get("status") == "active"
-        and (item.get("scope") == "portfolio" or (item.get("scope") == "system" and item.get("application_id") == application_id))
+        and (item.get("scope") == "portfolio" or (item.get("scope") == "system" and (item.get("system_key") == application_id or (not item.get("system_key") and item.get("application_id") == application_id))))
     ]
     if not applicable:
         return {"passed": True, "code": "no_applicable_objectives", "reason": "No active objectives apply to this repository.", "results": []}
