@@ -245,10 +245,16 @@ jobs:
           findings = report.get("findings") or []
           rule_families = {}
           severity_counts = {}
+          repository_rule_counts = {}
+          source_security_rule_counts = {}
           for finding in findings:
               rule_id = str(finding.get("rule_id") or "unknown")
               family = rule_id.split("-", 1)[0] if "-" in rule_id else "other"
               rule_families[family] = rule_families.get(family, 0) + 1
+              if rule_id.startswith("REPO-"):
+                  repository_rule_counts[rule_id] = repository_rule_counts.get(rule_id, 0) + 1
+              if rule_id.startswith("REPO-SEC-"):
+                  source_security_rule_counts[rule_id] = source_security_rule_counts.get(rule_id, 0) + 1
               severity = str(finding.get("severity") or "unknown").lower()
               severity_counts[severity] = severity_counts.get(severity, 0) + 1
           scan = report.get("scan") or {}
@@ -259,6 +265,8 @@ jobs:
               "status": scan.get("status", "unknown"),
               "total_findings": len(findings),
               "findings_by_rule_family": dict(sorted(rule_families.items())),
+              "repository_findings_by_rule_id": dict(sorted(repository_rule_counts.items())),
+              "source_security_findings_by_rule_id": dict(sorted(source_security_rule_counts.items())),
               "findings_by_severity": dict(sorted(severity_counts.items())),
               "source_security": source_coverage,
               "source_files_analysed": quality.get("files", 0),
