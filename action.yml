@@ -119,8 +119,8 @@ runs:
             continue
           fi
           IFS=. read -r major minor _ <<< "$version"
-          if (( major < 10 || (major == 10 && minor < 4) )); then
-            reason="mx dump-mpr needs Mendix 10.4 or later."
+          if (( major < 10 )); then
+            reason="SecGuard supports Mendix Studio Pro 10.0.0 and later; this project version is older than 10.0.0."
             echo "::warning::$project uses Mendix $version; $reason"
             record_status "$project" unsupported_version "$version" "$reason" ""
             continue
