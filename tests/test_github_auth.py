@@ -108,7 +108,7 @@ def client(tmp_path, monkeypatch):
 
 def ingest(client, tmp_path, name):
     root = tmp_path / name.replace("/", "_")
-    root.mkdir()
+    root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
     response = client.post("/api/repository/scans", json=scan_repository(root, {"name": name}))
     assert response.status_code == 201, response.get_json()
