@@ -582,3 +582,19 @@ def test_mendix_mpk_unsupported_package_manifests_report_limitations(tmp_path):
     assert "widgets/LegacyWidget.mpk!/Pipfile" in unsupported
     assert "widgets/LegacyWidget.mpk!/mix.exs" in unsupported
     assert all("unsupported package manager" in reason for reason in unsupported.values())
+
+
+
+def test_mendix_mpk_binary_unsupported_manifest_is_named_in_coverage_gap(tmp_path):
+    widgets = tmp_path / "widgets"
+    widgets.mkdir()
+    path = widgets / "BinaryWidget.mpk"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("bun.lockb", b"\x00\xffbinary-lock-data")
+
+    found, limitations = manifests.discover_dependencies_with_limitations(tmp_path)
+
+    assert found == []
+    assert len(limitations) == 1
+    assert "bun.lockb" in limitations[0]["reason"]
+    assert "Bun" in limitations[0]["reason"]
