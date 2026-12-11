@@ -208,6 +208,10 @@ def _message_from_row(row: dict[str, Any]) -> Message:
 def drain_pending(limit: int = 100, now: datetime | None = None) -> dict[str, int]:
     counts = {"sent": 0, "retry": 0, "dead": 0, "suppressed": 0, "deferred": 0}
     prefs = preferences()
+    retry_policy = notification_deliveries.RetryPolicy(
+        max_attempts=prefs["retry_max_attempts"],
+        base_delay_seconds=prefs["retry_base_delay_seconds"],
+    )
     channel_counts: dict[str, int] = {}
     for row in notification_deliveries.claim_due(limit=limit, now=now):
         channel = str(row.get("channel") or "")
@@ -218,18 +222,23 @@ def drain_pending(limit: int = 100, now: datetime | None = None) -> dict[str, in
         channel_counts[channel] = channel_counts.get(channel, 0) + 1
         result = channels.send_channel(channel, _message_from_row(row))
         if result == "sent":
-            status = notification_deliveries.finish(str(row["id"]), success=True, now=now)
+            status = notification_deliveries.finish(
+                str(row["id"]), notification_deliveries.DeliveryOutcome(success=True),
+                retry_policy, now=now,
+            )
             counts["sent"] += 1
         elif result.startswith("suppressed"):
-            notification_deliveries.finish(str(row["id"]), suppressed=True, now=now)
+            notification_deliveries.finish(
+                str(row["id"]), notification_deliveries.DeliveryOutcome(suppressed=True),
+                retry_policy, now=now,
+            )
             counts["suppressed"] += 1
         else:
             error_type = result.removeprefix("failed (").removesuffix(")")
             status = notification_deliveries.finish(
                 str(row["id"]),
-                error_type=error_type,
-                max_attempts=prefs["retry_max_attempts"],
-                base_delay_seconds=prefs["retry_base_delay_seconds"],
+                notification_deliveries.DeliveryOutcome(error_type=error_type),
+                retry_policy,
                 now=now,
             )
             if status and status["status"] == "dead":
