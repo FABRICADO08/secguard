@@ -14,6 +14,19 @@ from backend.storage import db, scans
 
 
 @dataclass(frozen=True)
+class RetryPolicy:
+    max_attempts: int = 5
+    base_delay_seconds: int = 60
+
+
+@dataclass(frozen=True)
+class DeliveryOutcome:
+    success: bool = False
+    error_type: str = ""
+    suppressed: bool = False
+
+
+@dataclass(frozen=True)
 class EnqueueRequest:
     event_type: str
     channel: str
@@ -248,14 +261,22 @@ def _finished_status(attempts: int, success: bool, suppressed: bool, max_attempt
     return "dead" if attempts >= max_attempts else "retry"
 
 
+def _finish_values(attempts: int, outcome: DeliveryOutcome, policy: RetryPolicy, current: datetime) -> dict[str, Any]:
+    status = _finished_status(
+        attempts, outcome.success, outcome.suppressed, policy.max_attempts
+    )
+    delay = min(3600, max(1, policy.base_delay_seconds) * (2 ** max(attempts - 1, 0)))
+    return {
+        "status": status,
+        "attempts": attempts,
+        "next_attempt_at": current + timedelta(seconds=delay),
+        "last_error": "" if outcome.success or outcome.suppressed else outcome.error_type,
+        "updated_at": current,
+    }
+
+
 def _finish_database(
-    identifier: str,
-    success: bool,
-    error_type: str,
-    suppressed: bool,
-    max_attempts: int,
-    base_delay_seconds: int,
-    current: datetime,
+    identifier: str, outcome: DeliveryOutcome, policy: RetryPolicy, current: datetime
 ) -> dict[str, Any] | None:
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
         cursor.execute(
@@ -265,11 +286,7 @@ def _finish_database(
         found = cursor.fetchone()
         if not found:
             return None
-        attempts = int(found[0])
-        status = _finished_status(attempts, success, suppressed, max_attempts)
-        delay = min(3600, max(1, base_delay_seconds) * (2 ** max(attempts - 1, 0)))
-        next_attempt = current + timedelta(seconds=delay)
-        last_error = "" if success or suppressed else error_type
+        values = _finish_values(int(found[0]), outcome, policy, current)
         cursor.execute(
             """
             UPDATE notification_deliveries
@@ -277,24 +294,21 @@ def _finish_database(
                 last_error = %s, updated_at = %s
             WHERE id = %s
             """,
-            (status, attempts, next_attempt, last_error, current, identifier),
+            (
+                values["status"], values["attempts"], values["next_attempt_at"],
+                values["last_error"], values["updated_at"], identifier,
+            ),
         )
         cursor.execute(
             "SELECT id, event_type, channel, idempotency_key, dedupe_scope, message, status, attempts, next_attempt_at, last_error, created_at, updated_at FROM notification_deliveries WHERE id = %s",
             (identifier,),
         )
-        values = cursor.fetchone()
-    return _record_from_row(values) if values else None
+        record = cursor.fetchone()
+    return _record_from_row(record) if record else None
 
 
 def _finish_file(
-    identifier: str,
-    success: bool,
-    error_type: str,
-    suppressed: bool,
-    max_attempts: int,
-    base_delay_seconds: int,
-    current: datetime,
+    identifier: str, outcome: DeliveryOutcome, policy: RetryPolicy, current: datetime
 ) -> dict[str, Any] | None:
     with _lock:
         rows = _read_file()
@@ -302,13 +316,10 @@ def _finish_file(
         for row in rows:
             if row.get("id") != identifier:
                 continue
-            attempts = int(row.get("attempts") or 0)
-            row["attempts"] = attempts
-            row["status"] = _finished_status(attempts, success, suppressed, max_attempts)
-            delay = min(3600, max(1, base_delay_seconds) * (2 ** max(attempts - 1, 0)))
-            row["next_attempt_at"] = (current + timedelta(seconds=delay)).isoformat()
-            row["last_error"] = "" if success or suppressed else error_type
-            row["updated_at"] = current.isoformat()
+            values = _finish_values(int(row.get("attempts") or 0), outcome, policy, current)
+            row.update(values)
+            row["next_attempt_at"] = values["next_attempt_at"].isoformat()
+            row["updated_at"] = values["updated_at"].isoformat()
             result = dict(row)
             break
         _write_file(rows)
@@ -317,23 +328,16 @@ def _finish_file(
 
 def finish(
     identifier: str,
-    *,
-    success: bool = False,
-    error_type: str = "",
-    suppressed: bool = False,
-    max_attempts: int = 5,
-    base_delay_seconds: int = 60,
+    outcome: DeliveryOutcome,
+    policy: RetryPolicy | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any] | None:
     """Record delivery and schedule bounded exponential retry or dead-letter."""
     current = now or datetime.now(timezone.utc)
+    retry_policy = policy or RetryPolicy()
     if db.use_database():
-        return _finish_database(
-            identifier, success, error_type, suppressed, max_attempts, base_delay_seconds, current
-        )
-    return _finish_file(
-        identifier, success, error_type, suppressed, max_attempts, base_delay_seconds, current
-    )
+        return _finish_database(identifier, outcome, retry_policy, current)
+    return _finish_file(identifier, outcome, retry_policy, current)
 
 
 def defer(identifier: str, seconds: int = 60, now: datetime | None = None) -> None:
