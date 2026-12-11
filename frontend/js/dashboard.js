@@ -658,6 +658,7 @@ function teamRow(team) {
     return `
         <tr>
             <td>${escapeHtml(team.name)}${team.business_unit ? ` <span class="muted">${escapeHtml(team.business_unit)}</span>` : ""}</td>
+            <td>${team.owner ? escapeHtml(team.owner) : '<span class="muted">Unassigned</span>'}</td>
             <td>${team.systems}</td>
             <td>${counts.critical + counts.high + counts.medium + counts.low + counts.info}</td>
             <td>${counts.critical + counts.high}</td>
@@ -682,7 +683,7 @@ function teamCard(teams) {
             <div class="card__head"><h2>Teams</h2><a class="chip" href="/settings.html">Manage teams</a></div>
             <div class="table-wrap">
                 <table class="data">
-                    <thead><tr><th>Team</th><th>Systems</th><th>Findings</th><th>Critical + High</th><th>Past deadline</th></tr></thead>
+                    <thead><tr><th>Team / business unit</th><th>Accountable owner</th><th>Systems</th><th>Findings</th><th>Critical + High</th><th>Past deadline</th></tr></thead>
                     <tbody>${owning.map(teamRow).join("")}</tbody>
                 </table>
             </div>
