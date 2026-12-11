@@ -324,6 +324,8 @@ def test_update_status_distinguishes_current_from_unknown(client, tmp_path):
     assert libraries["current-lib"]["update_status"] == "current"
     assert libraries["unknown-lib"]["update_status"] == "unknown"
     assert libraries["range-lib"]["update_status"] == "unknown"
+    assert libraries["range-lib"]["versions"] == []
+    assert libraries["range-lib"]["declared_specs"] == ["^1.0.0"]
 
 
 def test_aggregated_library_keeps_unknown_licence_usages_visible(client, tmp_path):
