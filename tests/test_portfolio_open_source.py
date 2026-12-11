@@ -164,7 +164,7 @@ def test_each_installed_version_keeps_its_own_fix(client, tmp_path):
         _dependency("demo", "1.0.0", vulnerabilities=["GHSA-lodash"], manifest="a/package.json"),
         _dependency("demo", "2.0.0", vulnerabilities=["GHSA-lodash"], manifest="b/package.json"),
     ]
-    _ingest(client, tmp_path, "acme/mono", dependencies, advisories)
+    _ingest(client, tmp_path, "acme/mono", dependencies, advisories=advisories)
 
     library = client.get("/api/portfolio/open-source").get_json()["libraries"][0]
 
@@ -294,7 +294,7 @@ def test_component_usage_preserves_scan_provenance_and_upgrade_lag(client, tmp_p
         },
     )
     application_id = _ingest(
-        client, tmp_path, "acme/provenance", [dependency], [LODASH_ADVISORY]
+        client, tmp_path, "acme/provenance", [dependency], advisories=[LODASH_ADVISORY]
     )
     payload = client.get("/api/portfolio/open-source").get_json()
     usage = payload["libraries"][0]["usages"][0]
