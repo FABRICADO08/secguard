@@ -237,6 +237,13 @@ function governedObjectivesCard(data, applicationId) {
                 <tbody>${records.map(record => {
                     const progress = record.progress || {};
                     const status = String(progress.status || "unmeasured");
+                    const scanHistory = (progress.history || []).map(point => `
+                        <li>${escapeHtml(formatDateTime(point.scan_updated_at))} ·
+                            ${escapeHtml(titleCase(point.status || "unmeasured"))} ·
+                            ${escapeHtml(point.actual === null || point.actual === undefined ? "No metric" : String(point.actual))}
+                        </li>
+                    `).join("");
+
                     const variant = status === "met" ? "pill--met"
                         : ["missed", "overdue", "stale"].includes(status) ? "pill--missed" : "";
                     return `
@@ -246,7 +253,7 @@ function governedObjectivesCard(data, applicationId) {
                             <td>${progress.actual === null || progress.actual === undefined ? "Unavailable" : escapeHtml(String(progress.actual))}</td>
                             <td>${escapeHtml(record.owner || "Unassigned")}</td>
                             <td>${escapeHtml(record.due_date || "—")}</td>
-                            <td><span class="pill ${variant}">${escapeHtml(titleCase(status))}</span><div class="row-meta">${escapeHtml(progress.scan_id ? `Source scan ${progress.scan_id} · ${formatDateTime(progress.scan_updated_at)}` : "No source scan recorded")}</div><div class="row-meta">${escapeHtml(progress.reason || (progress.freshness === "fresh" ? "Fresh scan evidence" : "Scan evidence unavailable"))}</div></td>
+                            <td><span class="pill ${variant}">${escapeHtml(titleCase(status))}</span><div class="row-meta">${escapeHtml(progress.scan_id ? `Source scan ${progress.scan_id} · ${formatDateTime(progress.scan_updated_at)}` : "No source scan recorded")}</div><div class="row-meta">${escapeHtml(progress.reason || (progress.freshness === "fresh" ? "Fresh scan evidence" : "Scan evidence unavailable"))}</div><details><summary>Scan history (${(progress.history || []).length})</summary><ol>${scanHistory || "<li>No historical scan data.</li>"}</ol></details></td>
                         </tr>
                     `;
                 }).join("")}</tbody>
