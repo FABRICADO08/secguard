@@ -39,7 +39,7 @@
     {
       "id": "personal_finance_tracker_studio_pro_10_0_0",
       "repository": "https://github.com/FABRICADO08/Personal-Finance-Tracker-Budget-Planner",
-      "ref": "1db2d86f88a59fb37d6596ecf17e9a95a19a1342",
+      "ref": "1db2d86f88a59fb37d6596ecf17a9e95a19a1342",
       "mpr_path": "App.mpr",
       "mpr_blob_sha": "58fe311e56298ef3f0e4f2a911883e96cd691877",
       "source_kind": "real_repository_snapshot",
