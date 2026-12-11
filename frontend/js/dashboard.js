@@ -71,8 +71,8 @@ function emptyPortfolio() {
 const COLUMN_COUNT = 10;
 const FILTERS = [
     ["all", "All systems", () => true],
-    ["attention", "Needs attention", system => acuteCount(system) > 0],
-    ["clean", "No critical or high", system => acuteCount(system) === 0],
+    ["attention", "Needs attention", system => acuteCount(system) > 0 || system.status === "partial"],
+    ["clean", "No critical or high (complete)", system => system.status !== "partial" && acuteCount(system) === 0],
 ];
 
 let filterKey = "all";
@@ -119,14 +119,18 @@ function ratingHistory(systems, months = periodMonths()) {
     });
 
     events.sort((left, right) => String(left.at).localeCompare(String(right.at)));
-    return events.map(event => {
+    const baselineRatings = [...latest.values()];
+    const points = baselineRatings.length
+        ? [{ at: start.toISOString(), rating: baselineRatings.reduce((sum, value) => sum + value, 0) / baselineRatings.length }]
+        : [];
+    return points.concat(events.map(event => {
         latest.set(event.system, event.rating);
         const ratings = [...latest.values()];
         return {
             at: event.at,
             rating: ratings.reduce((sum, value) => sum + value, 0) / ratings.length,
         };
-    });
+    }));
 }
 
 
@@ -296,7 +300,13 @@ function updateDashboardCharts(systems, term) {
             : "No complete scan history is available in this period.";
 
     const dimensions = monthlyDimensions(systems);
-    document.getElementById("dimensionTrend").innerHTML = barChart(
+    const hasDimensionData = systems.some(system =>
+        (system.history || []).some(scan =>
+            isCompleteScan(scan) &&
+            ["overall", "security", "open_source", "maintainability"].some(dimension => dimensionValue(scan, dimension) !== null)
+        )
+    );
+    document.getElementById("dimensionTrend").innerHTML = hasDimensionData ? barChart(
         [
             { name: "Overall", color: "#174ea6", values: dimensions.map(item => item.overall) },
             { name: "Security", color: "#b45309", values: dimensions.map(item => item.security) },
@@ -305,7 +315,7 @@ function updateDashboardCharts(systems, term) {
         ],
         dimensions.map(item => item.month),
         { title: "Portfolio health dimension scores over time (0–100)" }
-    );
+    ) : '<p class="muted">Health dimension history is unavailable for the selected systems and period.</p>';
 
     const activity = monthlyActivity(systems);
     const categories = activity.map(item => item.month);
@@ -352,6 +362,7 @@ function attentionItem(system) {
             href="/system-security.html?application=${encodeURIComponent(system.id)}">
             <span class="row-title">${escapeHtml(system.name)}</span>
             <span class="row-meta">
+                ${system.status === "partial" ? "Incomplete scan coverage · " : ""}
                 ${system.severity_counts.critical} critical, ${system.severity_counts.high} high · ${escapeHtml(change)}
             </span>
         </a>
@@ -361,8 +372,9 @@ function attentionItem(system) {
 
 function attentionCard(systems) {
     const worst = systems
-        .filter(system => acuteCount(system) > 0)
+        .filter(system => acuteCount(system) > 0 || system.status === "partial")
         .sort((left, right) =>
+            Number(right.status === "partial") - Number(left.status === "partial") ||
             right.severity_counts.critical - left.severity_counts.critical ||
             acuteCount(right) - acuteCount(left))
         .slice(0, 4);
@@ -373,7 +385,7 @@ function attentionCard(systems) {
             <p class="card__subtitle">Systems with the most critical and high findings.</p>
             ${worst.length
                 ? worst.map(attentionItem).join("")
-                : '<p class="muted">No system has a critical or high finding.</p>'}
+                : '<p class="muted">No system has critical/high findings or incomplete scan coverage.</p>'}
         </section>
     `;
 }
@@ -619,7 +631,6 @@ function render(summary) {
         const term = search.value.trim();
         downloadCsv("secguard-portfolio.csv", dashboardCsvRows(filteredSystems(summary.systems, term), term));
     });
-    document.getElementById("periodSelect")?.addEventListener("change", paint);
     window.addEventListener("periodchange", paint);
 
     rows.addEventListener("click", async event => {
