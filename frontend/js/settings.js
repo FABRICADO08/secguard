@@ -183,6 +183,7 @@ function renderAlerts(data) {
                 <div class="stack">${channels}</div>
             </div>
         </div>
+        <p class="muted">Failed deliveries retry with exponential backoff (base delay doubles after each failure, capped at one hour) and move to dead-letter status after the configured attempt limit.</p>
         <div class="toolbar">
             <div class="field">
                 <label for="digestFrequency">Digest frequency</label>
@@ -199,6 +200,14 @@ function renderAlerts(data) {
             <div class="field">
                 <label for="overdueAfter">Overdue after (days)</label>
                 <input id="overdueAfter" type="number" min="1" max="365" value="${prefs.overdue_after_days}" ${data.can_edit ? "" : "disabled"}>
+            </div>
+            <div class="field">
+                <label for="retryMaxAttempts">Maximum delivery attempts</label>
+                <input id="retryMaxAttempts" type="number" min="1" max="10" value="${prefs.retry_max_attempts}" ${data.can_edit ? "" : "disabled"}>
+            </div>
+            <div class="field">
+                <label for="retryBaseDelay">Retry base delay (seconds)</label>
+                <input id="retryBaseDelay" type="number" min="15" max="600" value="${prefs.retry_base_delay_seconds}" ${data.can_edit ? "" : "disabled"}>
             </div>
         </div>
         ${data.can_edit ? `
@@ -233,6 +242,8 @@ function renderAlerts(data) {
                     digest_frequency: document.getElementById("digestFrequency").value,
                     dedupe_window_minutes: Number(document.getElementById("dedupeWindow").value),
                     overdue_after_days: Number(document.getElementById("overdueAfter").value),
+                    retry_max_attempts: Number(document.getElementById("retryMaxAttempts").value),
+                    retry_base_delay_seconds: Number(document.getElementById("retryBaseDelay").value),
                 }),
             });
             const result = await response.json();
