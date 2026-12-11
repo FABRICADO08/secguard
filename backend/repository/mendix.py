@@ -94,7 +94,7 @@ def _analyse_project(
     return entry, findings
 
 
-def _model_coverage(model: dict[str, Any]) -> dict[str, int]:
+def _model_coverage(model: dict[str, Any]) -> dict[str, Any]:
     microflows = model.get("microflows") or []
     return {
         "modules": len(model.get("modules") or []),
