@@ -226,6 +226,7 @@ def portfolio_summary(
         )
     )
     totals = _portfolio_severity_counts(systems)
+    component_totals = _portfolio_component_exposure(systems)
     ratings = [system["rating"] for system in systems]
 
     return {
@@ -237,6 +238,7 @@ def portfolio_summary(
                 system["total_findings"] for system in systems
             ),
             "severity_counts": totals,
+            "component_exposure": component_totals,
             "rating": (
                 round(sum(ratings) / len(ratings), 1)
                 if ratings
@@ -392,3 +394,19 @@ def _portfolio_severity_counts(
         for severity, count in system["severity_counts"].items():
             totals[severity] += count
     return totals
+
+
+
+def _portfolio_component_exposure(systems: list[dict[str, Any]]) -> dict[str, int]:
+    """Aggregate known component inventory without treating unknown as zero."""
+    available = [
+        system["component_exposure"]
+        for system in systems
+        if (system.get("component_exposure") or {}).get("available") is True
+    ]
+    return {
+        "systems_with_inventory": len(available),
+        "components": sum(int(item.get("components") or 0) for item in available),
+        "vulnerabilities": sum(int(item.get("vulnerabilities") or 0) for item in available),
+        "affected_components": sum(int(item.get("affected_components") or 0) for item in available),
+    }
