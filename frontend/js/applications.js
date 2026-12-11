@@ -159,7 +159,7 @@ let teamsData = { teams: [] };
 
 
 
-function objectiveScopeOptions(data, selected = "portfolio") {
+function objectiveScopeOptions(selected = "portfolio") {
     return `
         <option value="portfolio" ${selected === "portfolio" ? "selected" : ""}>Portfolio</option>
         <option value="system" ${selected === "system" ? "selected" : ""}>Single system</option>
@@ -208,7 +208,7 @@ function objectiveRecordsCard(data) {
                         ${Object.entries(data.catalogue).map(([key, item]) => `<option value="${escapeHtml(key)}" ${key === record.metric ? "selected" : ""}>${escapeHtml(item.label)}</option>`).join("")}
                     </select></div>
                     <div class="field"><label>Target</label><input name="target" type="number" min="${entry.min}" max="${entry.max}" step="${entry.kind === "stars" ? "0.1" : "1"}" required value="${escapeHtml(String(record.target))}"></div>
-                    <div class="field"><label>Scope</label><select name="scope">${objectiveScopeOptions(data, record.scope)}</select></div>
+                    <div class="field"><label>Scope</label><select name="scope">${objectiveScopeOptions(record.scope)}</select></div>
                     <div class="field"><label>System</label><select name="application_id"><option value="">Select system</option>${objectiveSystemOptions(data, record.application_id)}</select></div>
                     <div class="field"><label>Owner</label><input name="owner" maxlength="80" value="${escapeHtml(record.owner || "")}"></div>
                     <div class="field"><label>Due date</label><input name="due_date" type="date" value="${escapeHtml(record.due_date || "")}"></div>
@@ -239,7 +239,7 @@ function objectiveRecordsCard(data) {
                 ${Object.entries(data.catalogue).map(([key, item]) => `<option value="${escapeHtml(key)}">${escapeHtml(item.label)}</option>`).join("")}
             </select></div>
             <div class="field"><label for="objectiveRecordTarget">Target</label><input id="objectiveRecordTarget" name="target" type="number" min="0" max="10000" step="1" required value="0"></div>
-            <div class="field"><label for="objectiveRecordScope">Scope</label><select id="objectiveRecordScope" name="scope">${objectiveScopeOptions(data)}</select></div>
+            <div class="field"><label for="objectiveRecordScope">Scope</label><select id="objectiveRecordScope" name="scope">${objectiveScopeOptions()}</select></div>
             <div class="field"><label for="objectiveRecordSystem">System</label><select id="objectiveRecordSystem" name="application_id"><option value="">Select system</option>${objectiveSystemOptions(data)}</select></div>
             <div class="field"><label for="objectiveRecordOwner">Owner</label><input id="objectiveRecordOwner" name="owner" maxlength="80" placeholder="Team or accountable owner"></div>
             <div class="field"><label for="objectiveRecordDue">Due date</label><input id="objectiveRecordDue" name="due_date" type="date"></div>
@@ -264,6 +264,30 @@ function objectiveRecordsCard(data) {
 
 
 function bindObjectiveRecords() {
+    const configureForm = form => {
+        const metric = form.querySelector('[name="metric"]');
+        const target = form.querySelector('[name="target"]');
+        const scope = form.querySelector('[name="scope"]');
+        const system = form.querySelector('[name="application_id"]');
+        const applyMetric = () => {
+            const entry = objectiveRecordsData.catalogue[metric?.value] || {};
+            if (!target || !entry) return;
+            target.min = entry.min ?? 0;
+            target.max = entry.max ?? 10000;
+            target.step = entry.kind === "stars" ? "0.1" : "1";
+            const value = Number(target.value);
+            if (target.value !== "" && (value < Number(target.min) || value > Number(target.max))) {
+                target.value = String(target.min);
+            }
+        };
+        metric?.addEventListener("change", applyMetric);
+        scope?.addEventListener("change", () => {
+            if (system) system.required = scope.value === "system";
+        });
+        applyMetric();
+        if (system && scope) system.required = scope.value === "system";
+    };
+    document.querySelectorAll("#objectiveRecordCreate, [data-objective-update]").forEach(configureForm);
     const createForm = document.getElementById("objectiveRecordCreate");
     createForm?.addEventListener("submit", async event => {
         event.preventDefault();
