@@ -59,6 +59,8 @@ class ComponentUsage:
     advisory_status: str
     advisory_checked_at: str
     advisory_latest_record_modified_at: str
+    license_spdx: str
+    license_category: str
     license_policy: dict[str, Any]
     license_provenance: dict[str, Any]
 
@@ -76,6 +78,7 @@ class PortfolioComponent:
     license: str
     license_category: str
     license_risk: bool
+    license_unknown_usages: int
     license_policy_status: str
     license_policy_violations: int
     license_policy_reviews: int
@@ -190,6 +193,8 @@ def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]
         advisory_status=system["advisory_status"],
         advisory_checked_at=system["advisory_checked_at"],
         advisory_latest_record_modified_at=system["advisory_latest_record_modified_at"],
+        license_spdx=_text(dependency.get("license_spdx")) or _text(dependency.get("license")),
+        license_category=_text(dependency.get("license_category")) or UNKNOWN,
         license_policy=_policy_evidence(dependency),
         license_provenance=(
             dependency.get("license_provenance")
@@ -292,6 +297,7 @@ def _finish_library(library: dict[str, Any]) -> dict[str, Any]:
         license=licences.get(category, ""),
         license_category=category,
         license_risk=category in LICENCE_RISK,
+        license_unknown_usages=sum(usage["license_category"] == UNKNOWN for usage in usages),
         license_policy_status=_library_policy_status(usages),
         license_policy_violations=sum(usage["license_policy"]["status"] == "violation" for usage in usages),
         license_policy_reviews=sum(usage["license_policy"]["status"] == "review_required" for usage in usages),
