@@ -335,7 +335,12 @@ def _process_lineage(
             and previous_exposure.get("available") is True
         ):
             scan["_component_delta"] = {
-                key: int(current_exposure.get(key) or 0) - int(previous_exposure.get(key) or 0)
+                key: (
+                    int(current_exposure[key]) - int(previous_exposure[key])
+                    if current_exposure.get(key) is not None
+                    and previous_exposure.get(key) is not None
+                    else None
+                )
                 for key in ("components", "vulnerabilities", "affected_components")
             }
         if not partial:
@@ -406,7 +411,16 @@ def _portfolio_component_exposure(systems: list[dict[str, Any]]) -> dict[str, in
     ]
     return {
         "systems_with_inventory": len(available),
+        "systems_with_vulnerability_data": sum(
+            item.get("vulnerabilities") is not None for item in available
+        ),
         "components": sum(int(item.get("components") or 0) for item in available),
-        "vulnerabilities": sum(int(item.get("vulnerabilities") or 0) for item in available),
-        "affected_components": sum(int(item.get("affected_components") or 0) for item in available),
+        "vulnerabilities": sum(
+            int(item["vulnerabilities"])
+            for item in available if item.get("vulnerabilities") is not None
+        ),
+        "affected_components": sum(
+            int(item["affected_components"])
+            for item in available if item.get("affected_components") is not None
+        ),
     }
