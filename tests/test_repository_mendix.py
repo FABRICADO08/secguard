@@ -253,3 +253,5 @@ def test_mendix_model_area_gaps_are_reported_as_partial_repository_coverage(tmp_
     assert areas["published_services"]["status"] == "inventory_only"
     assert report["scan"]["status"] == "partial"
     assert any(item["platform"] == "Mendix model coverage" for item in report["scan"]["limitations"])
+    assert report["scan"]["coverage"]["mendix_projects_analyzed"] == 1
+    assert report["scan"]["coverage"]["mendix_projects_incomplete"] == 1
