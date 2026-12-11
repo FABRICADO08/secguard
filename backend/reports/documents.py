@@ -237,6 +237,50 @@ def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]
         [0.20, 0.08, 0.08, 0.08, 0.12, 0.07, 0.07, 0.08, 0.08, 0.14],
     )
 
+def _portfolio_trend_tables(document: Document, trend: list[dict[str, Any]]) -> None:
+    if not trend:
+        return
+    document.heading("Monthly portfolio movement")
+    document.table(
+        ["Month", "Scans", "New", "Persistent", "Regressed", "Resolved", "Partial"],
+        [[
+            str(item.get("month", "")),
+            str(item.get("scans", 0)),
+            str(item.get("new", 0)),
+            str(item.get("existing", 0)),
+            str(item.get("regressed", 0)),
+            str(item.get("resolved", 0)),
+            str(item.get("partial_scans", 0)),
+        ] for item in trend],
+        [0.16, 0.12, 0.12, 0.16, 0.14, 0.14, 0.16],
+    )
+    document.heading("Monthly severity posture")
+    document.table(
+        ["Month", "Systems with history", "Critical", "High", "Medium", "Low", "Informational"],
+        [[
+            str(item.get("month", "")),
+            str(item.get("systems_with_severity_history", 0)),
+            *[
+                str((item.get("severity_counts") or {}).get(key, 0))
+                for key in ("critical", "high", "medium", "low", "informational")
+            ],
+        ] for item in trend],
+        [0.15, 0.19, 0.11, 0.11, 0.11, 0.11, 0.22],
+    )
+    document.heading("Monthly severity deltas")
+    document.table(
+        ["Month", "Critical Δ", "High Δ", "Medium Δ", "Low Δ", "Informational Δ"],
+        [[
+            str(item.get("month", "")),
+            *[
+                str((item.get("severity_deltas") or {}).get(key, 0))
+                for key in ("critical", "high", "medium", "low", "informational")
+            ],
+        ] for item in trend],
+        [0.18, 0.16, 0.16, 0.16, 0.16, 0.18],
+    )
+
+
 def portfolio_report(
     rows: list[dict[str, Any]],
     title: str = "Portfolio report",
@@ -245,6 +289,7 @@ def portfolio_report(
 ) -> bytes:
     """Render a filtered portfolio report with trend, freshness and metric context."""
     context = context or {}
+    trend = trend or []
     scanned, measured, meeting = _portfolio_report_sets(rows)
     document = Document(f"SecGuard {title[:1].lower()}{title[1:]}")
     document.heading(title, 20)
@@ -260,46 +305,6 @@ def portfolio_report(
     )
     document.paragraph(str(context.get("metric_definitions") or "Risk score is 0–100; higher values indicate greater risk."), 8)
     _portfolio_summary(document, rows, scanned, measured, meeting)
-    if trend:
-        document.heading("Monthly portfolio movement")
-        document.table(
-            ["Month", "Scans", "New", "Persistent", "Regressed", "Resolved", "Partial"],
-            [[
-                str(item.get("month", "")),
-                str(item.get("scans", 0)),
-                str(item.get("new", 0)),
-                str(item.get("existing", 0)),
-                str(item.get("regressed", 0)),
-                str(item.get("resolved", 0)),
-                str(item.get("partial_scans", 0)),
-            ] for item in trend],
-            [0.16, 0.12, 0.12, 0.16, 0.14, 0.14, 0.16],
-        )
-    if trend:
-        document.heading("Monthly severity posture")
-        document.table(
-            ["Month", "Systems with history", "Critical", "High", "Medium", "Low", "Informational"],
-            [[
-                str(item.get("month", "")),
-                str(item.get("systems_with_severity_history", 0)),
-                *[
-                    str((item.get("severity_counts") or {}).get(key, 0))
-                    for key in ("critical", "high", "medium", "low", "informational")
-                ],
-            ] for item in trend],
-            [0.15, 0.19, 0.11, 0.11, 0.11, 0.11, 0.22],
-        )
-        document.heading("Monthly severity deltas")
-        document.table(
-            ["Month", "Critical Δ", "High Δ", "Medium Δ", "Low Δ", "Informational Δ"],
-            [[
-                str(item.get("month", "")),
-                *[
-                    str((item.get("severity_deltas") or {}).get(key, 0))
-                    for key in ("critical", "high", "medium", "low", "informational")
-                ],
-            ] for item in trend],
-            [0.18, 0.16, 0.16, 0.16, 0.16, 0.18],
-        )
+    _portfolio_trend_tables(document, trend)
     _portfolio_applications_table(document, rows)
     return document.render()
