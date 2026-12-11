@@ -1,8 +1,8 @@
 import pytest
 
 from backend.config import settings
-from backend.storage import audit
 from backend.portfolio.teams import clean, granted, teams_for
+from backend.storage import audit
 from tests import test_github_auth as auth_tests
 
 github = auth_tests.github
