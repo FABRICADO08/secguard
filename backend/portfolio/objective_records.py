@@ -34,7 +34,7 @@ def _timestamp(value: object) -> datetime | None:
 
 
 def _event(action: str, actor: str, at: datetime, before: dict | None, after: dict) -> dict[str, Any]:
-    fields = ("name", "description", "metric", "target", "scope", "application_id", "owner", "due_date", "status")
+    fields = ("name", "description", "metric", "target", "scope", "application_id", "system_key", "owner", "due_date", "status")
     def selected(value):
         return {key: value.get(key) for key in fields if value and value.get(key) is not None}
     return {
