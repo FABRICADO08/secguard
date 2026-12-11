@@ -82,7 +82,11 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
             f"Server response: {response.text[:500]}"
         )
     if response.status_code >= 400:
-        raise SystemExit(f"Upload failed with HTTP {response.status_code}: {response.text[:500]}")
+        detail = response.text[:500] or (
+            f"empty response body; content-type={response.headers.get('Content-Type', '')}; "
+            f"final-url={response.url}"
+        )
+        raise SystemExit(f"Upload failed with HTTP {response.status_code}: {detail}")
 
     return response.json()
 
