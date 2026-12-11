@@ -245,11 +245,13 @@ def register_routes(app):
             return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
         result = gate_evaluation(
             record_store.load(),
-            head,
-            base,
-            repository,
-            str(payload.get("generated_at") or ""),
-            str(registered.get("id") or ""),
+            {
+                **payload,
+                "repository": repository,
+                "application_id": str(registered.get("id") or ""),
+                "head": head,
+                "base": base,
+            },
         )
         g.audit_target = f"repository:{repository}"
         g.audit_metadata = {"after": {"status": result.get("code", "unknown")}}
