@@ -269,7 +269,7 @@ def _group_lineages(
 
 def _empty_trend(months: list[str]) -> dict[str, dict[str, int]]:
     return {
-        label: {"new": 0, "existing": 0, "regressed": 0, "resolved": 0, "partial_scans": 0}
+        label: {"scans": 0, "new": 0, "existing": 0, "regressed": 0, "resolved": 0, "partial_scans": 0}
         for label in months
     }
 
@@ -304,6 +304,7 @@ def _record_scan_trend(
     month = _month_of(_scan_moment(scan))
     if month not in trend:
         return
+    trend[month]["scans"] += 1
     for key, value in activity.items():
         trend[month][key] += value
     if str(scan.get("status") or "").lower() == "partial":
@@ -386,6 +387,8 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
         "history_end": _scan_moment(latest),
         "risk_score": latest.get("risk_score", 0),
         "risk_grade": latest.get("risk_grade", ""),
+        "health": latest.get("health") or {},
+        "maintainability": latest.get("maintainability"),
         "risk_score_delta": latest["_risk_score_delta"],
         "component_exposure": latest.get("component_exposure") or {"available": False},
         "component_delta": latest["_component_delta"],
@@ -401,6 +404,8 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
                 "id": scan.get("id"),
                 "scan_date": _scan_moment(scan),
                 "risk_score": scan.get("risk_score", 0),
+                "health": scan.get("health") or {},
+                "maintainability": scan.get("maintainability"),
                 "total_findings": len(scan["_findings"]),
                 "severity_deltas": scan["_deltas"],
                 "activity": scan["_activity"],
