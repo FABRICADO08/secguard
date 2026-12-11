@@ -697,19 +697,27 @@ function objectivesPill(status) {
 
 function teamRow(team) {
     const counts = team.severity_counts;
-
+    const objectives = team.objectives || { total: 0, met: 0, missed: 0, unmeasured: 0 };
+    const objectiveLabel = objectives.total
+        ? `${objectives.met}/${objectives.total} met${objectives.missed ? ` · ${objectives.missed} missed` : ""}${objectives.unmeasured ? ` · ${objectives.unmeasured} unmeasured` : ""}`
+        : "—";
+    const score = value => Number.isFinite(value) ? value.toFixed(1) : "—";
     return `
         <tr>
             <td>${escapeHtml(team.name)}${team.business_unit ? ` <span class="muted">${escapeHtml(team.business_unit)}</span>` : ""}</td>
             <td>${team.owner ? escapeHtml(team.owner) : '<span class="muted">Unassigned</span>'}</td>
             <td>${team.systems}</td>
-            <td>${counts.critical + counts.high + counts.medium + counts.low + counts.info}</td>
+            <td>${team.measured_systems}/${team.systems}</td>
+            <td>${team.findings ?? counts.critical + counts.high + counts.medium + counts.low + counts.info}</td>
             <td>${counts.critical + counts.high}</td>
+            <td>${score(team.risk_score)}</td>
+            <td>${score(team.health_score)}</td>
+            <td>${score(team.maintainability_score)}</td>
+            <td>${objectiveLabel}</td>
             <td>${team.overdue}</td>
         </tr>
     `;
 }
-
 
 /* Findings and deadlines per team, worst first; hidden until a team owns a system. */
 function teamCard(teams) {
@@ -726,7 +734,7 @@ function teamCard(teams) {
             <div class="card__head"><h2>Teams</h2><a class="chip" href="/settings.html">Manage teams</a></div>
             <div class="table-wrap">
                 <table class="data">
-                    <thead><tr><th>Team / business unit</th><th>Accountable owner</th><th>Systems</th><th>Findings</th><th>Critical + High</th><th>Past deadline</th></tr></thead>
+                    <thead><tr><th>Team / business unit</th><th>Accountable owner</th><th>Systems</th><th>Measured</th><th>Findings</th><th>Critical + High</th><th>Avg risk</th><th>Avg health</th><th>Avg maintainability</th><th>Objectives</th><th>Past deadline</th></tr></thead>
                     <tbody>${owning.map(teamRow).join("")}</tbody>
                 </table>
             </div>
