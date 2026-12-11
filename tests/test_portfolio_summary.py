@@ -418,6 +418,7 @@ def test_portfolio_component_exposure_aggregates_known_inventory_only():
 
     assert totals == {
         "systems_with_inventory": 1,
+        "systems_with_vulnerability_data": 1,
         "components": 20,
         "vulnerabilities": 3,
         "affected_components": 2,
