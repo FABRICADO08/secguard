@@ -409,3 +409,12 @@ def test_parser_inventories_every_typed_node_in_the_original_export():
     assert model.element_type_counts["Microflows$Microflow"] == 1
     assert model.element_type_counts["DomainModels$Entity"] == 1
     assert model.element_type_counts["DomainModels$AccessRule"] == 1
+
+
+
+def test_parser_inventories_field_names_without_copying_model_values():
+    model = MendixModelParser(EXPORT).parse()
+
+    assert "name" in model.element_type_field_inventory["Projects$Module"]
+    assert "$Type" not in model.element_type_field_inventory["Projects$Module"]
+    assert isinstance(model.element_type_field_inventory["Projects$Module"], list)
