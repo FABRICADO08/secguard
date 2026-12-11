@@ -46,6 +46,19 @@ def _assert_ci_dependency_audit(ci: str) -> None:
     assert "schedule:" in ci
 
 
+def test_gitleaks_allowlist_is_fingerprint_scoped():
+    # These seven findings are deliberate synthetic credentials in detector tests.
+    entries = [
+        line.strip()
+        for line in (ROOT / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert len(entries) == 7
+    assert all(len(entry.split(":", 3)[0]) == 40 for entry in entries)
+    assert all(entry.split(":", 3)[1].startswith("tests/") for entry in entries)
+    assert not any("*" in entry for entry in entries)
+
+
 def test_ci_scans_secrets_and_publishes_a_validated_runtime_sbom():
     ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     _assert_ci_secret_scanning(ci)
