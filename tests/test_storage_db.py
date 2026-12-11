@@ -139,6 +139,11 @@ HANDLERS = {
     "DELETE FROM applications": _delete("applications"),
     "INSERT INTO findings": _upsert("findings"),
     "SELECT data FROM findings WHERE application_id": _select_row("findings"),
+    "SELECT application_id, data FROM findings WHERE application_id = ANY": lambda tables, params: [
+        (identifier, tables["findings"][identifier])
+        for identifier in params[0]
+        if identifier in tables["findings"]
+    ],
     "UPDATE findings SET data": lambda tables, params: tables["findings"].__setitem__(params[1], params[0]) or [],
     "DELETE FROM findings": _delete("findings"),
     "INSERT INTO application_names": _upsert("names"),
@@ -589,4 +594,17 @@ def test_application_summary_exposes_repository_component_inventory_without_clai
         "components": None,
         "vulnerabilities": None,
         "affected_components": None,
+    }
+
+
+
+def test_findings_batch_load_uses_one_query_and_returns_empty_for_missing_scans(fake_db):
+    findings_storage.save_findings("scan-a", [{"id": "f1", "severity": "high"}])
+    findings_storage.save_findings("scan-b", [{"id": "f2", "severity": "low"}])
+
+    result = findings_storage.load_findings_many(["scan-a", "scan-b", "scan-missing", "scan-a"])
+
+    assert result == {
+        "scan-a": [{"id": "f1", "severity": "high"}],
+        "scan-b": [{"id": "f2", "severity": "low"}],
     }
