@@ -55,11 +55,13 @@ def _portfolio_measurement(applications: list[dict]) -> dict | None:
         timestamp = str(item.get("updated_at") or "")
         if timestamp:
             timestamps.append(timestamp)
-    counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+    severity_names = ("critical", "high", "medium", "low", "informational")
+    count_rows = [item.get("severity_counts") for item in complete]
+    counts = None
+    if all(isinstance(row, dict) and all(name in row for name in severity_names) for row in count_rows):
+        counts = {name: sum(int(row.get(name) or 0) for row in count_rows) for name in severity_names}
     ratings, health_scores = [], []
     for item in complete:
-        for severity in counts:
-            counts[severity] += int((item.get("severity_counts") or {}).get(severity) or 0)
         rating = item.get("maintainability")
         if isinstance(rating, dict):
             rating = rating.get("rating")
@@ -79,8 +81,8 @@ def _portfolio_measurement(applications: list[dict]) -> dict | None:
         "updated_at": oldest,
         "scan": {"status": status},
         "severity_counts": counts,
-        "maintainability": fmean(ratings) if ratings else None,
-        "health": {"overall": {"score": fmean(health_scores) if health_scores else None}},
+        "maintainability": fmean(ratings) if len(ratings) == len(complete) and ratings else None,
+        "health": {"overall": {"score": fmean(health_scores) if len(health_scores) == len(complete) and health_scores else None}},
         "systems_total": len(applications),
         "systems_measured": len(complete),
     }
