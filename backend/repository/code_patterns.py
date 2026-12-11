@@ -170,19 +170,19 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
         return []
     lines = text.splitlines()
     assignment_pattern = re.compile(
-        r'\\b(?:String|var)\\s+(?P<name>[A-Za-z_]\\w*)\\s*=\\s*["\\']/{1,2}["\\']\\s*\\+'
+        r'\b(?:String|var)\s+(?P<name>[A-Za-z_]\w*)\s*=\s*["\']/{1,2}["\']\s*\+'
     )
     sink_pattern = re.compile(
-        r"\\bretrieveXPathQuery(?:Async)?\\s*\\(\\s*[^,]+,\\s*(?P<name>[A-Za-z_]\\w*)"
+        r"\bretrieveXPathQuery(?:Async)?\s*\(\s*[^,]+,\s*(?P<name>[A-Za-z_]\w*)"
     )
     method_pattern = re.compile(
-        r"\\b(?P<method>[A-Za-z_]\\w*)\\s*\\([^)]*\\bString\\s+(?P<parameter>[A-Za-z_]\\w*)\\s*\\)"
+        r"\b(?P<method>[A-Za-z_]\w*)\s*\([^)]*\bString\s+(?P<parameter>[A-Za-z_]\w*)\s*\)"
     )
     call_pattern = re.compile(
-        r"\\b(?P<method>[A-Za-z_]\\w*)\\s*\\(\\s*[^,]+,\\s*[^,]+,\\s*[^,]+,\\s*(?P<argument>[A-Za-z_]\\w*)\\s*\\)"
+        r"\b(?P<method>[A-Za-z_]\w*)\s*\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*(?P<argument>[A-Za-z_]\w*)\s*\)"
     )
     taint_source_pattern = re.compile(
-        r"\\b(?:String|var)\\s+(?P<name>[A-Za-z_]\\w*)\\s*=\\s*[^;]*(?:getCellValue|getStringCellValue|getParameter|getParameterAsString|readLine|readString)\\s*\\("
+        r"\b(?:String|var)\s+(?P<name>[A-Za-z_]\w*)\s*=\s*[^;]*(?:getCellValue|getStringCellValue|getParameter|getParameterAsString|readLine|readString)\s*\("
     )
     tainted_values = {
         match.group("name")
@@ -219,7 +219,7 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
         if query_sink is None:
             continue
         sink_line_number, _ = query_sink
-        identifiers = set(re.findall(r"\\b[A-Za-z_]\\w*\\b", line.split("=", 1)[-1]))
+        identifiers = set(re.findall(r"\b[A-Za-z_]\w*\b", line.split("=", 1)[-1]))
         source_line = None
         source_api = "string concatenation into XPath expression"
         confidence = TENTATIVE
@@ -234,7 +234,7 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
                             source_number
                             for source_number, source_text in enumerate(lines, start=1)
                             if re.search(
-                                rf"\\b(?:String|var)\\s+{re.escape(argument)}\\s*=",
+                                rf"\b(?:String|var)\s+{re.escape(argument)}\s*=",
                                 source_text,
                             )
                         ),
