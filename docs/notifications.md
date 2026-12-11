@@ -10,7 +10,7 @@ SecGuard sends workspace notifications through the server-configured Slack, Micr
 | Repository scan failure | The installed main-branch GitHub Actions workflow reports a failed scan using a verified OIDC identity. | Repository, run number/attempt and GitHub Actions run link. No logs, source snippets or credentials. |
 | Objective regression | A new scan changes an objective from met to missed. | Objective label, target, measured value and authenticated application link. |
 | Overdue objective | An objective remains missed for the configured number of days (default 30). | Objective label, target, latest value and authenticated application link. |
-| Portfolio digest | The notification worker reaches the configured daily or weekly period. | Portfolio health, objective status, open critical/high findings and findings added in the selected one-day or seven-day window. |
+| Portfolio digest | The notification worker reaches the configured daily or weekly period. | Portfolio health, objective status, open critical/high findings and findings added in the selected one-day or seven-day window, grouped by team/business unit with unassigned systems called out. Each application line includes a deep link to its SecGuard health record when `SECGUARD_PUBLIC_URL` is configured. |
 
 The notification worker checks overdue objectives and digest cadence. Daily/weekly periods are evaluated in UTC. Scan ingestion queues finding and objective-regression events. Scan-failure events are accepted only from registered repositories using the trusted main-branch `secguard.yml` GitHub Actions OIDC identity. Pull-request scans do not upload to the server and do not send scan-failure callbacks.
 
@@ -87,4 +87,4 @@ The endpoint processes due digests, overdue-objective checks and a bounded batch
 
 ## Privacy and safety
 
-Notifications contain summary-level metadata and authenticated deep links. They do not include secret values, scanner evidence snippets, raw workflow logs or webhook credentials. Slack, Teams and email delivery failures never change scan success, scan persistence or policy-gate outcomes. Delivery errors are isolated, retried and made visible in the queue.
+Notifications contain summary-level metadata and authenticated deep links to the relevant application records. Portfolio digests group applications by accountable team/business unit and label unassigned systems; summary totals are calculated once per application even when an application belongs to multiple teams. They do not include secret values, scanner evidence snippets, raw workflow logs or webhook credentials. Slack, Teams and email delivery failures never change scan success, scan persistence or policy-gate outcomes. Delivery errors are isolated, retried and made visible in the queue.
