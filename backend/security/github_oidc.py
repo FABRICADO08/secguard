@@ -6,11 +6,12 @@ from functools import lru_cache
 from typing import Any
 
 import jwt
-from flask import request
+from flask import g, has_request_context, request
 
 from backend.storage import portfolio_settings
 
 ISSUER = "https://token.actions.githubusercontent.com"
+AUDIENCE = "api://secguard"
 JWKS_URL = f"{ISSUER}/.well-known/jwks"
 DOCUMENT = "github_oidc_trust"
 
@@ -85,32 +86,57 @@ def _jwk_client():
     return jwt.PyJWKClient(JWKS_URL, cache_keys=True, lifespan=3600)
 
 
-def verify_request(token: str, audience: str) -> dict[str, Any] | None:
-    """Return trusted claims only for registered repos scanning the main branch."""
+def _accepted_audiences(legacy_audience: str | None) -> list[str]:
+    values = [AUDIENCE]
+    if legacy_audience and legacy_audience not in values:
+        values.append(legacy_audience)
+    return values
+
+
+def _jwt_failure_code(error: Exception) -> str:
+    if isinstance(error, jwt.InvalidAudienceError):
+        return "oidc_audience_mismatch"
+    if isinstance(error, jwt.InvalidIssuerError):
+        return "oidc_issuer_mismatch"
+    if isinstance(error, jwt.ExpiredSignatureError):
+        return "oidc_token_expired"
+    return "oidc_token_invalid"
+
+
+def _claims_rejection_reason(claims: dict[str, Any]) -> str:
+    repository = str(claims.get("repository") or "").lower()
+    expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@refs/heads/main"
+    checks = {
+        "oidc_repository_missing": not repository,
+        "repository_not_registered": bool(repository) and not _trusted(repository),
+        "workflow_not_main": claims.get("ref") != "refs/heads/main",
+        "workflow_event_not_allowed": claims.get("event_name") not in {"schedule", "workflow_dispatch", "push"},
+        "workflow_file_not_allowed": claims.get("workflow_ref") != expected_workflow,
+    }
+    return next((code for code, rejected in checks.items() if rejected), "")
+
+
+def verify_request_diagnostic(token: str, legacy_audience: str | None = None) -> tuple[dict[str, Any] | None, str]:
+    """Return trusted claims or a safe rejection reason without exposing token data."""
     try:
         signing_key = _jwk_client().get_signing_key_from_jwt(token)
         claims = jwt.decode(
-            token,
-            signing_key.key,
-            algorithms=["RS256"],
-            audience=audience,
-            issuer=ISSUER,
+            token, signing_key.key, algorithms=["RS256"],
+            audience=_accepted_audiences(legacy_audience), issuer=ISSUER,
             options={"require": ["exp", "iat", "iss", "aud", "repository", "ref", "event_name", "workflow_ref"]},
         )
-        repository = str(claims.get("repository") or "").lower()
-        expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@refs/heads/main"
-        if (
-            not repository
-            or not _trusted(repository)
-            or claims.get("ref") != "refs/heads/main"
-            or claims.get("event_name") not in {"schedule", "workflow_dispatch", "push"}
-            or claims.get("workflow_ref") != expected_workflow
-        ):
-            return None
-        return claims
-    except (jwt.PyJWTError, ValueError, TypeError):
-        return None
+    except (jwt.PyJWTError, ValueError, TypeError) as error:
+        return None, _jwt_failure_code(error)
+    reason = _claims_rejection_reason(claims)
+    return (None, reason) if reason else (claims, "")
 
+
+def verify_request(token: str, audience: str) -> dict[str, Any] | None:
+    """Return trusted claims; accept the fixed audience and a legacy host audience."""
+    claims, reason = verify_request_diagnostic(token, audience)
+    if has_request_context():
+        g.github_oidc_rejection_reason = reason
+    return claims
 
 def request_claims() -> dict[str, Any] | None:
     """Return verified claims for a trusted main-branch SecGuard workflow request."""
