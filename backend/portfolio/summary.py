@@ -380,9 +380,9 @@ def _aggregate_lineage_severity(
 def _component_delta_for_scan(
     scan: dict[str, Any],
     baseline_scan: dict[str, Any] | None,
-    partial: bool,
+    incomplete: bool,
 ) -> dict[str, int | None] | None:
-    if baseline_scan is None or partial:
+    if baseline_scan is None or incomplete:
         return None
     current = scan.get("component_exposure") or {}
     previous = baseline_scan.get("component_exposure") or {}
@@ -445,7 +445,7 @@ def _effective_latest_metrics(latest: dict[str, Any]) -> dict[str, Any]:
     current_findings = latest["_findings"]
     current_counts = _counts(current_findings)
     baseline = latest.get("_baseline_scan")
-    if str(latest.get("status") or "").lower() != "partial":
+    if not _is_incomplete_scan(latest):
         return {
             "metrics_available": True,
             "risk_score": latest.get("risk_score", 0),
