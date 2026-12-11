@@ -326,21 +326,34 @@ def _advisory_source(report: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def _component_inventory_status(report: dict[str, Any]) -> tuple[str, str, int]:
+    if not isinstance(report.get("dependencies"), list):
+        return "not_provided", "This scan did not provide a package dependency inventory; zero components must not be interpreted as clean.", 0
+    scan = _mapping(report, "scan")
+    coverage = _mapping(scan, "coverage")
+    unsupported = _count(coverage.get("unsupported_manifests"))
+    if str(scan.get("status") or "completed").lower() == "partial" or unsupported:
+        note = f"Partial package inventory; {unsupported} unsupported manifest(s) were not inventoried."
+        return "partial", note, unsupported
+    return "available", "", unsupported
+
+
 def _system_record(application: dict[str, Any], summary: dict[str, Any]) -> dict[str, Any]:
     report = _mapping(application, "repository")
     freshness = _mapping(report, "freshness")
     aspect = _mapping(_mapping(report, "health"), "open_source")
     advisory = _advisory_source(report)
     status = advisory["status"]
-    dependencies_available = isinstance(report.get("dependencies"), list)
+    inventory_status, inventory_note, unsupported = _component_inventory_status(report)
     return {
         "id": str(summary.get("id") or ""),
         "scan_id": str(summary.get("id") or ""),
         "name": str(summary.get("name") or summary.get("repository") or ""),
         "platform": str(summary.get("platform") or "Unknown"),
         "scan_date": _moment(summary),
-        "component_inventory_status": "available" if dependencies_available else "not_provided",
-        "component_inventory_note": "" if dependencies_available else "This scan did not provide a package dependency inventory; zero components must not be interpreted as clean.",
+        "component_inventory_status": inventory_status,
+        "component_inventory_note": inventory_note,
+        "component_inventory_unsupported_manifests": unsupported,
         "rating": aspect.get("stars"),
         "libyears": freshness.get("libyears"),
         "freshness_index": freshness.get("freshness_index"),
