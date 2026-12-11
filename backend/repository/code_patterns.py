@@ -170,10 +170,10 @@ def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIs
     lines = text.splitlines()
     assignments: dict[str, tuple[int, str]] = {}
     assignment_pattern = re.compile(
-        r'\\b(?:String|var)\\s+(?P<name>[A-Za-z_]\\w*)\\s*=\\s*["\\']/{1,2}["\\']\\s*\\+'
+        r'\b(?:String|var)\s+(?P<name>[A-Za-z_]\w*)\s*=\s*["\']/{1,2}["\']\s*\+'
     )
     sink_pattern = re.compile(
-        r"\\bretrieveXPathQuery(?:Async)?\\s*\\(\\s*[^,]+,\\s*(?P<name>[A-Za-z_]\\w*)"
+        r"\bretrieveXPathQuery(?:Async)?\s*\(\s*[^,]+,\s*(?P<name>[A-Za-z_]\w*)"
     )
     issues = []
     for number, line in enumerate(lines, start=1):
