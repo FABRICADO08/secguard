@@ -175,7 +175,7 @@ function monthlySeverity(systems, months = periodMonths()) {
     const start = periodStart(months);
     const latest = new Map();
     const events = Object.fromEntries(labels.map(month => [month, new Map()]));
-    const keys = ["critical", "high", "medium", "low"];
+    const keys = ["critical", "high", "medium", "low", "informational"];
 
     systems.forEach(system => {
         const history = [...(system.history || [])]
@@ -205,7 +205,7 @@ function monthlySeverity(systems, months = periodMonths()) {
 function monthlySeverityDeltas(systems, months = periodMonths()) {
     const labels = monthLabels(months);
     const values = Object.fromEntries(labels.map(month => [month, {
-        critical: 0, high: 0, medium: 0, low: 0,
+        critical: 0, high: 0, medium: 0, low: 0, informational: 0,
     }]));
     systems.forEach(system => {
         (system.history || []).forEach(scan => {
@@ -213,7 +213,7 @@ function monthlySeverityDeltas(systems, months = periodMonths()) {
             const month = String(scan.scan_date || "").slice(0, 7);
             if (!values[month]) return;
             const deltas = scan.severity_deltas || {};
-            for (const key of ["critical", "high", "medium", "low"]) {
+            for (const key of ["critical", "high", "medium", "low", "informational"]) {
                 values[month][key] += Number(deltas[key] || 0);
             }
         });
@@ -227,7 +227,7 @@ function severityDeltaTable(items) {
     return `
         <div class="table-wrap">
             <table class="data data--compact">
-                <thead><tr><th>Month</th><th>Critical Δ</th><th>High Δ</th><th>Medium Δ</th><th>Low Δ</th></tr></thead>
+                <thead><tr><th>Month</th><th>Critical Δ</th><th>High Δ</th><th>Medium Δ</th><th>Low Δ</th><th>Informational Δ</th></tr></thead>
                 <tbody>
                     ${items.map(item => `
                         <tr>
@@ -236,6 +236,7 @@ function severityDeltaTable(items) {
                             <td>${format(item.high)}</td>
                             <td>${format(item.medium)}</td>
                             <td>${format(item.low)}</td>
+                            <td>${format(item.informational)}</td>
                         </tr>
                     `).join("")}
                 </tbody>
@@ -362,6 +363,7 @@ function dashboardCsvRows(systems, term) {
             system.health?.maintainability?.score ?? "",
             system.rating, system.total_findings, system.severity_counts.critical,
             system.severity_counts.high, system.severity_counts.medium, system.severity_counts.low,
+            system.severity_counts.informational ?? system.severity_counts.info ?? 0,
             system.activity.new, system.activity.existing, system.activity.regressed,
             system.activity.resolved, generated, periodLabel(), filterLabel, term, freshness, definitions,
         ]),
@@ -412,6 +414,7 @@ function updateDashboardCharts(systems, term) {
             { name: "High", color: "#b45309", values: severity.map(item => item.high) },
             { name: "Medium", color: "#ca8a04", values: severity.map(item => item.medium) },
             { name: "Low", color: "#64748b", values: severity.map(item => item.low) },
+            { name: "Informational", color: "#94a3b8", values: severity.map(item => item.informational) },
         ],
         severity.map(item => item.month),
         { title: "Monthly severity counts for the selected portfolio" }
