@@ -320,7 +320,9 @@ function paintLibraries() {
 function paintSystems() {
     const term = document.getElementById("systemSearch").value.trim().toLowerCase();
     const matching = overview.systems.filter(
-        system => !term || system.name.toLowerCase().includes(term)
+        system => !term
+            || system.name.toLowerCase().includes(term)
+            || String(system.platform || "").toLowerCase().includes(term)
     );
 
     document.getElementById("systemRows").innerHTML = matching.length
