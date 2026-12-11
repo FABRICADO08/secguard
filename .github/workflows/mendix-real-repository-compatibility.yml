@@ -36,7 +36,7 @@ jobs:
             mpr_path: "App.mpr"
             expected_version: "11.16.0"
             expected_status: "analysis_completed"
-            source_ref: "d6125c36025072c2c1b9a12e0c800167e80538a0"
+            source_ref: "ea7143b8424269252e9b5614b54c07fde5570978"
             mpr_blob_sha: "998d5b6af04d95640494a9ff771b3d0abfda275f"
           - fixture_label: "Personal-Finance-Tracker-unsupported-10.0"
             source_repository: "FABRICADO08/Personal-Finance-Tracker-Budget-Planner"
