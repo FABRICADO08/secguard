@@ -32,14 +32,50 @@ class ArchiveTextMember:
     content: str
 
 
+def _mpk_skip_reason(info: zipfile.ZipInfo, total_uncompressed: int) -> str | None:
+    if info.is_dir():
+        return "directory"
+    raw_name = info.filename.replace("\\", "/")
+    member_path = PurePosixPath(raw_name)
+    mode = info.external_attr >> 16
+    unsafe = (
+        member_path.is_absolute()
+        or any(part in {"", ".", ".."} for part in member_path.parts)
+        or any(part.lower() in SKIPPED_PARTS for part in member_path.parts)
+        or stat.S_ISLNK(mode)
+    )
+    if unsafe:
+        return "unsafe-path-or-link"
+    if member_path.suffix.lower() not in TEXT_SUFFIXES:
+        return "unsupported-file-type"
+    if info.flag_bits & 0x1:
+        return "encrypted"
+    ratio = info.file_size / max(info.compress_size, 1)
+    if (
+        info.file_size > MAX_MPK_MEMBER_BYTES
+        or total_uncompressed + info.file_size > MAX_MPK_UNCOMPRESSED_BYTES
+        or ratio > MAX_COMPRESSION_RATIO
+    ):
+        return "size-or-compression-limit"
+    return None
+
+
+def _read_mpk_text_member(
+    archive: zipfile.ZipFile, info: zipfile.ZipInfo, relative: str
+) -> ArchiveTextMember | None:
+    try:
+        content = archive.read(info).decode("utf-8")
+    except (UnicodeDecodeError, RuntimeError, zipfile.BadZipFile):
+        return None
+    name = info.filename.replace("\\", "/")
+    return ArchiveTextMember(f"{relative}!/{name}", content)
+
+
 def read_mpk_text_members(path: Path, relative: str) -> tuple[list[ArchiveTextMember], dict]:
     """Read bounded UTF-8 text entries from an MPK ZIP without extracting files."""
     coverage = {
-        "archives_scanned": 1,
-        "members_scanned": 0,
-        "files_skipped": 0,
-        "errors": [],
-        "skipped_members": [],
+        "archives_scanned": 1, "members_scanned": 0, "files_skipped": 0,
+        "errors": [], "skipped_members": [],
     }
     members: list[ArchiveTextMember] = []
     if path.stat().st_size > MAX_MPK_BYTES:
@@ -55,47 +91,27 @@ def read_mpk_text_members(path: Path, relative: str) -> tuple[list[ArchiveTextMe
                 return members, coverage
             total_uncompressed = 0
             for info in infos:
-                if info.is_dir():
+                reason = _mpk_skip_reason(info, total_uncompressed)
+                if reason == "directory" or reason == "unsupported-file-type":
                     continue
-                raw_name = info.filename.replace("\\", "/")
-                member_path = PurePosixPath(raw_name)
-                mode = info.external_attr >> 16
-                if (
-                    member_path.is_absolute()
-                    or any(part in {"", ".", ".."} for part in member_path.parts)
-                    or any(part.lower() in SKIPPED_PARTS for part in member_path.parts)
-                    or stat.S_ISLNK(mode)
-                ):
+                if reason:
                     coverage["files_skipped"] += 1
-                    coverage["skipped_members"].append(raw_name[:180])
-                    continue
-                if member_path.suffix.lower() not in TEXT_SUFFIXES:
-                    continue
-                if info.flag_bits & 0x1:
-                    coverage["files_skipped"] += 1
-                    coverage["skipped_members"].append(raw_name[:180])
+                    coverage["skipped_members"].append(info.filename.replace("\\", "/")[:180])
                     continue
                 total_uncompressed += info.file_size
-                ratio = info.file_size / max(info.compress_size, 1)
-                if (
-                    info.file_size > MAX_MPK_MEMBER_BYTES
-                    or total_uncompressed > MAX_MPK_UNCOMPRESSED_BYTES
-                    or ratio > MAX_COMPRESSION_RATIO
-                ):
+                member = _read_mpk_text_member(archive, info, relative)
+                if member is None:
                     coverage["files_skipped"] += 1
-                    coverage["skipped_members"].append(raw_name[:180])
+                    coverage["skipped_members"].append(info.filename.replace("\\", "/")[:180])
                     continue
-                try:
-                    text = archive.read(info).decode("utf-8")
-                except (UnicodeDecodeError, RuntimeError, zipfile.BadZipFile):
-                    coverage["files_skipped"] += 1
-                    coverage["skipped_members"].append(raw_name[:180])
-                    continue
-                members.append(ArchiveTextMember(f"{relative}!/{raw_name}", text))
+                members.append(member)
                 coverage["members_scanned"] += 1
     except (OSError, zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError):
         coverage["files_skipped"] = 1
         coverage["errors"].append("MPK archive is unreadable or is not a valid ZIP archive.")
-    coverage["skipped_members_omitted"] = max(0, coverage["files_skipped"] - len(coverage["skipped_members"]))
+    coverage["skipped_members_omitted"] = max(
+        0, coverage["files_skipped"] - len(coverage["skipped_members"])
+    )
     coverage["skipped_members"] = coverage["skipped_members"][:100]
     return members, coverage
+
