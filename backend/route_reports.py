@@ -228,7 +228,7 @@ def _register_pdf_routes(app):
         rows = []
         needle = search.lower()
         for system in summary["systems"]:
-            application = load_application(str(system["id"]))
+            application = load_application(str(system["id"])) or {}
             repository = application.get("repository") or {}
             repository_name = github_auth.repository_name(application).lower()
             if group != {"*"} and repository_name not in group:
