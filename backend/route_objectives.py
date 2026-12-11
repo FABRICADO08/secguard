@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from statistics import fmean
 
 from flask import g, jsonify, request
 
-from backend.portfolio.applications import application_name, latest_repository_scans
+from backend.portfolio.applications import latest_repository_scans
 from backend.portfolio.objectives import CATALOGUE, clean
 from backend.portfolio.objective_records import (
     MAX_AGE_DAYS,
