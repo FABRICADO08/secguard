@@ -74,7 +74,7 @@ def test_oidc_enforces_signature_algorithm_issuer_audience_and_required_claims(m
     assert github_oidc.verify_request(JWT, "https://secguard.example")
 
     assert captured["algorithms"] == ["RS256"]
-    assert captured["audience"] == "https://secguard.example"
+    assert captured["audience"] == [github_oidc.AUDIENCE, "https://secguard.example"]
     assert captured["issuer"] == github_oidc.ISSUER
     assert set(captured["options"]["require"]) == {
         "exp", "iat", "iss", "aud", "repository", "ref", "event_name", "workflow_ref"
@@ -199,3 +199,63 @@ def test_untrusted_github_workflow_gets_registration_guidance(client, monkeypatc
     assert response.status_code == 401
     assert response.get_json()["code"] == "scan_identity_not_trusted"
     assert "Register this exact repository" in response.get_json()["error"]
+
+
+
+def test_oidc_diagnostic_identifies_unregistered_repository(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: _claims())
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: False)
+
+    claims, reason = github_oidc.verify_request_diagnostic(JWT, "https://secguard.example")
+
+    assert claims is None
+    assert reason == "repository_not_registered"
+
+
+def test_oidc_diagnostic_identifies_audience_mismatch(monkeypatch):
+    import jwt
+
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(
+        github_oidc.jwt,
+        "decode",
+        lambda *args, **kwargs: (_ for _ in ()).throw(jwt.InvalidAudienceError("bad audience")),
+    )
+
+    claims, reason = github_oidc.verify_request_diagnostic(JWT, "https://secguard.example")
+
+    assert claims is None
+    assert reason == "oidc_audience_mismatch"
+
+
+def test_request_claims_exposes_only_safe_rejection_reason(monkeypatch):
+    from flask import Flask, g
+
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: _claims())
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: False)
+    app = Flask(__name__)
+
+    with app.test_request_context("/", headers={"Authorization": f"Bearer {JWT}"}):
+        assert github_oidc.request_is_trusted_scan() is False
+        assert g.github_oidc_rejection_reason == "repository_not_registered"
+
+
+def test_scan_guard_returns_specific_safe_oidc_rejection(monkeypatch):
+    from flask import Flask, g
+    from backend.security import auth
+
+    monkeypatch.setattr(auth, "request_is_authorized", lambda scope: False)
+    app = Flask(__name__)
+    with app.test_request_context("/", headers={"Authorization": "Bearer untrusted-oidc-token"}):
+        g.github_oidc_rejection_reason = "repository_not_registered"
+
+        @auth.require_scope(auth.SCAN)
+        def protected():
+            return "ok"
+
+        response, status = protected()
+        assert status == 401
+        assert response.get_json()["code"] == "repository_not_registered"
+        assert "not registered" in response.get_json()["error"]

@@ -100,3 +100,12 @@ Thresholds are bounded and invalid values fall back to defaults. Suppressions re
 
 
 Maven coordinates are compared as group-and-artifact identities: a look-alike group can be flagged, while artifact-name similarities inside the same group are treated as owner-controlled and excluded. Pub.dev's short common package names use a four-character minimum for one-edit similarity; these remain heuristic signals and should be reviewed against registry metadata.
+
+
+## Secure GitHub Actions result uploads
+
+The SecGuard action requests a short-lived GitHub Actions OIDC token with the stable audience `api://secguard`. The API validates the token signature, issuer, audience, repository registration, main-branch ref, allowed event and exact workflow identity before accepting a report. Legacy action versions using the public server URL as their audience remain accepted where the request host matches.
+
+A repository must first be registered in the SecGuard application. The upload workflow must be `.github/workflows/secguard.yml` on the repository's `main` branch and run from `schedule`, `push` or `workflow_dispatch`. Pull-request scans do not upload into the production portfolio.
+
+If the API rejects an OIDC token, the action does not silently fall back to a configured long-lived API token. The response contains a safe reason code such as `repository_not_registered`, `oidc_audience_mismatch`, `workflow_not_main` or `workflow_file_not_allowed`; the token and its claims are never returned. Register the exact repository or correct the workflow identity, then rerun the scan. Non-GitHub callers must use an active API key with the scan scope.

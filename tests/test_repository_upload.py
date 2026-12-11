@@ -5,9 +5,10 @@ from types import SimpleNamespace
 import pytest
 
 from backend.repository import __main__ as repository_cli
+from backend.security.github_oidc import AUDIENCE
 
 
-def test_oidc_token_uses_server_as_audience(monkeypatch):
+def test_oidc_token_uses_the_requested_audience(monkeypatch):
     captured = {}
     monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_URL", "https://token.actions.test/request")
     monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "request-token")
@@ -87,3 +88,22 @@ def test_upload_401_explains_that_the_report_was_not_saved(monkeypatch):
 
     with pytest.raises(SystemExit, match="Register this exact repository"):
         repository_cli.upload({"findings": []}, "https://secguard.example", "")
+
+
+
+def test_upload_requests_fixed_secguard_oidc_audience(monkeypatch):
+    requested = []
+    monkeypatch.setattr(
+        repository_cli,
+        "_oidc_token",
+        lambda audience: requested.append(audience) or "short-lived-oidc-token",
+    )
+    monkeypatch.setattr(
+        repository_cli.requests,
+        "post",
+        lambda *args, **kwargs: SimpleNamespace(status_code=201, json=lambda: {"application_id": "app-1"}),
+    )
+
+    repository_cli.upload({"findings": []}, "https://secguard.example", "")
+
+    assert requested == [AUDIENCE]

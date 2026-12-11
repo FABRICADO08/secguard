@@ -200,8 +200,9 @@ jobs:
           if not isinstance(exclusions, list):
               raise SystemExit("App Service excludedPaths setting is malformed.")
           # These paths bypass Azure Easy Auth only. Flask remains authoritative:
-          # scan endpoints enforce require_scope(SCAN), while privacy export enforces
-          # require_api_token. GitHub OAuth still validates one-time state and PKCE.
+          # scan endpoints enforce require_scope(SCAN); the objective-gate endpoint enforces
+          # request_is_authorized(SCAN); privacy export enforces require_api_token.
+          # GitHub OAuth still validates one-time state and PKCE.
           for path in (
               "/api/health",
               "/api/health/ready",
@@ -211,13 +212,14 @@ jobs:
               "/api/mendix/analyze",
               "/api/outsystems/analyze",
               "/api/repository/scans",
+              "/api/objective-gates/evaluate",
               "/api/privacy/deletions/export",
           ):
               if path not in exclusions:
                   exclusions.append(path)
           with open(sys.argv[2], "w", encoding="utf-8") as stream:
               json.dump({"properties": properties}, stream)
-          print("Configured health probes, Flask-owned OAuth, and Flask-authenticated scan/privacy endpoints to bypass Azure Easy Auth.")
+          print("Configured health probes, Flask-owned OAuth, and Flask-authenticated API endpoints to bypass Azure Easy Auth.")
           PY
           az rest --method put --url "$auth_url" --headers "Content-Type=application/json" --body "@$body_file" --output none
 

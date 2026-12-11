@@ -55,8 +55,9 @@ jobs:
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
           # Enable after the matching objective-gate API has been deployed to production.
           # The main deployment is currently blocked by the system-summary regression fixed in this PR.
-          # Skip the production objective-gate call for this rollout PR; the next PR will exercise it after deployment.
-          objective-gate: ${{ github.event.pull_request.head.ref != 'phase2/objective-governance' && github.event.pull_request.head.ref != 'phase2/team-ownership-rollups' }}
+          # The current production Easy Auth configuration still intercepts this API route.
+          # The deployment workflow adds the exclusion; validate it after that deployment.
+          objective-gate: ${{ github.event.pull_request.head.ref != 'fix/github-oidc-audience-and-diagnostics' && github.event.pull_request.head.ref != 'phase2/objective-governance' && github.event.pull_request.head.ref != 'phase2/team-ownership-rollups' }}
           # Use a separately scoped fine-grained token for GitHub SARIF and PR review APIs.
           github-token: ${{ secrets.SECGUARD_REPORTING_TOKEN || github.token }}
           fail-on: none
