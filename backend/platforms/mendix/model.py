@@ -445,6 +445,10 @@ class MendixModel:
         default_factory=list
     )
 
+    # Counts every typed node observed in the original dump-mpr document.
+    # This inventory makes unmodelled parts of an application visible.
+    element_type_counts: Dict[str, int] = field(default_factory=dict)
+
     # ========================================================
     # STATISTICS
     # ========================================================
@@ -705,6 +709,8 @@ class MendixModel:
                 rule.__dict__
                 for rule in self.access_rules
             ],
+
+            "element_type_inventory": dict(sorted(self.element_type_counts.items())),
 
             "statistics":
                 self.statistics(),
