@@ -223,7 +223,7 @@ def _register_pdf_routes(app):
             return jsonify({"success": False, "error": "Team or business unit not found."}), 404
 
         rows, selected_ids = _portfolio_pdf_rows(
-            summary["systems"], findings_by_scan, group, filter_key, search
+            summary["systems"], group, filter_key, search
         )
         selected_applications = [
             application for application in visible
@@ -285,7 +285,7 @@ def _portfolio_pdf_scan(system: dict[str, Any], repository: dict[str, Any]) -> d
     }
 
 
-def _portfolio_pdf_rows(systems, findings_by_scan, group, filter_key, search):
+def _portfolio_pdf_rows(systems, group, filter_key, search):
     objectives = objective_store.load()
     rows = []
     selected_ids = set()
