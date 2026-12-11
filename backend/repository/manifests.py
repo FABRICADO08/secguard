@@ -788,7 +788,7 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
 
 
 def _cyclonedx_unsupported_components(text: str, relative: str) -> list[dict[str, str]]:
-    if not re.search(r"(?:vendorlib-sbom|sbom|bom|cyclonedx)\\.json$|\\.cdx\\.json$", relative, re.IGNORECASE):
+    if not re.search(r"(?:vendorlib-sbom|sbom|bom|cyclonedx)\.json$|\.cdx\.json$", relative, re.IGNORECASE):
         return []
     try:
         document = json.loads(text)
