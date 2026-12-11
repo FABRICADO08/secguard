@@ -57,7 +57,7 @@ def read_mpk_text_members(path: Path, relative: str) -> tuple[list[ArchiveTextMe
             for info in infos:
                 if info.is_dir():
                     continue
-                raw_name = info.filename.replace("\\\\", "/")
+                raw_name = info.filename.replace("\\", "/")
                 member_path = PurePosixPath(raw_name)
                 mode = info.external_attr >> 16
                 if (
