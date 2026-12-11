@@ -787,6 +787,44 @@ def _validate_manifest_syntax(relative: str, text: str) -> None:
         ElementTree.fromstring(text)
 
 
+def _cyclonedx_unsupported_components(text: str, relative: str) -> list[dict[str, str]]:
+    if not re.search(r"(?:vendorlib-sbom|sbom|bom|cyclonedx)\\.json$|\\.cdx\\.json$", relative, re.IGNORECASE):
+        return []
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    unsupported = set()
+
+    def visit(components: Any) -> None:
+        if not isinstance(components, list):
+            return
+        for component in components:
+            if not isinstance(component, dict):
+                continue
+            purl = str(component.get("purl") or "")
+            if purl.startswith("pkg:"):
+                ecosystem = purl[4:].split("/", 1)[0].split("@", 1)[0].lower()
+                if ecosystem != "maven":
+                    unsupported.add(ecosystem)
+            elif component.get("type") == "library":
+                unsupported.add("component-without-package-url")
+            visit(component.get("components"))
+
+    visit(document.get("components") if isinstance(document, dict) else None)
+    if not unsupported:
+        return []
+    ecosystems = ", ".join(sorted(unsupported))
+    return [{
+        "platform": "Dependencies",
+        "path": relative,
+        "reason": (
+            "CycloneDX SBOM contains components from ecosystems not imported by this "
+            f"scanner version ({ecosystems}); vulnerability coverage for those components is incomplete."
+        ),
+    }]
+
+
 def _parse_manifest_file(
     root: Path, path: Path, relative: str, parser: Any
 ) -> tuple[list[Dependency], list[dict[str, str]]]:
@@ -802,7 +840,11 @@ def _parse_manifest_file(
                 f"were not analysed ({type(error).__name__})."
             ),
         }]
-    return parser(text, relative), manifest_limitations(root, relative, text)
+    return (
+        parser(text, relative),
+        manifest_limitations(root, relative, text)
+        + _cyclonedx_unsupported_components(text, relative),
+    )
 
 
 def discover_dependencies_with_limitations(
