@@ -26,7 +26,11 @@ def test_every_external_action_is_pinned_to_a_full_sha():
 
 def _assert_ci_secret_scanning(ci: str) -> None:
     assert "secret-scan:" in ci
-    assert "gitleaks/gitleaks-action@" in ci
+    assert "github.com/zricethezav/gitleaks/v8@v8.30.1" in ci
+    assert "gitleaks git --redact --no-banner" in ci
+    assert "--report-format json" in ci
+    assert "--report-path" in ci
+    assert "gitleaks/gitleaks-action@" not in ci
 
 
 def _assert_ci_sbom(ci: str) -> None:
@@ -93,7 +97,7 @@ def test_each_workflow_job_has_explicit_minimal_permissions():
         "ci.yml": {
             "test": {"contents": "read"},
             "dependency-audit": {"contents": "read"},
-            "secret-scan": {"contents": "read", "pull-requests": "read"},
+            "secret-scan": {"contents": "read"},
             "sbom": {"contents": "read"},
         },
         "codeql.yml": {"analyze": {"contents": "read", "security-events": "write"}},
