@@ -7,7 +7,6 @@
 const view = renderShell({
     scope: "portfolio",
     active: "overview",
-    period: false,
     breadcrumbs: [{ text: "Portfolio" }],
     tools: `
         <a class="button button--ghost" href="/applications.html">Manage systems</a>
@@ -69,8 +68,7 @@ function emptyPortfolio() {
 |--------------------------------------------------------------------------
 */
 
-const TREND_POINTS = 12;
-const COLUMN_COUNT = 8;
+const COLUMN_COUNT = 9;
 const FILTERS = [
     ["all", "All systems", () => true],
     ["attention", "Needs attention", system => acuteCount(system) > 0],
@@ -85,28 +83,262 @@ function acuteCount(system) {
 }
 
 
-/* Portfolio rating at every scan date: each system counts from its first scan on. */
-function ratingHistory(systems) {
-    const events = systems
-        .flatMap(system => system.history.map(scan => ({
-            at: scan.scan_date,
-            system: system.id,
-            rating: ratingFromScore(scan.risk_score),
-        })))
-        .sort((left, right) => String(left.at).localeCompare(String(right.at)));
+/* Portfolio history uses complete scans only; partial scans stay visible in coverage. */
+function periodStart(months = periodMonths()) {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() - months + 1, 1);
+}
 
+
+function isCompleteScan(scan) {
+    return scan.status !== "partial" &&
+        scan.status !== "failed" &&
+        scan.status !== "cancelled" &&
+        scan.status !== "unsupported";
+}
+
+
+function ratingHistory(systems, months = periodMonths()) {
+    const start = periodStart(months);
     const latest = new Map();
+    const events = [];
 
+    systems.forEach(system => {
+        const history = [...(system.history || [])]
+            .sort((left, right) => String(left.scan_date).localeCompare(String(right.scan_date)));
+        const baseline = history
+            .filter(scan => isCompleteScan(scan) && new Date(scan.scan_date) < start)
+            .at(-1);
+        if (baseline) latest.set(system.id, ratingFromScore(baseline.risk_score));
+        history.filter(scan => isCompleteScan(scan) && new Date(scan.scan_date) >= start)
+            .forEach(scan => events.push({
+                at: scan.scan_date,
+                system: system.id,
+                rating: ratingFromScore(scan.risk_score),
+            }));
+    });
+
+    events.sort((left, right) => String(left.at).localeCompare(String(right.at)));
     return events.map(event => {
         latest.set(event.system, event.rating);
-
         const ratings = [...latest.values()];
-
         return {
             at: event.at,
             rating: ratings.reduce((sum, value) => sum + value, 0) / ratings.length,
         };
-    }).slice(-TREND_POINTS);
+    });
+}
+
+
+function monthLabels(months = periodMonths()) {
+    const now = new Date();
+    return Array.from({ length: months }, (_, index) => {
+        const date = new Date(now.getFullYear(), now.getMonth() - months + index + 1, 1);
+        return date.toISOString().slice(0, 7);
+    });
+}
+
+
+function monthlyActivity(systems, months = periodMonths()) {
+    const labels = monthLabels(months);
+    const values = Object.fromEntries(labels.map(month => [month, {
+        scans: 0, new: 0, existing: 0, regressed: 0, resolved: 0, partial_scans: 0,
+    }]));
+    systems.forEach(system => {
+        (system.history || []).forEach(scan => {
+            const month = String(scan.scan_date || "").slice(0, 7);
+            if (!values[month]) return;
+            const activity = scan.activity || {};
+            values[month].scans += 1;
+            for (const key of ["new", "existing", "regressed", "resolved"]) {
+                values[month][key] += Number(activity[key] || 0);
+            }
+            if (scan.status === "partial") values[month].partial_scans += 1;
+        });
+    });
+    return labels.map(month => ({ month, ...values[month] }));
+}
+
+
+function dimensionValue(scan, dimension) {
+    if (dimension === "maintainability") {
+        return scan.maintainability === null || scan.maintainability === undefined
+            ? null
+            : Number(scan.maintainability) * 20;
+    }
+    const score = scan.health?.[dimension]?.score;
+    return score === null || score === undefined ? null : Number(score);
+}
+
+
+function monthlyDimensions(systems, months = periodMonths()) {
+    const labels = monthLabels(months);
+    const start = periodStart(months);
+    const dimensions = ["overall", "security", "open_source", "maintainability"];
+    const latest = new Map();
+    const events = Object.fromEntries(labels.map(month => [month, new Map()]));
+
+    systems.forEach(system => {
+        const history = [...(system.history || [])]
+            .sort((left, right) => String(left.scan_date).localeCompare(String(right.scan_date)));
+        const baseline = history
+            .filter(scan => isCompleteScan(scan) && new Date(scan.scan_date) < start)
+            .at(-1);
+        if (baseline) latest.set(system.id, Object.fromEntries(
+            dimensions.map(dimension => [dimension, dimensionValue(baseline, dimension)])
+        ));
+        history.filter(scan => isCompleteScan(scan) && new Date(scan.scan_date) >= start)
+            .forEach(scan => {
+                const month = String(scan.scan_date || "").slice(0, 7);
+                if (events[month]) events[month].set(system.id, scan);
+            });
+    });
+
+    return labels.map(month => {
+        for (const [systemId, scan] of events[month]) {
+            latest.set(systemId, Object.fromEntries(
+                dimensions.map(dimension => [dimension, dimensionValue(scan, dimension)])
+            ));
+        }
+        const averages = {};
+        dimensions.forEach(dimension => {
+            const scores = [...latest.values()]
+                .map(values => values[dimension])
+                .filter(value => value !== null && value !== undefined && Number.isFinite(value));
+            averages[dimension] = scores.length
+                ? Math.round(scores.reduce((sum, value) => sum + value, 0) / scores.length)
+                : 0;
+        });
+        return { month, ...averages };
+    });
+}
+
+
+function filteredSystems(systems, term = "") {
+    const filter = FILTERS.find(entry => entry[0] === filterKey) || FILTERS[0];
+    const needle = term.trim().toLowerCase();
+    return [...systems]
+        .filter(system => filter[2](system))
+        .filter(system =>
+            !needle ||
+            String(system.name).toLowerCase().includes(needle) ||
+            String(system.url || "").toLowerCase().includes(needle))
+        .sort((left, right) =>
+            Number(right.risk_score || 0) - Number(left.risk_score || 0) ||
+            right.severity_counts.critical - left.severity_counts.critical ||
+            right.severity_counts.high - left.severity_counts.high ||
+            String(left.name).localeCompare(String(right.name))
+        );
+}
+
+
+function dashboardTotals(systems) {
+    const severity = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+    systems.forEach(system => {
+        Object.keys(severity).forEach(key => {
+            severity[key] += Number(system.severity_counts?.[key] || 0);
+        });
+    });
+    const ratings = systems.map(system => Number(system.rating)).filter(Number.isFinite);
+    return {
+        systems: systems.length,
+        findings: systems.reduce((sum, system) => sum + Number(system.total_findings || 0), 0),
+        overdue: systems.reduce((sum, system) => sum + Number(system.overdue || 0), 0),
+        severity,
+        rating: ratings.length
+            ? Math.round(ratings.reduce((sum, value) => sum + value, 0) / ratings.length * 10) / 10
+            : 5,
+    };
+}
+
+
+function dashboardCsvRows(systems, term) {
+    const generated = new Date().toISOString();
+    const freshness = systems.map(system => String(system.scan_date || "")).filter(Boolean).sort().at(-1) || "No scan data";
+    const filterLabel = FILTERS.find(entry => entry[0] === filterKey)?.[1] || "All systems";
+    const headers = [
+        "System", "URL", "Platform", "Last scan", "Coverage", "Risk score", "Security rating",
+        "Open findings", "Critical", "High", "Medium", "Low", "New", "Persistent",
+        "Regressed", "Resolved", "Generated at", "Reporting period", "System filter",
+        "Search", "Portfolio data freshness", "Metric definitions",
+    ];
+    const definitions = "Risk score 0-100 (higher is worse); ranking is worst-first by risk score, then critical/high counts, then system name; trend baselines use complete scans only.";
+    return [
+        headers,
+        ...systems.map(system => [
+            system.name, system.url || "", platformLabel(system.platform), system.scan_date || "",
+            system.status === "partial" ? "Partial" : "Complete", system.risk_score ?? "",
+            system.rating, system.total_findings, system.severity_counts.critical,
+            system.severity_counts.high, system.severity_counts.medium, system.severity_counts.low,
+            system.activity.new, system.activity.existing, system.activity.regressed,
+            system.activity.resolved, generated, periodLabel(), filterLabel, term, freshness, definitions,
+        ]),
+    ];
+}
+
+
+function updateDashboardCharts(systems, term) {
+    const totals = dashboardTotals(systems);
+    const acute = totals.severity.critical + totals.severity.high;
+    document.getElementById("kpiFindings").textContent = totals.findings;
+    document.getElementById("kpiAcute").textContent = acute;
+    document.getElementById("kpiOverdue").textContent = totals.overdue;
+    document.getElementById("kpiRating").innerHTML = ratingMarkup(totals.rating);
+    document.getElementById("kpiFindingsLabel").textContent =
+        "open across " + totals.systems + (totals.systems === 1 ? " system" : " systems");
+    document.getElementById("attentionContainer").innerHTML = attentionCard(systems);
+
+    const ratingPoints = ratingHistory(systems);
+    document.getElementById("ratingTrend").innerHTML = ratingChart(ratingPoints);
+    document.getElementById("ratingTrendNote").textContent =
+        ratingPoints.length
+            ? \`\${periodLabel()} · complete scans only · portfolio average updates at each scan event.\`
+            : "No complete scan history is available in this period.";
+
+    const dimensions = monthlyDimensions(systems);
+    document.getElementById("dimensionTrend").innerHTML = barChart(
+        [
+            { name: "Overall", color: "#174ea6", values: dimensions.map(item => item.overall) },
+            { name: "Security", color: "#b45309", values: dimensions.map(item => item.security) },
+            { name: "Open source", color: "#0f766e", values: dimensions.map(item => item.open_source) },
+            { name: "Maintainability", color: "#6d28d9", values: dimensions.map(item => item.maintainability) },
+        ],
+        dimensions.map(item => item.month),
+        { title: "Portfolio health dimension scores over time (0–100)" }
+    );
+
+    const activity = monthlyActivity(systems);
+    const categories = activity.map(item => item.month);
+    document.getElementById("movementTrend").innerHTML = barChart(
+        [
+            { name: "New", color: "#b45309", values: activity.map(item => item.new) },
+            { name: "Persistent", color: "#64748b", values: activity.map(item => item.existing) },
+            { name: "Regressed", color: "#b91c1c", values: activity.map(item => item.regressed) },
+            { name: "Resolved", color: "#15803d", values: activity.map(item => item.resolved) },
+        ],
+        categories,
+        { title: "Monthly finding movement" }
+    );
+    document.getElementById("activityTrend").innerHTML = barChart(
+        [
+            { name: "Scans", color: "#174ea6", values: activity.map(item => item.scans) },
+            { name: "Remediated findings", color: "#15803d", values: activity.map(item => item.resolved) },
+            { name: "Partial scans", color: "#b45309", values: activity.map(item => item.partial_scans) },
+        ],
+        categories,
+        { title: "Monthly scan and remediation activity" }
+    );
+    const partial = activity.reduce((sum, item) => sum + item.partial_scans, 0);
+    document.getElementById("dashboardCoverageNote").textContent =
+        \`\${periodLabel()} · \${partial} partial scans are shown separately and excluded from score and finding-resolution comparisons.\`;
+
+    const pdf = document.getElementById("exportPdf");
+    const params = new URLSearchParams({
+        filter: filterKey,
+        search: term,
+        months: String(periodMonths()),
+    });
+    pdf.href = "/api/reports/portfolio.pdf?" + params.toString();
 }
 
 
