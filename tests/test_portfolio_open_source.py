@@ -254,6 +254,22 @@ def test_supported_platform_scans_are_visible_when_package_inventory_is_unavaila
     assert overview["libraries"] == []
 
 
+def _assert_usage_scan_source(usage, application_id):
+    assert usage["system_id"] == application_id
+    assert usage["scan_id"] == application_id
+    assert usage["manifest"] == "package.json"
+    assert usage["line"] == 9
+    assert usage["scan_date"]
+
+
+def _assert_usage_freshness_and_licence(usage):
+    assert usage["update_status"] == "behind"
+    assert usage["behind"] == {"major": 0, "minor": 0, "patch": 6}
+    assert usage["advisory_status"] == "available"
+    assert usage["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
+    assert usage["license_provenance"]["source"] == "package.json"
+
+
 def test_component_usage_preserves_scan_provenance_and_upgrade_lag(client, tmp_path):
     dependency = _dependency(
         "lodash",
@@ -269,19 +285,11 @@ def test_component_usage_preserves_scan_provenance_and_upgrade_lag(client, tmp_p
     application_id = _ingest(
         client, tmp_path, "acme/provenance", [dependency], [LODASH_ADVISORY]
     )
-
     payload = client.get("/api/portfolio/open-source").get_json()
     usage = payload["libraries"][0]["usages"][0]
 
-    assert usage["system_id"] == application_id
-    assert usage["scan_id"] == application_id
-    assert usage["manifest"] == "package.json" and usage["line"] == 9
-    assert usage["scan_date"]
-    assert usage["update_status"] == "behind"
-    assert usage["behind"] == {"major": 0, "minor": 0, "patch": 6}
-    assert usage["advisory_status"] == "available"
-    assert usage["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
-    assert usage["license_provenance"]["source"] == "package.json"
+    _assert_usage_scan_source(usage, application_id)
+    _assert_usage_freshness_and_licence(usage)
 
 
 def test_update_status_distinguishes_current_from_unknown(client, tmp_path):
