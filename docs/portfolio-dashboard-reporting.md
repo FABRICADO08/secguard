@@ -36,3 +36,14 @@ Each team can be assigned an accountable GitHub login and a business unit. The o
 The portfolio dashboard can be filtered by team, business unit or unassigned systems. The selected scope is applied to the dashboard metrics, charts, systems table and CSV/PDF exports. Applications without a team remain visible in the Unassigned roll-up and can be exported independently.
 
 Team creation, removal, owner changes, business-unit changes, member changes and application assignment changes are written to the append-only audit log with before/after metadata. Secrets, request bodies and source evidence are not included.
+
+
+## Team roll-up aggregation rules
+
+- **Systems** counts the latest visible system records assigned to the team. A system assigned to more than one team appears in each applicable team roll-up; therefore team totals are not additive to one another or to the portfolio total.
+- **Findings and severity counts** are sums of each member system's latest effective metrics. The portfolio's partial-scan safety rules remain in force, so an incomplete scan cannot make a team appear healthier by omitting findings.
+- **Risk, health and maintainability** are arithmetic means over systems with a measured metric. The dashboard shows measured systems separately from total systems; missing metrics are omitted, never treated as zero.
+- **Objective progress** counts each active objective/system result: met, missed or unmeasured. The total is objective-system pairs, not a count of unique objective definitions.
+- **Past deadline** is the sum of overdue findings across member systems.
+- **Unassigned** is a separate roll-up of systems with no team membership. It is not a synthetic team and does not grant access.
+- **Empty teams** remain available in the API and settings but are hidden from the dashboard roll-up until they own a system; their measured scores are unavailable rather than zero.
