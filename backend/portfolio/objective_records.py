@@ -323,22 +323,26 @@ def _evaluate_gate_objective(item: dict, head: dict, base: dict) -> dict:
     }
 
 
+def _gate_result(results: list[dict]) -> dict[str, Any]:
+    failed = [item for item in results if not item["passed"]]
+    passed = not failed
+    reason = "; ".join(problem for item in failed for problem in item["problems"])
+    return {
+        "passed": passed, "code": "passed" if passed else "objective_gate_failed",
+        "reason": reason if failed else "All applicable portfolio and system objectives passed.",
+        "results": results,
+    }
+
+
 def gate_evaluation(records: list[dict[str, Any]], payload: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
     """Evaluate applicable objectives; stale or incomplete inputs fail closed."""
-    at = _utc_now(now)
-    problem = _gate_input_problem(payload, at)
+    problem = _gate_input_problem(payload, _utc_now(now))
     if problem:
         return problem
-    head, base = payload["head"], payload["base"]
     application_key = str(payload.get("application_key") or payload.get("application_id") or "")
     applicable = _applicable_objectives(records, application_key)
     if not applicable:
         return {"passed": True, "code": "no_applicable_objectives", "reason": "No active objectives apply to this repository.", "results": []}
-    results = [_evaluate_gate_objective(item, head, base) for item in applicable]
-    failed = [item for item in results if not item["passed"]]
-    return {
-        "passed": not failed,
-        "code": "objective_gate_failed" if failed else "passed",
-        "reason": "; ".join(problem for item in failed for problem in item["problems"]) if failed else "All applicable portfolio and system objectives passed.",
-        "results": results,
-    }
+    results = [_evaluate_gate_objective(item, payload["head"], payload["base"]) for item in applicable]
+    return _gate_result(results)
+
