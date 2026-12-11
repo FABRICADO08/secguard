@@ -147,9 +147,8 @@ def application_report(name: str, application: dict[str, Any], objectives: dict[
 def _portfolio_row(row: dict[str, Any]) -> list[str]:
     scan = row["scan"]
     if scan is None:
-        return [row["name"], "Not scanned", "-", "-", "-", "-", "-", "-", "-"]
+        return [row["name"], "Not scanned", "-", "-", "-", "-", "-", "-", "-", "-"]
     counts = scan["severity_counts"] or {}
-    policy = scan.get("license_policy") or {}
     activity = scan.get("activity") or {}
     return [
         row["name"],
@@ -157,17 +156,12 @@ def _portfolio_row(row: dict[str, Any]) -> list[str]:
         "Partial" if scan.get("status") == "partial" else "Complete",
         str(scan.get("risk_score", "-")),
         _score((scan["health"] or {}).get("overall")),
-        _stars(scan["maintainability"]),
         str(counts.get("critical", 0)),
         str(counts.get("high", 0)),
-        str(policy.get("violations", 0)),
         str(activity.get("new", 0)),
-        str(activity.get("existing", 0)),
-        str(activity.get("regressed", 0)),
         str(activity.get("resolved", 0)),
         _status(row["objectives"]["met"]),
     ]
-
 
 def _total(rows: list[dict[str, Any]], severity: str) -> int:
     return sum((row["scan"]["severity_counts"] or {}).get(severity, 0) for row in rows)
@@ -201,17 +195,15 @@ def _portfolio_summary(document: Document, rows, scanned, measured, meeting) -> 
 def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]) -> None:
     report_rows = [
         _portfolio_row(row) if row["scan"] is not None
-        else [row["name"], "Not scanned", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-", "-"]
+        else [row["name"], "Not scanned", "-", "-", "-", "-", "-", "-", "-", "-"]
         for row in rows
     ]
     document.heading("Applications")
     document.table(
-        ["Application", "Scan date", "Coverage", "Risk score", "Health", "Maintainability",
-         "Critical", "High", "Licence", "New", "Persistent", "Regressed", "Resolved", "Objectives"],
+        ["Application", "Scan date", "Coverage", "Risk score", "Health", "Critical", "High", "New", "Resolved", "Objectives"],
         report_rows,
-        [0.15, 0.08, 0.07, 0.06, 0.08, 0.09, 0.05, 0.05, 0.07, 0.06, 0.08, 0.07, 0.07, 0.02],
+        [0.20, 0.08, 0.08, 0.08, 0.12, 0.07, 0.07, 0.08, 0.08, 0.14],
     )
-
 
 def portfolio_report(
     rows: list[dict[str, Any]],
