@@ -224,6 +224,13 @@ def test_the_trend_buckets_each_scan_into_the_month_it_ran():
     assert trend["2026-09"] == {
         "month": "2026-09",
         "scans": 1,
+        "systems_with_severity_history": 1,
+        "severity_counts": {
+            "critical": 0, "high": 1, "medium": 0, "low": 0, "informational": 0,
+        },
+        "severity_deltas": {
+            "critical": 0, "high": 0, "medium": -1, "low": 0, "informational": 0,
+        },
         "new": 0,
         "existing": 1,
         "regressed": 0,
@@ -322,6 +329,9 @@ def test_monthly_trend_counts_partial_scans_without_counting_missing_findings_as
     trend = {entry["month"]: entry for entry in summarize(applications, findings)["trend"]}
 
     assert trend["2026-09"]["partial_scans"] == 1
+    assert trend["2026-09"]["systems_with_severity_history"] == 1
+    assert trend["2026-09"]["severity_counts"]["high"] == 1
+    assert trend["2026-09"]["severity_deltas"]["high"] == 0
     assert trend["2026-09"]["regressed"] == 0
     assert trend["2026-09"]["resolved"] == 0
     assert trend["2026-09"]["existing"] == 1
