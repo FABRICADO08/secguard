@@ -68,7 +68,7 @@ function emptyPortfolio() {
 |--------------------------------------------------------------------------
 */
 
-const COLUMN_COUNT = 9;
+const COLUMN_COUNT = 10;
 const FILTERS = [
     ["all", "All systems", () => true],
     ["attention", "Needs attention", system => acuteCount(system) > 0],
@@ -388,74 +388,36 @@ function filterChips() {
 
 
 function systemRow(system) {
-    const link = `/system-security.html?application=${encodeURIComponent(
-        system.id
-    )}`;
+    const link = \`/system-security.html?application=\${encodeURIComponent(system.id)}\`;
+    const coverage = system.status === "partial"
+        ? '<span class="pill pill--missed">Partial</span>'
+        : '<span class="pill pill--met">Complete</span>';
 
-    return `
-        <tr class="row-${
-            system.severity_counts.critical
-                ? "critical"
-                : system.severity_counts.high
-                    ? "high"
-                    : "low"
-        }">
-
+    return \`
+        <tr class="row-\${system.severity_counts.critical ? "critical" : system.severity_counts.high ? "high" : "low"}">
             <td data-label="System">
                 <div>
-                    <a class="row-title" href="${link}">
-                        ${escapeHtml(system.name)}
-                    </a>
-                    <div class="row-meta mono">
-                        ${escapeHtml(system.url || "")}
-                    </div>
+                    <a class="row-title" href="\${link}">\${escapeHtml(system.name)}</a>
+                    <div class="row-meta mono">\${escapeHtml(system.url || "")}</div>
                 </div>
             </td>
-
-            <td data-label="Platform">
-                <span class="pill">${escapeHtml(platformLabel(system.platform))}</span>
-            </td>
-
-            <td data-label="Last scan">
-                ${escapeHtml(formatDate(system.scan_date))}
-            </td>
-
-            <td data-label="Security rating">
-                ${ratingMarkup(system.rating)}
-            </td>
-
+            <td data-label="Platform"><span class="pill">\${escapeHtml(platformLabel(system.platform))}</span></td>
+            <td data-label="Last scan">\${escapeHtml(formatDate(system.scan_date))}</td>
+            <td data-label="Coverage">\${coverage}</td>
+            <td data-label="Risk score"><strong>\${Number(system.risk_score || 0)}</strong> / 100</td>
+            <td data-label="Security rating">\${ratingMarkup(system.rating)}</td>
             <td data-label="Findings">
-                <strong>${system.total_findings}</strong>
-                ${deltaMarkup(
-                    Object.values(system.severity_deltas || {}).reduce(
-                        (sum, value) => sum + value,
-                        0
-                    )
-                )}
+                <strong>\${system.total_findings}</strong>
+                \${deltaMarkup(Object.values(system.severity_deltas || {}).reduce((sum, value) => sum + value, 0))}
             </td>
-
-            <td data-label="Severity">
-                ${severityChips(system.severity_counts)}
-            </td>
-
-            <td data-label="Objectives">
-                ${objectivesPill(system.objectives)}
-            </td>
-
+            <td data-label="Severity">\${severityChips(system.severity_counts)}</td>
+            <td data-label="Objectives">\${objectivesPill(system.objectives)}</td>
             <td data-label="Actions">
-                <button
-                    class="button button--danger"
-                    data-delete="${escapeHtml(system.id)}"
-                    type="button"
-                >
-                    Delete
-                </button>
+                <button class="button button--danger" data-delete="\${escapeHtml(system.id)}" type="button">Delete</button>
             </td>
-
         </tr>
-    `;
+    \`;
 }
-
 
 function addSystemCard() {
     return `
@@ -554,184 +516,133 @@ function teamCard(teams) {
 
 
 function render(summary) {
-    const totals = summary.totals;
-
-    const acute =
-        totals.severity_counts.critical + totals.severity_counts.high;
-
-    view.innerHTML = `
-        ${portfolioHeading()}
+    view.innerHTML = \`
+        \${portfolioHeading()}
         <div class="kpi-grid">
-
             <section class="card span-3">
                 <p class="card__title">Findings</p>
-                <div class="kpi">
-                    <div>
-                        <div class="kpi__value">${totals.findings}</div>
-                        <div class="kpi__label">open across ${totals.systems} ${totals.systems === 1 ? "system" : "systems"}</div>
-                    </div>
-                </div>
+                <div class="kpi"><div><div class="kpi__value" id="kpiFindings">0</div><div class="kpi__label" id="kpiFindingsLabel">open across 0 systems</div></div></div>
             </section>
-
             <section class="card span-3">
                 <p class="card__title">Critical + High</p>
-                <div class="kpi">
-                    <div>
-                        <div class="kpi__value">${acute}</div>
-                        <div class="kpi__label">need attention</div>
-                    </div>
-                </div>
+                <div class="kpi"><div><div class="kpi__value" id="kpiAcute">0</div><div class="kpi__label">need attention</div></div></div>
             </section>
-
             <section class="card span-3">
                 <p class="card__title">Past deadline</p>
-                <div class="kpi">
-                    <div>
-                        <div class="kpi__value">${totals.overdue || 0}</div>
-                        <div class="kpi__label">findings overdue</div>
-                    </div>
-                </div>
+                <div class="kpi"><div><div class="kpi__value" id="kpiOverdue">0</div><div class="kpi__label">findings overdue</div></div></div>
             </section>
-
             <section class="card span-3">
                 <p class="card__title">Portfolio security rating</p>
-                <div class="kpi">
-                    <div>
-                        ${ratingMarkup(totals.rating)}
-                        <div class="kpi__label">average of all systems</div>
-                    </div>
-                </div>
+                <div class="kpi"><div id="kpiRating">\${ratingMarkup(5)}<div class="kpi__label">average of selected systems</div></div></div>
             </section>
-
         </div>
 
         <div class="grid-two grid-two--wide">
             <section class="card">
-                <div class="card__head"><h2>Portfolio security rating</h2></div>
-                ${ratingChart(ratingHistory(summary.systems))}
+                <div class="card__head"><h2>Portfolio security rating</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+                <div id="ratingTrend"></div>
+                <p class="card__subtitle" id="ratingTrendNote"></p>
             </section>
-            ${attentionCard(summary.systems)}
+            <div id="attentionContainer"></div>
         </div>
 
-        ${teamCard(summary.teams || [])}
+        <section class="card">
+            <div class="card__head"><h2>Health dimensions</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+            <p class="card__subtitle">Average latest known score per selected system. Maintainability is converted from stars to a 0–100 scale.</p>
+            <div id="dimensionTrend"></div>
+        </section>
 
-        ${addSystemCard()}
+        <div class="grid-two grid-two--wide">
+            <section class="card">
+                <div class="card__head"><h2>Finding movement</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+                <div id="movementTrend"></div>
+                <p class="card__subtitle">Persistent means present in both complete scans; regressions are severity increases.</p>
+            </section>
+            <section class="card">
+                <div class="card__head"><h2>Monthly scan and remediation activity</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+                <div id="activityTrend"></div>
+                <p class="card__subtitle" id="dashboardCoverageNote"></p>
+            </section>
+        </div>
+
+        <div id="teamContainer">\${teamCard(summary.teams || [])}</div>
+        \${addSystemCard()}
 
         <section class="card">
-
-            ${systemsCardHeader(
-                `<div class="filter-chips" role="group" aria-label="Filter systems">${filterChips()}</div>
+            \${systemsCardHeader(
+                \`<div class="filter-chips" role="group" aria-label="Filter systems">\${filterChips()}</div>
                  <a class="chip" href="/portfolio-security.html">Security view</a>
-                 <a class="chip" href="#add-system">Add system</a>`
+                 <button class="chip" type="button" id="exportCsv">Export CSV</button>
+                 <a class="chip" id="exportPdf" href="/api/reports/portfolio.pdf?filter=all&months=12">Export PDF</a>\`
             )}
-
+            <p class="card__subtitle">Ranking: highest risk score first, then critical findings, then high findings, then system name. Partial scans are labelled and excluded from historical comparisons.</p>
             <div class="table-wrap">
                 <table class="data">
-                    <thead>
-                        <tr>
-                            <th>System</th>
-                            <th>Platform</th>
-                            <th>Last scan</th>
-                            <th>Security rating</th>
-                            <th>Findings</th>
-                            <th>Severity</th>
-                            <th>Objectives</th>
-                            <th></th>
-                        </tr>
-                    </thead>
+                    <thead><tr>
+                        <th>System</th><th>Platform</th><th>Last scan</th><th>Coverage</th>
+                        <th>Risk score</th><th>Security rating</th><th>Findings</th>
+                        <th>Severity</th><th>Objectives</th><th></th>
+                    </tr></thead>
                     <tbody id="systemRows"></tbody>
                 </table>
             </div>
-
-            <div id="systemEmpty" class="empty hidden"></div>
-
         </section>
-    `;
+    \`;
 
     const rows = document.getElementById("systemRows");
     const search = document.getElementById("systemSearch");
-
     const paint = () => {
-        const term = search.value.trim().toLowerCase();
-
-        const filter = FILTERS.find(entry => entry[0] === filterKey) || FILTERS[0];
-
-        const matching = [...summary.systems]
-            .sort((left, right) => left.rating - right.rating)
-            .filter(system =>
-                filter[2](system) &&
-                (!term ||
-                    String(system.name).toLowerCase().includes(term) ||
-                    String(system.url || "").toLowerCase().includes(term)));
-
+        const term = search.value.trim();
+        const matching = filteredSystems(summary.systems, term);
         rows.innerHTML = matching.length
             ? matching.map(systemRow).join("")
-            : `
-                <tr>
-                    <td colspan="${COLUMN_COUNT}" class="empty">
-                        No system matches this search.
-                    </td>
-                </tr>
-            `;
+            : \`<tr><td colspan="\${COLUMN_COUNT}" class="empty">No system matches this filter.</td></tr>\`;
+        updateDashboardCharts(matching, term);
+        document.getElementById("teamContainer").innerHTML =
+            filterKey === "all" && !term ? teamCard(summary.teams || []) : "";
     };
 
     search.addEventListener("input", paint);
     document.getElementById("addSystemForm").addEventListener("submit", submitAddSystem);
-
     view.querySelector(".filter-chips").addEventListener("click", event => {
         const chip = event.target.closest("[data-filter]");
-
-        if (chip) {
-            filterKey = chip.dataset.filter;
-            view.querySelectorAll("[data-filter]").forEach(item => {
-                item.classList.toggle("is-selected", item === chip);
-                item.setAttribute("aria-pressed", String(item === chip));
-            });
-            paint();
-        }
+        if (!chip) return;
+        filterKey = chip.dataset.filter;
+        view.querySelectorAll("[data-filter]").forEach(item => {
+            item.classList.toggle("is-selected", item === chip);
+            item.setAttribute("aria-pressed", String(item === chip));
+        });
+        paint();
     });
+
+    document.getElementById("exportCsv").addEventListener("click", () => {
+        const term = search.value.trim();
+        downloadCsv("secguard-portfolio.csv", dashboardCsvRows(filteredSystems(summary.systems, term), term));
+    });
+    document.getElementById("periodSelect")?.addEventListener("change", paint);
+    window.addEventListener("periodchange", paint);
 
     rows.addEventListener("click", async event => {
         const button = event.target.closest("[data-delete]");
-
-        if (!button) {
-            return;
-        }
-
-        const system = summary.systems.find(
-            entry => entry.id === button.dataset.delete
-        );
-
-        if (!system) {
-            return;
-        }
-
-        const confirmation =
-            system.scan_count > 1
-                ? `Delete this system and all ${system.scan_count} of its` +
-                  " scans?"
-                : "Delete this system and its findings?";
-
-        if (!window.confirm(confirmation)) {
-            return;
-        }
-
+        if (!button) return;
+        const system = summary.systems.find(entry => entry.id === button.dataset.delete);
+        if (!system) return;
+        const confirmation = system.scan_count > 1
+            ? \`Delete this system and all \${system.scan_count} of its scans?\`
+            : "Delete this system and its findings?";
+        if (!window.confirm(confirmation)) return;
         button.disabled = true;
-
         try {
             await deleteSystem(system);
-
             load();
         } catch (error) {
             button.disabled = false;
-
             window.alert(error.message || "Delete failed.");
         }
     });
 
     paint();
 }
-
 
 async function load() {
     view.innerHTML = '<div class="card empty">Loading portfolio…</div>';
