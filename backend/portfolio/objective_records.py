@@ -212,21 +212,22 @@ def evaluate_record(record: dict[str, Any], application: dict[str, Any] | None, 
 
 def gate_evaluation(
     records: list[dict[str, Any]],
-    head: dict[str, Any],
-    base: dict[str, Any],
-    repository: str,
-    generated_at: str,
-    application_id: str = "",
+    payload: dict[str, Any],
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Evaluate only applicable active objectives; stale or incomplete inputs fail closed."""
+    """Evaluate applicable objectives; stale or incomplete inputs fail closed."""
     at = _utc_now(now)
-    generated = _timestamp(generated_at)
+    head, base = payload.get("head"), payload.get("base")
+    repository = str(payload.get("repository") or "").strip().lower()
+    generated = _timestamp(payload.get("generated_at"))
+    application_id = str(payload.get("application_id") or "")
     if generated is None or abs((at - generated).total_seconds()) > 300:
         return {"passed": False, "code": "stale_scan", "reason": "Objective gate rejected a missing or stale scan timestamp.", "results": []}
+    if not isinstance(head, dict) or not isinstance(base, dict):
+        return {"passed": False, "code": "invalid_reports", "reason": "Head and base reports must be JSON objects.", "results": []}
     head_name = str((head.get("repository") or {}).get("name") or "").lower()
     base_name = str((base.get("repository") or {}).get("name") or "").lower()
-    if not _REPOSITORY.fullmatch(repository) or head_name != repository.lower() or base_name != repository.lower():
+    if not _REPOSITORY.fullmatch(repository) or head_name != repository or base_name != repository:
         return {"passed": False, "code": "repository_mismatch", "reason": "Head, base and registered repository identities must match.", "results": []}
     for label, report in (("head", head), ("base", base)):
         status = str((report.get("scan") or {}).get("status") or "").lower()
