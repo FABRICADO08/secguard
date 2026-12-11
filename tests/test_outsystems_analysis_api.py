@@ -64,6 +64,41 @@ def test_json_body_model_is_analyzed(client, model_document):
     assert_recommendation_contract(security)
 
 
+def test_representative_model_fixture_validates_roles_entities_rest_and_queries(client, model_document):
+    response = analyze(client, model_document)
+    payload = response.get_json()
+    model = payload["application"]["model"]
+
+    assert response.status_code == 200
+    assert model["roles"] == ["Customer", "Agent"]
+
+    customer = next(
+        entity for entity in model["entities"]
+        if entity["qualified_name"] == "CustomerPortal.Customer"
+    )
+    assert customer["access_rules"] == [
+        {"role": "Agent", "read": True, "create": True, "update": True, "delete": False},
+        {"role": "Anonymous", "read": True, "create": False, "update": False, "delete": False},
+    ]
+    assert locations(response, "OSSEC-108") == set()
+    assert locations(response, "OSSEC-109") == {"CustomerPortal.Customer"}
+
+    rest_methods = {
+        item["qualified_name"]: item
+        for item in model["rest_methods"]
+    }
+    assert rest_methods["CustomerPortal.CustomerApi.ListCustomers"]["authentication"] == "None"
+    assert rest_methods["CustomerPortal.CustomerApi.UpdateCustomer"]["roles"] == ["Agent"]
+    assert locations(response, "OSSEC-102") == {
+        "CustomerPortal.CustomerApi.ListCustomers",
+    }
+
+    queries = {item["qualified_name"]: item for item in model["queries"]}
+    assert queries["CustomerPortal.SearchCustomers"]["inline_parameters"] == ["OrderBy"]
+    assert queries["CustomerPortal.CountInvoices"]["inline_parameters"] == []
+    assert locations(response, "OSSEC-106") == {"CustomerPortal.SearchCustomers"}
+
+
 def test_findings_are_normalized(client, model_document):
     findings = findings_of(analyze(client, model_document))
 
