@@ -138,7 +138,7 @@ function monthLabels(months = periodMonths()) {
     const now = new Date();
     return Array.from({ length: months }, (_, index) => {
         const date = new Date(now.getFullYear(), now.getMonth() - months + index + 1, 1);
-        return date.toISOString().slice(0, 7);
+        return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
     });
 }
 
