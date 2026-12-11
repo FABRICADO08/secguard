@@ -206,12 +206,12 @@ runs:
         echo "status=$status" >> "$GITHUB_OUTPUT"
         echo "scan_status=$scan_status" >> "$GITHUB_OUTPUT"
 
-    - name: Upload SARIF with dedicated reporting token
+    - name: Upload SARIF
       if: ${{ always() && steps.scan.outputs.status == '0' && inputs.upload-sarif == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-      shell: bash
-      env:
-        SECGUARD_REPORTING_TOKEN: ${{ inputs.github-token }}
-      run: python "$GITHUB_ACTION_PATH/scripts/upload_sarif.py" --sarif "$RUNNER_TEMP/secguard/secguard.sarif"
+      uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      with:
+        sarif_file: ${{ runner.temp }}/secguard/secguard.sarif
+        category: secguard
 
     - name: Review pull request
       if: ${{ always() && steps.scan.outputs.status == '0' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.review-pull-requests == 'true' }}
