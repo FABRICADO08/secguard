@@ -325,3 +325,18 @@ def test_bicep_findings_are_stored(tmp_path):
     report = _bicep_report(tmp_path)
     _, stored = application_from_report(report)
     assert {"REPO-IAC-016", "REPO-IAC-017", "REPO-IAC-018"} <= {item["rule_id"] for item in stored}
+
+
+
+def test_dockerfile_heredoc_python_imports_are_not_treated_as_docker_instructions():
+    dockerfile = """FROM python:3.12-slim
+RUN python - <<'PY'
+from urllib.parse import urlparse
+from pathlib import Path
+print(urlparse("https://example.invalid"))
+PY
+USER 10001
+"""
+    issues = infrastructure_issues("Dockerfile", dockerfile)
+
+    assert rules(issues) == []
