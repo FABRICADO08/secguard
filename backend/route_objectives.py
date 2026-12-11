@@ -104,22 +104,23 @@ def _portfolio_severity_counts(complete: list[dict]) -> dict | None:
     return {name: sum(int(row.get(name) or 0) for row in rows) for name in names}
 
 
+def _maintainability_score(item: dict) -> float | None:
+    value = item.get("maintainability")
+    value = value.get("rating") if isinstance(value, dict) else value
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _health_score(item: dict) -> float | None:
+    value = ((item.get("health") or {}).get("overall") or {}).get("score")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
 def _portfolio_scores(complete: list[dict], expected: int) -> tuple[float | None, float | None]:
-    ratings, health_scores = [], []
-    for item in complete:
-        rating = item.get("maintainability")
-        if isinstance(rating, dict):
-            rating = rating.get("rating")
-        if isinstance(rating, (int, float)) and not isinstance(rating, bool):
-            ratings.append(float(rating))
-        health = item.get("health") or {}
-        score = (health.get("overall") or {}).get("score")
-        if isinstance(score, (int, float)) and not isinstance(score, bool):
-            health_scores.append(float(score))
+    ratings = [value for item in complete if (value := _maintainability_score(item)) is not None]
+    health_scores = [value for item in complete if (value := _health_score(item)) is not None]
     maintainability = fmean(ratings) if len(ratings) == expected and ratings else None
     health = fmean(health_scores) if len(health_scores) == expected and health_scores else None
     return maintainability, health
-
 
 def _portfolio_measurement(applications: list[dict], expected_count: int | None = None) -> dict | None:
     """Aggregate latest system scans; incomplete systems or metrics fail closed."""
