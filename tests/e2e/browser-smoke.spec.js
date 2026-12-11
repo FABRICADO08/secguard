@@ -35,7 +35,7 @@ const finding = {
   evidence: { fixture: true },
 };
 
-async function mockApi(page, withFinding = false, portfolioSummary = null) {
+async function mockApi(page, withFinding = false, portfolioSummary = null, openSourceOverview = null) {
   const application = {
     id: "smoke-app",
     name: "Smoke Test Application",
@@ -59,7 +59,7 @@ async function mockApi(page, withFinding = false, portfolioSummary = null) {
     ["/api/auth/me", { github_enabled: false, authenticated: false, user: null }],
     ["/api/portfolio/summary", portfolioSummary || { systems: [] }],
     ["/api/portfolio/security", { systems: [] }],
-    ["/api/portfolio/open-source", { systems: [] }],
+    ["/api/portfolio/open-source", openSourceOverview || { systems: [] }],
     ["/api/repositories", { github_enabled: false, repositories: [] }],
     ["/api/objectives", {
       objectives: { max_critical: null, max_high: null, min_maintainability: null, min_health: null },
@@ -346,4 +346,124 @@ test("dashboard filters update metrics, charts, ranking and matching exports", a
 
   await page.locator("#periodSelect").selectOption("3");
   await expect(page.locator("#exportPdf")).toHaveAttribute("href", /months=3/);
+});
+
+
+test("open-source inventory filters, provenance and CSV stay in the selected scope", async ({ page }) => {
+  const usage = (systemId, system, version, updateStatus, major, source) => ({
+    system_id: systemId,
+    scan_id: systemId,
+    system,
+    scan_date: "2026-12-08T00:00:00Z",
+    manifest: "package.json",
+    line: 12,
+    version,
+    direct: true,
+    scope: "runtime",
+    reachability: "imported",
+    behind: { major, minor: 0, patch: 0 },
+    update_status: updateStatus,
+    advisories: [],
+    advisory_status: "available",
+    advisory_checked_at: "2026-12-08T00:00:00Z",
+    license_policy: { status: "compliant" },
+    license_provenance: { source, observed_at: "2026-12-07T00:00:00Z" },
+  });
+  const openSourceOverview = {
+    totals: {
+      systems: 3, libraries: 3, usages: 4, vulnerable: 1, major_behind: 1,
+      license_risk: 0, license_policy_violations: 0, license_policy_reviews: 0,
+      license_policy_exceptions: 0, advisory_incomplete: 0, inventory_unavailable: 1,
+      advisories: { critical: 0, high: 1, medium: 0, low: 0, informational: 0 },
+      license_categories: { permissive: 2, unknown: 1 },
+    },
+    systems: [
+      {
+        id: "api", name: "API Service", platform: "Repository", scan_date: "2026-12-08T00:00:00Z",
+        rating: 4.5, libyears: 0.5, dependencies: 2, direct: 2, vulnerable: 1, severity: "high",
+        major_behind: 1, license_risk: 0, license_policy_violations: 0, license_policy_reviews: 0,
+        license_policy_exceptions: 0, advisory_status: "available", advisory_checked_at: "2026-12-08T00:00:00Z",
+        advisory_latest_record_modified_at: "2026-12-07T00:00:00Z",
+        component_inventory_status: "available", component_inventory_note: "",
+      },
+      {
+        id: "web", name: "Web Portal", platform: "Repository", scan_date: "2026-12-08T00:00:00Z",
+        rating: 4.2, libyears: 0.1, dependencies: 2, direct: 2, vulnerable: 0, severity: "",
+        major_behind: 0, license_risk: 0, license_policy_violations: 0, license_policy_reviews: 0,
+        license_policy_exceptions: 0, advisory_status: "available", advisory_checked_at: "2026-12-08T00:00:00Z",
+        advisory_latest_record_modified_at: "2026-12-07T00:00:00Z",
+        component_inventory_status: "available", component_inventory_note: "",
+      },
+      {
+        id: "mendix", name: "Mendix Model", platform: "Mendix", scan_date: "2026-12-08T00:00:00Z",
+        rating: null, libyears: null, dependencies: 0, direct: 0, vulnerable: 0, severity: "",
+        major_behind: 0, license_risk: 0, license_policy_violations: 0, license_policy_reviews: 0,
+        license_policy_exceptions: 0, advisory_status: "unknown", advisory_checked_at: "",
+        advisory_latest_record_modified_at: "", component_inventory_status: "not_provided",
+        component_inventory_note: "No package dependency inventory was supplied.",
+      },
+    ],
+    libraries: [
+      {
+        name: "lodash", ecosystem: "npm", aliases: [], latest: "4.17.21", systems: 2,
+        versions: ["4.17.15", "4.17.21"], severity: "high", major_behind: 1,
+        update_status: "behind", license: "MIT", license_category: "permissive",
+        license_risk: false, license_policy_status: "compliant", license_policy_violations: 0,
+        license_policy_reviews: 0, license_policy_exceptions: 0,
+        advisories: [{ id: "GHSA-lodash", severity: "high", source: "OSV", source_url: "https://osv.dev/", minimum_fix: "4.17.19", source_modified_at: "2026-12-07T00:00:00Z", aliases: [] }],
+        usages: [
+          usage("api", "API Service", "4.17.15", "behind", 1, "package.json"),
+          usage("web", "Web Portal", "4.17.21", "current", 0, "package.json"),
+        ],
+      },
+      {
+        name: "requests", ecosystem: "PyPI", aliases: [], latest: "2.32.5", systems: 1,
+        versions: ["2.32.5"], severity: "low", major_behind: 0, update_status: "current",
+        license: "Apache-2.0", license_category: "permissive", license_risk: false,
+        license_policy_status: "compliant", license_policy_violations: 0, license_policy_reviews: 0,
+        license_policy_exceptions: 0, advisories: [],
+        usages: [usage("api", "API Service", "2.32.5", "current", 0, "requirements.txt")],
+      },
+      {
+        name: "axios", ecosystem: "npm", aliases: [], latest: "", systems: 1,
+        versions: ["1.0.0"], severity: "", major_behind: 0, update_status: "unknown",
+        license: "", license_category: "unknown", license_risk: false,
+        license_policy_status: "unknown", license_policy_violations: 0, license_policy_reviews: 0,
+        license_policy_exceptions: 0, advisories: [],
+        usages: [usage("web", "Web Portal", "1.0.0", "unknown", 0, "package.json")],
+      },
+    ],
+  };
+
+  await mockApi(page, false, null, openSourceOverview);
+  await page.goto("/portfolio-open-source.html");
+  await expect(page.getByRole("heading", { name: "Open source health" })).toBeVisible();
+  await expect(page.locator("#systemRows")).toContainText("Mendix Model");
+  await expect(page.locator("#systemRows")).toContainText("Not provided");
+  await expect(page.locator("#libraryRows tr")).toHaveCount(3);
+
+  await page.locator("#librarySystem").selectOption("api");
+  await expect(page.locator("#libraryRows tr")).toHaveCount(2);
+  await expect(page.locator("#libraryRows")).not.toContainText("axios");
+  await expect(page.locator("#libraryRows")).not.toContainText("Web Portal");
+
+  await page.locator("#libraryEcosystem").selectOption("npm");
+  await expect(page.locator("#libraryRows tr")).toHaveCount(1);
+  await expect(page.locator("#libraryRows")).toContainText("lodash");
+
+  await page.locator("#librarySeverity").selectOption("high");
+  await page.locator("#libraryLicence").selectOption("permissive");
+  await page.locator("#libraryUpdate").selectOption("behind");
+  await expect(page.locator("#libraryRows tr")).toHaveCount(1);
+
+  const downloadPromise = page.waitForEvent("download");
+  await page.locator("#exportLibraries").click();
+  const download = await downloadPromise;
+  const filePath = await download.path();
+  const csv = await readFile(filePath, "utf8");
+  expect(csv).toContain('"Library","Ecosystem","System","Scan ID","Scan date","Manifest"');
+  expect(csv).toContain('"lodash"');
+  expect(csv).toContain('"API Service"');
+  expect(csv).not.toContain('"Web Portal"');
+  expect(csv).not.toContain('"requests"');
 });
