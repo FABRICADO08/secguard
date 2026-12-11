@@ -242,4 +242,174 @@ def evaluate_record(record: dict[str, Any], application: dict[str, Any] | None, 
         "actual": actual, "met": met, "freshness": "fresh", "overdue": overdue, "reason": "",
     }
 
+def _gate_failure(code: str, reason: str) -> dict[str, Any]:
+    return {"passed": False, "code": code, "reason": reason, "results": []}
+
+
+def _gate_timestamp_problem(payload: dict, at: datetime) -> dict | None:
+    generated = _timestamp(payload.get("generated_at"))
+    if generated is None or abs((at - generated).total_seconds()) > 300:
+        return _gate_failure("stale_scan", "Objective gate rejected a missing or stale scan timestamp.")
+    return None
+
+
+def _gate_report_problem(label: str, report: dict, generated: datetime) -> dict | None:
+    status = str((report.get("scan") or {}).get("status") or "").lower()
+    if status not in _COMPLETE_STATUSES:
+        return _gate_failure("incomplete_scan", f"The {label} scan is not complete; objective gates fail closed.")
+    report_day = _timestamp(report.get("generated_at"))
+    if report_day is None or report_day.date() != generated.date():
+        return _gate_failure("stale_scan", f"The {label} report was not generated on the current gate-evaluation day.")
+    return None
+
+
+def _gate_input_problem(payload: dict, at: datetime) -> dict | None:
+    problem = _gate_timestamp_problem(payload, at)
+    if problem:
+        return problem
+    head, base = payload.get("head"), payload.get("base")
+    if not isinstance(head, dict) or not isinstance(base, dict):
+        return _gate_failure("invalid_reports", "Head and base reports must be JSON objects.")
+    repository = str(payload.get("repository") or "").strip().lower()
+    names = [str((report.get("repository") or {}).get("name") or "").lower() for report in (head, base)]
+    if not _REPOSITORY.fullmatch(repository) or any(name != repository for name in names):
+        return _gate_failure("repository_mismatch", "Head, base and registered repository identities must match.")
+    generated = _timestamp(payload.get("generated_at"))
+    for label, report in (("head", head), ("base", base)):
+        problem = _gate_report_problem(label, report, generated)
+        if problem:
+            return problem
+    return None
+
+
+def _applicable_objectives(records: list[dict], application_key: str) -> list[dict]:
+    return [
+        item for item in records
+        if item.get("status") == "active"
+        and (item.get("scope") == "portfolio" or (
+            item.get("scope") == "system" and (
+                item.get("system_key") == application_key
+                or (not item.get("system_key") and item.get("application_id") == application_key)
+            )
+        ))
+    ]
+
+
+def _evaluate_gate_objective(item: dict, head: dict, base: dict) -> dict:
+    base_actual = _actual_from_application(item["metric"], base)
+    head_actual = _actual_from_application(item["metric"], head)
+    if base_actual is None or head_actual is None:
+        problems, passed = ["Required objective metric is missing from the head or base scan; the gate fails closed."], False
+    else:
+        decision = gate(head, base, {item["metric"]: item["target"]}, severity="none")
+        problems, passed = decision["problems"], decision["passed"]
+    return {
+        "objective_id": item["id"], "name": item["name"], "scope": item["scope"],
+        "metric": item["metric"], "target": item["target"], "passed": passed,
+        "problems": problems, "base_actual": base_actual, "head_actual": head_actual,
+    }
+
+
+def gate_evaluation(records: list[dict[str, Any]], payload: dict[str, Any], now: datetime | None = None) -> dict[str, Any]:
+    """Evaluate applicable objectives; stale or incomplete inputs fail closed."""
+    at = _utc_now(now)
+    problem = _gate_input_problem(payload, at)
+    if problem:
+        return problem
+    head, base = payload["head"], payload["base"]
+    repository = str(payload.get("repository") or "").strip().lower()
+    application_key = str(payload.get("application_key") or payload.get("application_id") or "")
+    applicable = _applicable_objectives(records, application_key)
+    if not applicable:
+        return {"passed": True, "code": "no_applicable_objectives", "reason": "No active objectives apply to this repository.", "results": []}
+    results = [_evaluate_gate_objective(item, head, base) for item in applicable]
+    failed = [item for item in results if not item["passed"]]
+    return {
+        "passed": not failed,
+        "code": "objective_gate_failed" if failed else "passed",
+        "reason": "; ".join(problem for item in failed for problem in item["problems"]) if failed else "All applicable portfolio and system objectives passed.",
+        "results": results,
+    }
+
+
+def retire(existing: dict[str, Any], actor: str, now: datetime | None = None) -> dict[str, Any]:
+    at = _utc_now(now)
+    record = {**existing, "status": "retired", "updated_at": at.isoformat(timespec="seconds"), "updated_by": actor}
+    record["history"] = (list(existing.get("history") or []) + [_event("retired", actor, at, existing, record)])[-MAX_HISTORY:]
+    return record
+
+
+def _scan_time(application: dict[str, Any]) -> datetime | None:
+    scan = application.get("scan") if isinstance(application.get("scan"), dict) else {}
+    return (
+        _timestamp(application.get("updated_at"))
+        or _timestamp(scan.get("completed_at"))
+        or _timestamp(scan.get("timestamp"))
+        or _timestamp(application.get("generated_at"))
+    )
+
+
+def _actual_from_application(metric: str, application: dict[str, Any]) -> float | None:
+    counts = application.get("severity_counts")
+    if not isinstance(counts, dict):
+        counts = (application.get("summary") or {}).get("severity_counts")
+    if metric in {"max_critical", "max_high"}:
+        value = counts.get(metric.removeprefix("max_")) if isinstance(counts, dict) else None
+    elif metric == "min_maintainability":
+        value = application.get("maintainability")
+        value = value.get("rating") if isinstance(value, dict) else value
+    else:
+        value = ((application.get("health") or {}).get("overall") or {}).get("score")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _scan_state(application: dict[str, Any], at: datetime) -> tuple[datetime | None, str, str, str]:
+    scan_time = _scan_time(application)
+    scan = application.get("scan") if isinstance(application.get("scan"), dict) else {}
+    status = str(scan.get("status") or application.get("status") or "").lower()
+    if status not in _COMPLETE_STATUSES:
+        return scan_time, "unmeasured", "unavailable", "The latest scan is incomplete; a complete scan is required."
+    if scan_time is None or scan_time > at + timedelta(minutes=5) or at - scan_time > timedelta(days=MAX_AGE_DAYS):
+        reason = f"Latest complete scan is missing a valid timestamp or is older than {MAX_AGE_DAYS} days."
+        return scan_time, "stale", "stale", reason
+    return scan_time, "fresh", "fresh", ""
+
+
+def _objective_met(metric: str, actual: float, target: float) -> bool:
+    if metric in {"max_critical", "max_high"}:
+        return actual <= target
+    return actual >= target
+
+
+def _objective_overdue(due_date: str, at: datetime, met: bool) -> bool:
+    due = date.fromisoformat(due_date) if due_date else None
+    return bool(due and due < at.date() and not met)
+
+
+def evaluate_record(record: dict[str, Any], application: dict[str, Any] | None, now: datetime | None = None) -> dict[str, Any]:
+    at = _utc_now(now)
+    base = {
+        "objective_id": record["id"], "status": record.get("status", "active"),
+        "target": record["target"], "actual": None, "met": None, "scan_id": None,
+        "scan_updated_at": None, "overdue": False, "freshness": "unavailable",
+        "measurement_window_days": MAX_AGE_DAYS,
+    }
+    if record.get("status") == "retired":
+        return {**base, "status": "retired"}
+    if not application:
+        return {**base, "status": "unmeasured", "reason": "No scan is available for this objective's scope."}
+    base.update(scan_id=application.get("id"), scan_updated_at=application.get("updated_at"))
+    scan_time, status, freshness, reason = _scan_state(application, at)
+    if reason:
+        return {**base, "status": status, "freshness": freshness, "reason": reason}
+    actual = _actual_from_application(record["metric"], application)
+    if actual is None:
+        return {**base, "status": "unmeasured", "freshness": "fresh", "reason": "The selected metric is not present in this scan."}
+    met = _objective_met(record["metric"], actual, record["target"])
+    overdue = _objective_overdue(record.get("due_date", ""), at, met)
+    return {
+        **base, "status": "overdue" if overdue else "met" if met else "missed",
+        "actual": actual, "met": met, "freshness": "fresh", "overdue": overdue, "reason": "",
+    }
+
 
