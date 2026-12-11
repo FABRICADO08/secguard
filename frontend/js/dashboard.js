@@ -347,7 +347,7 @@ function dashboardCsvRows(systems, term) {
     const headers = [
         "System", "URL", "Platform", "Last scan", "Coverage", "Risk score",
         "Overall health", "Security health", "Open-source health", "Maintainability health",
-        "Security rating", "Open findings", "Critical", "High", "Medium", "Low", "New", "Persistent",
+        "Security rating", "Open findings", "Critical", "High", "Medium", "Low", "Informational", "New", "Persistent",
         "Regressed", "Resolved", "Generated at", "Reporting period", "System filter",
         "Search", "Portfolio data freshness", "Metric definitions",
     ];
