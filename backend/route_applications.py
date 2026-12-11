@@ -32,7 +32,7 @@ from backend.storage import retention
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
 from backend.storage import triage as triage_store
-from backend.storage.findings import load_findings
+from backend.storage.findings import load_findings, load_findings_many
 from backend.storage.scans import (
     application_exists,
     list_applications,
@@ -115,7 +115,14 @@ def _register_application_list_routes(app):
     @app.get("/api/portfolio/summary")
     def portfolio():
         """Return summary metrics for all visible applications."""
-        summary = portfolio_summary(github_auth.visible(list_applications()), load_findings)
+        visible = github_auth.visible(list_applications())
+        findings_by_scan = load_findings_many(
+            [str(application.get("id") or "") for application in visible]
+        )
+        summary = portfolio_summary(
+            visible,
+            lambda identifier: findings_by_scan.get(identifier, []),
+        )
         return jsonify({"success": True, **_with_oversight(summary)})
 
 
