@@ -226,3 +226,30 @@ def test_repository_report_exposes_complete_mendix_element_type_inventory(tmp_pa
     assert inventory
     assert "DomainModels$Entity" in inventory
     assert "DomainModels$AccessRule" in inventory
+
+
+
+def test_mendix_model_area_gaps_are_reported_as_partial_repository_coverage(tmp_path):
+    root = _mendix_repository(tmp_path)
+    export = tmp_path / "export.json"
+    export.write_text(json.dumps({
+        "units": [
+            {"$Type": "Projects$Module", "name": "Sales", "$QualifiedName": "Sales"},
+            {"$Type": "Pages$Page", "name": "Home", "$QualifiedName": "Sales.Home"},
+            {"$Type": "Pages$DataGrid", "name": "OrdersGrid"},
+            {"$Type": "JavaActions$JavaAction", "name": "ImportOrders", "$QualifiedName": "Sales.ImportOrders"},
+            {"$Type": "ODataPublish$PublishedODataService2", "name": "PublicApi"},
+        ]
+    }), encoding="utf-8")
+
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=export)
+    project = report["mendix"]["projects"][0]
+    areas = project["model_area_coverage"]
+
+    assert project["analyzed"] is True
+    assert project["coverage_status"] == "partial"
+    assert areas["pages_and_client_actions"]["status"] == "partial"
+    assert areas["java_actions"]["status"] == "inventory_only"
+    assert areas["published_services"]["status"] == "inventory_only"
+    assert report["scan"]["status"] == "partial"
+    assert any(item["platform"] == "Mendix model coverage" for item in report["scan"]["limitations"])
