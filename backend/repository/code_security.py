@@ -87,6 +87,53 @@ def _is_source_analysis_target(path: Path, relative: str) -> bool:
     return bool(language or scans_for_secrets(relative, SUFFIXES) or is_infrastructure_file(relative))
 
 
+def _scan_repository_file(
+    root: Path,
+    path: Path,
+    current: set[str],
+    searched: set[str],
+    secret_config: Any,
+    archive_coverage: dict[str, Any],
+) -> tuple[list[SecurityIssue], list[str], int]:
+    relative = path.relative_to(root).as_posix()
+    if path.suffix.lower() == ".mpk":
+        members, coverage = read_mpk_text_members(path, relative)
+        archive_coverage["archives_scanned"] += coverage["archives_scanned"]
+        archive_coverage["archive_members_scanned"] += coverage["members_scanned"]
+        archive_coverage["archive_files_skipped"] += coverage["files_skipped"]
+        archive_coverage["archive_errors"].extend(
+            f"{relative}: {error}" for error in coverage["errors"]
+        )
+        skipped = [f"{relative}!/{member}" for member in coverage["skipped_members"]]
+        findings = [
+            issue
+            for member in members
+            for issue in _archive_member_issues(
+                member.path, member.content, current, secret_config
+            )
+        ]
+        return findings, skipped, 0
+    if path.stat().st_size > MAX_SOURCE_BYTES and _is_source_analysis_target(path, relative):
+        return [], [relative], 1
+    return _scan_file(path, relative, current, searched, secret_config), [], 0
+
+
+def _record_source_coverage(
+    source_coverage: dict[str, Any],
+    skipped_paths: list[str],
+    source_files_skipped: int,
+    archive_coverage: dict[str, Any],
+) -> None:
+    source_coverage.update({
+        "status": "partial" if skipped_paths or archive_coverage["archive_errors"] else "completed",
+        "files_skipped": source_files_skipped + archive_coverage["archive_files_skipped"],
+        "max_file_bytes": MAX_SOURCE_BYTES,
+        "skipped_paths": skipped_paths[:100],
+        "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
+        **archive_coverage,
+    })
+
+
 def analyse_code_security(
     root: Path,
     history: bool | None = None,
@@ -106,46 +153,21 @@ def analyse_code_security(
     secret_config = load_secret_config(root)
     issues: list[SecurityIssue] = []
     for path in iter_files(root):
-        relative = path.relative_to(root).as_posix()
-        if path.suffix.lower() == ".mpk":
-            members, coverage = read_mpk_text_members(path, relative)
-            archive_coverage["archives_scanned"] += coverage["archives_scanned"]
-            archive_coverage["archive_members_scanned"] += coverage["members_scanned"]
-            archive_coverage["archive_files_skipped"] += coverage["files_skipped"]
-            archive_coverage["archive_errors"].extend(
-                f"{relative}: {error}" for error in coverage["errors"]
-            )
-            skipped_paths.extend(
-                f"{relative}!/{member}" for member in coverage["skipped_members"]
-            )
-            issues.extend(
-                issue
-                for member in members
-                for issue in _archive_member_issues(
-                    member.path, member.content, current, secret_config
-                )
-            )
-            continue
-        if path.stat().st_size > MAX_SOURCE_BYTES and _is_source_analysis_target(path, relative):
-            skipped_paths.append(relative)
-            source_files_skipped += 1
-            continue
-        issues += _scan_file(
-            path,
-            relative,
-            current,
-            searched,
-            secret_config,
+        found, skipped, skipped_count = _scan_repository_file(
+            root, path, current, searched, secret_config, archive_coverage
         )
+        issues.extend(found)
+        skipped_paths.extend(skipped)
+        source_files_skipped += skipped_count
     history_enabled = secret_config.history_enabled if history is None else history
     if history_enabled:
-        issues += history_secrets(
+        issues.extend(history_secrets(
             root,
             current,
             lambda relative: _history_eligible(root, relative, searched),
             history_coverage,
             secret_config,
-        )
+        ))
     elif history_coverage is not None:
         history_coverage.update({
             "status": "disabled",
@@ -155,12 +177,7 @@ def analyse_code_security(
             "shallow_repository": False,
         })
     if source_coverage is not None:
-        source_coverage.update({
-            "status": "partial" if skipped_paths or archive_coverage["archive_errors"] else "completed",
-            "files_skipped": source_files_skipped + archive_coverage["archive_files_skipped"],
-            "max_file_bytes": MAX_SOURCE_BYTES,
-            "skipped_paths": skipped_paths[:100],
-            "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
-            **archive_coverage,
-        })
+        _record_source_coverage(
+            source_coverage, skipped_paths, source_files_skipped, archive_coverage
+        )
     return issues
