@@ -396,9 +396,10 @@ function teamFilterOptions(teams) {
 function updatePdfExport() {
     const link = document.getElementById("exportPdf");
     if (!link) return;
-    const params = new URLSearchParams({ filter: "all", months: String(periodMonths()) });
+    const params = new URLSearchParams({ filter: filterKey, months: String(periodMonths()) });
     if (activeTeamFilter.startsWith("team:")) params.set("team", activeTeamFilter.slice(5));
     if (activeTeamFilter.startsWith("unit:")) params.set("unit", activeTeamFilter.slice(5));
+    if (activeTeamFilter === "unassigned") params.set("unassigned", "true");
     link.href = "/api/reports/portfolio.pdf?" + params.toString();
 }
 
