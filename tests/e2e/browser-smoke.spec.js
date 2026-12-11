@@ -76,6 +76,7 @@ async function mockApi(page, withFinding = false, portfolioSummary = null, openS
         scan_id: "smoke-scan",
         scan_updated_at: "2026-12-10T12:00:00Z",
         reason: "",
+        history: [{ scan_id: "smoke-scan", scan_updated_at: "2026-12-10T12:00:00Z", status: "met", actual: 0, met: true }],
       },
     }],
     applications: [{ id: "smoke-app", name: "Smoke Test Application", platform: "Repository" }],
@@ -186,10 +187,12 @@ test("governed objectives show source evidence in portfolio and system views", a
   await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
   await expect(page.getByText("Zero critical findings")).toBeVisible();
   await expect(page.getByText(/Source scan smoke-scan/)).toBeVisible();
+  await expect(page.getByText("Scan history (1)")).toBeVisible();
 
   await page.goto("/application.html?application=smoke-app");
   await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
   await expect(page.getByText(/Source scan smoke-scan/)).toBeVisible();
+  await expect(page.getByText("Scan history (1)")).toBeVisible();
 });
 
 test("objective creation submits a system scope, owner and due date", async ({ page }) => {
