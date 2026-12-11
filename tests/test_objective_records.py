@@ -128,6 +128,16 @@ def test_objective_gate_detects_a_newly_missed_target():
     assert result["results"][0]["head_actual"] == 1
 
 
+def test_objective_gate_applies_system_objective_by_stable_system_key():
+    now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
+    record, payload = _gate_context(now)
+    record.update(scope="system", application_id="scan-id", system_key="repository:acme/api")
+    payload["application_key"] = "repository:acme/api"
+    result = gate_evaluation([record], payload, now)
+    assert result["passed"] is False
+    assert result["results"][0]["scope"] == "system"
+
+
 def test_objective_gate_rejects_a_stale_evaluation_timestamp():
     now = datetime(2026, 12, 11, 12, tzinfo=timezone.utc)
     record, payload = _gate_context(now)
