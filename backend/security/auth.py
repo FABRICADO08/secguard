@@ -101,12 +101,20 @@ def _guard(view: Callable[..., Any], scope: str) -> Callable[..., Any]:
                         "the scan scope."
                     ),
                 }), 401
+            if scope == SCAN:
+                return jsonify({
+                    "success": False,
+                    "code": "scan_credentials_invalid",
+                    "error": (
+                        "Unauthorized. Provide an active API key with the 'scan' scope as "
+                        "'Authorization: Bearer <token>' or 'X-API-Key'."
+                    ),
+                }), 401
             return jsonify({
                 "success": False,
-                "code": "scan_credentials_invalid",
                 "error": (
-                    "Unauthorized. Provide an active API key with the 'scan' scope as "
-                    "'Authorization: Bearer <token>' or 'X-API-Key'."
+                    "Unauthorized. Send SECGUARD_API_TOKEN or an API key with the "
+                    f"'{scope}' scope as 'Authorization: Bearer <token>' or 'X-API-Key'."
                 ),
             }), 401
 
