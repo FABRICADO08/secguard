@@ -71,6 +71,11 @@ function trendChart(trend) {
                 values: months.map(entry => entry.existing),
             },
             {
+                name: "Regressed findings",
+                color: "#b45309",
+                values: months.map(entry => entry.regressed || 0),
+            },
+            {
                 name: "Resolved findings",
                 color: "#2e9e5b",
                 values: months.map(entry => entry.resolved),
@@ -210,7 +215,7 @@ function render() {
                         Are you keeping pace with security findings?
                     </p>
                     <p class="card__subtitle">
-                        New, existing and resolved findings for every scan
+                        New, persistent, regressed and resolved findings for every scan
                         recorded in the month.
                     </p>
                     <div id="trendChart">${trendChart(summary.trend)}</div>
