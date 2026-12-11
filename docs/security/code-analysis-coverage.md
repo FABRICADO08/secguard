@@ -8,7 +8,7 @@ SecGuard's repository source analyzer uses AST checks for Python and bounded lin
 | --- | --- | --- | --- | --- | --- | --- |
 | Python | 001 | 002 | 003, 010 | 004 | 009 | 007, 008 |
 | JavaScript / TypeScript | 001 | 002 | 003, 010 | 004 | 009 | 007 |
-| Java / Kotlin / Scala | 001 | 002 | — / 010 | 004 | 009 | 007 |
+| Java / Kotlin / Scala | 001, 011 (Mendix XPath) | 002 | — / 010 | 004 | 009 | 007 |
 | C# | 001 | 002 | — / 010 | 004 | 009 | 007 |
 | Go | 001 | 002 | — / 010 | — | 009 | 007 |
 | PHP | 001 | 002 | 003, 010 | 004 | 009 | 007 |
@@ -25,6 +25,7 @@ Rule IDs:
 - `REPO-SEC-008`: debug mode enabled (CWE-489)
 - `REPO-SEC-009`: server-side request forgery (CWE-918, OWASP A10:2021)
 - `REPO-SEC-010`: server-side template injection (CWE-1336, OWASP A03:2021)
+- `REPO-SEC-011`: Mendix Core XPath query built with string concatenation (CWE-643, OWASP A03:2021); same-file variable-to-sink heuristic, tentative confidence
 
 The table describes implemented pattern coverage, not full language or framework support. An em dash means that the source analyzer does not currently register that rule for the language.
 
