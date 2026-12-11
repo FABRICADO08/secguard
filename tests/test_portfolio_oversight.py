@@ -43,11 +43,16 @@ def test_systems_get_their_teams_case_insensitively():
     assert result["systems"][1]["teams"] == []
 
 
+def _team_rollup(result, identifier):
+    return next(team for team in result["teams"] if team["id"] == identifier)
+
+
 def _assert_team_rollup(result):
-    web = next(team for team in result["teams"] if team["id"] == "web")
+    web = _team_rollup(result, "web")
+    empty = _team_rollup(result, "empty")
+    unassigned = _team_rollup(result, "unassigned")
     assert web["systems"] == 1 and web["severity_counts"]["critical"] == 1
-    assert next(team for team in result["teams"] if team["id"] == "empty")["systems"] == 0
-    unassigned = next(team for team in result["teams"] if team["id"] == "unassigned")
+    assert empty["systems"] == 0
     assert unassigned["systems"] == 1 and unassigned["severity_counts"]["critical"] == 1
 
 
