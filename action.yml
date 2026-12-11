@@ -354,6 +354,49 @@ runs:
             print(f"::warning::SecGuard scan failure notification could not be delivered: {type(error).__name__}.")
         PY
 
+    - name: Evaluate SecGuard portfolio and system objectives
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.server-url != '' && inputs.api-token != '' }}
+      shell: bash
+      env:
+        SECGUARD_SERVER: ${{ inputs.server-url }}
+        SECGUARD_API_TOKEN: ${{ inputs.api-token }}
+        HEAD_REPORT: ${{ steps.scan.outputs.report }}
+        BASE_REPORT: ${{ steps.base.outputs.report }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+      run: |
+        python - <<'PY'
+        import json
+        import os
+        import sys
+        from datetime import datetime, timezone
+
+        import requests
+
+        with open(os.environ["HEAD_REPORT"], encoding="utf-8") as stream:
+            head = json.load(stream)
+        with open(os.environ["BASE_REPORT"], encoding="utf-8") as stream:
+            base = json.load(stream)
+        response = requests.post(
+            os.environ["SECGUARD_SERVER"].rstrip("/") + "/api/objective-gates/evaluate",
+            json={
+                "repository": os.environ["GITHUB_REPOSITORY"],
+                "head": head,
+                "base": base,
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            headers={"Authorization": "Bearer " + os.environ["SECGUARD_API_TOKEN"]},
+            timeout=60,
+        )
+        try:
+            result = response.json()
+        except ValueError:
+            result = {"reason": "SecGuard returned a non-JSON objective gate response."}
+        print(json.dumps(result, indent=2))
+        if response.status_code >= 400 or result.get("passed") is not True:
+            print("SecGuard portfolio/system objective gate failed closed.", file=sys.stderr)
+            sys.exit(1)
+        PY
+
     - name: Clean up temporary Mendix export tools
       if: ${{ always() }}
       shell: bash
