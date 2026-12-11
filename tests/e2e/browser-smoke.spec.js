@@ -369,6 +369,9 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
     advisories: [],
     advisory_status: "available",
     advisory_checked_at: "2026-12-08T00:00:00Z",
+    advisory_latest_record_modified_at: "2026-12-07T00:00:00Z",
+    license_spdx: "MIT",
+    license_category: "permissive",
     license_policy: { status: "compliant" },
     license_provenance: { source, observed_at: "2026-12-07T00:00:00Z" },
   });
