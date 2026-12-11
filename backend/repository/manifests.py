@@ -884,6 +884,22 @@ def _mpk_manifest_dependencies(member) -> tuple[list[Dependency], list[dict[str,
             parser(member.content, member.path),
             _cyclonedx_unsupported_components(member.content, member.path),
         )
+
+    member_name = member.path.rsplit("/", 1)[-1].casefold()
+    unsupported = {
+        name.casefold(): ecosystem
+        for name, ecosystem in UNSUPPORTED_MANIFESTS.items()
+    }
+    ecosystem = unsupported.get(member_name)
+    if ecosystem:
+        return [], [{
+            "platform": "Dependencies",
+            "path": member.path,
+            "reason": (
+                f"MPK dependency manifest uses an unsupported package manager "
+                f"({ecosystem}); dependencies in this manifest were not analysed."
+            ),
+        }]
     return [], []
 
 
