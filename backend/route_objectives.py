@@ -83,12 +83,8 @@ def _scan_datetime(application: dict) -> datetime | None:
     return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
 
 
-def _portfolio_measurement(applications: list[dict], expected_count: int | None = None) -> dict | None:
-    """Aggregate latest system scans; incomplete systems or metrics fail closed."""
-    if not applications:
-        return None
-    complete = []
-    timestamps = []
+def _complete_portfolio_scans(applications: list[dict]) -> tuple[list[dict], list[str]]:
+    complete, timestamps = [], []
     for item in applications:
         scan = item.get("scan") if isinstance(item.get("scan"), dict) else {}
         status = str(scan.get("status") or item.get("status") or "").lower()
@@ -97,11 +93,18 @@ def _portfolio_measurement(applications: list[dict], expected_count: int | None 
         timestamp = str(item.get("updated_at") or item.get("created_at") or "")
         if timestamp:
             timestamps.append(timestamp)
-    severity_names = ("critical", "high", "medium", "low", "informational")
-    count_rows = [item.get("severity_counts") for item in complete]
-    counts = None
-    if all(isinstance(row, dict) and all(name in row for name in severity_names) for row in count_rows):
-        counts = {name: sum(int(row.get(name) or 0) for row in count_rows) for name in severity_names}
+    return complete, timestamps
+
+
+def _portfolio_severity_counts(complete: list[dict]) -> dict | None:
+    names = ("critical", "high", "medium", "low", "informational")
+    rows = [item.get("severity_counts") for item in complete]
+    if not all(isinstance(row, dict) and all(name in row for name in names) for row in rows):
+        return None
+    return {name: sum(int(row.get(name) or 0) for row in rows) for name in names}
+
+
+def _portfolio_scores(complete: list[dict], expected: int) -> tuple[float | None, float | None]:
     ratings, health_scores = [], []
     for item in complete:
         rating = item.get("maintainability")
@@ -110,26 +113,34 @@ def _portfolio_measurement(applications: list[dict], expected_count: int | None 
         if isinstance(rating, (int, float)) and not isinstance(rating, bool):
             ratings.append(float(rating))
         health = item.get("health") or {}
-        overall = health.get("overall") or {}
-        score = overall.get("score")
+        score = (health.get("overall") or {}).get("score")
         if isinstance(score, (int, float)) and not isinstance(score, bool):
             health_scores.append(float(score))
+    maintainability = fmean(ratings) if len(ratings) == expected and ratings else None
+    health = fmean(health_scores) if len(health_scores) == expected and health_scores else None
+    return maintainability, health
+
+
+def _portfolio_measurement(applications: list[dict], expected_count: int | None = None) -> dict | None:
+    """Aggregate latest system scans; incomplete systems or metrics fail closed."""
+    if not applications:
+        return None
+    complete, timestamps = _complete_portfolio_scans(applications)
     expected = expected_count if expected_count is not None else len(applications)
     is_complete = len(complete) == expected and len(timestamps) == expected
-    oldest = min(timestamps) if len(timestamps) == expected else ""
     status = "completed" if is_complete else "partial"
+    maintainability, health = _portfolio_scores(complete, expected)
     return {
         "id": "portfolio",
         "status": status,
-        "updated_at": oldest,
+        "updated_at": min(timestamps) if len(timestamps) == expected else "",
         "scan": {"status": status},
-        "severity_counts": counts,
-        "maintainability": fmean(ratings) if len(ratings) == expected and ratings else None,
-        "health": {"overall": {"score": fmean(health_scores) if len(health_scores) == expected and health_scores else None}},
+        "severity_counts": _portfolio_severity_counts(complete),
+        "maintainability": maintainability,
+        "health": {"overall": {"score": health}},
         "systems_total": expected,
         "systems_measured": len(complete),
     }
-
 
 def _history_point(record: dict, application: dict, at: datetime | None) -> dict:
     progress = evaluate_record(record, application, at)
