@@ -276,9 +276,6 @@ def _audit_change(target: str, before: dict | None, after: dict) -> None:
     }
 
 
-def _allowed_application_ids() -> set[str]:
-    return {str(item.get("id") or "") for item in _visible_applications() if item.get("id")}
-
 
 def _signed_out():
     """Preserve the shared authentication helper imported by existing route tests."""
