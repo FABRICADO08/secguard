@@ -75,10 +75,24 @@ function trendChart(trend) {
                 color: "#2e9e5b",
                 values: months.map(entry => entry.resolved),
             },
+            {
+                name: "Partial scans",
+                color: "#d97706",
+                values: months.map(entry => entry.partial_scans || 0),
+            },
         ],
         months.map(entry => monthLabel(entry.month)),
         { title: "Findings per month" }
     );
+}
+
+
+function coverageSummary(trend) {
+    const months = trend.slice(-periodMonths());
+    const partial = months.reduce((total, entry) => total + (entry.partial_scans || 0), 0);
+    return partial
+        ? `${partial} partial scan${partial === 1 ? "" : "s"} in this period. Missing findings in partial scans are not counted as resolved; severity reductions are not treated as improvements.`
+        : "No partial scans recorded in this period. Comparisons use the latest complete scan as the baseline.";
 }
 
 
@@ -106,6 +120,9 @@ function systemRow(system) {
 
     const counts = system.severity_counts;
     const deltas = system.severity_deltas;
+    const coverage = system.status === "partial"
+        ? '<span class="coverage-status coverage-status--partial">Partial</span>'
+        : '<span class="coverage-status coverage-status--complete">Complete</span>';
 
     const cell = severity => `
         <td data-label="${titleCase(severity)}">
@@ -130,6 +147,7 @@ function systemRow(system) {
             <td data-label="Findings">
                 <strong>${system.total_findings}</strong>
             </td>
+            <td data-label="Coverage">${coverage}</td>
             ${cell("critical")}
             ${cell("high")}
             ${cell("medium")}
@@ -148,6 +166,8 @@ function exportRows() {
             "Scan date",
             "Rating",
             "Findings",
+            "Scan coverage",
+            "Comparison baseline",
             "Critical",
             "High",
             "Medium",
@@ -160,6 +180,8 @@ function exportRows() {
             system.scan_date,
             system.rating,
             system.total_findings,
+            system.status,
+            system.comparison_comparable ? "Previous complete scan" : "Not comparable",
             system.severity_counts.critical,
             system.severity_counts.high,
             system.severity_counts.medium,
@@ -192,6 +214,7 @@ function render() {
                         recorded in the month.
                     </p>
                     <div id="trendChart">${trendChart(summary.trend)}</div>
+                    <p class="card__subtitle" id="coverageSummary">${coverageSummary(summary.trend)}</p>
                 </div>
 
                 <div>
@@ -220,6 +243,7 @@ function render() {
                             <th>Scan date</th>
                             <th>Rating</th>
                             <th>Findings</th>
+                            <th>Coverage</th>
                             <th>Critical risk</th>
                             <th>High risk</th>
                             <th>Medium risk</th>
@@ -248,7 +272,7 @@ function render() {
             ? matching.map(systemRow).join("")
             : `
                 <tr>
-                    <td colspan="8" class="empty">
+                    <td colspan="9" class="empty">
                         No system matches this search.
                     </td>
                 </tr>
@@ -273,6 +297,7 @@ window.addEventListener("periodchange", () => {
     if (summary && chart) {
         chart.innerHTML = trendChart(summary.trend);
         document.getElementById("trendPeriod").textContent = periodLabel();
+        document.getElementById("coverageSummary").textContent = coverageSummary(summary.trend);
     }
 });
 
