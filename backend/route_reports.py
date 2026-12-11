@@ -256,8 +256,8 @@ def _register_pdf_routes(app):
 
             scan = {
                 "severity_counts": system["severity_counts"],
-                "maintainability": (repository.get("maintainability") or {}).get("rating"),
-                "health": repository.get("health") or {},
+                "maintainability": system.get("maintainability"),
+                "health": system.get("health") or {},
                 "license_policy": repository.get("license_policy") or {},
                 "risk_score": system["risk_score"],
                 "status": system["status"],
