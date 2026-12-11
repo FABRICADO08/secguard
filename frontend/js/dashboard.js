@@ -223,25 +223,25 @@ function monthlySeverityDeltas(systems, months = periodMonths()) {
 
 
 function severityDeltaTable(items) {
-    const format = value => value > 0 ? \`+\${value}\` : String(value);
-    return \`
+    const format = value => value > 0 ? `+${value}` : String(value);
+    return `
         <div class="table-wrap">
             <table class="data data--compact">
                 <thead><tr><th>Month</th><th>Critical Δ</th><th>High Δ</th><th>Medium Δ</th><th>Low Δ</th></tr></thead>
                 <tbody>
-                    \${items.map(item => \`
+                    ${items.map(item => `
                         <tr>
-                            <td>\${escapeHtml(item.month)}</td>
-                            <td>\${format(item.critical)}</td>
-                            <td>\${format(item.high)}</td>
-                            <td>\${format(item.medium)}</td>
-                            <td>\${format(item.low)}</td>
+                            <td>${escapeHtml(item.month)}</td>
+                            <td>${format(item.critical)}</td>
+                            <td>${format(item.high)}</td>
+                            <td>${format(item.medium)}</td>
+                            <td>${format(item.low)}</td>
                         </tr>
-                    \`).join("")}
+                    `).join("")}
                 </tbody>
             </table>
         </div>
-    \`;
+    `;
 }
 
 
@@ -384,7 +384,7 @@ function updateDashboardCharts(systems, term) {
     document.getElementById("ratingTrend").innerHTML = ratingChart(ratingPoints);
     document.getElementById("ratingTrendNote").textContent =
         ratingPoints.length
-            ? \`\${periodLabel()} · complete scans only · includes the latest complete pre-period baseline and updates at each scan event.\`
+            ? `${periodLabel()} · complete scans only · includes the latest complete pre-period baseline and updates at each scan event.`
             : "No complete scan history is available in this period.";
 
     const dimensions = monthlyDimensions(systems);
@@ -442,7 +442,7 @@ function updateDashboardCharts(systems, term) {
     );
     const partial = activity.reduce((sum, item) => sum + item.incomplete_scans, 0);
     document.getElementById("dashboardCoverageNote").textContent =
-        \`\${periodLabel()} · \${partial} incomplete scans are shown separately and excluded from score and finding-resolution comparisons.\`;
+        `${periodLabel()} · ${partial} incomplete scans are shown separately and excluded from score and finding-resolution comparisons.`;
 
     const pdf = document.getElementById("exportPdf");
     const params = new URLSearchParams({
@@ -502,35 +502,35 @@ function filterChips() {
 
 
 function systemRow(system) {
-    const link = \`/system-security.html?application=\${encodeURIComponent(system.id)}\`;
+    const link = `/system-security.html?application=${encodeURIComponent(system.id)}`;
     const coverage = isCompleteScan(system)
         ? '<span class="pill pill--met">Complete</span>'
         : `<span class="pill pill--missed">${escapeHtml(coverageLabel(system))}</span>`;
 
-    return \`
-        <tr class="row-\${system.severity_counts.critical ? "critical" : system.severity_counts.high ? "high" : "low"}">
+    return `
+        <tr class="row-${system.severity_counts.critical ? "critical" : system.severity_counts.high ? "high" : "low"}">
             <td data-label="System">
                 <div>
-                    <a class="row-title" href="\${link}">\${escapeHtml(system.name)}</a>
-                    <div class="row-meta mono">\${escapeHtml(system.url || "")}</div>
+                    <a class="row-title" href="${link}">${escapeHtml(system.name)}</a>
+                    <div class="row-meta mono">${escapeHtml(system.url || "")}</div>
                 </div>
             </td>
-            <td data-label="Platform"><span class="pill">\${escapeHtml(platformLabel(system.platform))}</span></td>
-            <td data-label="Last scan">\${escapeHtml(formatDate(system.scan_date))}</td>
-            <td data-label="Coverage">\${coverage}</td>
-            <td data-label="Risk score"><strong>\${Number(system.risk_score || 0)}</strong> / 100</td>
-            <td data-label="Security rating">\${ratingMarkup(system.rating)}</td>
+            <td data-label="Platform"><span class="pill">${escapeHtml(platformLabel(system.platform))}</span></td>
+            <td data-label="Last scan">${escapeHtml(formatDate(system.scan_date))}</td>
+            <td data-label="Coverage">${coverage}</td>
+            <td data-label="Risk score"><strong>${Number(system.risk_score || 0)}</strong> / 100</td>
+            <td data-label="Security rating">${ratingMarkup(system.rating)}</td>
             <td data-label="Findings">
-                <strong>\${system.total_findings}</strong>
-                \${deltaMarkup(Object.values(system.severity_deltas || {}).reduce((sum, value) => sum + value, 0))}
+                <strong>${system.total_findings}</strong>
+                ${deltaMarkup(Object.values(system.severity_deltas || {}).reduce((sum, value) => sum + value, 0))}
             </td>
-            <td data-label="Severity">\${severityChips(system.severity_counts)}</td>
-            <td data-label="Objectives">\${objectivesPill(system.objectives)}</td>
+            <td data-label="Severity">${severityChips(system.severity_counts)}</td>
+            <td data-label="Objectives">${objectivesPill(system.objectives)}</td>
             <td data-label="Actions">
-                <button class="button button--danger" data-delete="\${escapeHtml(system.id)}" type="button">Delete</button>
+                <button class="button button--danger" data-delete="${escapeHtml(system.id)}" type="button">Delete</button>
             </td>
         </tr>
-    \`;
+    `;
 }
 
 function addSystemCard() {
@@ -630,8 +630,8 @@ function teamCard(teams) {
 
 
 function render(summary) {
-    view.innerHTML = \`
-        \${portfolioHeading()}
+    view.innerHTML = `
+        ${portfolioHeading()}
         <div class="kpi-grid">
             <section class="card span-3">
                 <p class="card__title">Findings</p>
@@ -647,13 +647,13 @@ function render(summary) {
             </section>
             <section class="card span-3">
                 <p class="card__title">Portfolio security rating</p>
-                <div class="kpi"><div id="kpiRating">\${ratingMarkup(5)}<div class="kpi__label">average of selected systems</div></div></div>
+                <div class="kpi"><div id="kpiRating">${ratingMarkup(5)}<div class="kpi__label">average of selected systems</div></div></div>
             </section>
         </div>
 
         <div class="grid-two grid-two--wide">
             <section class="card">
-                <div class="card__head"><h2>Portfolio security rating</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+                <div class="card__head"><h2>Portfolio security rating</h2><span class="muted">${escapeHtml(periodLabel())}</span></div>
                 <div id="ratingTrend"></div>
                 <p class="card__subtitle" id="ratingTrendNote"></p>
             </section>
@@ -661,33 +661,33 @@ function render(summary) {
         </div>
 
         <section class="card">
-            <div class="card__head"><h2>Health dimensions</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+            <div class="card__head"><h2>Health dimensions</h2><span class="muted">${escapeHtml(periodLabel())}</span></div>
             <p class="card__subtitle">Average latest known score per selected system. All four dimensions use the measured 0–100 health score when available.</p>
             <div id="dimensionTrend"></div>
         </section>
 
         <div class="grid-two grid-two--wide">
             <section class="card">
-                <div class="card__head"><h2>Finding movement</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+                <div class="card__head"><h2>Finding movement</h2><span class="muted">${escapeHtml(periodLabel())}</span></div>
                 <div id="movementTrend"></div>
                 <p class="card__subtitle">Persistent means present in both complete scans; regressions are severity increases.</p>
             </section>
             <section class="card">
-                <div class="card__head"><h2>Monthly scan and remediation activity</h2><span class="muted">\${escapeHtml(periodLabel())}</span></div>
+                <div class="card__head"><h2>Monthly scan and remediation activity</h2><span class="muted">${escapeHtml(periodLabel())}</span></div>
                 <div id="activityTrend"></div>
                 <p class="card__subtitle" id="dashboardCoverageNote"></p>
             </section>
         </div>
 
-        <div id="teamContainer">\${teamCard(summary.teams || [])}</div>
-        \${addSystemCard()}
+        <div id="teamContainer">${teamCard(summary.teams || [])}</div>
+        ${addSystemCard()}
 
         <section class="card">
-            \${systemsCardHeader(
-                \`<div class="filter-chips" role="group" aria-label="Filter systems">\${filterChips()}</div>
+            ${systemsCardHeader(
+                `<div class="filter-chips" role="group" aria-label="Filter systems">${filterChips()}</div>
                  <a class="chip" href="/portfolio-security.html">Security view</a>
                  <button class="chip" type="button" id="exportCsv">Export CSV</button>
-                 <a class="chip" id="exportPdf" href="/api/reports/portfolio.pdf?filter=all&months=12">Export PDF</a>\`
+                 <a class="chip" id="exportPdf" href="/api/reports/portfolio.pdf?filter=all&months=12">Export PDF</a>`
             )}
             <p class="card__subtitle">Ranking: highest risk score first, then critical findings, then high findings, then system name. Partial scans are labelled and excluded from historical comparisons.</p>
             <div class="table-wrap">
@@ -701,7 +701,7 @@ function render(summary) {
                 </table>
             </div>
         </section>
-    \`;
+    `;
 
     const rows = document.getElementById("systemRows");
     const search = document.getElementById("systemSearch");
@@ -710,7 +710,7 @@ function render(summary) {
         const matching = filteredSystems(summary.systems, term);
         rows.innerHTML = matching.length
             ? matching.map(systemRow).join("")
-            : \`<tr><td colspan="\${COLUMN_COUNT}" class="empty">No system matches this filter.</td></tr>\`;
+            : `<tr><td colspan="${COLUMN_COUNT}" class="empty">No system matches this filter.</td></tr>`;
         updateDashboardCharts(matching, term);
         document.getElementById("teamContainer").innerHTML =
             filterKey === "all" && !term ? teamCard(summary.teams || []) : "";
@@ -741,7 +741,7 @@ function render(summary) {
         const system = summary.systems.find(entry => entry.id === button.dataset.delete);
         if (!system) return;
         const confirmation = system.scan_count > 1
-            ? \`Delete this system and all \${system.scan_count} of its scans?\`
+            ? `Delete this system and all ${system.scan_count} of its scans?`
             : "Delete this system and its findings?";
         if (!window.confirm(confirmation)) return;
         button.disabled = true;
