@@ -296,6 +296,67 @@ def _comparison_for_scan(
     return activity, deltas, baseline is not None and not partial, note
 
 
+def _record_scan_trend(
+    scan: dict[str, Any],
+    activity: dict[str, int],
+    trend: dict[str, dict[str, int]],
+) -> None:
+    month = _month_of(_scan_moment(scan))
+    if month not in trend:
+        return
+    for key, value in activity.items():
+        trend[month][key] += value
+    if str(scan.get("status") or "").lower() == "partial":
+        trend[month]["partial_scans"] += 1
+
+
+def _component_delta_for_scan(
+    scan: dict[str, Any],
+    baseline_scan: dict[str, Any] | None,
+    partial: bool,
+) -> dict[str, int | None] | None:
+    if baseline_scan is None or partial:
+        return None
+    current = scan.get("component_exposure") or {}
+    previous = baseline_scan.get("component_exposure") or {}
+    if current.get("available") is not True or previous.get("available") is not True:
+        return None
+    return {
+        key: (
+            int(current[key]) - int(previous[key])
+            if current.get(key) is not None and previous.get(key) is not None
+            else None
+        )
+        for key in ("components", "vulnerabilities", "affected_components")
+    }
+
+
+def _prepare_lineage_scan(
+    scan: dict[str, Any],
+    findings: list[dict[str, Any]],
+    baseline: list[dict[str, Any]] | None,
+    baseline_scan: dict[str, Any] | None,
+    trend: dict[str, dict[str, int]],
+) -> tuple[list[dict[str, Any]] | None, dict[str, Any] | None]:
+    activity, deltas, comparable, note = _comparison_for_scan(scan, findings, baseline)
+    _record_scan_trend(scan, activity, trend)
+    scan["_findings"] = findings
+    scan["_activity"] = activity
+    scan["_previous"] = baseline
+    scan["_deltas"] = deltas
+    scan["_comparable"] = comparable
+    scan["_coverage_note"] = note
+    partial = str(scan.get("status") or "").lower() == "partial"
+    scan["_risk_score_delta"] = (
+        int(scan.get("risk_score") or 0) - int(baseline_scan.get("risk_score") or 0)
+        if baseline_scan is not None and not partial else None
+    )
+    scan["_component_delta"] = _component_delta_for_scan(scan, baseline_scan, partial)
+    if partial:
+        return baseline, baseline_scan
+    return findings, scan
+
+
 def _process_lineage(
     scans: list[dict[str, Any]],
     findings_for: Callable[[str], list[dict[str, Any]]],
@@ -306,48 +367,10 @@ def _process_lineage(
     baseline_scan: dict[str, Any] | None = None
     for scan in scans:
         findings = findings_for(str(scan.get("id") or ""))
-        activity, deltas, comparable, note = _comparison_for_scan(
-            scan, findings, baseline
+        baseline, baseline_scan = _prepare_lineage_scan(
+            scan, findings, baseline, baseline_scan, trend
         )
-        month = _month_of(_scan_moment(scan))
-        if month in trend:
-            for key, value in activity.items():
-                trend[month][key] += value
-            if str(scan.get("status") or "").lower() == "partial":
-                trend[month]["partial_scans"] += 1
-        scan["_findings"] = findings
-        scan["_activity"] = activity
-        scan["_previous"] = baseline
-        scan["_deltas"] = deltas
-        scan["_comparable"] = comparable
-        scan["_coverage_note"] = note
-        partial = str(scan.get("status") or "").lower() == "partial"
-        scan["_risk_score_delta"] = (
-            int(scan.get("risk_score") or 0) - int(baseline_scan.get("risk_score") or 0)
-            if baseline_scan is not None and not partial else None
-        )
-        current_exposure = scan.get("component_exposure") or {}
-        previous_exposure = (baseline_scan or {}).get("component_exposure") or {}
-        scan["_component_delta"] = None
-        if (
-            baseline_scan is not None and not partial
-            and current_exposure.get("available") is True
-            and previous_exposure.get("available") is True
-        ):
-            scan["_component_delta"] = {
-                key: (
-                    int(current_exposure[key]) - int(previous_exposure[key])
-                    if current_exposure.get(key) is not None
-                    and previous_exposure.get(key) is not None
-                    else None
-                )
-                for key in ("components", "vulnerabilities", "affected_components")
-            }
-        if not partial:
-            baseline = findings
-            baseline_scan = scan
     return _system_from_lineage(scans)
-
 
 def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
     latest = scans[-1]
@@ -404,6 +427,10 @@ def _portfolio_severity_counts(
 
 
 
+def _known_component_sum(items: list[dict[str, Any]], field: str) -> int:
+    return sum(int(item[field]) for item in items if item.get(field) is not None)
+
+
 def _portfolio_component_exposure(systems: list[dict[str, Any]]) -> dict[str, int]:
     """Aggregate known component inventory without treating unknown as zero."""
     available = [
@@ -416,13 +443,7 @@ def _portfolio_component_exposure(systems: list[dict[str, Any]]) -> dict[str, in
         "systems_with_vulnerability_data": sum(
             item.get("vulnerabilities") is not None for item in available
         ),
-        "components": sum(int(item.get("components") or 0) for item in available),
-        "vulnerabilities": sum(
-            int(item["vulnerabilities"])
-            for item in available if item.get("vulnerabilities") is not None
-        ),
-        "affected_components": sum(
-            int(item["affected_components"])
-            for item in available if item.get("affected_components") is not None
-        ),
+        "components": _known_component_sum(available, "components"),
+        "vulnerabilities": _known_component_sum(available, "vulnerabilities"),
+        "affected_components": _known_component_sum(available, "affected_components"),
     }
