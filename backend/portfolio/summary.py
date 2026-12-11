@@ -137,27 +137,43 @@ def _deltas(
     }
 
 
+def _severity_rank(finding: dict[str, Any]) -> int:
+    """Higher values represent greater severity; unknown levels rank lowest."""
+    return {
+        "informational": 0,
+        "info": 0,
+        "low": 1,
+        "medium": 2,
+        "high": 3,
+        "critical": 4,
+    }.get(normalize_severity(finding.get("severity")), 0)
+
+
 def _activity(
     current: list[dict[str, Any]],
     previous: list[dict[str, Any]] | None,
 ) -> dict[str, int]:
-    """Split the latest findings into new, existing and resolved."""
-
-    keys = {finding_key(finding) for finding in current}
-
+    """Classify new, persistent, regressed and resolved findings."""
+    current_by_key = {finding_key(item): item for item in current}
     if previous is None:
         return {
-            "new": len(current),
+            "new": len(current_by_key),
             "existing": 0,
+            "regressed": 0,
             "resolved": 0,
         }
 
-    previous_keys = {finding_key(finding) for finding in previous}
-
+    previous_by_key = {finding_key(item): item for item in previous}
+    common = current_by_key.keys() & previous_by_key.keys()
+    regressed = sum(
+        _severity_rank(current_by_key[key]) > _severity_rank(previous_by_key[key])
+        for key in common
+    )
     return {
-        "new": len(keys - previous_keys),
-        "existing": len(keys & previous_keys),
-        "resolved": len(previous_keys - keys),
+        "new": len(current_by_key.keys() - previous_by_key.keys()),
+        "existing": len(common) - regressed,
+        "regressed": regressed,
+        "resolved": len(previous_by_key.keys() - current_by_key.keys()),
     }
 
 
@@ -230,7 +246,7 @@ def portfolio_summary(
                 key: sum(
                     system["activity"][key] for system in systems
                 )
-                for key in ("new", "existing", "resolved")
+                for key in ("new", "existing", "regressed", "resolved")
             },
         },
         "trend": [
@@ -251,7 +267,7 @@ def _group_lineages(
 
 def _empty_trend(months: list[str]) -> dict[str, dict[str, int]]:
     return {
-        label: {"new": 0, "existing": 0, "resolved": 0, "partial_scans": 0}
+        label: {"new": 0, "existing": 0, "regressed": 0, "resolved": 0, "partial_scans": 0}
         for label in months
     }
 
