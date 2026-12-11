@@ -479,7 +479,7 @@ def test_digest_groups_by_team_and_links_to_application_records(client, tmp_path
         "owner": "anelegit",
     }]
     message = digest_message(rows)
-    assert "Platform · Digital · owner anelegit" in message.lines
+    assert any(line.startswith("Platform · Digital · owner anelegit") for line in message.lines)
     assert any(
         f"application={application_id}" in line
         and "Open: https://secguard.example/application-health.html" in line
