@@ -72,6 +72,14 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
         timeout=120,
     )
 
+    if response.status_code == 401 and oidc_bearer:
+        raise SystemExit(
+            "Upload failed with HTTP 401: SecGuard rejected the GitHub Actions identity. "
+            "Register this exact repository in the SecGuard app, verify that its default "
+            "branch is main and that .github/workflows/secguard.yml exists on main, then "
+            "rerun the scan. The report was generated locally but was not saved to SecGuard. "
+            f"Server response: {response.text[:500]}"
+        )
     if response.status_code >= 400:
         raise SystemExit(f"Upload failed with HTTP {response.status_code}: {response.text[:500]}")
 
