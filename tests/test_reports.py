@@ -558,9 +558,9 @@ def test_team_pdf_ownership_does_not_disclose_other_team_assignments(client, tmp
             },
             {
                 "id": "team-security",
-                "name": "Security",
-                "business_unit": "Risk",
-                "owner": "security-owner",
+                "name": "Restricted Team",
+                "business_unit": "Restricted BU",
+                "owner": "restricted-owner",
                 "applications": ["acme/api"],
             },
         ],
@@ -568,4 +568,4 @@ def test_team_pdf_ownership_does_not_disclose_other_team_assignments(client, tmp
     response = client.get("/api/reports/portfolio.pdf?team=team-platform")
     _assert_pdf_response(response)
     _assert_pdf_contains(response.data, b"Platform", b"platform-owner")
-    _assert_pdf_excludes(response.data, b"Security", b"security-owner", b"Risk")
+    _assert_pdf_excludes(response.data, b"Restricted Team", b"restricted-owner", b"Restricted BU")
