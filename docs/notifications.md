@@ -35,6 +35,7 @@ Open **Settings → Alerts and digest** as a workspace administrator.
 - Set digest frequency to `off`, `daily` or `weekly`.
 - Set duplicate suppression from 5 to 1440 minutes (default 60).
 - Set the overdue-objective threshold from 1 to 365 days (default 30).
+- Set the maximum delivery attempts from 1 to 10 (default 5) and retry base delay from 15 to 600 seconds (default 60); retry delays double after each failure and cap at one hour.
 - Use **Send test notification** to test configured channels and **Send digest now** for an immediate manual digest.
 
 These are workspace-wide subscriptions. Per-team and per-system recipient ACLs are not enabled because fine-grained team membership/role enforcement is currently paused. The application/team grouping used in portfolio views does not imply a notification authorization boundary.
@@ -49,8 +50,8 @@ The worker claims due rows atomically in PostgreSQL. Local JSON storage is suppo
 Delivery is at-least-once: if a worker crashes after a provider accepts a message but before the sent status is committed, the stale claim is retried and a duplicate may be delivered. Event idempotency and deduplication prevent duplicate queue creation; provider-side delivery itself cannot be guaranteed exactly once.
 
 - The worker sends at most 10 messages per channel per run. Overflow is deferred for at least 60 seconds without consuming a retry attempt.
-- A failed delivery becomes eligible for retry after 60, 120, 240 and 480 seconds; the worker polling interval may delay the actual attempt.
-- Five failed attempts move the delivery to `dead` (dead-letter) status.
+- A failed delivery becomes eligible for retry after `base`, `2 × base`, `4 × base` and subsequent exponential intervals, capped at one hour; the worker polling interval may delay the actual attempt. The base delay is configurable from 15 to 600 seconds (default 60).
+- The maximum attempt count is configurable from 1 to 10 (default 5); exhausted deliveries move to `dead` (dead-letter) status.
 - A delivery stuck in `sending` for more than 15 minutes is made eligible for retry.
 - The Settings page shows recent event/channel, status, attempt count and safe error type. It does not display message bodies or credentials.
 - Test delivery is synchronous and reports the result per configured channel.
