@@ -17,7 +17,7 @@ from backend.portfolio.objective_records import (
     update as update_record,
 )
 from backend.security import github_auth
-from backend.security.auth import request_is_authorized
+from backend.security.auth import SCAN, request_is_authorized
 from backend.storage import (
     objective_records as record_store,
     objectives as objective_store,
@@ -231,7 +231,7 @@ def register_routes(app):
 
     @app.post("/api/objective-gates/evaluate")
     def evaluate_objective_gate():
-        if not request_is_authorized():
+        if not request_is_authorized(SCAN):
             return jsonify({"success": False, "error": "A scan-scoped API key or deployment credential is required."}), 401
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
@@ -239,11 +239,6 @@ def register_routes(app):
         repository = str(payload.get("repository") or "").strip().lower()
         registered = latest_repository_scans().get(repository)
         records = record_store.load()
-        if not registered and any(
-            item.get("status") == "active" and item.get("scope") == "system"
-            for item in records
-        ):
-            return jsonify({"success": False, "passed": False, "code": "repository_not_registered", "reason": "Register this repository in SecGuard before evaluating system-specific objectives."}), 403
         head, base = payload.get("head"), payload.get("base")
         if not isinstance(head, dict) or not isinstance(base, dict):
             return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
