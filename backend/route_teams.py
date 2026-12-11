@@ -44,12 +44,13 @@ def register_routes(app):
             return jsonify({"success": False, "error": problem}), 400
         previous = {team["id"]: team for team in team_store.load()}
         current = {team["id"]: team for team in teams}
+        changes = []
         for identifier in sorted(set(previous) | set(current)):
             before, after = previous.get(identifier, {}), current.get(identifier, {})
             if before == after:
                 continue
-            g.audit_target = f"team:{identifier}"
-            g.audit_metadata = {
+            changes.append({
+                "team_id": identifier,
                 "before": {
                     "owner": before.get("owner", ""),
                     "business_unit": before.get("business_unit", ""),
@@ -62,6 +63,9 @@ def register_routes(app):
                     "applications": after.get("applications", []),
                     "members": after.get("members", []),
                 },
-            }
+            })
+        if changes:
+            g.audit_target = "portfolio:teams"
+            g.audit_metadata = {"teams": changes}
         team_store.save(teams)
         return jsonify(_payload())
