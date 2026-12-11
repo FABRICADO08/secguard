@@ -24,7 +24,7 @@ Current rule families include MXSEC-101, MXSEC-102, MXSEC-106, MXSEC-201, MXSEC-
 
 The repository has unit tests for MxBuild version-output parsing (including 10.24.1 and 11.0.0-shaped outputs), and synthetic parser tests that resemble `dump-mpr` model structures. These tests demonstrate adapter behavior and the parser's expected structural contract; they do **not** establish that a complete model export from those Studio Pro releases is compatible.
 
-The exporter workflow currently has a minimum-version gate of Mendix 10.4. This is an execution requirement, not a claim that every later release has been validated. The current documented status is:
+The exporter workflow supports Mendix Studio Pro 10.0.0 and later; versions below 10.0.0 are rejected. The action selects the matching versioned MxBuild distribution and reports unavailable tooling or export failures explicitly. This support floor does not imply that every later release has been schema-validated. The current documented status is:
 
 | Evidence | What it proves | What it does not prove |
 | --- | --- | --- |
