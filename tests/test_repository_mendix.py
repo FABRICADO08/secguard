@@ -179,7 +179,7 @@ def test_export_diagnostics_are_attached_to_each_project(tmp_path):
             "path": "App.mpr",
             "status": "unsupported_version",
             "version": "9.24.0",
-            "reason": "mx dump-mpr requires Mendix 10.4 or later.",
+            "reason": "SecGuard supports Mendix Studio Pro 10.0.0 and later; this project version is older than 10.0.0.",
         }) + "\n",
         encoding="utf-8",
     )
@@ -187,7 +187,7 @@ def test_export_diagnostics_are_attached_to_each_project(tmp_path):
     project = report["mendix"]["projects"][0]
     assert project["status"] == "unsupported_version"
     assert project["mxbuild"]["version"] == "9.24.0"
-    assert "10.4" in project["reason"]
+    assert "10.0.0" in project["reason"]
     assert report["scan"]["status"] == "partial"
 
 
