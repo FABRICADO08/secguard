@@ -302,6 +302,9 @@ def test_update_status_distinguishes_current_from_unknown(client, tmp_path):
                 "latest": "1.0.0", "behind": {"major": 0, "minor": 0, "patch": 0},
             }),
             _dependency("unknown-lib", "1.0.0", freshness={}),
+            _dependency("range-lib", "", spec="^1.0.0", freshness={
+                "latest": "2.0.0", "behind": {"major": 0, "minor": 0, "patch": 0},
+            }),
         ],
     )
 
@@ -312,3 +315,4 @@ def test_update_status_distinguishes_current_from_unknown(client, tmp_path):
 
     assert libraries["current-lib"]["update_status"] == "current"
     assert libraries["unknown-lib"]["update_status"] == "unknown"
+    assert libraries["range-lib"]["update_status"] == "unknown"
