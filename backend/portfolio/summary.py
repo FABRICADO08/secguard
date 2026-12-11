@@ -381,6 +381,7 @@ def _prepare_lineage_scan(
     scan["_comparable"] = comparable
     scan["_coverage_note"] = note
     partial = str(scan.get("status") or "").lower() == "partial"
+    scan["_baseline_scan"] = baseline_scan
     scan["_risk_score_delta"] = (
         int(scan.get("risk_score") or 0) - int(baseline_scan.get("risk_score") or 0)
         if baseline_scan is not None and not partial else None
@@ -407,8 +408,54 @@ def _process_lineage(
     _aggregate_lineage_severity(scans, trend)
     return _system_from_lineage(scans)
 
+def _effective_latest_metrics(latest: dict[str, Any]) -> dict[str, Any]:
+    current_findings = latest["_findings"]
+    current_counts = _counts(current_findings)
+    baseline = latest.get("_baseline_scan")
+    if str(latest.get("status") or "").lower() != "partial":
+        return {
+            "metrics_available": True,
+            "risk_score": latest.get("risk_score", 0),
+            "health": latest.get("health") or {},
+            "maintainability": latest.get("maintainability"),
+            "component_exposure": metrics["component_exposure"],
+            "severity_counts": current_counts,
+            "total_findings": len(current_findings),
+        }
+    if baseline is None:
+        return {
+            "metrics_available": False,
+            "risk_score": None,
+            "health": {},
+            "maintainability": None,
+            "component_exposure": {"available": False},
+            "severity_counts": current_counts,
+            "total_findings": len(current_findings),
+        }
+
+    baseline_counts = _counts(baseline["_findings"])
+    effective_counts = {
+        key: max(current_counts.get(key, 0), baseline_counts.get(key, 0))
+        for key in empty_severity_counts()
+    }
+    risk_score = max(
+        int(latest.get("risk_score") or 0),
+        int(baseline.get("risk_score") or 0),
+    )
+    return {
+        "metrics_available": True,
+        "risk_score": risk_score,
+        "health": baseline.get("health") or {},
+        "maintainability": baseline.get("maintainability"),
+        "component_exposure": baseline.get("component_exposure") or {"available": False},
+        "severity_counts": effective_counts,
+        "total_findings": sum(effective_counts.values()),
+    }
+
+
 def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
     latest = scans[-1]
+    metrics = _effective_latest_metrics(latest)
     return {
         "id": latest.get("id"),
         "name": latest.get("name"),
@@ -419,16 +466,17 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
         "scan_count": len(scans),
         "history_start": _scan_moment(scans[0]),
         "history_end": _scan_moment(latest),
-        "risk_score": latest.get("risk_score", 0),
+        "metrics_available": metrics["metrics_available"],
+        "risk_score": metrics["risk_score"],
         "risk_grade": latest.get("risk_grade", ""),
-        "health": latest.get("health") or {},
-        "maintainability": latest.get("maintainability"),
+        "health": metrics["health"],
+        "maintainability": metrics["maintainability"],
         "risk_score_delta": latest["_risk_score_delta"],
         "component_exposure": latest.get("component_exposure") or {"available": False},
         "component_delta": latest["_component_delta"],
-        "rating": rating_for(latest.get("risk_score", 0)),
-        "total_findings": len(latest["_findings"]),
-        "severity_counts": _counts(latest["_findings"]),
+        "rating": rating_for(metrics["risk_score"]) if metrics["metrics_available"] else None,
+        "total_findings": metrics["total_findings"],
+        "severity_counts": metrics["severity_counts"],
         "severity_deltas": latest["_deltas"],
         "activity": latest["_activity"],
         "comparison_comparable": latest["_comparable"],
