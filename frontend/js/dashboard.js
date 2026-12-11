@@ -76,6 +76,8 @@ const FILTERS = [
 ];
 
 let filterKey = "all";
+let activeTeamFilter = "all";
+let activeSummary = null;
 
 
 function acuteCount(system) {
@@ -348,6 +350,7 @@ function filteredSystems(systems, term = "") {
     return systems
         .map(dashboardEffectiveSystem)
         .filter(system => filter[2](system))
+        .filter(teamFilterMatches)
         .filter(system =>
             !needle ||
             String(system.name).toLowerCase().includes(needle) ||
@@ -361,6 +364,43 @@ function filteredSystems(systems, term = "") {
         );
 }
 
+
+
+function teamFilterMatches(system) {
+    if (activeTeamFilter === "all") return true;
+    const ids = system.team_ids || [];
+    if (activeTeamFilter === "unassigned") return ids.length === 0;
+    if (activeTeamFilter.startsWith("team:")) return ids.includes(activeTeamFilter.slice(5));
+    if (activeTeamFilter.startsWith("unit:")) {
+        const unit = activeTeamFilter.slice(5);
+        const teamIds = (activeSummary?.teams || [])
+            .filter(team => team.business_unit === unit)
+            .map(team => team.id);
+        return teamIds.some(id => ids.includes(id));
+    }
+    return true;
+}
+
+function teamFilterOptions(teams) {
+    const units = [...new Set(teams.map(team => team.business_unit).filter(Boolean))].sort();
+    const teamOptions = teams.filter(team => team.id !== "unassigned").map(team =>
+        '<option value="team:' + escapeHtml(team.id) + '">' + escapeHtml(team.name) + '</option>'
+    ).join("");
+    const unitOptions = units.map(unit =>
+        '<option value="unit:' + escapeHtml(unit) + '">Business unit: ' + escapeHtml(unit) + '</option>'
+    ).join("");
+    return '<option value="all">All teams and units</option>' + teamOptions + unitOptions
+        + '<option value="unassigned">Unassigned systems</option>';
+}
+
+function updatePdfExport() {
+    const link = document.getElementById("exportPdf");
+    if (!link) return;
+    const params = new URLSearchParams({ filter: "all", months: String(periodMonths()) });
+    if (activeTeamFilter.startsWith("team:")) params.set("team", activeTeamFilter.slice(5));
+    if (activeTeamFilter.startsWith("unit:")) params.set("unit", activeTeamFilter.slice(5));
+    link.href = "/api/reports/portfolio.pdf?" + params.toString();
+}
 
 function dashboardTotals(systems) {
     const severity = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
@@ -693,6 +733,7 @@ function teamCard(teams) {
 
 
 function render(summary) {
+    activeSummary = summary;
     view.innerHTML = `
         ${portfolioHeading()}
         <div class="kpi-grid">
@@ -755,6 +796,7 @@ function render(summary) {
         <section class="card">
             ${systemsCardHeader(
                 `<div class="filter-chips" role="group" aria-label="Filter systems">${filterChips()}</div>
+                 <label class="field"><span>Team / business unit</span><select id="teamFilter">${teamFilterOptions(summary.teams || [])}</select></label>
                  <a class="chip" href="/portfolio-security.html">Security view</a>
                  <button class="chip" type="button" id="exportCsv">Export CSV</button>
                  <a class="chip" id="exportPdf" href="/api/reports/portfolio.pdf?filter=all&months=12">Export PDF</a>`
@@ -784,10 +826,16 @@ function render(summary) {
         afterRender: (matching, term) => {
             updateDashboardCharts(matching, term);
             document.getElementById("teamContainer").innerHTML =
-                filterKey === "all" && !term ? teamCard(summary.teams || []) : "";
+                filterKey === "all" && !term && activeTeamFilter === "all" ? teamCard(summary.teams || []) : "";
+            updatePdfExport();
         },
     });
     document.getElementById("addSystemForm").addEventListener("submit", submitAddSystem);
+    document.getElementById("teamFilter").addEventListener("change", event => {
+        activeTeamFilter = event.target.value;
+        paint();
+    });
+    updatePdfExport();
     view.querySelector(".filter-chips").addEventListener("click", event => {
         const chip = event.target.closest("[data-filter]");
         if (!chip) return;
