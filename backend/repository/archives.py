@@ -18,8 +18,9 @@ TEXT_SUFFIXES = frozenset({
     ".py", ".js", ".jsx", ".mjs", ".ts", ".tsx", ".java", ".kt", ".scala",
     ".go", ".rb", ".php", ".cs", ".json", ".xml", ".html", ".htm", ".css",
     ".scss", ".sass", ".yaml", ".yml", ".toml", ".properties", ".txt", ".md",
-    ".env", ".sh", ".bat", ".ps1",
+    ".env", ".sh", ".bat", ".ps1", ".exs", ".sbt", ".lock", ".jsonc", ".lockb",
 })
+TEXT_FILENAMES = frozenset({"pipfile"})
 SKIPPED_PARTS = frozenset({
     "node_modules", "dist", "build", "coverage", "__pycache__", ".git",
     "test", "tests", "__tests__", "spec", "specs",
@@ -57,7 +58,7 @@ def _mpk_skip_reason(info: zipfile.ZipInfo, total_uncompressed: int) -> str | No
     member_path = PurePosixPath(info.filename.replace("\\", "/"))
     if _mpk_member_path_is_unsafe(info, member_path):
         return "unsafe-path-or-link"
-    if member_path.suffix.lower() not in TEXT_SUFFIXES:
+    if member_path.suffix.lower() not in TEXT_SUFFIXES and member_path.name.casefold() not in TEXT_FILENAMES:
         return "unsupported-file-type"
     if info.flag_bits & 0x1:
         return "encrypted"
