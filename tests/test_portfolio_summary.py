@@ -300,7 +300,7 @@ def test_partial_scans_never_report_missing_findings_as_resolved_or_improved():
     system = summarize(applications, findings)["systems"][0]
     partial, completed = system["history"][-2:]
 
-    assert partial["activity"] == {"new": 0, "existing": 1, "resolved": 0}
+    assert partial["activity"] == {"new": 0, "existing": 1, "regressed": 0, "resolved": 0}
     assert partial["severity_deltas"]["critical"] == 0
     assert partial["comparable"] is False
     assert "Partial scan" in partial["coverage_note"]
