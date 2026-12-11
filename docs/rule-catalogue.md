@@ -33,7 +33,7 @@ See the [generic rule coverage inventory](security/generic-rule-coverage.md) for
 | --- | --- | --- |
 | Generic web application | Registered by `backend/rules/generic/` and returned by `default_rules()` | Discovery, authentication, authorization, configuration (including shared-cache session responses), content security, transport, information disclosure and dependency signals |
 | Mendix | `MXSEC-101`, `MXSEC-102`, `MXSEC-106`, `MXSEC-401` | Entity access, sensitive entities/attributes and association delete behaviour |
-| OutSystems | `OSSEC-101`–`OSSEC-107` | Screen/REST access, entity writes, site-property secrets, sensitive attributes, SQL and transport |
+| OutSystems | `OSSEC-101`–`OSSEC-110` | Screen and REST/SOAP access, public and anonymous entity permissions, site-property secrets, sensitive attributes, inline SQL parameters and consumed API transport. See the [OutSystems security coverage matrix](outsystems-security-coverage.md) for evidence requirements and explicit analysis gaps. |
 | Repository dependencies and supply chain | `REPO-DEP-*`, `REPO-SUP-*` | Vulnerabilities, deprecation, maintenance, version lag, maintainers, typosquatting and package adoption |
 | Repository licensing | `REPO-LIC-001`–`REPO-LIC-006` | Missing/unknown, weak/strong/network copyleft, non-commercial and dual-licence risks |
 | Repository source security | `REPO-SEC-001`–`REPO-SEC-011` | SQL/OS/code/template injection, unsafe deserialization, SSRF, secrets in source/history, TLS validation and debug mode |
