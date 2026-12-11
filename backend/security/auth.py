@@ -81,6 +81,23 @@ def require_api_token(view: Callable[..., Any]) -> Callable[..., Any]:
     return _guard(view, ADMIN)
 
 
+def _scan_identity_rejection():
+    reason = getattr(g, "github_oidc_rejection_reason", "")
+    messages = {
+        "repository_not_registered": "This exact GitHub repository is not registered as a trusted SecGuard application. Register it in SecGuard, then rerun the workflow on main.",
+        "workflow_not_main": "Only a workflow running from refs/heads/main can upload a report.",
+        "workflow_event_not_allowed": "Only schedule, push and workflow_dispatch runs can upload reports.",
+        "workflow_file_not_allowed": "The upload must come from .github/workflows/secguard.yml on main.",
+        "oidc_audience_mismatch": "The GitHub OIDC audience was not accepted. Update the SecGuard workflow/action to the current version and rerun it.",
+        "oidc_issuer_mismatch": "The GitHub OIDC issuer was not accepted. Rerun the workflow with GitHub Actions OIDC enabled.",
+        "oidc_token_expired": "The GitHub OIDC token expired before upload. Rerun the workflow.",
+        "oidc_token_invalid": "The GitHub OIDC token could not be validated. Rerun the workflow and check its id-token permission.",
+        "oidc_repository_missing": "The GitHub OIDC token did not identify a repository.",
+    }
+    code = reason or "scan_identity_not_trusted"
+    error = messages.get(reason, "GitHub Actions scan identity was not accepted. Register this exact repository in SecGuard and upload only from its main-branch SecGuard workflow. For non-GitHub callers, use an active API key with the scan scope.")
+    return jsonify({"success": False, "code": code, "error": error}), 401
+
 def _guard(view: Callable[..., Any], scope: str) -> Callable[..., Any]:
 
     @wraps(view)
@@ -89,18 +106,7 @@ def _guard(view: Callable[..., Any], scope: str) -> Callable[..., Any]:
         if not request_is_authorized(scope):
             token = _presented_token()
             if scope == SCAN and token and not token.startswith(api_keys.PREFIX):
-                return jsonify({
-                    "success": False,
-                    "code": "scan_identity_not_trusted",
-                    "error": (
-                        "GitHub Actions scan identity was not accepted. Register this exact "
-                        "repository in SecGuard, ensure its default branch is main, and keep "
-                        "the SecGuard workflow at .github/workflows/secguard.yml on main. "
-                        "Only registered main-branch schedule, push, and workflow_dispatch "
-                        "runs can upload. For non-GitHub callers, use an active API key with "
-                        "the scan scope."
-                    ),
-                }), 401
+                return _scan_identity_rejection()
             if scope == SCAN:
                 return jsonify({
                     "success": False,
