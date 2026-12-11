@@ -44,6 +44,7 @@ def _assert_real_repository_sources(workflow):
         "bhataparnak/MendixApp",
         "CristinaAriton/spendflow-mendix",
         "mxlint/mxlint-cli",
+        "mendixlabs/mxcli",
     )
     for repository in repositories:
         assert repository in workflow
