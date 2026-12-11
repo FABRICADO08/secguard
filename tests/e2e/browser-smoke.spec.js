@@ -335,6 +335,7 @@ test("dashboard filters update metrics, charts, ranking and matching exports", a
   const filePath = await download.path();
   const csv = await readFile(filePath, "utf8");
   expect(csv).toContain('"System","URL","Platform","Last scan"');
+  expect(csv).toContain('"Low","Informational","New","Persistent","Regressed","Resolved","Generated at"');
   expect(csv).toContain('"API Service"');
   expect(csv).not.toContain('"Web Portal"');
 
