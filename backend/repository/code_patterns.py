@@ -162,51 +162,106 @@ def _line_pattern_issue(path: str, number: int, line: str, rules):
 def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
     """Detect concatenated XPath variables passed to Mendix Core query APIs.
 
-    This is a same-file assignment-to-sink heuristic. It does not prove input
-    taint or follow interprocedural flows, so the result is deliberately tentative.
+    When a same-file caller passes a value read from a spreadsheet/request into
+    the query-building method, report a source-to-sink path. Otherwise retain a
+    lower-confidence assignment-to-sink heuristic.
     """
     if language not in JVM:
         return []
     lines = text.splitlines()
-    assignments: dict[str, tuple[int, str]] = {}
     assignment_pattern = re.compile(
-        r'\b(?:String|var)\s+(?P<name>[A-Za-z_]\w*)\s*=\s*["\']/{1,2}["\']\s*\+'
+        r'\\b(?:String|var)\\s+(?P<name>[A-Za-z_]\\w*)\\s*=\\s*["\\']/{1,2}["\\']\\s*\\+'
     )
     sink_pattern = re.compile(
-        r"\bretrieveXPathQuery(?:Async)?\s*\(\s*[^,]+,\s*(?P<name>[A-Za-z_]\w*)"
+        r"\\bretrieveXPathQuery(?:Async)?\\s*\\(\\s*[^,]+,\\s*(?P<name>[A-Za-z_]\\w*)"
     )
+    method_pattern = re.compile(
+        r"\\b(?P<method>[A-Za-z_]\\w*)\\s*\\([^)]*\\bString\\s+(?P<parameter>[A-Za-z_]\\w*)\\s*\\)"
+    )
+    call_pattern = re.compile(
+        r"\\b(?P<method>[A-Za-z_]\\w*)\\s*\\(\\s*[^,]+,\\s*[^,]+,\\s*[^,]+,\\s*(?P<argument>[A-Za-z_]\\w*)\\s*\\)"
+    )
+    taint_source_pattern = re.compile(
+        r"\\b(?:String|var)\\s+(?P<name>[A-Za-z_]\\w*)\\s*=\\s*[^;]*(?:getCellValue|getStringCellValue|getParameter|getParameterAsString|readLine|readString)\\s*\\("
+    )
+    tainted_values = {
+        match.group("name")
+        for line in lines
+        if (match := taint_source_pattern.search(line))
+    }
+    methods = {
+        match.group("method"): match.group("parameter")
+        for line in lines
+        if (match := method_pattern.search(line))
+    }
+    calls = [
+        (number, match.group("method"), match.group("argument"))
+        for number, line in enumerate(lines, start=1)
+        if (match := call_pattern.search(line))
+    ]
     issues = []
     for number, line in enumerate(lines, start=1):
         if _COMMENT.match(line) or suppressed(line):
             continue
         assignment = assignment_pattern.search(line)
-        if assignment:
-            assignments[assignment.group("name")] = (number, line)
-        sink = sink_pattern.search(line)
-        if not sink:
+        if not assignment:
             continue
-        variable = sink.group("name")
-        source = assignments.get(variable)
-        if source is None:
+        query_name = assignment.group("name")
+        query_sink = next(
+            (
+                (sink_number, sink_line)
+                for sink_number, sink_line in enumerate(lines, start=1)
+                if (sink := sink_pattern.search(sink_line))
+                and sink.group("name") == query_name
+            ),
+            None,
+        )
+        if query_sink is None:
             continue
-        source_line, source_text = source
+        sink_line_number, _ = query_sink
+        identifiers = set(re.findall(r"\\b[A-Za-z_]\\w*\\b", line.split("=", 1)[-1]))
+        source_line = None
+        source_api = "string concatenation into XPath expression"
+        confidence = TENTATIVE
+        analysis = "same-file variable assignment-to-sink heuristic"
+        for method_name, parameter in methods.items():
+            if parameter not in identifiers:
+                continue
+            for call_line, called_method, argument in calls:
+                if called_method == method_name and argument in tainted_values:
+                    source_line = next(
+                        (
+                            source_number
+                            for source_number, source_text in enumerate(lines, start=1)
+                            if re.search(
+                                rf"\\b(?:String|var)\\s+{re.escape(argument)}\\s*=",
+                                source_text,
+                            )
+                        ),
+                        call_line,
+                    )
+                    source_api = "spreadsheet/request value passed into XPath query parameter"
+                    confidence = FIRM
+                    analysis = "same-file source-to-method-parameter-to-XPath-sink"
+                    break
+            if confidence == FIRM:
+                break
         issues.append(SecurityIssue(
             "REPO-SEC-011",
             path,
-            source_line,
-            "Mendix XPath query text is assembled with string concatenation and passed to a Core XPath query API; untrusted values may alter the query.",
-            snippet(source_text),
-            TENTATIVE,
+            number,
+            "Mendix XPath query text is assembled by string concatenation and passed to a Core XPath query API; untrusted values may alter the query.",
+            snippet(line),
+            confidence,
             {
-                "source_line": source_line,
-                "source_api": "string concatenation into XPath expression",
-                "sink_line": number,
+                "source_line": source_line or number,
+                "source_api": source_api,
+                "sink_line": sink_line_number,
                 "sink": "Mendix Core.retrieveXPathQuery",
-                "analysis": "same-file variable assignment-to-sink heuristic",
+                "analysis": analysis,
             },
         ))
     return issues
-
 
 def pattern_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
     rules = [rule for rule in PATTERNS if language in rule[0]]
