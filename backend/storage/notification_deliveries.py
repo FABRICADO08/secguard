@@ -254,6 +254,7 @@ def _finish_database(
     error_type: str,
     suppressed: bool,
     max_attempts: int,
+    base_delay_seconds: int,
     current: datetime,
 ) -> dict[str, Any] | None:
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
@@ -266,7 +267,7 @@ def _finish_database(
             return None
         attempts = int(found[0])
         status = _finished_status(attempts, success, suppressed, max_attempts)
-        delay = min(3600, 60 * (2 ** max(attempts - 1, 0)))
+        delay = min(3600, max(1, base_delay_seconds) * (2 ** max(attempts - 1, 0)))
         next_attempt = current + timedelta(seconds=delay)
         last_error = "" if success or suppressed else error_type
         cursor.execute(
@@ -292,6 +293,7 @@ def _finish_file(
     error_type: str,
     suppressed: bool,
     max_attempts: int,
+    base_delay_seconds: int,
     current: datetime,
 ) -> dict[str, Any] | None:
     with _lock:
@@ -320,13 +322,18 @@ def finish(
     error_type: str = "",
     suppressed: bool = False,
     max_attempts: int = 5,
+    base_delay_seconds: int = 60,
     now: datetime | None = None,
 ) -> dict[str, Any] | None:
     """Record delivery and schedule bounded exponential retry or dead-letter."""
     current = now or datetime.now(timezone.utc)
     if db.use_database():
-        return _finish_database(identifier, success, error_type, suppressed, max_attempts, current)
-    return _finish_file(identifier, success, error_type, suppressed, max_attempts, current)
+        return _finish_database(
+            identifier, success, error_type, suppressed, max_attempts, base_delay_seconds, current
+        )
+    return _finish_file(
+        identifier, success, error_type, suppressed, max_attempts, base_delay_seconds, current
+    )
 
 
 def defer(identifier: str, seconds: int = 60, now: datetime | None = None) -> None:
