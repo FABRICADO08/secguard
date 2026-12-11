@@ -175,85 +175,98 @@ def _scan_ingest_failure(stage: str, error: Exception):
     }), 500
 
 
-def _register_ingest_route(app, compatibility):
-    @app.post("/api/repository/scans")
-    @require_scope(SCAN)
-    @rate_limited
-    def ingest_repository_scan():
-        if (request.content_length or 0) > compatibility.MAX_MODEL_BYTES:
-            return jsonify(
-                {
-                    "success": False,
-                    "error": "Repository report exceeds the upload limit.",
-                }
-            ), 413
-        stage = "report_validation"
-        try:
-            application, findings = application_from_report(
-                request.get_json(silent=True)
-            )
-            stage = "policy_application"
-            apply_current_policy(application.__dict__)
-            findings = application.security.get("findings", [])
-        except ValueError:
-            return jsonify(
-                {
-                    "success": False,
-                    "error": "The upload is not a valid SecGuard repository report. "
-                    "Generate it with 'python -m backend.repository scan'.",
-                }
-            ), 400
-        except Exception as error:
-            return _scan_ingest_failure(stage, error)
+def _prepare_repository_scan(payload):
+    application, findings = application_from_report(payload)
+    apply_current_policy(application.__dict__)
+    return application, application.security.get("findings", [])
 
-        stage = "previous_scan_lookup"
-        try:
-            application.update_timestamp()
-            key = github_auth.repository_name(application.to_dict()).lower()
-            previous_application = _previous_application(key)
-            notifications_enabled = alerts.enabled()
-            previous = (
-                (previous_application.get("security") or {}).get("findings") or []
-                if previous_application and notifications_enabled else None
-            )
-        except Exception as error:
-            return _scan_ingest_failure(stage, error)
 
-        stage = "persist_application"
-        try:
-            save_application(application.to_dict())
-        except Exception as error:
-            return _scan_ingest_failure(stage, error)
+def _repository_scan_context(application):
+    application.update_timestamp()
+    key = github_auth.repository_name(application.to_dict()).lower()
+    previous_application = _previous_application(key)
+    notifications_enabled = alerts.enabled()
+    previous = (
+        (previous_application.get("security") or {}).get("findings") or []
+        if previous_application and notifications_enabled else None
+    )
+    return key, previous_application, previous, notifications_enabled
 
-        stage = "persist_findings"
-        try:
-            save_findings(application.id, findings)
-        except Exception as error:
-            return _scan_ingest_failure(stage, error)
 
-        try:
-            ticket_sync.sync_in_background(application.to_dict(), findings)
-        except Exception as error:
-            # Ticket sync is an optional side effect; the scan itself is already persisted.
-            log.warning(
-                "SecGuard ticket sync could not be started: exception_type=%s",
-                type(error).__name__,
-            )
-        _dispatch_scan_notifications(
-            application, previous_application, previous, findings, key, notifications_enabled
+def _persist_repository_scan(application, findings):
+    try:
+        save_application(application.to_dict())
+    except Exception as error:
+        return "persist_application", error
+    try:
+        save_findings(application.id, findings)
+    except Exception as error:
+        return "persist_findings", error
+    return "", None
+
+
+def _start_repository_scan_side_effects(application, findings, context):
+    key, previous_application, previous, notifications_enabled = context
+    try:
+        ticket_sync.sync_in_background(application.to_dict(), findings)
+    except Exception as error:
+        log.warning(
+            "SecGuard ticket sync could not be started: exception_type=%s",
+            type(error).__name__,
         )
-        return jsonify(
-            {
-                "success": True,
-                "application_id": application.id,
-                "health": application.repository.get("health"),
-                "summary": {
-                    key: value
-                    for key, value in application.security.items()
-                    if key not in ("findings", "recommendations")
-                },
-            }
-        ), 201
+    _dispatch_scan_notifications(
+        application, previous_application, previous, findings, key, notifications_enabled
+    )
+
+
+def _repository_scan_success(application):
+    return jsonify(
+        {
+            "success": True,
+            "application_id": application.id,
+            "health": application.repository.get("health"),
+            "summary": {
+                key: value
+                for key, value in application.security.items()
+                if key not in ("findings", "recommendations")
+            },
+        }
+    ), 201
+
+
+def _ingest_repository_scan(max_bytes: int):
+    if (request.content_length or 0) > max_bytes:
+        return jsonify({"success": False, "error": "Repository report exceeds the upload limit."}), 413
+    try:
+        application, findings = _prepare_repository_scan(request.get_json(silent=True))
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "error": "The upload is not a valid SecGuard repository report. "
+            "Generate it with 'python -m backend.repository scan'.",
+        }), 400
+    except Exception as error:
+        return _scan_ingest_failure("report_preparation", error)
+    try:
+        context = _repository_scan_context(application)
+    except Exception as error:
+        return _scan_ingest_failure("previous_scan_lookup", error)
+    stage, error = _persist_repository_scan(application, findings)
+    if error:
+        return _scan_ingest_failure(stage, error)
+    _start_repository_scan_side_effects(application, findings, context)
+    return _repository_scan_success(application)
+
+
+def _register_ingest_route(app, compatibility):
+    view = require_scope(SCAN)(rate_limited(_ingest_repository_scan))
+    app.add_url_rule(
+        "/api/repository/scans",
+        endpoint="ingest_repository_scan",
+        view_func=view,
+        methods=["POST"],
+        defaults={"max_bytes": compatibility.MAX_MODEL_BYTES},
+    )
 
 
 def _register_sbom_route(app):
