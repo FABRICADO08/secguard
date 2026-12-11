@@ -241,29 +241,50 @@ def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]
         [0.20, 0.08, 0.08, 0.08, 0.12, 0.07, 0.07, 0.08, 0.08, 0.14],
     )
 
-def _portfolio_management_action_items(rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> list[str]:
-    unscanned = max(0, len(rows) - len(scanned))
+def _portfolio_finding_actions(scanned: list[dict[str, Any]]) -> list[str]:
     critical = _total(scanned, "critical")
     high = _total(scanned, "high")
-    incomplete = sum(_scan_coverage_label(row["scan"].get("status")) != "Complete" for row in scanned)
+    if not (critical or high):
+        return []
+    return [f"Prioritise remediation of {critical} critical and {high} high findings, starting with the highest-risk systems."]
+
+
+def _portfolio_objective_actions(scanned: list[dict[str, Any]]) -> list[str]:
     missed = sum(
         result.get("met") is False
         for row in scanned
         for result in (row.get("objectives", {}).get("results") or [])
     )
-    policy_violations = _portfolio_policy_violations(scanned)
+    if not missed:
+        return []
+    return [f"Review {missed} missed objective results with the accountable system owners."]
+
+
+def _portfolio_scan_actions(rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> list[str]:
+    incomplete = sum(_scan_coverage_label(row["scan"].get("status")) != "Complete" for row in scanned)
+    unscanned = max(0, len(rows) - len(scanned))
     actions = []
-    if critical or high:
-        actions.append(f"Prioritise remediation of {critical} critical and {high} high findings, starting with the highest-risk systems.")
-    if missed:
-        actions.append(f"Review {missed} missed objective results with the accountable system owners.")
     if incomplete:
         actions.append(f"Investigate or rerun {incomplete} incomplete scans before treating their systems as healthy.")
-    if policy_violations:
-        actions.append(f"Resolve or formally review {policy_violations} licence-policy violations.")
     if unscanned:
         actions.append(f"Register or rerun {unscanned} systems with no usable scan before drawing portfolio-wide conclusions.")
     return actions
+
+
+def _portfolio_policy_actions(scanned: list[dict[str, Any]]) -> list[str]:
+    violations = _portfolio_policy_violations(scanned)
+    if not violations:
+        return []
+    return [f"Resolve or formally review {violations} licence-policy violations."]
+
+
+def _portfolio_management_action_items(rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> list[str]:
+    return (
+        _portfolio_finding_actions(scanned)
+        + _portfolio_objective_actions(scanned)
+        + _portfolio_scan_actions(rows, scanned)
+        + _portfolio_policy_actions(scanned)
+    )
 
 
 def _portfolio_management_actions(document: Document, rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> None:
