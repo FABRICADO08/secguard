@@ -291,7 +291,9 @@ def _comparison_for_scan(
 ) -> tuple[dict[str, int], dict[str, int], bool, str]:
     partial = str(scan.get("status") or "").lower() == "partial"
     activity = _activity(findings, baseline)
-    if partial:
+    if partial and baseline is None:
+        activity = {"new": 0, "existing": 0, "regressed": 0, "resolved": 0}
+    elif partial:
         activity["resolved"] = 0
     deltas = _deltas(
         _counts(findings),
