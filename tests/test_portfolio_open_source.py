@@ -98,6 +98,7 @@ def _assert_totals(totals):
         "license_policy_violations": 0,
         "license_policy_reviews": 1,
         "license_policy_exceptions": 0,
+        "inventory_unavailable": 0,
     }
 
 
