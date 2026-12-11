@@ -83,6 +83,8 @@ def test_objective_progress_fails_closed_for_missing_partial_and_stale_scans():
     assert evaluate_record(record, partial, now)["status"] == "unmeasured"
     stale = {**fresh, "updated_at": (now - timedelta(days=31)).isoformat()}
     assert evaluate_record(record, stale, now)["status"] == "stale"
+    missing_metric = {**fresh, "severity_counts": {}}
+    assert evaluate_record(record, missing_metric, now)["status"] == "unmeasured"
 
 
 def test_objective_gate_fails_closed_and_detects_newly_missed_target():
@@ -106,6 +108,9 @@ def test_objective_gate_fails_closed_and_detects_newly_missed_target():
     assert stale["passed"] is False and stale["code"] == "stale_scan"
     incomplete = gate_evaluation([record], {**payload, "head": _report(status="partial")}, now)
     assert incomplete["passed"] is False and incomplete["code"] == "incomplete_scan"
+    missing_metric = gate_evaluation([record], {**payload, "head": {**head, "summary": {}}}, now)
+    assert missing_metric["passed"] is False
+    assert "missing" in missing_metric["results"][0]["problems"][0]
 
 
 def test_objective_record_api_create_edit_retire_and_audit(client, tmp_path, monkeypatch):
