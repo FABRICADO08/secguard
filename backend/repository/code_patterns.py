@@ -159,12 +159,61 @@ def _line_pattern_issue(path: str, number: int, line: str, rules):
     )
 
 
+def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
+    """Detect concatenated XPath variables passed to Mendix Core query APIs.
+
+    This is a same-file assignment-to-sink heuristic. It does not prove input
+    taint or follow interprocedural flows, so the result is deliberately tentative.
+    """
+    if language not in JVM:
+        return []
+    lines = text.splitlines()
+    assignments: dict[str, tuple[int, str]] = {}
+    assignment_pattern = re.compile(
+        r'\\b(?:String|var)\\s+(?P<name>[A-Za-z_]\\w*)\\s*=\\s*["\\']/{1,2}["\\']\\s*\\+'
+    )
+    sink_pattern = re.compile(
+        r"\\bretrieveXPathQuery(?:Async)?\\s*\\(\\s*[^,]+,\\s*(?P<name>[A-Za-z_]\\w*)"
+    )
+    issues = []
+    for number, line in enumerate(lines, start=1):
+        if _COMMENT.match(line) or suppressed(line):
+            continue
+        assignment = assignment_pattern.search(line)
+        if assignment:
+            assignments[assignment.group("name")] = (number, line)
+        sink = sink_pattern.search(line)
+        if not sink:
+            continue
+        variable = sink.group("name")
+        source = assignments.get(variable)
+        if source is None:
+            continue
+        source_line, source_text = source
+        issues.append(SecurityIssue(
+            "REPO-SEC-011",
+            path,
+            source_line,
+            "Mendix XPath query text is assembled with string concatenation and passed to a Core XPath query API; untrusted values may alter the query.",
+            snippet(source_text),
+            TENTATIVE,
+            {
+                "source_line": source_line,
+                "source_api": "string concatenation into XPath expression",
+                "sink_line": number,
+                "sink": "Mendix Core.retrieveXPathQuery",
+                "analysis": "same-file variable assignment-to-sink heuristic",
+            },
+        ))
+    return issues
+
+
 def pattern_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
     rules = [rule for rule in PATTERNS if language in rule[0]]
-    if not rules:
-        return []
-    return [
+    issues = [
         issue
         for number, line in enumerate(text.splitlines(), start=1)
         if (issue := _line_pattern_issue(path, number, line, rules)) is not None
-    ]
+    ] if rules else []
+    issues.extend(_mendix_xpath_issues(path, text, language))
+    return issues
