@@ -265,7 +265,11 @@ def _process_lineage(
     history: list[dict[str, Any]] | None = None
     for scan in scans:
         findings = findings_for(str(scan.get("id") or ""))
+        partial = str(scan.get("status") or "").lower() == "partial"
         activity = _activity(findings, history)
+        if partial:
+            # Missing findings in a partial scan are unknown, not resolved.
+            activity["resolved"] = 0
         month = _month_of(_scan_moment(scan))
         if month in trend:
             for key, value in activity.items():
@@ -273,11 +277,24 @@ def _process_lineage(
         scan["_findings"] = findings
         scan["_activity"] = activity
         scan["_previous"] = history
-        scan["_deltas"] = _deltas(
+        deltas = _deltas(
             _counts(findings),
             _counts(history) if history is not None else None,
         )
-        history = findings
+        if partial:
+            # Do not present lower counts from incomplete coverage as an
+            # improvement in severity posture.
+            deltas = {key: max(value, 0) for key, value in deltas.items()}
+        scan["_deltas"] = deltas
+        scan["_comparable"] = history is not None and not partial
+        scan["_coverage_note"] = (
+            "Partial scan: missing findings and lower severity counts are not treated as resolved or improved."
+            if partial else ""
+        )
+        # A partial scan is useful evidence for what it did observe, but it
+        # must never become the baseline for the next complete comparison.
+        if not partial:
+            history = findings
     return _system_from_lineage(scans)
 
 
@@ -298,6 +315,8 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
         "severity_counts": _counts(latest["_findings"]),
         "severity_deltas": latest["_deltas"],
         "activity": latest["_activity"],
+        "comparison_comparable": latest["_comparable"],
+        "coverage_note": latest["_coverage_note"],
         "history": [
             {
                 "id": scan.get("id"),
@@ -306,6 +325,9 @@ def _system_from_lineage(scans: list[dict[str, Any]]) -> dict[str, Any]:
                 "total_findings": len(scan["_findings"]),
                 "severity_deltas": scan["_deltas"],
                 "activity": scan["_activity"],
+                "status": scan.get("status", "unknown"),
+                "comparable": scan["_comparable"],
+                "coverage_note": scan["_coverage_note"],
             }
             for scan in scans
         ],
