@@ -13,6 +13,7 @@ from backend.notifications import alerts, service as notification_service
 from backend.notifications.channels import Message, configured, send
 from backend.portfolio.applications import application_name, latest_repository_scans
 from backend.portfolio.objectives import evaluate
+from backend.portfolio.summary import portfolio_summary
 from backend.reports.digest import digest_message, digest_rows
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
@@ -21,7 +22,8 @@ from backend.security.auth import SCAN, request_is_authorized
 from backend.security.rate_limit import rate_limited
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
-from backend.storage.scans import application_exists, load_application
+from backend.storage.findings import load_findings_many
+from backend.storage.scans import application_exists, list_applications, load_application
 
 _SIGN_IN = "Sign in with GitHub to continue."
 _ADMIN_ONLY = "Only SecGuard administrators can send alerts and digests."
@@ -194,19 +196,96 @@ def _register_pdf_routes(app):
 
     @app.get("/api/reports/portfolio.pdf")
     def portfolio_pdf():
-        latest = latest_repository_scans()
-        if github_auth.enabled():
-            user = github_auth.current_user()
-            if user is None:
-                return jsonify({"success": False, "error": _SIGN_IN}), 401
-            keys = sorted(github_auth.readable_keys(user))
-        else:
-            keys = list(latest)
+        filter_key = str(request.args.get("filter") or "all").lower()
+        if filter_key not in {"all", "attention", "clean"}:
+            return jsonify({"success": False, "error": "filter must be all, attention or clean."}), 400
+        search = str(request.args.get("search") or "").strip()
+        if len(search) > 200:
+            return jsonify({"success": False, "error": "search must be 200 characters or fewer."}), 400
+        try:
+            months = int(request.args.get("months", "12"))
+        except ValueError:
+            return jsonify({"success": False, "error": "months must be 3, 6 or 12."}), 400
+        if months not in {3, 6, 12}:
+            return jsonify({"success": False, "error": "months must be 3, 6 or 12."}), 400
+
+        visible = github_auth.visible(list_applications())
+        findings_by_scan = load_findings_many(
+            [str(application.get("id") or "") for application in visible]
+        )
+        summary = portfolio_summary(
+            visible,
+            lambda identifier: findings_by_scan.get(identifier, []),
+            months=months,
+        )
         group, title = _report_group(request.args.get("team"), request.args.get("unit"))
         if group is None:
             return jsonify({"success": False, "error": "Team or business unit not found."}), 404
-        rows = _portfolio_rows([key for key in keys if group == {"*"} or key in group], latest)
-        return _pdf(portfolio_report(rows, title), "secguard-portfolio-report")
+
+        objectives = objective_store.load()
+        rows = []
+        needle = search.lower()
+        for system in summary["systems"]:
+            application = load_application(str(system["id"]))
+            repository = application.get("repository") or {}
+            repository_name = github_auth.repository_name(application).lower()
+            if group != {"*"} and repository_name not in group:
+                continue
+            if filter_key == "attention" and (
+                system["status"] != "partial"
+                and system["severity_counts"]["critical"] + system["severity_counts"]["high"] == 0
+            ):
+                continue
+            if filter_key == "clean" and (
+                system["status"] == "partial"
+                or system["severity_counts"]["critical"] + system["severity_counts"]["high"] > 0
+            ):
+                continue
+            if needle and needle not in str(system["name"]).lower() and needle not in str(system.get("url") or "").lower():
+                continue
+
+            scan = {
+                "severity_counts": system["severity_counts"],
+                "maintainability": (repository.get("maintainability") or {}).get("rating"),
+                "health": repository.get("health") or {},
+                "license_policy": repository.get("license_policy") or {},
+                "risk_score": system["risk_score"],
+                "status": system["status"],
+                "scan_date": system["scan_date"],
+                "activity": system["activity"],
+                "component_exposure": system["component_exposure"],
+            }
+            rows.append({
+                "name": application_name(repository_name, application) if repository_name else str(system["name"]),
+                "scan": scan,
+                "objectives": evaluate(objectives, scan),
+            })
+        rows.sort(key=lambda row: (
+            -int(row["scan"].get("risk_score") or 0),
+            -int((row["scan"]["severity_counts"] or {}).get("critical", 0)),
+            -int((row["scan"]["severity_counts"] or {}).get("high", 0)),
+            row["name"].lower(),
+        ))
+        freshness = max(
+            (str(row["scan"].get("scan_date") or "") for row in rows),
+            default="No scan data",
+        )
+        context = {
+            "generated_at": summary["generated_at"],
+            "period_months": months,
+            "filter": filter_key,
+            "search": search,
+            "freshness": freshness,
+            "metric_definitions": (
+                "Risk score is 0–100 with higher values indicating greater risk. "
+                "Ranking is worst-first by risk score, then critical and high findings, then system name. "
+                "Partial scans are not treated as clean or as remediation."
+            ),
+        }
+        return _pdf(
+            portfolio_report(rows, title, context=context, trend=summary["trend"]),
+            "secguard-portfolio-report",
+        )
 
 
 def _report_group(team_id: str | None, unit: str | None) -> tuple[set[str] | None, str]:
