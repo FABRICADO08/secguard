@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
-from backend.portfolio.objectives import CATALOGUE, _actual, gate, report_summary
+from backend.portfolio.objectives import CATALOGUE, _actual, gate
 
 MAX_AGE_DAYS = 30
 MAX_HISTORY = 50
