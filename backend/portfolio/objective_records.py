@@ -266,17 +266,18 @@ def _gate_report_problem(label: str, report: dict, generated: datetime) -> dict 
     return None
 
 
-def _gate_input_problem(payload: dict, at: datetime) -> dict | None:
-    problem = _gate_timestamp_problem(payload, at)
-    if problem:
-        return problem
+def _gate_identity(payload: dict) -> tuple[dict | None, dict | None, dict | None]:
     head, base = payload.get("head"), payload.get("base")
     if not isinstance(head, dict) or not isinstance(base, dict):
-        return _gate_failure("invalid_reports", "Head and base reports must be JSON objects.")
+        return _gate_failure("invalid_reports", "Head and base reports must be JSON objects."), None, None
     repository = str(payload.get("repository") or "").strip().lower()
     names = [str((report.get("repository") or {}).get("name") or "").lower() for report in (head, base)]
     if not _REPOSITORY.fullmatch(repository) or any(name != repository for name in names):
-        return _gate_failure("repository_mismatch", "Head, base and registered repository identities must match.")
+        return _gate_failure("repository_mismatch", "Head, base and registered repository identities must match."), None, None
+    return None, head, base
+
+
+def _gate_reports_problem(payload: dict, head: dict, base: dict) -> dict | None:
     generated = _timestamp(payload.get("generated_at"))
     for label, report in (("head", head), ("base", base)):
         problem = _gate_report_problem(label, report, generated)
@@ -284,6 +285,15 @@ def _gate_input_problem(payload: dict, at: datetime) -> dict | None:
             return problem
     return None
 
+
+def _gate_input_problem(payload: dict, at: datetime) -> dict | None:
+    problem = _gate_timestamp_problem(payload, at)
+    if problem:
+        return problem
+    problem, head, base = _gate_identity(payload)
+    if problem:
+        return problem
+    return _gate_reports_problem(payload, head, base)
 
 def _applicable_objectives(records: list[dict], application_key: str) -> list[dict]:
     return [
