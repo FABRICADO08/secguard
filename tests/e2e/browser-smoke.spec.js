@@ -354,6 +354,7 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
     const affected = systemId === "api" && version === "4.17.15";
     return {
     system_id: systemId,
+    system_key: `${systemId}-stable-key`,
     scan_id: systemId,
     system,
     scan_date: "2026-12-08T00:00:00Z",
@@ -483,7 +484,7 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
   const download = await downloadPromise;
   const filePath = await download.path();
   const csv = await readFile(filePath, "utf8");
-  expect(csv).toContain('"Library","Ecosystem","System","Scan ID","Scan date","Manifest"');
+  expect(csv).toContain('"Library","Ecosystem","System","System key","Scan ID","Scan date","Manifest"');
   expect(csv).toContain('"lodash"');
   expect(csv).toContain('"4.17.19"');
   expect(csv).toContain('"https://osv.dev/"');
