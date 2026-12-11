@@ -241,7 +241,7 @@ def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]
         [0.20, 0.08, 0.08, 0.08, 0.12, 0.07, 0.07, 0.08, 0.08, 0.14],
     )
 
-def _portfolio_management_actions(document: Document, rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> None:
+def _portfolio_management_action_items(scanned: list[dict[str, Any]]) -> list[str]:
     critical = _total(scanned, "critical")
     high = _total(scanned, "high")
     incomplete = sum(_scan_coverage_label(row["scan"].get("status")) != "Complete" for row in scanned)
@@ -260,9 +260,14 @@ def _portfolio_management_actions(document: Document, rows: list[dict[str, Any]]
         actions.append(f"Investigate or rerun {incomplete} incomplete scans before treating their systems as healthy.")
     if policy_violations:
         actions.append(f"Resolve or formally review {policy_violations} licence-policy violations.")
+    return actions
+
+
+def _portfolio_management_actions(document: Document, rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> None:
     document.heading("Management actions")
+    actions = _portfolio_management_action_items(scanned)
     for action in actions or ["No immediate action is flagged by the current measured data. Continue scheduled scans and review the next reporting period."]:
-        document.paragraph(f"• {action}", 9)
+        document.paragraph(f"- {action}", 9)
 
 
 def _portfolio_material_risks(document: Document, risks: list[dict[str, Any]]) -> None:
