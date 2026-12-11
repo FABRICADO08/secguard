@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+from backend.repository.archives import read_mpk_text_members
 from backend.repository.manifest_limitations import manifest_limitations
 from backend.repository.manifest_php_ruby import (
     parse_composer_json,
@@ -856,6 +857,32 @@ def discover_dependencies_with_limitations(
     limitations: list[dict[str, str]] = []
     for path in iter_files(root, exclude_paths=exclude_paths):
         relative = path.relative_to(root).as_posix()
+        if path.suffix.lower() == ".mpk":
+            members, archive_coverage = read_mpk_text_members(path, relative)
+            if archive_coverage["files_skipped"] or archive_coverage["errors"]:
+                limitations.append({
+                    "platform": "Dependencies",
+                    "path": relative,
+                    "reason": "MPK archive dependency coverage is partial: "
+                    + "; ".join(archive_coverage["errors"][:2] or ["one or more archive members were skipped."]),
+                })
+            for member in members:
+                for pattern, parser in PARSERS:
+                    if not pattern.search(member.path):
+                        continue
+                    try:
+                        _validate_manifest_syntax(member.path, member.content)
+                    except (ValueError, tomllib.TOMLDecodeError, ElementTree.ParseError) as error:
+                        limitations.append({
+                            "platform": "Dependencies",
+                            "path": member.path,
+                            "reason": f"MPK dependency manifest syntax is invalid ({type(error).__name__}).",
+                        })
+                        break
+                    found.extend(parser(member.content, member.path))
+                    limitations.extend(_cyclonedx_unsupported_components(member.content, member.path))
+                    break
+            continue
         for pattern, parser in PARSERS:
             if pattern.search(relative):
                 dependencies, gaps = _parse_manifest_file(root, path, relative, parser)
