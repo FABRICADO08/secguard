@@ -256,45 +256,52 @@ def _empty_trend(months: list[str]) -> dict[str, dict[str, int]]:
     }
 
 
+def _comparison_for_scan(
+    scan: dict[str, Any],
+    findings: list[dict[str, Any]],
+    baseline: list[dict[str, Any]] | None,
+) -> tuple[dict[str, int], dict[str, int], bool, str]:
+    partial = str(scan.get("status") or "").lower() == "partial"
+    activity = _activity(findings, baseline)
+    if partial:
+        activity["resolved"] = 0
+    deltas = _deltas(
+        _counts(findings),
+        _counts(baseline) if baseline is not None else None,
+    )
+    if partial:
+        deltas = {key: max(value, 0) for key, value in deltas.items()}
+    note = (
+        "Partial scan: missing findings and lower severity counts are not treated as resolved or improved."
+        if partial else ""
+    )
+    return activity, deltas, baseline is not None and not partial, note
+
+
 def _process_lineage(
     scans: list[dict[str, Any]],
     findings_for: Callable[[str], list[dict[str, Any]]],
     trend: dict[str, dict[str, int]],
 ) -> dict[str, Any]:
     scans.sort(key=_scan_moment)
-    history: list[dict[str, Any]] | None = None
+    baseline: list[dict[str, Any]] | None = None
     for scan in scans:
         findings = findings_for(str(scan.get("id") or ""))
-        partial = str(scan.get("status") or "").lower() == "partial"
-        activity = _activity(findings, history)
-        if partial:
-            # Missing findings in a partial scan are unknown, not resolved.
-            activity["resolved"] = 0
+        activity, deltas, comparable, note = _comparison_for_scan(
+            scan, findings, baseline
+        )
         month = _month_of(_scan_moment(scan))
         if month in trend:
             for key, value in activity.items():
                 trend[month][key] += value
         scan["_findings"] = findings
         scan["_activity"] = activity
-        scan["_previous"] = history
-        deltas = _deltas(
-            _counts(findings),
-            _counts(history) if history is not None else None,
-        )
-        if partial:
-            # Do not present lower counts from incomplete coverage as an
-            # improvement in severity posture.
-            deltas = {key: max(value, 0) for key, value in deltas.items()}
+        scan["_previous"] = baseline
         scan["_deltas"] = deltas
-        scan["_comparable"] = history is not None and not partial
-        scan["_coverage_note"] = (
-            "Partial scan: missing findings and lower severity counts are not treated as resolved or improved."
-            if partial else ""
-        )
-        # A partial scan is useful evidence for what it did observe, but it
-        # must never become the baseline for the next complete comparison.
-        if not partial:
-            history = findings
+        scan["_comparable"] = comparable
+        scan["_coverage_note"] = note
+        if str(scan.get("status") or "").lower() != "partial":
+            baseline = findings
     return _system_from_lineage(scans)
 
 
