@@ -445,6 +445,15 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
   await expect(page.locator("#systemRows")).toContainText("Not provided");
   await expect(page.locator("#libraryRows tr")).toHaveCount(3);
 
+  await page.locator("#librarySort").selectOption("systems");
+  await expect(page.locator("#libraryRows tr").first()).toContainText("lodash");
+  await page.locator("#librarySort").selectOption("name");
+  await expect(page.locator("#libraryRows tr").first()).toContainText("axios");
+  await page.locator("#librarySort").selectOption("severity");
+  await page.locator("#librarySearch").fill("GHSA-lodash");
+  await expect(page.locator("#libraryRows tr")).toHaveCount(1);
+  await page.locator("#librarySearch").fill("");
+
   await page.locator("#librarySystem").selectOption("api");
   await expect(page.locator("#libraryRows tr")).toHaveCount(2);
   await expect(page.locator("#libraryRows")).not.toContainText("axios");
