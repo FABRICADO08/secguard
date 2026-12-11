@@ -18,6 +18,7 @@ _ACTION_OPERATIONS = {
     "MicroflowCallAction": "call_microflow",
     "CallMicroflowAction": "call_microflow",
     "JavaScriptActionCallAction": "call_javascript_action",
+    "NanoflowCallAction": "call_nanoflow",
     "CallJavaAction": "call_java_action",
     "JavaActionCallAction": "call_java_action",
 }
@@ -75,6 +76,13 @@ def _action_metadata(activity: dict[str, Any]) -> dict[str, str]:
     called_microflow = _reference_name(
         microflow_call or action.get("microflow")
     )
+    javascript_action = _reference_name(
+        action.get("javaScriptAction") or action.get("javaScriptActionRef")
+    )
+    nanoflow_call = action.get("nanoflowCall") or action.get("nanoflow")
+    if isinstance(nanoflow_call, dict):
+        nanoflow_call = nanoflow_call.get("nanoflow") or nanoflow_call.get("nanoflowRef")
+    called_nanoflow = _reference_name(nanoflow_call)
     target_entity = _reference_name(
         action.get("entity")
         or action.get("entityType")
@@ -85,6 +93,8 @@ def _action_metadata(activity: dict[str, Any]) -> dict[str, str]:
         "operation": operation,
         "java_action": java_action,
         "called_microflow": called_microflow,
+        "javascript_action": javascript_action,
+        "called_nanoflow": called_nanoflow,
         "target_entity": target_entity,
     }
 
