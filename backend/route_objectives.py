@@ -238,8 +238,12 @@ def register_routes(app):
             return jsonify({"success": False, "error": "Send a JSON object containing repository, head, base and generated_at."}), 400
         repository = str(payload.get("repository") or "").strip().lower()
         registered = latest_repository_scans().get(repository)
-        if not registered:
-            return jsonify({"success": False, "passed": False, "code": "repository_not_registered", "reason": "Register this repository in SecGuard before evaluating portfolio objectives."}), 403
+        records = record_store.load()
+        if not registered and any(
+            item.get("status") == "active" and item.get("scope") == "system"
+            for item in records
+        ):
+            return jsonify({"success": False, "passed": False, "code": "repository_not_registered", "reason": "Register this repository in SecGuard before evaluating system-specific objectives."}), 403
         head, base = payload.get("head"), payload.get("base")
         if not isinstance(head, dict) or not isinstance(base, dict):
             return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
@@ -248,7 +252,7 @@ def register_routes(app):
             {
                 **payload,
                 "repository": repository,
-                "application_id": str(registered.get("id") or ""),
+                "application_id": str((registered or {}).get("id") or ""),
                 "head": head,
                 "base": base,
             },
