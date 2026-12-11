@@ -215,3 +215,54 @@ def test_diagnostics_ignore_unknown_status_and_bound_fields(tmp_path):
     report = scan_repository(root, mendix_diagnostics=diagnostics)
     assert report["mendix"]["projects"][0]["status"] == "analysis_partial"
     assert "mxbuild" not in report["mendix"]["projects"][0]
+
+
+
+def test_repository_report_exposes_complete_mendix_element_type_inventory(tmp_path):
+    root = _mendix_repository(tmp_path)
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=FIXTURE)
+
+    inventory = report["mendix"]["projects"][0]["element_type_inventory"]
+    assert inventory
+    assert "DomainModels$Entity" in inventory
+    assert "DomainModels$AccessRule" in inventory
+
+
+
+def _assert_mendix_area_statuses(areas):
+    assert areas["pages_and_client_actions"]["status"] == "partial"
+    assert areas["java_actions"]["status"] == "inventory_only"
+    assert areas["published_services"]["status"] == "inventory_only"
+
+
+def _assert_mendix_partial_coverage(project):
+    assert project["analyzed"] is True
+    assert project["coverage_status"] == "partial"
+
+
+def _assert_repository_mendix_coverage(report):
+    assert report["scan"]["status"] == "partial"
+    assert any(item["platform"] == "Mendix model coverage" for item in report["scan"]["limitations"])
+    coverage = report["scan"]["coverage"]
+    assert coverage["mendix_projects_analyzed"] == 1
+    assert coverage["mendix_projects_incomplete"] == 1
+
+
+def test_mendix_model_area_gaps_are_reported_as_partial_repository_coverage(tmp_path):
+    root = _mendix_repository(tmp_path)
+    export = tmp_path / "export.json"
+    export.write_text(json.dumps({
+        "units": [
+            {"$Type": "Projects$Module", "name": "Sales", "$QualifiedName": "Sales"},
+            {"$Type": "Pages$Page", "name": "Home", "$QualifiedName": "Sales.Home"},
+            {"$Type": "Pages$DataGrid", "name": "OrdersGrid"},
+            {"$Type": "JavaActions$JavaAction", "name": "ImportOrders", "$QualifiedName": "Sales.ImportOrders"},
+            {"$Type": "ODataPublish$PublishedODataService2", "name": "PublicApi"},
+        ]
+    }), encoding="utf-8")
+
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=export)
+    project = report["mendix"]["projects"][0]
+    _assert_mendix_partial_coverage(project)
+    _assert_mendix_area_statuses(project["model_area_coverage"])
+    _assert_repository_mendix_coverage(report)

@@ -51,6 +51,27 @@ def _repository_finding(finding: dict[str, Any], project: str) -> dict[str, Any]
     }
 
 
+def _load_mendix_export(export: Path) -> dict[str, Any]:
+    return analyze_model(json.loads(export.read_text(encoding="utf-8")))
+
+
+def _repository_model_findings(result: dict[str, Any], project: str) -> list[dict[str, Any]]:
+    return [
+        _repository_finding(finding, project)
+        for finding in result["findings"]
+        if not _platform_owned(finding)
+    ]
+
+
+def _model_coverage_limitations(coverage: dict[str, Any]) -> list[str]:
+    areas = coverage.get("model_area_coverage") or {}
+    return [
+        f"{area}: {limitation}"
+        for area, details in areas.items()
+        for limitation in details.get("limitations", [])
+    ]
+
+
 def _analyse_project(
     project: str, export: Path | None, reason: str,
     diagnostic: dict[str, Any] | None = None,
@@ -65,27 +86,27 @@ def _analyse_project(
         return entry, []
 
     try:
-        result = analyze_model(json.loads(export.read_text(encoding="utf-8")))
+        result = _load_mendix_export(export)
     except (OSError, ValueError, TypeError, KeyError) as exc:
         entry["status"] = "invalid_export"
         entry["reason"] = f"Could not analyse the Mendix export: {exc}"
         return entry, []
 
-    findings = [
-        _repository_finding(finding, project)
-        for finding in result["findings"]
-        if not _platform_owned(finding)
-    ]
+    findings = _repository_model_findings(result, project)
+    coverage = _model_coverage(result["model"])
+    coverage_limitations = _model_coverage_limitations(coverage)
     entry.update(
         analyzed=True,
         status="analysis_completed",
-        **_model_coverage(result["model"]),
+        coverage_status="partial" if coverage_limitations else "complete",
+        coverage_limitations=coverage_limitations,
+        **coverage,
         findings=len(findings),
     )
     return entry, findings
 
 
-def _model_coverage(model: dict[str, Any]) -> dict[str, int]:
+def _model_coverage(model: dict[str, Any]) -> dict[str, Any]:
     microflows = model.get("microflows") or []
     return {
         "modules": len(model.get("modules") or []),
@@ -94,6 +115,9 @@ def _model_coverage(model: dict[str, Any]) -> dict[str, int]:
         "microflows": len(microflows),
         "nanoflows": len(model.get("nanoflows") or []),
         "java_action_calls": _java_action_call_count(microflows),
+        "element_type_inventory": dict(model.get("element_type_inventory") or {}),
+        "element_type_field_inventory": dict(model.get("element_type_field_inventory") or {}),
+        "model_area_coverage": dict(model.get("model_area_coverage") or {}),
     }
 
 

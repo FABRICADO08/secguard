@@ -244,17 +244,22 @@ def safe():
     assert not [item for item in python_issues("safe.py", source) if item.rule_id == "REPO-SEC-010"]
 
 
-def test_ssrf_and_template_rules_have_catalogue_recommendations_and_verification():
+def _assert_security_rule_guidance(rule_id: str, expected_severity: str) -> None:
+    assert rule_id in RULE_CATALOGUE
+    assert RULE_CATALOGUE[rule_id]["cwe"].startswith("CWE-")
+    assert RULE_CATALOGUE[rule_id]["owasp"]
+    assert CODE_SECURITY_SEVERITY[rule_id] == expected_severity
+    assert CODE_SECURITY_RECOMMENDATIONS[rule_id]
+    guidance = verification_guidance({"rule_id": rule_id})
+    assert guidance["source"] == "repository-rule-family"
+    assert guidance["step"]
+    assert guidance["expected_result"]
+
+
+def test_ssrf_template_and_xpath_rules_have_catalogue_recommendations_and_verification():
     for rule_id in ("REPO-SEC-009", "REPO-SEC-010"):
-        assert rule_id in RULE_CATALOGUE
-        assert RULE_CATALOGUE[rule_id]["cwe"].startswith("CWE-")
-        assert RULE_CATALOGUE[rule_id]["owasp"]
-        assert CODE_SECURITY_SEVERITY[rule_id] == "high"
-        assert CODE_SECURITY_RECOMMENDATIONS[rule_id]
-        guidance = verification_guidance({"rule_id": rule_id})
-        assert guidance["source"] == "repository-rule-family"
-        assert guidance["step"]
-        assert guidance["expected_result"]
+        _assert_security_rule_guidance(rule_id, "high")
+    _assert_security_rule_guidance("REPO-SEC-011", "medium")
 
 
 def test_django_debug_setting_and_unparsable_files():
@@ -581,6 +586,10 @@ def test_oversized_source_skip_is_exposed_in_coverage(tmp_path, monkeypatch):
         "max_file_bytes": 10,
         "skipped_paths": ["settings.env"],
         "skipped_paths_omitted": 0,
+        "archives_scanned": 0,
+        "archive_members_scanned": 0,
+        "archive_files_skipped": 0,
+        "archive_errors": [],
     }
 
 
@@ -596,3 +605,48 @@ def test_git_history_secret_values_never_enter_scan_report(tmp_path):
     assert any(item["rule_id"] == "REPO-SEC-006" for item in report["findings"])
     assert AWS_KEY not in serialized
     assert AWS_KEY[:8] not in serialized
+
+
+
+def test_mendix_xpath_concatenation_is_reported_when_passed_to_core_query_api():
+    source = '''String xpath = "//" + entityName + "[" + attr + "='" + value + "']";
+List<IMendixObject> results = Core.retrieveXPathQueryAsync(context, xpath, 1, 0, Collections.emptyMap(), 0).get();
+'''
+    (issue,) = pattern_issues("javasource/actions/Import.java", source, "Java")
+
+    assert issue.rule_id == "REPO-SEC-011"
+    assert issue.line == 1
+    assert issue.confidence == "tentative"
+    assert issue.details["source_line"] == 1
+    assert issue.details["sink_line"] == 2
+    assert issue.details["sink"] == "Mendix Core.retrieveXPathQuery"
+    normalized = code_security_finding(issue)
+    assert normalized["cwe"] == "CWE-643"
+    assert normalized["severity"] == "medium"
+
+
+def test_static_mendix_xpath_query_is_not_reported():
+    source = '''String xpath = "//Sales.Customer[Status='Active']";
+List<IMendixObject> results = Core.retrieveXPathQueryAsync(context, xpath, 1, 0, Collections.emptyMap(), 0).get();
+'''
+    assert not pattern_issues("javasource/actions/Import.java", source, "Java")
+
+
+
+def test_mendix_xpath_tainted_spreadsheet_value_is_reported_as_source_to_sink():
+    source = '''String customerId = getCellValue(row.getCell(2));
+IMendixObject customer = retrieveSingleObject(context, Customer.entityName, "CustomerID", customerId);
+private IMendixObject retrieveSingleObject(IContext context, String entityName, String attr, String value) throws Exception {
+    String xpath = "//" + entityName + "[" + attr + "='" + value + "']";
+    List<IMendixObject> results = Core.retrieveXPathQueryAsync(context, xpath, 1, 0, Collections.emptyMap(), 0).get();
+    return results.isEmpty() ? null : results.get(0);
+}
+'''
+    (issue,) = pattern_issues("javasource/actions/Import.java", source, "Java")
+
+    assert issue.rule_id == "REPO-SEC-011"
+    assert issue.confidence == "firm"
+    assert issue.details["source_api"] == "spreadsheet/request value passed into XPath query parameter"
+    assert issue.details["analysis"] == "same-file source-to-method-parameter-to-XPath-sink"
+    assert issue.details["source_line"] == 1
+    assert issue.details["sink_line"] == 5

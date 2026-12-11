@@ -17,19 +17,136 @@ permissions:
 
 jobs:
   real-project:
-    name: Studio Pro ${{ matrix.studio_pro_version }} real project export
+    name: Real Mendix project export (${{ matrix.fixture_label }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Keep concurrent exports bounded so the compatibility matrix does not
+      # exhaust shared GitHub App API limits while CodeQL and other checks run.
+      max-parallel: 2
       matrix:
         include:
-          - studio_pro_version: "10.24.1.74050"
+          - fixture_label: "Mendix-App-10.24.1.74050"
+            source_repository: "FABRICADO08/Mendix-App"
+            mpr_path: "App.mpr"
+            expected_version: "10.24.1.74050"
+            expected_status: "analysis_completed"
             source_ref: "175106f170c4b97b9cc9809731ddf0f2c45b989f"
             mpr_blob_sha: "526c126284235d54b221563a8fd289aa850df300"
-          - studio_pro_version: "11.16.0"
-            source_ref: "d6125c36025072c2c1b9a12e0c800167e80538a0"
+          - fixture_label: "Mendix-App-11.16.0"
+            source_repository: "FABRICADO08/Mendix-App"
+            mpr_path: "App.mpr"
+            expected_version: "11.16.0"
+            expected_status: "analysis_completed"
+            source_ref: "ea7143b8424269252e9b5614b54c07fde5570978"
             mpr_blob_sha: "998d5b6af04d95640494a9ff771b3d0abfda275f"
+          - fixture_label: "Personal-Finance-Tracker-10.0"
+            source_repository: "FABRICADO08/Personal-Finance-Tracker-Budget-Planner"
+            mpr_path: "App.mpr"
+            expected_version: "10.0.0.9976"
+            expected_status: "analysis_completed"
+            source_ref: "1db2d86f88a59fb37d6596ecf17a9e95a19a1342"
+            mpr_blob_sha: "58fe311e56298ef3f0e4f2a911883e96cd691877"
+          - fixture_label: "Mendix-Tutoring-Application-10.24.8"
+            source_repository: "FABRICADO08/Mendix-Tutoring-Application"
+            mpr_path: "Tutoring Application.mpr"
+            expected_version: "10.24.8.80126"
+            expected_status: "build_failed"
+            source_ref: "6ac5cbbe6c92b187afe388a0e8950dad19a28856"
+            mpr_blob_sha: "83b8f777091489b7307c56562936edcabcd50152"
+          - fixture_label: "MENDIX-TEMPLATE-11.0.0"
+            source_repository: "FABRICADO08/MENDIX-TEMPLATE"
+            mpr_path: "StarterTemplate.mpr"
+            expected_version: "11.0.0.73100"
+            expected_status: "build_failed"
+            source_ref: "f72095d75a1d7e8926dfa6306916d4f866a0c187"
+            mpr_blob_sha: "4a32cfedf6fe944e09ca3f220de4191280762c84"
+          - fixture_label: "SoccerSquad-auto"
+            source_repository: "FABRICADO08/soccersquard"
+            mpr_path: "SoccerSquad.mpr"
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "9ec3244519c467503105a5687dc2ca86cf5a4800"
+            mpr_blob_sha: "7eea367d6216243d8c3d8863a153842aa103ae19"
+          - fixture_label: "Mendix-Embedded-Demo-auto"
+            source_repository: "mendixlabs/embedded-mendix-demo-apps"
+            mpr_path: "mendix-project/EmbeddedDemoApp.mpr"
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "1a0123d6c4739d39961a75a88ec29b5c22d5b6ef"
+            mpr_blob_sha: "87ad9b468826dcb1cf991d08c6f50c575f62d313"
+          - fixture_label: "FirstMedix-auto"
+            source_repository: "bhataparnak/MendixApp"
+            mpr_path: "FirstMedix App.mpr"
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "8912322e170e5babb4bf77461242ae51b555ca42"
+            mpr_blob_sha: "3ce65e33e4b6f99bd358f810501366cba7a37ab1"
+          - fixture_label: "SpendFlow-auto"
+            source_repository: "CristinaAriton/spendflow-mendix"
+            mpr_path: "SpendFlow Portofolio.mpr"
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "06a94890d6b0d48a0f0cabf23b0c024c270d93ab"
+            mpr_blob_sha: "ddfbc7c0d636c731973984012107ba67748c9e7e"
+          - fixture_label: "mxlint-MPR-v1-auto"
+            source_repository: "mxlint/mxlint-cli"
+            mpr_git_path: "resources/app-mpr-v1/App.mpr"
+            mpr_path: "App.mpr"
+            project_directory: "mendix-app/resources/app-mpr-v1"
+            sparse_checkout: "resources/app-mpr-v1/App.mpr"
+            sparse_checkout_cone_mode: false
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "e0d17cc42fe69f8865ee79df96946c17508473d3"
+            mpr_blob_sha: "fd0432ce95d370ae670ae8d357186da8c6266887"
+          - fixture_label: "mxlint-MPR-v2-auto"
+            source_repository: "mxlint/mxlint-cli"
+            mpr_git_path: "resources/app-mpr-v2/App.mpr"
+            mpr_path: "App.mpr"
+            project_directory: "mendix-app/resources/app-mpr-v2"
+            sparse_checkout: "resources/app-mpr-v2/"
+            sparse_checkout_cone_mode: true
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "e0d17cc42fe69f8865ee79df96946c17508473d3"
+            mpr_blob_sha: "f0106a5c0932d96082e79a355a5839f9880ef630"
+          - fixture_label: "mxcli-PedApp-generated-nanoflows"
+            source_repository: "mendixlabs/mxcli"
+            mpr_git_path: "testdata/pedapp/PedApp.mpr"
+            mpr_path: "PedApp.mpr"
+            project_directory: "mendix-app/testdata/pedapp"
+            sparse_checkout: "testdata/pedapp/"
+            sparse_checkout_cone_mode: true
+            expected_version: "11.13.0"
+            expected_status: "analysis_completed"
+            generate_nanoflows: true
+            expect_nanoflows: true
+            source_ref: "527561f8e4e596d9467f169e659821b94c37f98d"
+            mpr_blob_sha: "868763702846fa45b56e7063797f0b2a81fdccf7"
+          - fixture_label: "mxcli-TestApp-views-auto"
+            source_repository: "mendixlabs/mxcli"
+            mpr_git_path: "testdata/testapp-views/TestApp.mpr"
+            mpr_path: "TestApp.mpr"
+            project_directory: "mendix-app/testdata/testapp-views"
+            sparse_checkout: "testdata/testapp-views/"
+            sparse_checkout_cone_mode: true
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "527561f8e4e596d9467f169e659821b94c37f98d"
+            mpr_blob_sha: "9cef8019c5d65d13081e7bf739ce6c819d126dd8"
+          - fixture_label: "mxcli-MPR-v1-project-auto"
+            source_repository: "mendixlabs/mxcli"
+            mpr_git_path: "modelsdk/mpr/testdata/v1-project/App.mpr"
+            mpr_path: "App.mpr"
+            project_directory: "mendix-app/modelsdk/mpr/testdata/v1-project"
+            sparse_checkout: "modelsdk/mpr/testdata/v1-project/App.mpr"
+            sparse_checkout_cone_mode: false
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "527561f8e4e596d9467f169e659821b94c37f98d"
+            mpr_blob_sha: "c866928549556cfc6130316dd6363f406ef1508b"
 
     steps:
       - name: Checkout SecGuard
@@ -40,24 +157,66 @@ jobs:
       - name: Checkout pinned real Mendix project
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: FABRICADO08/Mendix-App
+          repository: ${{ matrix.source_repository }}
           ref: ${{ matrix.source_ref }}
           path: mendix-app
+          sparse-checkout: ${{ matrix.sparse_checkout }}
+          sparse-checkout-cone-mode: ${{ matrix.sparse_checkout_cone_mode }}
           persist-credentials: false
 
       - name: Verify fixture provenance
         env:
           EXPECTED_REF: ${{ matrix.source_ref }}
           EXPECTED_MPR_BLOB: ${{ matrix.mpr_blob_sha }}
+          EXPECTED_MPR_PATH: ${{ matrix.mpr_git_path || matrix.mpr_path }}
         run: |
           test "$(git -C mendix-app rev-parse HEAD)" = "$EXPECTED_REF"
-          test "$(git -C mendix-app rev-parse HEAD:App.mpr)" = "$EXPECTED_MPR_BLOB"
+          test "$(git -C mendix-app rev-parse "HEAD:$EXPECTED_MPR_PATH")" = "$EXPECTED_MPR_BLOB"
+
+      - name: Checkout mxcli Nanoflow fixture generator
+        if: matrix.generate_nanoflows == true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: mendixlabs/mxcli
+          ref: 527561f8e4e596d9467f169e659821b94c37f98d
+          path: mxcli-tools
+          persist-credentials: false
+
+      - name: Set up Go for mxcli model fixture generation
+        if: matrix.generate_nanoflows == true
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Generate Nanoflow model units in the real MPR
+        if: matrix.generate_nanoflows == true
+        working-directory: mxcli-tools
+        env:
+          MPR_PATH: ${{ github.workspace }}/mendix-app/testdata/pedapp/PedApp.mpr
+          MDL_PATH: ${{ runner.temp }}/secguard-nanoflow-probe.mdl
+          ANTLR4_TOOLS_ANTLR_VERSION: "4.13.1"
+        run: |
+          pip install 'antlr4-tools==0.2.2'
+          make build
+          cat > "$MDL_PATH" <<'EOF'
+          CREATE MODULE SecGuardProbe;
+          CREATE NANOFLOW SecGuardProbe.NF_HealthCheck () returns Boolean
+          begin
+            return true;
+          end;
+          CREATE NANOFLOW SecGuardProbe.NF_ShowNotice ()
+          begin
+            show message 'SecGuard nanoflow compatibility probe';
+          end;
+          EOF
+          ./bin/mxcli exec -p "$MPR_PATH" "$MDL_PATH"
 
       - name: Export and scan the real Mendix project
         id: secguard
         uses: ./
         with:
-          path: mendix-app
+          path: ${{ matrix.project_directory || 'mendix-app' }}
           upload-sarif: "false"
           review-pull-requests: "false"
           gate: "false"
@@ -67,7 +226,13 @@ jobs:
       - name: Validate real export and parser coverage
         env:
           REPORT_PATH: ${{ steps.secguard.outputs.report }}
-          EXPECTED_VERSION: ${{ matrix.studio_pro_version }}
+          EXPECTED_VERSION: ${{ matrix.expected_version }}
+          EXPECTED_STATUS: ${{ matrix.expected_status }}
+          EXPECT_NANOFLOWS: ${{ matrix.expect_nanoflows }}
+          GENERATE_NANOFLOWS: ${{ matrix.generate_nanoflows }}
+          SOURCE_REPOSITORY: ${{ matrix.source_repository }}
+          MPR_PATH: ${{ matrix.mpr_path }}
+          MPR_GIT_PATH: ${{ matrix.mpr_git_path || matrix.mpr_path }}
           SOURCE_REF: ${{ matrix.source_ref }}
           MPR_BLOB_SHA: ${{ matrix.mpr_blob_sha }}
           SUMMARY_PATH: ${{ runner.temp }}/mendix-compatibility-summary.json
@@ -80,21 +245,76 @@ jobs:
           report_path = Path(os.environ["REPORT_PATH"])
           report = json.loads(report_path.read_text(encoding="utf-8"))
           mendix = report.get("mendix") or {}
+          findings = report.get("findings") or []
+          rule_families = {}
+          severity_counts = {}
+          repository_rule_counts = {}
+          source_security_rule_counts = {}
+          for finding in findings:
+              rule_id = str(finding.get("rule_id") or "unknown")
+              family = rule_id.split("-", 1)[0] if "-" in rule_id else "other"
+              rule_families[family] = rule_families.get(family, 0) + 1
+              if rule_id.startswith("REPO-"):
+                  repository_rule_counts[rule_id] = repository_rule_counts.get(rule_id, 0) + 1
+              if rule_id.startswith("REPO-SEC-"):
+                  source_security_rule_counts[rule_id] = source_security_rule_counts.get(rule_id, 0) + 1
+              severity = str(finding.get("severity") or "unknown").lower()
+              severity_counts[severity] = severity_counts.get(severity, 0) + 1
+          scan = report.get("scan") or {}
+          scan_coverage = scan.get("coverage") or {}
+          source_coverage = scan_coverage.get("source_security") or {}
+          quality = (report.get("quality") or {}).get("metrics") or {}
+          repository_scan = {
+              "status": scan.get("status", "unknown"),
+              "total_findings": len(findings),
+              "findings_by_rule_family": dict(sorted(rule_families.items())),
+              "repository_findings_by_rule_id": dict(sorted(repository_rule_counts.items())),
+              "source_security_findings_by_rule_id": dict(sorted(source_security_rule_counts.items())),
+              "findings_by_severity": dict(sorted(severity_counts.items())),
+              "source_security": source_coverage,
+              "mendix_projects_analyzed": scan_coverage.get("mendix_projects_analyzed", 0),
+              "mendix_projects_incomplete": scan_coverage.get("mendix_projects_incomplete", 0),
+              "source_files_analysed": quality.get("files", 0),
+              "source_languages": quality.get("languages", {}),
+              "dependencies_discovered": (report.get("statistics") or {}).get("dependencies", 0),
+              "dependency_ecosystems": (report.get("statistics") or {}).get("ecosystems", []),
+              "limitations": scan.get("limitations") or [],
+          }
           projects = mendix.get("projects") or []
-          project = next((item for item in projects if item.get("path") == "App.mpr"), None)
+          mpr_path = os.environ["MPR_PATH"]
+          project = next((item for item in projects if item.get("path") == mpr_path), None)
           if project is None:
-              raise SystemExit(f"App.mpr missing from Mendix report: {projects!r}")
-          if project.get("status") != "analysis_completed" or project.get("analyzed") is not True:
-              raise SystemExit(f"Real Mendix export was not analysed: {project!r}")
+              raise SystemExit(f"{mpr_path} missing from Mendix report: {projects!r}")
           diagnostic = project.get("mxbuild") or {}
-          expected_version = os.environ["EXPECTED_VERSION"]
-          if diagnostic.get("version") != expected_version:
+          expected_version = os.environ["EXPECTED_VERSION"].strip()
+          expected_status = os.environ["EXPECTED_STATUS"].strip()
+          actual_version = diagnostic.get("version") or ""
+          actual_status = project.get("status")
+          if not actual_version:
+              raise SystemExit(f"Could not determine the Mendix version for {mpr_path}")
+          if expected_version and actual_version != expected_version:
               raise SystemExit(
-                  f"App.mpr version mismatch: expected {expected_version}, "
-                  f"got {diagnostic.get('version')!r}"
+                  f"{mpr_path} version mismatch: expected {expected_version}, "
+                  f"got {actual_version!r}"
               )
-          if project.get("modules", 0) < 1 or project.get("entities", 0) < 1:
-              raise SystemExit(f"Real export parsed without modules/entities: {project!r}")
+          if expected_status == "analysis_completed" and actual_status != "analysis_completed":
+              raise SystemExit(f"Expected a successful real export, got {project!r}")
+          if expected_status == "unsupported_version" and actual_status != "unsupported_version":
+              raise SystemExit(f"Expected an explicit unsupported-version diagnostic, got {project!r}")
+          if expected_status == "auto" and actual_status not in {
+              "analysis_completed", "unsupported_version", "build_failed",
+              "build_timeout", "tool_unavailable"
+          }:
+              raise SystemExit(f"Unexpected real-project export status: {project!r}")
+          if actual_status == "analysis_completed":
+              if project.get("analyzed") is not True:
+                  raise SystemExit(f"Completed export is not marked analysed: {project!r}")
+              if project.get("modules", 0) < 1 or project.get("entities", 0) < 1:
+                  raise SystemExit(f"Real export parsed without modules/entities: {project!r}")
+              if os.environ.get("EXPECT_NANOFLOWS") == "true" and project.get("nanoflows", 0) < 1:
+                  raise SystemExit(f"Expected a real dump-mpr export containing nanoflows: {project!r}")
+          elif not diagnostic.get("reason"):
+              raise SystemExit(f"Non-completed project has no actionable diagnostic: {project!r}")
 
           coverage = {
               key: int(project.get(key, 0))
@@ -103,15 +323,29 @@ jobs:
                   "nanoflows", "java_action_calls", "findings"
               )
           }
+          element_type_inventory = project.get("element_type_inventory") or {}
+          if not isinstance(element_type_inventory, dict):
+              raise SystemExit("Mendix element type inventory is missing or malformed")
           summary = {
-              "source_repository": "FABRICADO08/Mendix-App",
+              "source_repository": os.environ["SOURCE_REPOSITORY"],
               "source_ref": os.environ["SOURCE_REF"],
+              "mpr_path": mpr_path,
+              "mpr_git_path": os.environ["MPR_GIT_PATH"],
               "mpr_blob_sha": os.environ["MPR_BLOB_SHA"],
-              "studio_pro_version": expected_version,
+              "studio_pro_version": actual_version,
+              "expected_version": expected_version or None,
+              "expected_status": expected_status,
+              "generated_nanoflows": os.environ.get("GENERATE_NANOFLOWS") == "true",
+              "nanoflow_generation_tool": "mendixlabs/mxcli MDL executor" if os.environ.get("GENERATE_NANOFLOWS") == "true" else None,
               "mxbuild_version": diagnostic.get("version"),
               "export_status": diagnostic.get("status"),
               "analysis_status": project.get("status"),
               "coverage": coverage,
+              "coverage_status": project.get("coverage_status", "unknown"),
+              "model_area_coverage": project.get("model_area_coverage") or {},
+              "element_type_inventory": element_type_inventory,
+              "element_type_field_inventory": project.get("element_type_field_inventory") or {},
+              "repository_scan": repository_scan,
               "raw_export_retained": False,
           }
           Path(os.environ["SUMMARY_PATH"]).write_text(
@@ -124,7 +358,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: mendix-compatibility-${{ matrix.studio_pro_version }}
+          name: mendix-compatibility-${{ matrix.fixture_label }}
           path: ${{ runner.temp }}/mendix-compatibility-summary.json
           if-no-files-found: ignore
           retention-days: 30

@@ -14,6 +14,8 @@ The current parser/analyzer represents:
 - Microflows, allowed module roles, entity-access settings and security-sensitive object activities.
 - Nanoflow action inventories, with an explicit client-side authorization boundary.
 - Java-action call references, without claiming to inspect Java source.
+- A complete `$Type` inventory from the raw export, plus per-area coverage states. Inventory-only or partially normalized areas now add explicit repository-scan limitations; they cannot silently appear as complete model coverage.
+- Repository source and dependency scanning alongside the MPR model: Java/JavaScript source, dependency manifests and CycloneDX vendor libraries.
 - MxBuild tool/version/timeout/build/export diagnostics.
 
 Current rule families include MXSEC-101, MXSEC-102, MXSEC-106, MXSEC-201, MXSEC-202, MXSEC-203 and MXSEC-401. Refer to the maintained matrix for rule evidence, severity, confidence and limitations.
@@ -28,19 +30,21 @@ The exporter workflow currently has a minimum-version gate of Mendix 10.4. This 
 | --- | --- | --- |
 | MxBuild version-output unit tests | Recognized version-string shapes and configured allow-list behavior | Model schema compatibility |
 | Synthetic `dump-mpr`-shaped fixtures | Behavior for the explicitly represented model structures | Compatibility with a Studio Pro release |
-| Sanitized, release-tagged real exports | Not yet present in the repository | Until supplied and tested, no per-release compatibility claim is made |
+| Pinned public Mendix application repositories, exact MPR blob SHA and CI MxBuild exports | The named repository revision exports and parses with the exact MxBuild version recorded in CI | Full semantic coverage of every model area |
+| Sanitized release-tagged model fixtures | Not required when a public/authorized repository can be checked out at an immutable ref and its MPR blob is pinned | Private repositories still need an authorized checkout or sanitized export |
 
-Do not list a Studio Pro release as validated until its sanitized real export is checked into the fixture suite with exact Studio Pro version, exact MxBuild version, provenance, and passing parser compatibility tests.
+Do not list a Studio Pro release as validated until a real repository revision or sanitized export is pinned with its MPR blob SHA, exact Studio Pro and MxBuild versions, provenance, and passing parser compatibility tests.
 
 ## Required Phase 1 evidence
 
 Issue [#293](https://github.com/FABRICADO08/secguard/issues/293) remains open until the repository contains, at minimum:
 
-1. A sanitized real `mx dump-mpr` JSON export from Studio Pro 10.24.x.
-2. A second sanitized real export from another explicitly supported Studio Pro release.
-3. Exact Studio Pro and MxBuild versions and export command/tool provenance for each fixture.
+1. A pinned real Mendix repository revision with an `.mpr` blob SHA and an MxBuild export from Studio Pro 10.24.x.
+2. A second pinned real application repository revision from another explicitly supported Studio Pro release.
+3. Exact Studio Pro and MxBuild versions and export command/tool provenance for each probe.
 4. Compatibility tests covering entity access, module roles, pages, microflows, nanoflows and Java-action call metadata.
-5. Explicit partial/unsupported diagnostics for changed or unknown structures; no unsupported export may be reported as a clean analysis.
+5. A complete typed-element inventory and per-area coverage status for every real export.
+6. Explicit partial/unsupported diagnostics for changed or unanalysed structures; no unsupported or partially analysed model may be presented as fully covered.
 
 Sanitization must preserve model structure and security semantics, including role references, permission flags, activity types and IDs, while removing project-identifying values, credentials, endpoint secrets and personal data. Never commit production secrets.
 
@@ -54,3 +58,14 @@ Sanitization must preserve model structure and security semantics, including rol
 - Static model analysis cannot prove authorization inside arbitrary expressions, called flows or runtime code.
 
 For implementation details and the complete coverage matrix, see [../mendix-security-coverage.md](../mendix-security-coverage.md).
+
+
+## Whole-application coverage status
+
+The Mendix repository scan has two distinct layers: MPR model analysis and first-party repository analysis. The repository layer scans supported Java and JavaScript source, manifests, lockfiles, infrastructure/workflow configuration and imported dependency metadata. The MPR layer inventories all typed model nodes and reports each model area as `analysed`, `partial`, `inventory_only` or `not_present`. Any `partial` or `inventory_only` area adds a coverage limitation and makes the overall repository scan partial.
+
+The current real `FABRICADO08/Mendix-App` main revision (`ea7143b8424269252e9b5614b54c07fde5570978`, MPR blob `998d5b6af04d95640494a9ff771b3d0abfda275f)) was exported with Studio Pro/MxBuild 11.16.0. CI evidence records 12 modules, 75 entities, 52 pages, 126 microflows, 11 Java-action call sites, 186 Mendix findings and zero nanoflows. A historical MPR revision was also exported with Studio Pro/MxBuild 10.24.1.74050.
+
+That real project also contains security-relevant model areas not yet semantically analysed: 57 JavaScript-action definitions, 12 Java-action definitions, 197 custom widgets, published OData and SOAP services, import/export mappings, constants, project security/settings and page widget/client-action trees. These are inventoried, not treated as analysed. Microflow action types, validation rules, indexes and enumeration semantics also have known gaps. The model scan is therefore explicitly partial even when MxBuild export and supported rules complete successfully.
+
+The same 11.16.0 repository run analysed 188 source files (8,007 JavaScript lines and 2,210 Java lines), skipped zero source files, discovered 20 dependencies across npm and Maven, and emitted 24 repository-level findings in addition to the 186 Mendix model findings. Mendix JavaScript-action `dependencies.json` and the `vendorlib/vendorlib-sbom.json` CycloneDX file are now dependency inputs. These figures are a baseline from the pinned run; later rule/parser changes are revalidated by CI.

@@ -16,11 +16,44 @@ _CREDENTIAL_ARGUMENTS = (
 )
 
 
+def _consume_heredoc_line(raw: str, heredocs: list[tuple[str, bool]]) -> bool:
+    if not heredocs:
+        return False
+    delimiter, strip_tabs = heredocs[0]
+    candidate = raw.lstrip("\t") if strip_tabs else raw.strip()
+    if candidate == delimiter:
+        heredocs.pop(0)
+    return True
+
+
+def _instruction_heredocs(
+    instruction: str, arguments: str, pattern: re.Pattern[str]
+) -> list[tuple[str, bool]]:
+    if instruction not in {"RUN", "COPY", "ADD"}:
+        return []
+    return [
+        (match.group("single") or match.group("double") or match.group("bare"),
+         bool(match.group("tabs")))
+        for match in pattern.finditer(arguments)
+    ]
+
+
+def _completed_instruction(buffer: str, start: int):
+    parts = buffer.strip().split(None, 1)
+    instruction = parts[0].upper()
+    arguments = parts[1] if len(parts) > 1 else ""
+    return (start, instruction, arguments), instruction, arguments
+
+
 def _instructions(text: str) -> list[tuple[int, str, str]]:
-    """(line, INSTRUCTION, arguments) with continuation lines joined and comments dropped."""
+    """Parse Docker instructions while ignoring comments and heredoc bodies."""
     result: list[tuple[int, str, str]] = []
     buffer, start = "", 0
+    heredocs: list[tuple[str, bool]] = []
+    pattern = re.compile(r"<<(?P<tabs>-?)(?:'(?P<single>[^']+)'|\"(?P<double>[^\"]+)\"|(?P<bare>[A-Za-z_][\w.-]*))")
     for number, raw in enumerate(text.splitlines(), start=1):
+        if _consume_heredoc_line(raw, heredocs):
+            continue
         line = raw.strip()
         if not buffer and (not line or line.startswith("#")):
             continue
@@ -29,11 +62,11 @@ def _instructions(text: str) -> list[tuple[int, str, str]]:
         buffer += " " + line.rstrip("\\").strip()
         if line.endswith("\\"):
             continue
-        parts = buffer.strip().split(None, 1)
-        result.append((start, parts[0].upper(), parts[1] if len(parts) > 1 else ""))
+        parsed, instruction, arguments = _completed_instruction(buffer, start)
+        result.append(parsed)
+        heredocs.extend(_instruction_heredocs(instruction, arguments, pattern))
         buffer = ""
     return result
-
 
 def _image(arguments: str) -> tuple[str, str]:
     words = [word for word in arguments.split() if not word.startswith("--")]

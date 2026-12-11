@@ -1,4 +1,5 @@
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -431,3 +432,131 @@ def test_excluded_nested_project_remains_scannable_as_its_own_root(tmp_path):
 
     assert list(iter_files(tmp_path, exclude_paths=("tests/fixtures/repositories",))) == []
     assert [path.name for path in iter_files(nested)] == ["mix.exs"]
+
+
+
+def test_mendix_javascript_action_dependencies_json_is_scanned():
+    document = [
+        {"react-native-geocoder": {"version": "0.5.0", "transitive": False}},
+        {"deep-assign": {"version": "3.0.0", "transitive": True}},
+    ]
+    found = manifests.parse_mendix_dependencies_json(
+        json.dumps(document), "javascriptsource/nanoflowcommons/actions/dependencies.json"
+    )
+    by_name = _by_name(found)
+
+    assert by_name["react-native-geocoder"].ecosystem == "npm"
+    assert by_name["react-native-geocoder"].version == "0.5.0"
+    assert by_name["react-native-geocoder"].direct is True
+    assert by_name["deep-assign"].direct is False
+
+
+def test_cyclonedx_sbom_maven_components_are_imported_as_resolved_dependencies():
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.4",
+        "components": [
+            {
+                "type": "library",
+                "group": "org.apache.poi",
+                "name": "poi-ooxml-lite",
+                "version": "5.4.0",
+                "purl": "pkg:maven/org.apache.poi/poi-ooxml-lite@5.4.0?type=jar",
+            },
+            {
+                "type": "library",
+                "group": "org.apache.logging.log4j",
+                "name": "log4j-api",
+                "version": "2.24.3",
+                "purl": "pkg:maven/org.apache.logging.log4j/log4j-api@2.24.3?type=jar",
+            },
+        ],
+    }
+    found = manifests.parse_cyclonedx_sbom(
+        json.dumps(document), "vendorlib/vendorlib-sbom.json"
+    )
+
+    assert {(item.name, item.version, item.ecosystem, item.direct) for item in found} == {
+        ("org.apache.poi:poi-ooxml-lite", "5.4.0", "Maven", False),
+        ("org.apache.logging.log4j:log4j-api", "2.24.3", "Maven", False),
+    }
+
+
+def test_repository_discovery_includes_mendix_action_manifest_and_vendorlib_sbom(tmp_path):
+    action_dir = tmp_path / "javascriptsource/nanoflowcommons/actions"
+    action_dir.mkdir(parents=True)
+    (action_dir / "dependencies.json").write_text(
+        '[{"react-native-geocoder":{"version":"0.5.0","transitive":false}}]',
+        encoding="utf-8",
+    )
+    vendor_dir = tmp_path / "vendorlib"
+    vendor_dir.mkdir()
+    (vendor_dir / "vendorlib-sbom.json").write_text(
+        json.dumps({
+            "bomFormat": "CycloneDX",
+            "specVersion": "1.4",
+            "components": [{
+                "type": "library", "group": "org.apache.poi",
+                "name": "poi", "version": "5.4.0",
+                "purl": "pkg:maven/org.apache.poi/poi@5.4.0?type=jar",
+            }],
+        }),
+        encoding="utf-8",
+    )
+
+    found, limitations = manifests.discover_dependencies_with_limitations(tmp_path)
+    by_name = _by_name(found)
+
+    assert not limitations
+    assert by_name["react-native-geocoder"].ecosystem == "npm"
+    assert by_name["org.apache.poi:poi"].ecosystem == "Maven"
+    assert by_name["org.apache.poi:poi"].version == "5.4.0"
+
+
+
+def test_cyclonedx_sbom_with_unimported_ecosystems_reports_a_limitation(tmp_path):
+    document = {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.4",
+        "components": [
+            {"type": "library", "name": "unknown-npm", "version": "1.0.0", "purl": "pkg:npm/unknown-npm@1.0.0"},
+        ],
+    }
+    path = tmp_path / "sbom.json"
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    found, limitations = manifests.discover_dependencies_with_limitations(tmp_path)
+
+    assert found == []
+    assert len(limitations) == 1
+    assert "npm" in limitations[0]["reason"]
+    assert limitations[0]["path"] == "sbom.json"
+
+
+
+def test_mendix_mpk_package_json_and_lockfile_are_scanned(tmp_path):
+    widgets = tmp_path / "widgets"
+    widgets.mkdir()
+    path = widgets / "Badge.mpk"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "package.json",
+            json.dumps({"dependencies": {"lodash": "^4.17.0"}}),
+        )
+        archive.writestr(
+            "package-lock.json",
+            json.dumps({
+                "lockfileVersion": 3,
+                "packages": {
+                    "": {"name": "badge-widget"},
+                    "node_modules/lodash": {"version": "4.17.21"},
+                },
+            }),
+        )
+
+    found, limitations = manifests.discover_dependencies_with_limitations(tmp_path)
+    lodash = next(item for item in found if item.name == "lodash")
+
+    assert lodash.version == "4.17.21"
+    assert lodash.manifest == "widgets/Badge.mpk!/package.json"
+    assert not limitations

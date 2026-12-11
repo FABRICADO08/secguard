@@ -270,7 +270,7 @@ def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary()
     _assert_mutation_bypass_finding(findings["MXSEC-202"])
     _assert_java_action_boundary_finding(findings["MXSEC-203"])
     assert flow["security_sensitive_activities"][0]["operation"] == "delete_object"
-    assert flow["java_action_source_analysis"] == "not_available_from_dump_mpr"
+    assert flow["java_action_source_analysis"] == "repository_source_scan_separate"
     assert flow["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
 
 
@@ -398,3 +398,89 @@ def test_fixture_manifest_tracks_provenance_and_never_mislabels_synthetic_export
         _assert_fixture_provenance(entry)
 
     assert all(by_path[path]["source_kind"] == "synthetic" for path in expected_paths)
+
+
+
+def test_parser_inventories_every_typed_node_in_the_original_export():
+    model = MendixModelParser(EXPORT).parse()
+
+    assert model.element_type_counts["Projects$Module"] == 2
+    assert model.element_type_counts["Pages$Page"] == 2
+    assert model.element_type_counts["Microflows$Microflow"] == 1
+    assert model.element_type_counts["DomainModels$Entity"] == 1
+    assert model.element_type_counts["DomainModels$AccessRule"] == 1
+
+
+
+def test_parser_inventories_field_names_without_copying_model_values():
+    model = MendixModelParser(EXPORT).parse()
+
+    assert "name" in model.element_type_field_inventory["Projects$Module"]
+    assert "$Type" not in model.element_type_field_inventory["Projects$Module"]
+    assert isinstance(model.element_type_field_inventory["Projects$Module"], list)
+
+
+
+def test_parser_recognizes_nanoflows_in_the_microflows_namespace():
+    export = {
+        "units": [{
+            "$Type": "Microflows$Nanoflow",
+            "$QualifiedName": "Sales.CalculateTax",
+            "name": "CalculateTax",
+            "objectCollection": {
+                "$Type": "Microflows$MicroflowObjectCollection",
+                "objects": [{
+                    "$Type": "Microflows$ActionActivity",
+                    "action": {
+                        "$Type": "Microflows$JavaScriptActionCallAction",
+                        "javaScriptAction": {"$QualifiedName": "Sales.CalculateTaxClient"},
+                    },
+                }],
+            },
+        }]
+    }
+
+    model = MendixModelParser(export).parse()
+
+    assert len(model.nanoflows) == 1
+    assert model.nanoflows[0].qualified_name == "Sales.CalculateTax"
+    assert len(model.nanoflows[0].activities) == 1
+    assert model.element_type_counts["Microflows$Nanoflow"] == 1
+
+
+
+def test_nanoflow_model_summary_exposes_javascript_and_nanoflow_calls():
+    from backend.platforms.mendix.service import analyze_model
+
+    export = {
+        "units": [{
+            "$Type": "Microflows$Nanoflow",
+            "$QualifiedName": "Sales.CalculateTax",
+            "name": "CalculateTax",
+            "objectCollection": {
+                "$Type": "Microflows$MicroflowObjectCollection",
+                "objects": [
+                    {
+                        "$Type": "Microflows$ActionActivity",
+                        "action": {
+                            "$Type": "Microflows$JavaScriptActionCallAction",
+                            "javaScriptAction": {"$QualifiedName": "Sales.CalculateTaxClient"},
+                        },
+                    },
+                    {
+                        "$Type": "Microflows$ActionActivity",
+                        "action": {
+                            "$Type": "Microflows$NanoflowCallAction",
+                            "nanoflowCall": {"nanoflow": {"$QualifiedName": "Sales.ValidateTax"}},
+                        },
+                    },
+                ],
+            },
+        }]
+    }
+
+    result = analyze_model(export)
+    nanoflow = result["model"]["nanoflows"][0]
+
+    assert nanoflow["javascript_action_calls"][0]["javascript_action"] == "Sales.CalculateTaxClient"
+    assert nanoflow["nanoflow_calls"][0]["called_nanoflow"] == "Sales.ValidateTax"

@@ -598,15 +598,21 @@ class RepositoryScanner(SupplyChainScannerMixin):
 
 
 def _mendix_scan_limitations(projects: list[dict[str, Any]]) -> list[dict[str, str]]:
-    return [
-        {
-            "platform": "Mendix",
-            "path": item["path"],
-            "reason": item.get("reason", "Model analysis was not completed."),
-        }
-        for item in projects
-        if not item.get("analyzed")
-    ]
+    limitations = []
+    for item in projects:
+        if not item.get("analyzed"):
+            limitations.append({
+                "platform": "Mendix",
+                "path": item["path"],
+                "reason": item.get("reason", "Model analysis was not completed."),
+            })
+        for gap in item.get("coverage_limitations") or []:
+            limitations.append({
+                "platform": "Mendix model coverage",
+                "path": item["path"],
+                "reason": str(gap)[:300],
+            })
+    return limitations
 
 
 def _dependency_scan_limitations(
@@ -722,16 +728,23 @@ def _apply_source_security_coverage(
     }
     scan["coverage"]["source_security"] = coverage
     skipped = int(coverage.get("files_skipped") or 0)
-    if not skipped:
+    archive_errors = coverage.get("archive_errors") or []
+    if not skipped and not archive_errors:
         return
+    reasons = []
+    if skipped:
+        reasons.append(
+            f"{skipped} source file or MPK archive member(s) were skipped because of "
+            f"the {coverage.get('max_file_bytes', 0)}-byte file limit or archive safety limits."
+        )
+    if archive_errors:
+        reasons.append(
+            f"{len(archive_errors)} MPK archive(s) could not be fully inspected."
+        )
     scan["limitations"].append({
         "platform": "Source security",
         "path": "",
-        "reason": (
-            f"{skipped} source file(s) exceeded the "
-            f"{coverage.get('max_file_bytes', 0)}-byte analysis limit and were skipped. "
-            "Code, secret and infrastructure checks are incomplete for those files."
-        ),
+        "reason": " ".join(reasons) + " Code, secret and infrastructure checks are incomplete for the skipped content.",
     })
     scan["status"] = "partial"
 
@@ -789,8 +802,11 @@ def _scan_coverage_metrics(
         "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
         "ecosystem_coverage": _ecosystem_coverage(records, advisory_state),
         "mendix_projects": len(projects),
-        "mendix_projects_analyzed": len(projects) - len(mendix_limitations),
-        "mendix_projects_incomplete": len(mendix_limitations),
+        "mendix_projects_analyzed": sum(bool(item.get("analyzed")) for item in projects),
+        "mendix_projects_incomplete": sum(
+            not item.get("analyzed") or item.get("coverage_status") == "partial"
+            for item in projects
+        ),
         "advisory_source": advisory.get("source", "OSV"),
         "advisory_status": advisory_state,
         "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},

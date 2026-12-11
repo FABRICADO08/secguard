@@ -64,3 +64,11 @@ The support matrix must be updated in the same change as parser behaviour. Do no
 - The fixture suite now checks NuGet and Gradle direct/transitive lockfile merging, Maven parent/BOM gaps, Composer custom repositories, Swift path declarations, CocoaPods Git sources, malformed Gradle catalogs, malformed Swift resolution JSON and malformed pubspec input.
 
 - A report-level fixture verifies that findings from each prioritised package ecosystem preserve the package name, ecosystem, resolved version and source manifest location. Maven remains explicitly partial because its transitive dependency graph is not computed.
+
+
+## Mendix repository dependency inputs
+
+Mendix JavaScript-action `dependencies.json` files are parsed as npm package declarations, preserving the manifest's direct/transitive flag and pinned version. CycloneDX JSON SBOMs (including Mendix `vendorlib/vendorlib-sbom.json`) are imported for Maven components as resolved transitive dependencies. SBOM components are not treated as direct declarations because the SBOM does not necessarily preserve declaration scope. Only Maven PURLs are currently imported from CycloneDX; other SBOM component ecosystems remain a coverage gap and must not be assumed analysed.
+
+
+Mendix custom-widget `.mpk` ZIP archives are inspected without extraction. Supported package manifests and lockfiles (including `package.json` and `package-lock.json`) contribute dependency records; unsupported/unreadable archives or skipped manifest members create explicit coverage limitations.

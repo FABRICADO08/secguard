@@ -26,8 +26,15 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 | Microflows | Parse identity, module, allowed module roles, entity-access setting and object activities; MXSEC-201 flags bypass without role allow-list; MXSEC-202 flags role-restricted bypass with create/change/delete/commit activities | Static model data cannot prove that object-level authorization is enforced inside expressions or called flows |
 | Pages | Parse page identity, module and allowed module roles; report `module_role_restricted` versus `no_explicit_module_role_allow_list` | An absent allow-list is not labelled public because navigation and app-level security may still restrict access; no page finding is emitted without stronger evidence |
 | Nanoflows | Parse nanoflow identity and bounded action-activity inventory; summarize create/change/delete/commit and Java-action calls | Client-side operations do not establish server-side authorization; inventory is informational and does not assert server entity-access bypass |
-| Java actions | Extract Java-action call references; MXSEC-203 flags calls from role-restricted microflows that disable entity access | Java source and its authorization checks are not available from dump-mpr JSON; the finding identifies a review boundary, not a proven source vulnerability |
-| MxBuild | Versioned export workflow, timeout, failure and unavailable-tool diagnostics | Native build validation and compatibility matrix need versioned real-world fixtures |
+| Java actions | Extract Java-action call references; MXSEC-203 flags calls from role-restricted microflows that disable entity access | Java action definitions are inventoried; implementation source is analysed by the repository source scanner, but call-site authorization semantics are not fully resolved |
+| JavaScript actions | Inventory action definitions and call metadata; scan checked-in JavaScript source separately | Full model metadata and action-to-source resolution are not yet normalized |
+| Custom widgets and page client actions | Inventory widget, property, visibility and client-action types; scan supported JavaScript/TypeScript source in the repository and bounded text members inside `.mpk` ZIP archives | Widget configuration, event wiring and client-side data flows are not yet semantically analysed; unsupported or oversized archive members create explicit limitations |
+| Published OData / SOAP services | Inventory service and operation model types | Endpoint exposure, authentication, entity-set role policies and operation-level authorization are not yet analysed |
+| Import/export mappings | Inventory mapping and mapping-element types | Field-level data exposure, transformation and import validation are not yet analysed |
+| Constants and project settings | Inventory constants, security settings, certificate and runtime configuration types | Secret-like values, password policies, certificate trust and environment overrides are not yet analysed |
+| Domain model validation | Parse entities, attributes, associations and access rules | Validation rules, indexes, enumeration semantics and some member constraints remain partial |
+| Microflow actions | Normalize supported create/change/delete/commit/retrieve/call actions and security-sensitive call references | Other action types (including file/document import/export and UI-related actions) remain inventory-only until mapped |
+| MxBuild | Versioned export workflow, timeout, failure and unavailable-tool diagnostics | Export success is distinct from semantic model coverage; partial model areas must remain visible |
 
 ## Rule catalogue
 
@@ -43,18 +50,18 @@ The action writes per-project JSON Lines diagnostics and the scanner includes th
 
 ## Supported versions and confidence
 
-| Mendix project version | Exporter behavior | Parser compatibility evidence | Status |
+| Real application evidence | Studio Pro/MxBuild | Repository/MPR provenance | Export status |
 | --- | --- | --- | --- |
+| `FABRICADO08/Mendix-App` historical revision | 10.24.1.74050 | Pinned commit and MPR blob SHA in the compatibility workflow | `analysis_completed`; model-area coverage remains partial |
+| `FABRICADO08/Mendix-App` current main revision | 11.16.0 | `ea7143b8424269252e9b5614b54c07fde5570978`; MPR blob `998d5b6af04d95640494a9ff771b3d0abfda275f` | `analysis_completed`; model-area coverage remains partial |
 | Below 10.4 | Rejected before export | No parser run | `unsupported_version` |
-| 10.4 and later | Select the matching MxBuild distribution and run `mx dump-mpr` with a bounded timeout | Generic dump-mpr JSON fixtures and parser tests; no sanitized release-tagged export fixture yet | Export path enabled; per-release schema compatibility remains unverified |
-| MxBuild version output 10.24.1 / 11.0.0 / 11.0.0.123 | Version parser accepts these output shapes; explicit allow-lists reject unconfigured releases | Adapter unit tests only, not full model-schema validation | Adapter-tested only |
 
 
 The repository action reads the version stored in each `.mpr` file and selects the matching MxBuild distribution. The `mx dump-mpr` workflow currently enforces Mendix 10.4 or later. That minimum is an exporter requirement, not a claim that every later Studio Pro release has been validated.
 
 Mendix documents that ordinary entity access rules are not inherited from generalizations. The scanner therefore reports each entity's explicit access rules and does not copy parent permissions to specializations. System.User is a documented exception: platform-enforced User-management access applies to specializations. Application user-role to module-role assignments are not currently exposed in the normalized model, so the scanner reports module-role access without claiming to resolve application-level role membership.
 
-The MxBuild adapter currently has parser fixtures for 10.24.1 and 11.0.0 version-output shapes, including explicit rejection outside a configured allow-list. These are version-parser tests, not proof that the full dump-mpr model schema is compatible with both Studio Pro releases. The fixture provenance inventory at `tests/fixtures/mendix/manifest.json` records the current model fixtures and inline export-shape test as synthetic, and a regression test prevents them from being represented as release-tagged exports. A production compatibility matrix is not claimed until sanitized exports from each supported Studio Pro/MxBuild version run in CI. Unknown, malformed, partial or unsupported exports must remain incomplete and must never be represented as a clean model scan.
+The real repository workflow checks out immutable revisions, verifies the MPR blob SHA, selects the matching MxBuild distribution, exports and scans the model, then retains only non-sensitive evidence. Raw MPR exports are not retained. The typed-element inventory and per-area coverage status are included in the evidence. Export success proves that MxBuild could export the project; it does not prove that every model element has a security rule. Any `partial` or `inventory_only` area adds a scan limitation, and the overall scan remains partial until the missing semantics are implemented and tested.
 
 ## Required follow-up coverage
 
@@ -63,3 +70,10 @@ The MxBuild adapter currently has parser fixtures for 10.24.1 and 11.0.0 version
 - Add positive and negative fixtures for page visibility, nanoflows and Java-action metadata boundaries.
 - Add version-tagged Studio Pro exports and validate compatibility against each supported MxBuild release.
 - Add supported Java-action metadata fixtures and establish a source-analysis boundary.
+
+
+## Current whole-application scan boundaries
+
+For the pinned `FABRICADO08/Mendix-App` main revision, the MPR inventory includes domain-model access and validation metadata, 126 microflows, 52 pages and their widget/client-action structures, Java and JavaScript actions, custom widgets, OData/SOAP publishing, import/export mappings, constants, security and runtime settings, menus and navigation. The repository scanner separately analysed the checked-in Java and JavaScript source, inspects supported source/configuration files inside custom-widget `.mpk` ZIP archives without extracting them, and imports dependencies from Mendix JavaScript-action manifests, MPK package manifests and the vendor-library CycloneDX SBOM.
+
+The model report intentionally marks pages/client actions, Java/JavaScript action metadata, custom widgets, published services, mappings, constants, security settings and project settings as `inventory_only` or `partial` until semantic security analysis is implemented. This is not a clean/full model-coverage claim. See the per-project `model_area_coverage` and repository `scan.limitations` fields for the exact gaps on each scan.

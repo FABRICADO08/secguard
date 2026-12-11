@@ -47,7 +47,28 @@ class MendixModelParser(
             raise ValueError("Mendix model JSON root must be an object.")
         return cls(data)
 
+    def _collect_element_types(self, value: Any) -> None:
+        """Inventory every typed node, including model areas not yet normalized."""
+        if isinstance(value, list):
+            for child in value:
+                self._collect_element_types(child)
+            return
+        if not isinstance(value, dict):
+            return
+        node_type = value.get("$Type")
+        if isinstance(node_type, str) and node_type:
+            self.model.element_type_counts[node_type] = (
+                self.model.element_type_counts.get(node_type, 0) + 1
+            )
+            fields = set(self.model.element_type_field_inventory.get(node_type, []))
+            fields.update(str(key) for key in value if key != "$Type")
+            self.model.element_type_field_inventory[node_type] = sorted(fields)[:100]
+        for child in value.values():
+            if isinstance(child, (dict, list)):
+                self._collect_element_types(child)
+
     def parse(self) -> MendixModel:
+        self._collect_element_types(self.data)
         self._parse_modules()
         self._walk_model(self.data)
         self._parse_associations()

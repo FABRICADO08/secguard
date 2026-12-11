@@ -11,6 +11,10 @@
 #
 name: "CodeQL Advanced"
 
+concurrency:
+  group: codeql-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ "main" ]
@@ -29,13 +33,13 @@ jobs:
     # Consider using larger runners or machines with greater resources for possible analysis time improvements.
     runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
     permissions:
-      # required for all workflows
-      security-events: write
-
+      # Minimal permissions for checkout and SARIF upload.
       contents: read
+      security-events: write
 
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
         - language: javascript-typescript
@@ -68,6 +72,9 @@ jobs:
       with:
         languages: ${{ matrix.language }}
         build-mode: ${{ matrix.build-mode }}
+        # Use the dedicated PAT for CodeQL's GitHub API lookups during initialization.
+        # The analyze action retains GITHUB_TOKEN as required by CodeQL.
+        token: ${{ secrets.SECGUARD_REPORTING_TOKEN }}
         # If you wish to specify custom queries, you can do so here or in a config file.
         # By default, queries listed here will override any specified in a config file.
         # Prefix the list here with "+" to use these queries and those in the config file.
@@ -96,6 +103,14 @@ jobs:
       uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
       with:
         category: "/language:${{matrix.language}}"
+        upload: never
+
+    - name: Publish CodeQL SARIF with dedicated reporting token
+      if: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+      shell: bash
+      env:
+        SECGUARD_REPORTING_TOKEN: ${{ secrets.SECGUARD_REPORTING_TOKEN }}
+      run: python scripts/upload_sarif.py --sarif ../results/*.sarif
 
     - name: Stage SARIF for pull-request security triage
       if: always()

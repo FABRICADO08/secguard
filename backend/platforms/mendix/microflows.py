@@ -18,6 +18,7 @@ _ACTION_OPERATIONS = {
     "MicroflowCallAction": "call_microflow",
     "CallMicroflowAction": "call_microflow",
     "JavaScriptActionCallAction": "call_javascript_action",
+    "NanoflowCallAction": "call_nanoflow",
     "CallJavaAction": "call_java_action",
     "JavaActionCallAction": "call_java_action",
 }
@@ -54,38 +55,43 @@ def _reference_name(value: Any) -> str:
     )
 
 
+def _action_reference(
+    action: dict[str, Any],
+    keys: tuple[str, ...],
+    nested_keys: tuple[str, ...] = (),
+) -> str:
+    value = next((action.get(key) for key in keys if action.get(key)), None)
+    if isinstance(value, dict) and nested_keys:
+        nested = next((value.get(key) for key in nested_keys if value.get(key)), None)
+        if nested is not None:
+            value = nested
+    return _reference_name(value)
+
+
 def _action_metadata(activity: dict[str, Any]) -> dict[str, str]:
     action = activity.get("action")
     if not isinstance(action, dict):
         return {}
     action_type = str(action.get("$Type") or "")
-    storage_type = action_type.rsplit("$", 1)[-1]
-    operation = _ACTION_OPERATIONS.get(storage_type)
+    operation = _ACTION_OPERATIONS.get(action_type.rsplit("$", 1)[-1])
     if not operation:
         return {}
-    java_action = _reference_name(
-        action.get("javaAction") or action.get("javaActionRef")
-    )
-    microflow_call = action.get("microflowCall")
-    if isinstance(microflow_call, dict):
-        microflow_call = (
-            microflow_call.get("microflow")
-            or microflow_call.get("microflowRef")
-        )
-    called_microflow = _reference_name(
-        microflow_call or action.get("microflow")
-    )
-    target_entity = _reference_name(
-        action.get("entity")
-        or action.get("entityType")
-        or action.get("targetEntity")
-    )
     return {
         "action_type": action_type,
         "operation": operation,
-        "java_action": java_action,
-        "called_microflow": called_microflow,
-        "target_entity": target_entity,
+        "java_action": _action_reference(action, ("javaAction", "javaActionRef")),
+        "called_microflow": _action_reference(
+            action, ("microflowCall", "microflow"), ("microflow", "microflowRef")
+        ),
+        "javascript_action": _action_reference(
+            action, ("javaScriptAction", "javaScriptActionRef")
+        ),
+        "called_nanoflow": _action_reference(
+            action, ("nanoflowCall", "nanoflow"), ("nanoflow", "nanoflowRef")
+        ),
+        "target_entity": _action_reference(
+            action, ("entity", "entityType", "targetEntity")
+        ),
     }
 
 

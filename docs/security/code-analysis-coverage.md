@@ -8,7 +8,7 @@ SecGuard's repository source analyzer uses AST checks for Python and bounded lin
 | --- | --- | --- | --- | --- | --- | --- |
 | Python | 001 | 002 | 003, 010 | 004 | 009 | 007, 008 |
 | JavaScript / TypeScript | 001 | 002 | 003, 010 | 004 | 009 | 007 |
-| Java / Kotlin / Scala | 001 | 002 | — / 010 | 004 | 009 | 007 |
+| Java / Kotlin / Scala | 001, 011 (Mendix XPath) | 002 | — / 010 | 004 | 009 | 007 |
 | C# | 001 | 002 | — / 010 | 004 | 009 | 007 |
 | Go | 001 | 002 | — / 010 | — | 009 | 007 |
 | PHP | 001 | 002 | 003, 010 | 004 | 009 | 007 |
@@ -25,6 +25,7 @@ Rule IDs:
 - `REPO-SEC-008`: debug mode enabled (CWE-489)
 - `REPO-SEC-009`: server-side request forgery (CWE-918, OWASP A10:2021)
 - `REPO-SEC-010`: server-side template injection (CWE-1336, OWASP A03:2021)
+- `REPO-SEC-011`: Mendix Core XPath query built with string concatenation (CWE-643, OWASP A03:2021); same-file variable-to-sink heuristic, tentative confidence
 
 The table describes implemented pattern coverage, not full language or framework support. An em dash means that the source analyzer does not currently register that rule for the language.
 
@@ -52,3 +53,8 @@ The scanner does not infer that a dynamic URL is safe merely because a helper ha
 ## Resource limits and known gaps
 
 Source files larger than `MAX_SOURCE_BYTES` (1 MiB) are skipped and listed in the report's source-coverage section; the scan is marked partial when such files are skipped. Python source analysis uses bounded per-file AST traversal and per-function state; non-Python checks are line-based. The analyzer does not follow interprocedural data flow, framework-specific routing configuration, reflection, generated code or runtime URL resolution. Swift, Rust, C and C++ currently have maintainability parsing but no registered source-security patterns. These limitations are explicit and must not be presented as complete coverage.
+
+
+## Mendix custom-widget archives
+
+Mendix `.mpk` custom-widget packages are ZIP archives. SecGuard inspects supported UTF-8 source/configuration members in memory without extracting or executing them. JavaScript/TypeScript and other registered source files use the same repository source rules; supported text configuration is also checked for secrets. Archive/member counts, compressed and uncompressed sizes, compression ratios, path traversal entries, symlinks, encrypted members, oversized files and unreadable archives are bounded. Any skipped or unreadable member is reported as partial source coverage. This does not semantically analyse widget XML properties or prove client-side authorization.

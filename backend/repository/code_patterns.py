@@ -159,12 +159,130 @@ def _line_pattern_issue(path: str, number: int, line: str, rules):
     )
 
 
+def _xpath_source_context(lines: list[str]) -> tuple[set[str], dict[str, str], list[tuple[int, str, str]]]:
+    taint_source = re.compile(
+        r"\b(?:String|var)\s+(?P<name>[A-Za-z_]\w*)\s*=\s*[^;]*(?:getCellValue|getStringCellValue|getParameter|getParameterAsString|readLine|readString)\s*\("
+    )
+    method_pattern = re.compile(
+        r"\b(?P<method>[A-Za-z_]\w*)\s*\([^)]*\bString\s+(?P<parameter>[A-Za-z_]\w*)\s*\)"
+    )
+    call_pattern = re.compile(
+        r"\b(?P<method>[A-Za-z_]\w*)\s*\(\s*[^,]+,\s*[^,]+,\s*[^,]+,\s*(?P<argument>[A-Za-z_]\w*)\s*\)"
+    )
+    tainted = {match.group("name") for line in lines if (match := taint_source.search(line))}
+    methods = {
+        match.group("method"): match.group("parameter")
+        for line in lines if (match := method_pattern.search(line))
+    }
+    calls = [
+        (number, match.group("method"), match.group("argument"))
+        for number, line in enumerate(lines, start=1)
+        if (match := call_pattern.search(line))
+    ]
+    return tainted, methods, calls
+
+
+def _xpath_source_evidence(
+    line: str,
+    tainted: set[str],
+    methods: dict[str, str],
+    calls: list[tuple[int, str, str]],
+    lines: list[str],
+    assignment_line: int,
+) -> tuple[int | None, str, str, str]:
+    identifiers = set(re.findall(r"\b[A-Za-z_]\w*\b", line.split("=", 1)[-1]))
+    for method_name, parameter in methods.items():
+        if parameter not in identifiers:
+            continue
+        for call_line, called_method, argument in calls:
+            if called_method != method_name or argument not in tainted:
+                continue
+            source_line = next(
+                (
+                    number for number, source in enumerate(lines, start=1)
+                    if re.search(rf"\b(?:String|var)\s+{re.escape(argument)}\s*=", source)
+                ),
+                call_line,
+            )
+            return (
+                source_line,
+                "spreadsheet/request value passed into XPath query parameter",
+                FIRM,
+                "same-file source-to-method-parameter-to-XPath-sink",
+            )
+    return (
+        None,
+        "string concatenation into XPath expression",
+        TENTATIVE,
+        "same-file variable assignment-to-sink heuristic",
+    )
+
+
+def _xpath_sink_line(lines: list[str], sink_pattern: re.Pattern[str], query_name: str) -> int | None:
+    for number, candidate in enumerate(lines, start=1):
+        sink = sink_pattern.search(candidate)
+        if sink and sink.group("name") == query_name:
+            return number
+    return None
+
+
+def _mendix_xpath_issue(path: str, candidate, context):
+    line, number, query_name = candidate
+    lines, sink_pattern, source_context = context
+    sink_line = _xpath_sink_line(lines, sink_pattern, query_name)
+    if sink_line is None:
+        return None
+    tainted, methods, calls = source_context
+    source_line, source_api, confidence, analysis = _xpath_source_evidence(
+        line, tainted, methods, calls, lines, number
+    )
+    return SecurityIssue(
+        "REPO-SEC-011", path, number,
+        "Mendix XPath query text is assembled by string concatenation and passed to a Core XPath query API; untrusted values may alter the query.",
+        snippet(line), confidence,
+        {
+            "source_line": source_line or number,
+            "source_api": source_api,
+            "sink_line": sink_line,
+            "sink": "Mendix Core.retrieveXPathQuery",
+            "analysis": analysis,
+        },
+    )
+
+
+def _mendix_xpath_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
+    """Detect concatenated XPath variables passed to Mendix Core query APIs."""
+    if language not in JVM:
+        return []
+    lines = text.splitlines()
+    assignment_pattern = re.compile(
+        r'\b(?:String|var)\s+(?P<name>[A-Za-z_]\w*)\s*=\s*["\']/{1,2}["\']\s*\+'
+    )
+    sink_pattern = re.compile(
+        r"\bretrieveXPathQuery(?:Async)?\s*\(\s*[^,]+,\s*(?P<name>[A-Za-z_]\w*)"
+    )
+    source_context = _xpath_source_context(lines)
+    issue_context = (lines, sink_pattern, source_context)
+    issues = []
+    for number, line in enumerate(lines, start=1):
+        if _COMMENT.match(line) or suppressed(line):
+            continue
+        assignment = assignment_pattern.search(line)
+        if not assignment:
+            continue
+        candidate = (line, number, assignment.group("name"))
+        issue = _mendix_xpath_issue(path, candidate, issue_context)
+        if issue is not None:
+            issues.append(issue)
+    return issues
+
+
 def pattern_issues(path: str, text: str, language: str) -> list[SecurityIssue]:
     rules = [rule for rule in PATTERNS if language in rule[0]]
-    if not rules:
-        return []
-    return [
+    issues = [
         issue
         for number, line in enumerate(text.splitlines(), start=1)
         if (issue := _line_pattern_issue(path, number, line, rules)) is not None
-    ]
+    ] if rules else []
+    issues.extend(_mendix_xpath_issues(path, text, language))
+    return issues
