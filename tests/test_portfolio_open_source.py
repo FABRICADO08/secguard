@@ -30,13 +30,14 @@ LODASH_ADVISORY = {
 }
 
 
-def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status="available", scan_metadata=None):
+def _ingest(client, tmp_path, name, dependencies, **options):
     root = tmp_path / name.replace("/", "_")
     root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
     report = scan_repository(root, {"name": name, "provider": "github"})
     report["dependencies"] = dependencies
-    report["vulnerabilities"] = list(advisories)
+    report["vulnerabilities"] = list(options.get("advisories", ()))
+    advisory_status = options.get("advisory_status", "available")
     report["advisory_sources"] = {"osv": {
         "source": "OSV",
         "status": advisory_status,
@@ -45,6 +46,7 @@ def _ingest(client, tmp_path, name, dependencies, advisories=(), advisory_status
     }}
     report["statistics"]["advisory_lookup_status"] = advisory_status
     report["statistics"]["advisory_coverage_complete"] = advisory_status in {"available", "not_applicable"}
+    scan_metadata = options.get("scan_metadata")
     if scan_metadata:
         report["scan"]["status"] = scan_metadata.get("status") or report["scan"]["status"]
         report["scan"]["coverage"]["unsupported_manifests"] = scan_metadata.get("unsupported_manifests", 0)
