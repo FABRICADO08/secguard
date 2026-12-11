@@ -581,6 +581,10 @@ def test_oversized_source_skip_is_exposed_in_coverage(tmp_path, monkeypatch):
         "max_file_bytes": 10,
         "skipped_paths": ["settings.env"],
         "skipped_paths_omitted": 0,
+        "archives_scanned": 0,
+        "archive_members_scanned": 0,
+        "archive_files_skipped": 0,
+        "archive_errors": [],
     }
 
 
