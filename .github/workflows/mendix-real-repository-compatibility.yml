@@ -80,6 +80,13 @@ jobs:
             expected_status: "auto"
             source_ref: "8912322e170e5babb4bf77461242ae51b555ca42"
             mpr_blob_sha: "3ce65e33e4b6f99bd358f810501366cba7a37ab1"
+          - fixture_label: "SpendFlow-auto"
+            source_repository: "CristinaAriton/spendflow-mendix"
+            mpr_path: "SpendFlow Portofolio.mpr"
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "06a94890d6b0d48a0f0cabf23b0c024c270d93ab"
+            mpr_blob_sha: "ddfbc7c0d636c731973984012107ba67748c9e7e"
 
     steps:
       - name: Checkout SecGuard
