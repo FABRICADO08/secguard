@@ -1,6 +1,7 @@
 import pytest
 
 from backend.config import settings
+from backend.storage import audit
 from backend.portfolio.teams import clean, granted, teams_for
 from tests import test_github_auth as auth_tests
 
@@ -96,3 +97,25 @@ def test_portfolio_pdf_filters_by_team(client, tmp_path, monkeypatch):
     assert client.get("/api/reports/portfolio.pdf?team=missing").status_code == 404
     assert client.get("/api/reports/portfolio.pdf?unit=Retail").data.startswith(b"%PDF")
     assert client.get("/api/reports/portfolio.pdf?unit=Missing").status_code == 404
+
+
+
+def test_team_owner_and_assignment_changes_are_audited(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
+    monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
+    headers = {"X-API-Key": "token"}
+    client.put("/api/teams", json={"teams": [{"name": "Payments", "applications": ["acme/api"]}]}, headers=headers)
+    response = client.put(
+        "/api/teams",
+        json={"teams": [{"name": "Payments", "business_unit": "Retail", "owner": "Anele-Simbela", "applications": ["acme/api", "acme/billing"]}]},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    events, total = audit.search({"action": "portfolio.teams.update"}, limit=10)
+    assert total == 2
+    change = events[0]["metadata"]["teams"][0]
+    assert change["team_id"] == "payments"
+    assert change["before"]["owner"] == ""
+    assert change["after"]["owner"] == "anele-simbela"
+    assert change["before"]["applications"] == ["acme/api"]
+    assert change["after"]["applications"] == ["acme/api", "acme/billing"]
