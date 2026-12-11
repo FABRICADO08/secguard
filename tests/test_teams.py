@@ -15,7 +15,7 @@ TEAMS = {"teams": [
 def test_clean_normalises_teams():
     teams, problem = clean(TEAMS)
     assert problem == ""
-    assert teams[0] == {"id": "payments", "name": "Payments", "business_unit": "Retail",
+    assert teams[0] == {"id": "payments", "name": "Payments", "business_unit": "Retail", "owner": "",
                         "applications": ["acme/api", "acme/billing"], "members": ["octo"]}
     assert teams[1]["members"] == [] and teams[1]["business_unit"] == ""
 
@@ -28,6 +28,13 @@ def test_clean_normalises_teams():
 def test_clean_rejects_invalid_teams(payload):
     teams, problem = clean(payload)
     assert teams == [] and problem
+
+
+def test_team_owner_is_validated_and_does_not_grant_membership():
+    teams, problem = clean({"teams": [{"name": "Payments", "owner": "Anele-Simbela"}]})
+    assert problem == "" and teams[0]["owner"] == "anele-simbela"
+    assert granted("anele-simbela", teams) == set()
+    assert clean({"teams": [{"name": "Payments", "owner": "bad login!"}]})[1]
 
 
 def test_membership_grants_and_team_lookup():
