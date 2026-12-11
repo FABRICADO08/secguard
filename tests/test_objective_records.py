@@ -116,9 +116,9 @@ def test_objective_gate_fails_closed_and_detects_newly_missed_target():
 
 
 def test_objective_record_api_create_edit_retire_and_audit(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(settings, "API_TOKEN", "token")
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
     auth_tests.ingest(client, tmp_path, "acme/api")
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
     headers = {"X-API-Key": "token"}
     created = client.post("/api/objective-records", json=_record(), headers=headers)
     assert created.status_code == 201
