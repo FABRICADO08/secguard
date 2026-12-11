@@ -233,13 +233,14 @@ function tableMarkup(headers, bodyId) {
 
 function libraryCsvRows(libraries) {
     return [
-        ["Library", "Ecosystem", "System", "Scan ID", "Scan date", "Manifest", "Line", "Detected version", "Declared spec", "Dependency path", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisory IDs", "Advisory severities", "Advisory fixed versions", "Advisory sources", "Advisory source URLs", "Advisory source modified at", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Usage licence", "Usage licence category", "Licence source", "Licence observed at", "Policy status"],
+        ["Library", "Ecosystem", "System", "System key", "Scan ID", "Scan date", "Manifest", "Line", "Detected version", "Declared spec", "Dependency path", "Version", "Direct", "Scope", "Reachability", "Update status", "Major behind", "Minor behind", "Patch behind", "Advisory IDs", "Advisory severities", "Advisory fixed versions", "Advisory sources", "Advisory source URLs", "Advisory source modified at", "Advisory source status", "Advisory checked at", "Advisory record modified at", "Latest release", "Licence", "Licence category", "Usage licence", "Usage licence category", "Licence source", "Licence observed at", "Policy status"],
         ...libraries.flatMap(library => library.usages.map(usage => {
             const details = usage.advisory_details || [];
             return [
                 library.name,
                 library.ecosystem,
                 usage.system,
+                usage.system_key,
                 usage.scan_id,
                 usage.scan_date,
                 usage.manifest,
