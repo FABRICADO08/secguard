@@ -270,7 +270,7 @@ def test_microflow_mutation_bypass_reports_activity_evidence_and_java_boundary()
     _assert_mutation_bypass_finding(findings["MXSEC-202"])
     _assert_java_action_boundary_finding(findings["MXSEC-203"])
     assert flow["security_sensitive_activities"][0]["operation"] == "delete_object"
-    assert flow["java_action_source_analysis"] == "not_available_from_dump_mpr"
+    assert flow["java_action_source_analysis"] == "repository_source_scan_separate"
     assert flow["java_action_calls"][0]["java_action"] == "Sales.HashSecret"
 
 
