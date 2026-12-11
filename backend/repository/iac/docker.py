@@ -17,23 +17,36 @@ _CREDENTIAL_ARGUMENTS = (
 
 
 def _instructions(text: str) -> list[tuple[int, str, str]]:
-    """(line, INSTRUCTION, arguments) with continuation lines joined and comments dropped."""
+    """Parse Docker instructions while ignoring comments and heredoc bodies."""
     result: list[tuple[int, str, str]] = []
     buffer, start = "", 0
+    heredocs: list[tuple[str, bool]] = []
+    heredoc_pattern = re.compile(r"<<(?P<tabs>-?)(?:'(?P<single>[^']+)'|\"(?P<double>[^\"]+)\"|(?P<bare>[A-Za-z_][\\w.-]*))")
     for number, raw in enumerate(text.splitlines(), start=1):
+        if heredocs:
+            delimiter, strip_tabs = heredocs[0]
+            candidate = raw.lstrip("\\t") if strip_tabs else raw.strip()
+            if candidate == delimiter:
+                heredocs.pop(0)
+            continue
         line = raw.strip()
         if not buffer and (not line or line.startswith("#")):
             continue
         if not buffer:
             start = number
-        buffer += " " + line.rstrip("\\").strip()
-        if line.endswith("\\"):
+        buffer += " " + line.rstrip("\\\\").strip()
+        if line.endswith("\\\\"):
             continue
         parts = buffer.strip().split(None, 1)
-        result.append((start, parts[0].upper(), parts[1] if len(parts) > 1 else ""))
+        instruction = parts[0].upper()
+        arguments = parts[1] if len(parts) > 1 else ""
+        result.append((start, instruction, arguments))
+        if instruction in {"RUN", "COPY", "ADD"}:
+            for match in heredoc_pattern.finditer(arguments):
+                delimiter = match.group("single") or match.group("double") or match.group("bare")
+                heredocs.append((delimiter, bool(match.group("tabs"))))
         buffer = ""
     return result
-
 
 def _image(arguments: str) -> tuple[str, str]:
     words = [word for word in arguments.split() if not word.startswith("--")]
