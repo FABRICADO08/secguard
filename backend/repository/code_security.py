@@ -96,6 +96,7 @@ def analyse_code_security(
     current: set[str] = set()
     searched: set[str] = set()
     skipped_paths: list[str] = []
+    source_files_skipped = 0
     archive_coverage = {
         "archives_scanned": 0,
         "archive_members_scanned": 0,
@@ -127,6 +128,7 @@ def analyse_code_security(
             continue
         if path.stat().st_size > MAX_SOURCE_BYTES and _is_source_analysis_target(path, relative):
             skipped_paths.append(relative)
+            source_files_skipped += 1
             continue
         issues += _scan_file(
             path,
@@ -155,7 +157,7 @@ def analyse_code_security(
     if source_coverage is not None:
         source_coverage.update({
             "status": "partial" if skipped_paths or archive_coverage["archive_errors"] else "completed",
-            "files_skipped": len(skipped_paths),
+            "files_skipped": source_files_skipped + archive_coverage["archive_files_skipped"],
             "max_file_bytes": MAX_SOURCE_BYTES,
             "skipped_paths": skipped_paths[:100],
             "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
