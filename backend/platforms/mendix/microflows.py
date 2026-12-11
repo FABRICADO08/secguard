@@ -61,8 +61,10 @@ def _action_reference(
     nested_keys: tuple[str, ...] = (),
 ) -> str:
     value = next((action.get(key) for key in keys if action.get(key)), None)
-    if isinstance(value, dict):
-        value = next((value.get(key) for key in nested_keys if value.get(key)), None)
+    if isinstance(value, dict) and nested_keys:
+        nested = next((value.get(key) for key in nested_keys if value.get(key)), None)
+        if nested is not None:
+            value = nested
     return _reference_name(value)
 
 
