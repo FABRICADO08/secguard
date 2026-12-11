@@ -275,5 +275,31 @@ def portfolio_report(
             ] for item in trend],
             [0.16, 0.12, 0.12, 0.16, 0.14, 0.14, 0.16],
         )
+    if trend:
+        document.heading("Monthly severity posture")
+        document.table(
+            ["Month", "Systems with history", "Critical", "High", "Medium", "Low", "Informational"],
+            [[
+                str(item.get("month", "")),
+                str(item.get("systems_with_severity_history", 0)),
+                *[
+                    str((item.get("severity_counts") or {}).get(key, 0))
+                    for key in ("critical", "high", "medium", "low", "informational")
+                ],
+            ] for item in trend],
+            [0.15, 0.19, 0.11, 0.11, 0.11, 0.11, 0.22],
+        )
+        document.heading("Monthly severity deltas")
+        document.table(
+            ["Month", "Critical Δ", "High Δ", "Medium Δ", "Low Δ", "Informational Δ"],
+            [[
+                str(item.get("month", "")),
+                *[
+                    str((item.get("severity_deltas") or {}).get(key, 0))
+                    for key in ("critical", "high", "medium", "low", "informational")
+                ],
+            ] for item in trend],
+            [0.18, 0.16, 0.16, 0.16, 0.16, 0.18],
+        )
     _portfolio_applications_table(document, rows)
     return document.render()
