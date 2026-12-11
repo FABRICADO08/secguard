@@ -220,3 +220,87 @@ def test_open_source_portfolio_aggregates_license_policy_outcomes(client, tmp_pa
     assert blocked["license_policy_violations"] == 1
     assert payload["totals"]["license_policy_violations"] == 1
     assert payload["totals"]["license_policy_reviews"] == 1
+
+
+def test_supported_platform_scans_are_visible_when_package_inventory_is_unavailable():
+    applications = [
+        {
+            "id": "mendix", "name": "Mendix application", "platform": "Mendix",
+            "requested_url": "https://github.com/acme/mendix", "updated_at": "2026-12-01T00:00:00Z",
+        },
+        {
+            "id": "outsystems", "name": "OutSystems application", "platform": "OutSystems",
+            "requested_url": "https://github.com/acme/outsystems", "updated_at": "2026-12-02T00:00:00Z",
+        },
+        {
+            "id": "repository", "name": "Repository application", "platform": "Repository",
+            "requested_url": "https://github.com/acme/repository", "updated_at": "2026-12-03T00:00:00Z",
+        },
+    ]
+    stored = {
+        "mendix": {"repository": {}},
+        "outsystems": {"repository": {}},
+        "repository": {"repository": {"dependencies": []}},
+    }
+
+    overview = open_source_overview(applications, stored.get)
+    systems = {system["id"]: system for system in overview["systems"]}
+
+    assert set(systems) == {"mendix", "outsystems", "repository"}
+    assert systems["mendix"]["component_inventory_status"] == "not_provided"
+    assert systems["outsystems"]["component_inventory_status"] == "not_provided"
+    assert systems["repository"]["component_inventory_status"] == "available"
+    assert overview["totals"]["inventory_unavailable"] == 2
+    assert overview["libraries"] == []
+
+
+def test_component_usage_preserves_scan_provenance_and_upgrade_lag(client, tmp_path):
+    dependency = _dependency(
+        "lodash",
+        "4.17.15",
+        manifest="package.json",
+        line=9,
+        vulnerabilities=[LODASH_ADVISORY["id"]],
+        license_provenance={
+            "source": "package.json",
+            "observed_at": "2026-12-06T00:00:00Z",
+        },
+    )
+    application_id = _ingest(
+        client, tmp_path, "acme/provenance", [dependency], [LODASH_ADVISORY]
+    )
+
+    payload = client.get("/api/portfolio/open-source").get_json()
+    usage = payload["libraries"][0]["usages"][0]
+
+    assert usage["system_id"] == application_id
+    assert usage["scan_id"] == application_id
+    assert usage["manifest"] == "package.json" and usage["line"] == 9
+    assert usage["scan_date"]
+    assert usage["update_status"] == "behind"
+    assert usage["behind"] == {"major": 0, "minor": 0, "patch": 6}
+    assert usage["advisory_status"] == "available"
+    assert usage["advisory_checked_at"] == "2026-12-07T00:00:00+00:00"
+    assert usage["license_provenance"]["source"] == "package.json"
+
+
+def test_update_status_distinguishes_current_from_unknown(client, tmp_path):
+    _ingest(
+        client,
+        tmp_path,
+        "acme/update-status",
+        [
+            _dependency("current-lib", "1.0.0", freshness={
+                "latest": "1.0.0", "behind": {"major": 0, "minor": 0, "patch": 0},
+            }),
+            _dependency("unknown-lib", "1.0.0", freshness={}),
+        ],
+    )
+
+    libraries = {
+        library["name"]: library
+        for library in client.get("/api/portfolio/open-source").get_json()["libraries"]
+    }
+
+    assert libraries["current-lib"]["update_status"] == "current"
+    assert libraries["unknown-lib"]["update_status"] == "unknown"
