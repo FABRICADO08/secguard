@@ -23,7 +23,7 @@ A partial scan can confirm findings it observed. It cannot prove that unobserved
 - Portfolio trends count partial scans separately from finding lifecycle activity.
 - A missing scan is not a clean scan and contributes no resolution event.
 
-The portfolio security view shows the latest scan coverage and adds a period-level partial-scan count and caveat. Complete-scan comparisons also expose risk-score movement and repository component exposure deltas. Component counts are marked unavailable for platforms or scans that do not provide dependency inventory; unavailable is not the same as zero.
+The portfolio security view shows the latest scan coverage and adds a period-level partial-scan count and caveat. Complete-scan comparisons also expose risk-score movement and repository component exposure deltas. Component counts are marked unavailable for platforms or scans that do not provide dependency inventory; unavailable is not the same as zero. Portfolio component totals include only systems with inventory, report that system count explicitly, and sum per-system package/advisory exposure so the same package in two systems remains two affected system exposures.
 
 ## Ranking and score
 
