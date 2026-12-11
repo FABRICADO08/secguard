@@ -304,3 +304,20 @@ def test_partial_scans_never_report_missing_findings_as_resolved_or_improved():
     assert "Partial scan" in partial["coverage_note"]
     assert completed["activity"] == {"new": 0, "existing": 1, "resolved": 1}
     assert completed["comparable"] is True
+
+
+def test_monthly_trend_counts_partial_scans_without_counting_missing_findings_as_resolved():
+    applications = [
+        scan("complete", "https://app.test", "2026-08-01T00:00:00+00:00"),
+        {**scan("partial", "https://app.test", "2026-09-01T00:00:00+00:00"), "status": "partial"},
+    ]
+    findings = {
+        "complete": [finding("GEN-HDR-001"), finding("GEN-SES-001")],
+        "partial": [finding("GEN-HDR-001")],
+    }
+
+    trend = {entry["month"]: entry for entry in summarize(applications, findings)["trend"]}
+
+    assert trend["2026-09"]["partial_scans"] == 1
+    assert trend["2026-09"]["resolved"] == 0
+    assert trend["2026-09"]["existing"] == 1
