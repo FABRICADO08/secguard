@@ -418,3 +418,31 @@ def test_parser_inventories_field_names_without_copying_model_values():
     assert "name" in model.element_type_field_inventory["Projects$Module"]
     assert "$Type" not in model.element_type_field_inventory["Projects$Module"]
     assert isinstance(model.element_type_field_inventory["Projects$Module"], list)
+
+
+
+def test_parser_recognizes_nanoflows_in_the_microflows_namespace():
+    export = {
+        "units": [{
+            "$Type": "Microflows$Nanoflow",
+            "$QualifiedName": "Sales.CalculateTax",
+            "name": "CalculateTax",
+            "objectCollection": {
+                "$Type": "Microflows$MicroflowObjectCollection",
+                "objects": [{
+                    "$Type": "Microflows$ActionActivity",
+                    "action": {
+                        "$Type": "Microflows$JavaScriptActionCallAction",
+                        "javaScriptAction": {"$QualifiedName": "Sales.CalculateTaxClient"},
+                    },
+                }],
+            },
+        }]
+    }
+
+    model = MendixModelParser(export).parse()
+
+    assert len(model.nanoflows) == 1
+    assert model.nanoflows[0].qualified_name == "Sales.CalculateTax"
+    assert len(model.nanoflows[0].activities) == 1
+    assert model.element_type_counts["Microflows$Nanoflow"] == 1
