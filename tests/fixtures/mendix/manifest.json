@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "description": "Fixture provenance inventory for Mendix dump-mpr parser tests. Synthetic fixtures are not evidence of Studio Pro release compatibility.",
+  "fixtures": [
+    {
+      "id": "mendix_model",
+      "path": "tests/fixtures/mendix_model.json",
+      "source_kind": "synthetic",
+      "studio_pro_version": null,
+      "mxbuild_version": null,
+      "provenance": "Hand-authored normalized dump-mpr-shaped fixture used by parser and analyzer tests; no Studio Pro project was exported."
+    },
+    {
+      "id": "mendix_model_access",
+      "path": "tests/fixtures/mendix_model_access.json",
+      "source_kind": "synthetic",
+      "studio_pro_version": null,
+      "mxbuild_version": null,
+      "provenance": "Hand-authored access-rule fixture used to exercise permission parsing; no Studio Pro project was exported."
+    },
+    {
+      "id": "microflow_mutation_security",
+      "path": "tests/fixtures/mendix/microflow_mutation_security.json",
+      "source_kind": "synthetic",
+      "studio_pro_version": null,
+      "mxbuild_version": null,
+      "provenance": "Hand-authored dump-mpr-shaped fixture for microflow mutation and Java-action call-site tests; no Studio Pro project was exported."
+    },
+    {
+      "id": "inline_real_export_shape",
+      "path": "tests/test_mendix_real_export.py::EXPORT",
+      "source_kind": "synthetic",
+      "studio_pro_version": null,
+      "mxbuild_version": null,
+      "provenance": "Inline hand-authored model structure in the test module; the test name describes the expected dump-mpr shape, not a captured real export."
+    }
+  ]
+}

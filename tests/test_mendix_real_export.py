@@ -357,3 +357,44 @@ def test_nanoflow_activity_inventory_is_reported_without_server_side_rule_claims
     assert nanoflow["security_boundary"] == "client_side_flow_not_server_entity_authorization"
     assert result["model"]["modules"][0]["name"] == "Sales"
     assert result["findings"] == []
+
+
+
+def _mendix_fixture_paths(repository_root):
+    fixture_root = repository_root / "tests/fixtures"
+    paths = (*fixture_root.glob("mendix*.json"), *(fixture_root / "mendix").glob("*.json"))
+    return {
+        str(path.relative_to(repository_root))
+        for path in paths
+        if path.name != "manifest.json"
+    }
+
+
+def _assert_fixture_provenance(entry):
+    assert entry["provenance"].strip()
+    if entry["source_kind"] == "real_release_export":
+        assert entry["studio_pro_version"]
+        assert entry["mxbuild_version"]
+        assert entry["path"].endswith(".json")
+        return
+
+    assert entry["source_kind"] == "synthetic"
+    assert entry["studio_pro_version"] is None
+    assert entry["mxbuild_version"] is None
+
+
+def test_fixture_manifest_tracks_provenance_and_never_mislabels_synthetic_exports():
+    repository_root = Path(__file__).resolve().parents[1]
+    manifest_path = repository_root / "tests/fixtures/mendix/manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    assert manifest["schema_version"] == 1
+    entries = manifest["fixtures"]
+    by_path = {entry["path"]: entry for entry in entries}
+    expected_paths = _mendix_fixture_paths(repository_root)
+
+    assert expected_paths <= set(by_path)
+    for entry in entries:
+        _assert_fixture_provenance(entry)
+
+    assert all(by_path[path]["source_kind"] == "synthetic" for path in expected_paths)
