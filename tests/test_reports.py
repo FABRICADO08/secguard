@@ -366,18 +366,18 @@ def test_trusted_github_scan_failure_is_queued_without_logs_or_secrets(client, m
 
 
 def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client, tmp_path):
-    api_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "filtered-api")
-    web_id = ingest(client, tmp_path, "acme/web", "def main():\n    return 1\n", "filtered-web")
+    ingest(client, tmp_path, "acme/api", VULNERABLE, "filtered-api")
+    ingest(client, tmp_path, "acme/web", "def main():\n    return 1\n", "filtered-web")
 
     attention = client.get("/api/reports/portfolio.pdf?filter=attention&months=3")
     clean = client.get("/api/reports/portfolio.pdf?filter=clean&months=3")
     searched = client.get("/api/reports/portfolio.pdf?filter=all&search=api&months=6")
 
     assert attention.status_code == 200 and attention.mimetype == "application/pdf"
-    assert b"api" in attention.data and b"web" not in attention.data
+    assert b"(api)" in attention.data and b"(web)" not in attention.data
     assert b"attention" in attention.data and b"Period: last 3 months" in attention.data
-    assert clean.status_code == 200 and b"web" in clean.data and b"api" not in clean.data
-    assert searched.status_code == 200 and b"api" in searched.data and b"web" not in searched.data
+    assert clean.status_code == 200 and b"(web)" in clean.data and b"(api)" not in clean.data
+    assert searched.status_code == 200 and b"(api)" in searched.data and b"(web)" not in searched.data
     assert b"Data freshness:" in attention.data
     assert client.get("/api/reports/portfolio.pdf?filter=unknown").status_code == 400
     assert client.get("/api/reports/portfolio.pdf?months=5").status_code == 400
