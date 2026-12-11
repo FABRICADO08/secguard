@@ -201,6 +201,12 @@ function objectiveRecordsCard(data) {
                 ${escapeHtml(item.actor)} · ${escapeHtml(formatDateTime(item.at))}
             </li>
         `).join("");
+        const scanHistory = (progress.history || []).map(point => `
+            <li>${escapeHtml(formatDateTime(point.scan_updated_at))} ·
+                ${escapeHtml(titleCase(point.status || "unmeasured"))} ·
+                ${escapeHtml(point.actual === null || point.actual === undefined ? "No metric" : String(point.actual))}
+            </li>
+        `).join("");
         const edit = data.can_edit && record.status !== "retired" ? `
             <details class="objective-record-edit">
                 <summary>Edit objective</summary>
@@ -229,6 +235,7 @@ function objectiveRecordsCard(data) {
                 <td data-label="Due date">${escapeHtml(record.due_date || "No due date")}</td>
                 <td data-label="Progress">${objectiveRecordStatus(progress)}</td>
                 <td data-label="Actions">${edit}
+                    <details><summary>Scan history (${(progress.history || []).length})</summary><ol>${scanHistory || "<li>No historical scan data.</li>"}</ol></details>
                     <details><summary>Audit history (${(record.history || []).length})</summary><ol>${history}</ol></details>
                 </td>
             </tr>
