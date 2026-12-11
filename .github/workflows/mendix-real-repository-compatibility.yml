@@ -192,7 +192,10 @@ jobs:
         env:
           MPR_PATH: ${{ github.workspace }}/mendix-app/testdata/pedapp/PedApp.mpr
           MDL_PATH: ${{ runner.temp }}/secguard-nanoflow-probe.mdl
+          ANTLR4_TOOLS_ANTLR_VERSION: "4.13.2"
         run: |
+          pip install 'antlr4-tools==0.2.2'
+          make build
           cat > "$MDL_PATH" <<'EOF'
           CREATE MODULE SecGuardProbe;
           CREATE NANOFLOW SecGuardProbe.NF_HealthCheck () returns Boolean
@@ -204,7 +207,7 @@ jobs:
             show message 'SecGuard nanoflow compatibility probe';
           end;
           EOF
-          go run ./cmd/mxcli exec -p "$MPR_PATH" "$MDL_PATH"
+          ./bin/mxcli exec -p "$MPR_PATH" "$MDL_PATH"
 
       - name: Export and scan the real Mendix project
         id: secguard
