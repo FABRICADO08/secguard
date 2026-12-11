@@ -318,7 +318,8 @@ def _register_objective_settings_routes(app):
         })
 
 
-def _register_objective_record_routes(app):
+def _register_objective_record_read_create_routes(app):
+
     @app.get("/api/objective-records")
     def get_objective_records():
         if not can_edit():
@@ -340,6 +341,8 @@ def _register_objective_record_routes(app):
         _audit_change(f"objective:{record['id']}", None, record)
         return jsonify(_records_payload()), 201
 
+
+def _register_objective_record_update_retire_routes(app):
     @app.patch("/api/objective-records/<objective_id>")
     def edit_objective_record(objective_id: str):
         if not can_edit():
@@ -378,6 +381,12 @@ def _register_objective_record_routes(app):
         record_store.save(records)
         _audit_change(f"objective:{objective_id}", before, records[index])
         return jsonify(_records_payload())
+
+
+def _register_objective_record_routes(app):
+    _register_objective_record_read_create_routes(app)
+    _register_objective_record_update_retire_routes(app)
+
 
 
 def _register_objective_gate_routes(app):
