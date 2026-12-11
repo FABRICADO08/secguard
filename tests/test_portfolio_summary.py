@@ -397,3 +397,28 @@ def test_score_and_component_deltas_compare_only_with_complete_scan_baseline():
         "vulnerabilities": 1,
         "affected_components": 1,
     }
+
+
+
+def test_portfolio_component_exposure_aggregates_known_inventory_only():
+    applications = [
+        {
+            **scan("repo", "https://repo.test", "2026-09-01T00:00:00+00:00"),
+            "component_exposure": {
+                "available": True,
+                "components": 20,
+                "vulnerabilities": 3,
+                "affected_components": 2,
+            },
+        },
+        scan("web", "https://web.test", "2026-09-02T00:00:00+00:00"),
+    ]
+
+    totals = summarize(applications, {})["totals"]["component_exposure"]
+
+    assert totals == {
+        "systems_with_inventory": 1,
+        "components": 20,
+        "vulnerabilities": 3,
+        "affected_components": 2,
+    }
