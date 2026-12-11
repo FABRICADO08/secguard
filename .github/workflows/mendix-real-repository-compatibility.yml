@@ -109,6 +109,17 @@ jobs:
             expected_status: "auto"
             source_ref: "e0d17cc42fe69f8865ee79df96946c17508473d3"
             mpr_blob_sha: "f0106a5c0932d96082e79a355a5839f9880ef630"
+          - fixture_label: "mxcli-PedApp-auto"
+            source_repository: "mendixlabs/mxcli"
+            mpr_git_path: "testdata/pedapp/PedApp.mpr"
+            mpr_path: "PedApp.mpr"
+            project_directory: "mendix-app/testdata/pedapp"
+            sparse_checkout: "testdata/pedapp/PedApp.mpr"
+            sparse_checkout_cone_mode: false
+            expected_version: ""
+            expected_status: "auto"
+            source_ref: "527561f8e4e596d9467f169e659821b94c37f98d"
+            mpr_blob_sha: "868763702846fa45b56e7063797f0b2a81fdccf7"
 
     steps:
       - name: Checkout SecGuard
