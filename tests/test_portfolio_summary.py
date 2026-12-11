@@ -226,6 +226,7 @@ def test_the_trend_buckets_each_scan_into_the_month_it_ran():
         "new": 0,
         "existing": 1,
         "resolved": 1,
+        "partial_scans": 0,
     }
     assert trend["2026-07"]["new"] == 0
 
