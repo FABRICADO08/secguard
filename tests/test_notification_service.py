@@ -87,8 +87,8 @@ def _retry_delivery_to_dead_letter(identifier, now):
     for attempt in range(1, 6):
         result = notification_deliveries.finish(
             identifier,
-            error_type="ConnectionError",
-            max_attempts=5,
+            notification_deliveries.DeliveryOutcome(error_type="ConnectionError"),
+            notification_deliveries.RetryPolicy(max_attempts=5),
             now=now,
         )
         if attempt < 5:
@@ -120,9 +120,8 @@ def test_delivery_retry_delay_uses_configured_base(tmp_path, monkeypatch):
     claimed = notification_deliveries.claim_due(limit=1, now=now)
     result = notification_deliveries.finish(
         claimed[0]["id"],
-        error_type="ConnectionError",
-        max_attempts=7,
-        base_delay_seconds=30,
+        notification_deliveries.DeliveryOutcome(error_type="ConnectionError"),
+        notification_deliveries.RetryPolicy(max_attempts=7, base_delay_seconds=30),
         now=now,
     )
     assert result["status"] == "retry"
