@@ -27,3 +27,12 @@ Overall, security, open-source and maintainability scores use the measured 0–1
 ## Export metadata
 
 CSV and PDF exports carry the selected filter, search term, reporting period, generation timestamp and data-freshness timestamp. PDF reports include monthly scan/finding movement, coverage counts, ranking definitions, objective status and the filtered application table. A filter that matches no systems produces an explicit empty-state report.
+
+
+## Team and business-unit ownership
+
+Each team can be assigned an accountable GitHub login and a business unit. The owner is governance metadata only: it does not grant repository access, team membership or permission to trigger scans. Only the explicit team member list grants the existing read-only application visibility; scan execution and write operations continue to require their existing repository permissions.
+
+The portfolio dashboard can be filtered by team, business unit or unassigned systems. The selected scope is applied to the dashboard metrics, charts, systems table and CSV/PDF exports. Applications without a team remain visible in the Unassigned roll-up and can be exported independently.
+
+Team creation, removal, owner changes, business-unit changes, member changes and application assignment changes are written to the append-only audit log with before/after metadata. Secrets, request bodies and source evidence are not included.
