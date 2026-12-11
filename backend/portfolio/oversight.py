@@ -99,9 +99,9 @@ def _rollup(team: dict[str, Any], systems: list[dict[str, Any]]) -> dict[str, An
         "overdue": sum(system["overdue"] for system in members),
     }
 
-def _enrich_system(system: dict[str, Any], sources: Sources, today: date) -> None:
+def _enrich_system(system: dict[str, Any], sources: Sources, teams: list[dict[str, Any]], today: date) -> None:
     application = sources.application(str(system["id"]))
-    members = _teams_of(sources.repository(application).lower(), sources.teams)
+    members = _teams_of(sources.repository(application).lower(), teams)
     system["team_ids"] = [team["id"] for team in members]
     system["teams"] = [team.get("name", "") for team in members]
     scan = {
@@ -114,9 +114,9 @@ def _enrich_system(system: dict[str, Any], sources: Sources, today: date) -> Non
     )
 
 
-def _enrich_systems(systems: list[dict[str, Any]], sources: Sources, today: date) -> None:
+def _enrich_systems(systems: list[dict[str, Any]], sources: Sources, teams: list[dict[str, Any]], today: date) -> None:
     for system in systems:
-        _enrich_system(system, sources, today)
+        _enrich_system(system, sources, teams, today)
 
 
 def _team_rollups(teams: list[dict[str, Any]], systems: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -139,8 +139,7 @@ def add_oversight(
     """Add overdue counts and team membership to every system, plus a team rollup."""
     current_day = today or datetime.now(timezone.utc).date()
     systems = summary["systems"]
-    sources.teams = teams
-    _enrich_systems(systems, sources, current_day)
+    _enrich_systems(systems, sources, teams, current_day)
     summary["totals"]["overdue"] = sum(system["overdue"] for system in systems)
     summary["teams"] = _team_rollups(teams, systems)
     return summary
