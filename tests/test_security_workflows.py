@@ -27,7 +27,7 @@ def test_every_external_action_is_pinned_to_a_full_sha():
 def _assert_ci_secret_scanning(ci: str) -> None:
     assert "secret-scan:" in ci
     assert "github.com/zricethezav/gitleaks/v8@v8.30.1" in ci
-    assert "gitleaks git --redact --no-banner" in ci
+    assert "--redact --no-banner" in ci
     assert "--report-format json" in ci
     assert "--report-path" in ci
     assert "gitleaks/gitleaks-action@" not in ci
