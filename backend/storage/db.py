@@ -301,27 +301,37 @@ def delete_application(application_id: str) -> bool:
             return cursor.rowcount > 0
 
 
+def _component_exposure_summary(repository: dict[str, Any]) -> dict[str, Any]:
+    dependencies = repository.get("dependencies")
+    vulnerabilities = repository.get("vulnerabilities")
+    affected = _affected_component_count(vulnerabilities)
+    return {
+        "available": isinstance(dependencies, list),
+        "components": len(dependencies) if isinstance(dependencies, list) else None,
+        "vulnerabilities": len(vulnerabilities) if isinstance(vulnerabilities, list) else None,
+        "affected_components": affected if isinstance(vulnerabilities, list) else None,
+    }
+
+
+def _affected_component_count(vulnerabilities: Any) -> int:
+    if not isinstance(vulnerabilities, list):
+        return 0
+    affected = set()
+    for item in vulnerabilities:
+        if not isinstance(item, dict):
+            continue
+        package = item.get("package") or item.get("name")
+        if package:
+            affected.add((str(item.get("ecosystem") or "").lower(), str(package).lower()))
+    return len(affected)
+
+
 def application_summary(data: dict[str, Any]) -> dict[str, Any]:
     """Build the public portfolio summary for one stored application."""
     data = redact_sensitive_urls(data)
     security = data.get("security") or {}
     repository = data.get("repository") or {}
-    dependencies = repository.get("dependencies")
-    vulnerabilities = repository.get("vulnerabilities")
-    affected_components = {
-        (
-            str(item.get("ecosystem") or "").lower(),
-            str(item.get("package") or item.get("name") or "").lower(),
-        )
-        for item in (vulnerabilities if isinstance(vulnerabilities, list) else [])
-        if isinstance(item, dict) and (item.get("package") or item.get("name"))
-    }
-    component_exposure = {
-        "available": isinstance(dependencies, list),
-        "components": len(dependencies) if isinstance(dependencies, list) else None,
-        "vulnerabilities": len(vulnerabilities) if isinstance(vulnerabilities, list) else None,
-        "affected_components": len(affected_components) if isinstance(vulnerabilities, list) else None,
-    }
+    component_exposure = _component_exposure_summary(repository)
 
     return {
         "id": data.get("id"),
