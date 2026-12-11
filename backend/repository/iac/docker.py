@@ -25,7 +25,7 @@ def _instructions(text: str) -> list[tuple[int, str, str]]:
     for number, raw in enumerate(text.splitlines(), start=1):
         if heredocs:
             delimiter, strip_tabs = heredocs[0]
-            candidate = raw.lstrip("\\t") if strip_tabs else raw.strip()
+            candidate = raw.lstrip("\t") if strip_tabs else raw.strip()
             if candidate == delimiter:
                 heredocs.pop(0)
             continue
