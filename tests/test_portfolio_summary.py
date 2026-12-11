@@ -469,3 +469,22 @@ def test_portfolio_history_includes_health_dimensions_and_monthly_scan_counts():
     assert system["history"][-1]["health"]["overall"]["score"] == 85
     assert system["history"][-1]["maintainability"] == 4.4
     assert result["trend"][-1]["scans"] == 2
+
+
+
+def test_history_retains_severity_counts_and_signed_deltas_for_dashboard_trends():
+    applications = [
+        scan("baseline", "https://app.test", "2026-08-01T00:00:00+00:00"),
+        scan("current", "https://app.test", "2026-09-01T00:00:00+00:00"),
+    ]
+    findings = {
+        "baseline": [finding("GEN-AUTH-001", "medium")],
+        "current": [finding("GEN-AUTH-001", "high"), finding("GEN-XSS-001", "critical")],
+    }
+
+    history = summarize(applications, findings)["systems"][0]["history"]
+
+    assert history[-1]["severity_counts"]["critical"] == 1
+    assert history[-1]["severity_counts"]["high"] == 1
+    assert history[-1]["severity_deltas"]["critical"] == 1
+    assert history[-1]["severity_deltas"]["medium"] == -1
