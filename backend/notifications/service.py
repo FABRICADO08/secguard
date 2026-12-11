@@ -32,6 +32,8 @@ DEFAULT_PREFERENCES = {
     "digest_frequency": "weekly",
     "dedupe_window_minutes": 60,
     "overdue_after_days": 30,
+    "retry_max_attempts": 5,
+    "retry_base_delay_seconds": 60,
     "last_digest_period": "",
 }
 MAX_ATTEMPTS = 5
@@ -73,6 +75,18 @@ def preferences() -> dict[str, Any]:
             365,
             DEFAULT_PREFERENCES["overdue_after_days"],
         ),
+        "retry_max_attempts": _bounded_setting(
+            stored.get("retry_max_attempts"),
+            1,
+            10,
+            DEFAULT_PREFERENCES["retry_max_attempts"],
+        ),
+        "retry_base_delay_seconds": _bounded_setting(
+            stored.get("retry_base_delay_seconds"),
+            15,
+            600,
+            DEFAULT_PREFERENCES["retry_base_delay_seconds"],
+        ),
         "last_digest_period": stored.get("last_digest_period")
         if isinstance(stored.get("last_digest_period"), str)
         else "",
@@ -87,17 +101,23 @@ def _validate_subscription_map(value: object, allowed: set[str], label: str) -> 
     return ""
 
 
-def _validate_scalar_preferences(payload: dict[str, Any], current: dict[str, Any]) -> tuple[str, int, int, str]:
+def _validate_scalar_preferences(payload: dict[str, Any], current: dict[str, Any]) -> tuple[str, int, int, int, int, str]:
     frequency = payload.get("digest_frequency", current["digest_frequency"])
     if not isinstance(frequency, str) or frequency not in {"off", "daily", "weekly"}:
-        return "", 0, 0, "Digest frequency must be off, daily or weekly."
+        return "", 0, 0, 0, 0, "Digest frequency must be off, daily or weekly."
     dedupe = payload.get("dedupe_window_minutes", current["dedupe_window_minutes"])
     if isinstance(dedupe, bool) or not isinstance(dedupe, int) or not 5 <= dedupe <= 1440:
-        return "", 0, 0, "Deduplication window must be between 5 and 1440 minutes."
+        return "", 0, 0, 0, 0, "Deduplication window must be between 5 and 1440 minutes."
     overdue = payload.get("overdue_after_days", current["overdue_after_days"])
     if isinstance(overdue, bool) or not isinstance(overdue, int) or not 1 <= overdue <= 365:
-        return "", 0, 0, "Overdue threshold must be between 1 and 365 days."
-    return frequency, dedupe, overdue, ""
+        return "", 0, 0, 0, 0, "Overdue threshold must be between 1 and 365 days."
+    attempts = payload.get("retry_max_attempts", current["retry_max_attempts"])
+    if isinstance(attempts, bool) or not isinstance(attempts, int) or not 1 <= attempts <= 10:
+        return "", 0, 0, 0, 0, "Retry attempts must be between 1 and 10."
+    delay = payload.get("retry_base_delay_seconds", current["retry_base_delay_seconds"])
+    if isinstance(delay, bool) or not isinstance(delay, int) or not 15 <= delay <= 600:
+        return "", 0, 0, 0, 0, "Retry base delay must be between 15 and 600 seconds."
+    return frequency, dedupe, overdue, attempts, delay, ""
 
 
 def update_preferences(payload: object) -> tuple[dict[str, Any], str]:
@@ -112,7 +132,7 @@ def update_preferences(payload: object) -> tuple[dict[str, Any], str]:
     problem = _validate_subscription_map(selected_channels, set(CHANNELS), "channel")
     if problem:
         return current, problem
-    frequency, dedupe, overdue, problem = _validate_scalar_preferences(payload, current)
+    frequency, dedupe, overdue, attempts, delay, problem = _validate_scalar_preferences(payload, current)
     if problem:
         return current, problem
     current["events"].update(events)
@@ -120,6 +140,8 @@ def update_preferences(payload: object) -> tuple[dict[str, Any], str]:
     current["digest_frequency"] = frequency
     current["dedupe_window_minutes"] = dedupe
     current["overdue_after_days"] = overdue
+    current["retry_max_attempts"] = attempts
+    current["retry_base_delay_seconds"] = delay
     portfolio_settings.save(PREFERENCES_KEY, current)
     return current, ""
 
@@ -178,6 +200,7 @@ def _message_from_row(row: dict[str, Any]) -> Message:
 
 def drain_pending(limit: int = 100, now: datetime | None = None) -> dict[str, int]:
     counts = {"sent": 0, "retry": 0, "dead": 0, "suppressed": 0, "deferred": 0}
+    prefs = preferences()
     channel_counts: dict[str, int] = {}
     for row in notification_deliveries.claim_due(limit=limit, now=now):
         channel = str(row.get("channel") or "")
@@ -196,7 +219,11 @@ def drain_pending(limit: int = 100, now: datetime | None = None) -> dict[str, in
         else:
             error_type = result.removeprefix("failed (").removesuffix(")")
             status = notification_deliveries.finish(
-                str(row["id"]), error_type=error_type, max_attempts=MAX_ATTEMPTS, now=now
+                str(row["id"]),
+                error_type=error_type,
+                max_attempts=prefs["retry_max_attempts"],
+                base_delay_seconds=prefs["retry_base_delay_seconds"],
+                now=now,
             )
             if status and status["status"] == "dead":
                 counts["dead"] += 1
