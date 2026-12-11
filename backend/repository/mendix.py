@@ -94,6 +94,7 @@ def _model_coverage(model: dict[str, Any]) -> dict[str, int]:
         "microflows": len(microflows),
         "nanoflows": len(model.get("nanoflows") or []),
         "java_action_calls": _java_action_call_count(microflows),
+        "element_type_inventory": dict(model.get("element_type_inventory") or {}),
     }
 
 
