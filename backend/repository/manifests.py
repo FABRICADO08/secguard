@@ -884,6 +884,22 @@ def _mpk_manifest_dependencies(member) -> tuple[list[Dependency], list[dict[str,
             parser(member.content, member.path),
             _cyclonedx_unsupported_components(member.content, member.path),
         )
+
+    member_name = member.path.rsplit("/", 1)[-1].casefold()
+    unsupported = {
+        name.casefold(): ecosystem
+        for name, ecosystem in UNSUPPORTED_MANIFESTS.items()
+    }
+    ecosystem = unsupported.get(member_name)
+    if ecosystem:
+        return [], [{
+            "platform": "Dependencies",
+            "path": member.path,
+            "reason": (
+                f"MPK dependency manifest uses an unsupported package manager "
+                f"({ecosystem}); dependencies in this manifest were not analysed."
+            ),
+        }]
     return [], []
 
 
@@ -892,7 +908,20 @@ def _mpk_dependency_discovery(path: Path, relative: str):
     dependencies: list[Dependency] = []
     limitations: list[dict[str, str]] = []
     if coverage["files_skipped"] or coverage["errors"]:
-        details = coverage["errors"][:2] or ["one or more archive members were skipped."]
+        unsupported = {
+            name.casefold(): ecosystem
+            for name, ecosystem in UNSUPPORTED_MANIFESTS.items()
+        }
+        details = list(coverage["errors"][:2])
+        for skipped in coverage["skipped_members"]:
+            member_name = skipped.rsplit("/", 1)[-1].casefold()
+            ecosystem = unsupported.get(member_name)
+            if ecosystem:
+                details.append(
+                    f"unsupported package-manager manifest {skipped} ({ecosystem})"
+                )
+        if not details:
+            details = ["one or more archive members were skipped."]
         limitations.append({
             "platform": "Dependencies", "path": relative,
             "reason": "MPK archive dependency coverage is partial: " + "; ".join(details),

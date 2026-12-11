@@ -69,3 +69,34 @@ def test_invalid_mpk_archive_is_not_reported_as_fully_scanned(tmp_path):
     assert source_coverage["archives_scanned"] == 1
     assert source_coverage["archive_errors"]
     assert source_coverage["status"] == "partial"
+
+
+
+def test_mpk_symlink_and_compression_ratio_limits_are_reported(tmp_path, monkeypatch):
+    import backend.repository.archives as archives
+
+    monkeypatch.setattr(archives, "MAX_COMPRESSION_RATIO", 5)
+    path = tmp_path / "Unsafe.mpk"
+    symlink = zipfile.ZipInfo("src/link.js")
+    symlink.external_attr = (0o120777 << 16)
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(symlink, "../outside.js")
+        archive.writestr("src/compression-bomb.js", "A" * 4096)
+
+    members, coverage = read_mpk_text_members(path, "widgets/Unsafe.mpk")
+
+    assert members == []
+    assert coverage["files_skipped"] == 2
+    assert set(coverage["skipped_members"]) == {
+        "src/link.js",
+        "src/compression-bomb.js",
+    }
+
+
+def test_mpk_encrypted_member_is_rejected_before_reading():
+    from backend.repository.archives import _mpk_skip_reason
+
+    encrypted = zipfile.ZipInfo("package.json")
+    encrypted.flag_bits |= 0x1
+
+    assert _mpk_skip_reason(encrypted, 0) == "encrypted"
