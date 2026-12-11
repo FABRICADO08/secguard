@@ -428,6 +428,32 @@ def load_findings(application_id: str) -> list[dict[str, Any]]:
     return safe.get("findings", [])
 
 
+def load_findings_many(application_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Load scan findings for a portfolio in one database round trip."""
+    identifiers = list(dict.fromkeys(str(item) for item in application_ids if item))
+    if not identifiers:
+        return {}
+    with _connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT application_id, data FROM findings WHERE application_id = ANY(%s)",
+                (identifiers,),
+            )
+            rows = cursor.fetchall()
+    result = {}
+    for application_id, raw in rows:
+        data = _as_dict(raw)
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            with _connection() as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE findings SET data = %s WHERE application_id = %s",
+                    (safe, application_id),
+                )
+        result[str(application_id)] = safe.get("findings", [])
+    return result
+
+
 # ---------------------------------------------------------- application names
 
 
