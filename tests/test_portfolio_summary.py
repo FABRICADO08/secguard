@@ -507,9 +507,11 @@ def test_partial_first_scan_has_no_inferred_risk_baseline_or_finding_movement():
     ]
     findings = {"partial-first": [finding("GEN-HDR-001", "high")]}
 
-    system = summarize(applications, findings)["systems"][0]
+    summary = summarize(applications, findings)
+    system = summary["systems"][0]
 
     assert system["metrics_available"] is False
     assert system["risk_score"] is None
     assert system["rating"] is None
+    assert summary["totals"]["rating"] is None
     assert system["activity"] == {"new": 0, "existing": 0, "regressed": 0, "resolved": 0}
