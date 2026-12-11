@@ -159,12 +159,12 @@ def _portfolio_row(row: dict[str, Any]) -> list[str]:
         row["name"],
         str(scan.get("scan_date") or "-")[:10],
         _scan_coverage_label(scan.get("status")),
-        str(scan.get("risk_score", "-")),
-        _score((scan["health"] or {}).get("overall")),
-        str(counts.get("critical", 0)),
-        str(counts.get("high", 0)),
-        str(activity.get("new", 0)),
-        str(activity.get("resolved", 0)),
+        str(scan.get("risk_score")) if scan.get("metrics_available", True) else "Unavailable",
+        _score((scan["health"] or {}).get("overall")) if scan.get("metrics_available", True) else "Unavailable",
+        str(counts.get("critical", 0)) if scan.get("metrics_available", True) else "Unavailable",
+        str(counts.get("high", 0)) if scan.get("metrics_available", True) else "Unavailable",
+        str(activity.get("new", 0)) if scan.get("metrics_available", True) else "Unavailable",
+        str(activity.get("resolved", 0)) if scan.get("metrics_available", True) else "Unavailable",
         _status(row["objectives"]["met"]),
     ]
 
