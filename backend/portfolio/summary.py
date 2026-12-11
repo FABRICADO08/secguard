@@ -251,7 +251,7 @@ def _group_lineages(
 
 def _empty_trend(months: list[str]) -> dict[str, dict[str, int]]:
     return {
-        label: {"new": 0, "existing": 0, "resolved": 0}
+        label: {"new": 0, "existing": 0, "resolved": 0, "partial_scans": 0}
         for label in months
     }
 
@@ -294,6 +294,8 @@ def _process_lineage(
         if month in trend:
             for key, value in activity.items():
                 trend[month][key] += value
+            if str(scan.get("status") or "").lower() == "partial":
+                trend[month]["partial_scans"] += 1
         scan["_findings"] = findings
         scan["_activity"] = activity
         scan["_previous"] = baseline
