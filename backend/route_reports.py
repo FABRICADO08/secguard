@@ -265,7 +265,11 @@ def _register_pdf_routes(app):
                 "activity": system["activity"],
                 "component_exposure": system["component_exposure"],
             }
-            selected_ids.add(str(system["id"]))
+            selected_ids.update(
+                str(scan.get("id") or "")
+                for scan in system.get("history", [])
+                if scan.get("id")
+            )
             rows.append({
                 "name": application_name(repository_name, application) if repository_name else str(system["name"]),
                 "scan": scan,
