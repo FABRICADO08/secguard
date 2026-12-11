@@ -73,7 +73,7 @@ def granted(login: str, teams: list[dict[str, Any]]) -> set[str]:
 
 def teams_for(key: str, teams: list[dict[str, Any]]) -> list[dict[str, str]]:
     return [
-        {"id": team["id"], "name": team["name"], "business_unit": team.get("business_unit", "")}
+        {"id": team["id"], "name": team["name"], "business_unit": team.get("business_unit", ""), "owner": team.get("owner", "")}
         for team in teams
         if key.lower() in team.get("applications", [])
     ]
