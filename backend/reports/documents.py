@@ -241,7 +241,8 @@ def _portfolio_applications_table(document: Document, rows: list[dict[str, Any]]
         [0.20, 0.08, 0.08, 0.08, 0.12, 0.07, 0.07, 0.08, 0.08, 0.14],
     )
 
-def _portfolio_management_action_items(scanned: list[dict[str, Any]]) -> list[str]:
+def _portfolio_management_action_items(rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> list[str]:
+    unscanned = max(0, len(rows) - len(scanned))
     critical = _total(scanned, "critical")
     high = _total(scanned, "high")
     incomplete = sum(_scan_coverage_label(row["scan"].get("status")) != "Complete" for row in scanned)
@@ -260,12 +261,14 @@ def _portfolio_management_action_items(scanned: list[dict[str, Any]]) -> list[st
         actions.append(f"Investigate or rerun {incomplete} incomplete scans before treating their systems as healthy.")
     if policy_violations:
         actions.append(f"Resolve or formally review {policy_violations} licence-policy violations.")
+    if unscanned:
+        actions.append(f"Register or rerun {unscanned} systems with no usable scan before drawing portfolio-wide conclusions.")
     return actions
 
 
-def _portfolio_management_actions(document: Document, scanned: list[dict[str, Any]]) -> None:
+def _portfolio_management_actions(document: Document, rows: list[dict[str, Any]], scanned: list[dict[str, Any]]) -> None:
     document.heading("Management actions")
-    actions = _portfolio_management_action_items(scanned)
+    actions = _portfolio_management_action_items(rows, scanned)
     for action in actions or ["No immediate action is flagged by the current measured data. Continue scheduled scans and review the next reporting period."]:
         document.paragraph(f"- {action}", 9)
 
@@ -273,7 +276,10 @@ def _portfolio_management_actions(document: Document, scanned: list[dict[str, An
 def _portfolio_material_risks(document: Document, risks: list[dict[str, Any]]) -> None:
     document.heading("Material risks")
     if not risks:
-        document.paragraph("No critical or high findings were included in this report scope.", 9)
+        document.paragraph(
+            "No critical or high findings were returned by the available scans. Unscanned or incomplete systems are not evidence of no risk.",
+            9,
+        )
         return
     document.table(
         ["System", "Severity", "Risk", "Rule"],
@@ -383,7 +389,7 @@ def portfolio_report(
     )
     document.paragraph(str(context.get("metric_definitions") or "Risk score is 0–100; higher values indicate greater risk."), 8)
     _portfolio_summary(document, rows, scanned, measured, meeting)
-    _portfolio_management_actions(document, scanned)
+    _portfolio_management_actions(document, rows, scanned)
     _portfolio_trend_tables(document, trend)
     _portfolio_material_risks(document, material_risks or [])
     _portfolio_ownership_table(document, rows)
