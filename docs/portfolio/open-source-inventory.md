@@ -30,7 +30,7 @@ The inventory does not infer that an unresolved version range is current. `major
 
 Advisory records retain their source, URL, aliases, severity, minimum fixed version and source modification time. Each usage also retains the scan's advisory lookup status and checked-at time. Missing or incomplete advisory coverage is shown as unknown/incomplete, not as no vulnerabilities.
 
-Licence category and policy status are aggregated for navigation, while each usage retains its own SPDX value, category, provenance and policy outcome. Unknown licence evidence stays unknown and is counted on the library row even when another usage has a known licence; the most restrictive known licence category is still shown at library level.
+Licence category and policy status are aggregated for navigation, while each usage retains its own SPDX value, category, provenance and policy outcome. Unknown licence evidence is counted on the library row and participates conservatively in aggregation, so one unknown usage prevents a permissive-only aggregate from being inferred.
 
 ## Filters, sorting and export
 
