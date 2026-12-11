@@ -560,3 +560,25 @@ def test_mendix_mpk_package_json_and_lockfile_are_scanned(tmp_path):
     assert lodash.version == "4.17.21"
     assert lodash.manifest == "widgets/Badge.mpk!/package.json"
     assert not limitations
+
+
+
+def test_mendix_mpk_unsupported_package_manifests_report_limitations(tmp_path):
+    widgets = tmp_path / "widgets"
+    widgets.mkdir()
+    path = widgets / "LegacyWidget.mpk"
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("Pipfile", "[packages]\nrequests = \"*\"\n")
+        archive.writestr("mix.exs", "defmodule Widget.MixProject do\nend\n")
+        archive.writestr(
+            "package.json",
+            json.dumps({"dependencies": {"lodash": "^4.17.0"}}),
+        )
+
+    found, limitations = manifests.discover_dependencies_with_limitations(tmp_path)
+
+    assert [item.name for item in found] == ["lodash"]
+    unsupported = {item["path"]: item["reason"] for item in limitations}
+    assert "widgets/LegacyWidget.mpk!/Pipfile" in unsupported
+    assert "widgets/LegacyWidget.mpk!/mix.exs" in unsupported
+    assert all("unsupported package manager" in reason for reason in unsupported.values())
