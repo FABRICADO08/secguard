@@ -60,6 +60,9 @@ class MendixModelParser(
             self.model.element_type_counts[node_type] = (
                 self.model.element_type_counts.get(node_type, 0) + 1
             )
+            fields = set(self.model.element_type_field_inventory.get(node_type, []))
+            fields.update(str(key) for key in value if key != "$Type")
+            self.model.element_type_field_inventory[node_type] = sorted(fields)[:100]
         for child in value.values():
             if isinstance(child, (dict, list)):
                 self._collect_element_types(child)
