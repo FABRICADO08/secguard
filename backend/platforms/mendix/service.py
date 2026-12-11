@@ -92,7 +92,16 @@ def _microflow_activity_groups(activities: list[dict[str, Any]]) -> dict[str, An
             activity for activity in activities
             if activity.get("operation") == "call_java_action"
         ],
-        "java_action_source_analysis": "not_available_from_dump_mpr",
+        "javascript_action_calls": [
+            activity for activity in activities
+            if activity.get("operation") == "call_javascript_action"
+        ],
+        "nanoflow_calls": [
+            activity for activity in activities
+            if activity.get("operation") == "call_nanoflow"
+        ],
+        "java_action_source_analysis": "repository_source_scan_separate",
+        "javascript_action_source_analysis": "repository_source_scan_separate",
     }
 
 
