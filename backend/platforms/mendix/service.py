@@ -333,6 +333,7 @@ def model_summary(model: MendixModel) -> dict[str, Any]:
         "roles": [],
         "module_roles": _identity(model.module_roles),
         "access_rules": _model_access_rules(model),
+        "element_type_inventory": dict(sorted(model.element_type_counts.items())),
         "entity_role_access": _model_entity_role_access(model),
         "security_semantics": {
             "entity_access_rules_inherited": False,
