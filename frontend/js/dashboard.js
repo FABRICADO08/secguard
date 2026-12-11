@@ -415,8 +415,11 @@ function dashboardCsvRows(systems, term) {
             system.severity_counts?.medium ?? "",
             system.severity_counts?.low ?? "",
             system.severity_counts?.informational ?? system.severity_counts?.info ?? "",
-            system.activity.new, system.activity.existing, system.activity.regressed,
-            system.activity.resolved, generated, periodLabel(), filterLabel, term, freshness, definitions,
+            system.metrics_available === false ? "" : system.activity.new,
+            system.metrics_available === false ? "" : system.activity.existing,
+            system.metrics_available === false ? "" : system.activity.regressed,
+            system.metrics_available === false ? "" : system.activity.resolved,
+            generated, periodLabel(), filterLabel, term, freshness, definitions,
         ]),
     ];
 }
