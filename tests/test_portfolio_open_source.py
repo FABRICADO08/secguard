@@ -260,6 +260,9 @@ def _assert_usage_scan_source(usage, application_id):
     assert usage["manifest"] == "package.json"
     assert usage["line"] == 9
     assert usage["scan_date"]
+    assert usage["detected_version"] == "4.17.15"
+    assert usage["declared_spec"] == ""
+    assert usage["dependency_path"] == "unknown"
 
 
 def _assert_usage_freshness_and_licence(usage):
