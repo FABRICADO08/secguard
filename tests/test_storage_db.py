@@ -557,3 +557,36 @@ def test_legacy_postgres_application_and_findings_are_scrubbed_on_read(fake_db):
 
     assert "legacy-finding-secret" not in json.dumps(loaded_findings)
     assert "legacy-finding-secret" not in json.dumps(fake_db.tables["findings"]["legacy-db"])
+
+
+
+def test_application_summary_exposes_repository_component_inventory_without_claiming_unknown_as_clean():
+    summary = db.application_summary({
+        "id": "repo-1",
+        "platform": "Repository",
+        "repository": {
+            "dependencies": [
+                {"name": "flask", "ecosystem": "PyPI"},
+                {"name": "requests", "ecosystem": "PyPI"},
+            ],
+            "vulnerabilities": [
+                {"package": "flask", "ecosystem": "PyPI", "id": "GHSA-1"},
+                {"package": "flask", "ecosystem": "PyPI", "id": "GHSA-2"},
+            ],
+        },
+    })
+
+    assert summary["component_exposure"] == {
+        "available": True,
+        "components": 2,
+        "vulnerabilities": 2,
+        "affected_components": 1,
+    }
+
+    unknown = db.application_summary({"id": "web-1", "platform": "Generic"})
+    assert unknown["component_exposure"] == {
+        "available": False,
+        "components": None,
+        "vulnerabilities": None,
+        "affected_components": None,
+    }
