@@ -57,7 +57,7 @@ def _ingest(client, tmp_path, name, dependencies, **options):
 
 def test_libraries_are_folded_across_systems(client, tmp_path):
     vulnerable = _dependency("lodash", "4.17.15", vulnerabilities=[LODASH_ADVISORY["id"]])
-    api = _ingest(client, tmp_path, "acme/api", [vulnerable, _dependency("left-pad", "1.3.0")], [LODASH_ADVISORY])
+    api = _ingest(client, tmp_path, "acme/api", [vulnerable, _dependency("left-pad", "1.3.0")], advisories=[LODASH_ADVISORY])
     web = _ingest(client, tmp_path, "acme/web", [_dependency("Lodash", "4.17.21"), _dependency(
         "gpl-lib", "1.0.0", license_spdx="GPL-3.0-only", license_category="strong-copyleft",
         freshness={"latest": "3.0.0", "behind": {"major": 2}},
