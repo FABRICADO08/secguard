@@ -477,8 +477,8 @@ def test_cyclonedx_sbom_maven_components_are_imported_as_resolved_dependencies()
     )
 
     assert {(item.name, item.version, item.ecosystem, item.direct) for item in found} == {
-        ("org.apache.poi:poi-ooxml-lite", "5.4.0", "maven", False),
-        ("org.apache.logging.log4j:log4j-api", "2.24.3", "maven", False),
+        ("org.apache.poi:poi-ooxml-lite", "5.4.0", "Maven", False),
+        ("org.apache.logging.log4j:log4j-api", "2.24.3", "Maven", False),
     }
 
 
@@ -509,7 +509,7 @@ def test_repository_discovery_includes_mendix_action_manifest_and_vendorlib_sbom
 
     assert not limitations
     assert by_name["react-native-geocoder"].ecosystem == "npm"
-    assert by_name["org.apache.poi:poi"].ecosystem == "maven"
+    assert by_name["org.apache.poi:poi"].ecosystem == "Maven"
     assert by_name["org.apache.poi:poi"].version == "5.4.0"
 
 
