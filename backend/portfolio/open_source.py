@@ -56,6 +56,7 @@ class ComponentUsage:
     behind: dict[str, int]
     update_status: str
     advisories: list[str]
+    advisory_details: list[dict[str, Any]]
     advisory_status: str
     advisory_checked_at: str
     advisory_latest_record_modified_at: str
@@ -173,6 +174,7 @@ def _update_status(dependency: dict[str, Any]) -> str:
 def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]:
     detected = _text(dependency.get("version"))
     declared = _text(dependency.get("spec"))
+    advisories = _advisories(dependency)
     model = ComponentUsage(
         system_id=system["id"],
         scan_id=system["scan_id"],
@@ -189,7 +191,8 @@ def _usage(system: dict[str, Any], dependency: dict[str, Any]) -> dict[str, Any]
         reachability=_text(dependency.get("reachability")) or "unknown",
         behind=_behind(dependency),
         update_status=_update_status(dependency),
-        advisories=[advisory["id"] for advisory in _advisories(dependency)],
+        advisories=[advisory["id"] for advisory in advisories],
+        advisory_details=advisories,
         advisory_status=system["advisory_status"],
         advisory_checked_at=system["advisory_checked_at"],
         advisory_latest_record_modified_at=system["advisory_latest_record_modified_at"],
