@@ -43,6 +43,7 @@ def test_real_repository_workflow_exports_with_matching_mxbuild_and_checks_parse
     assert "FABRICADO08/Mendix-Tutoring-Application" in workflow
     assert "FABRICADO08/MENDIX-TEMPLATE" in workflow
     assert "FABRICADO08/soccersquard" in workflow
+    assert "mendixlabs/embedded-mendix-demo-apps" in workflow
     assert "build_failed" in workflow
     assert "unsupported_version" in workflow
     assert "MPR_PATH" in workflow
