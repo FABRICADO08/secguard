@@ -410,3 +410,78 @@ def test_portfolio_pdf_uses_dashboard_filters_period_search_and_freshness(client
     _assert_pdf_excludes(searched.data, b"(web)")
     assert client.get("/api/reports/portfolio.pdf?filter=unknown").status_code == 400
     assert client.get("/api/reports/portfolio.pdf?months=5").status_code == 400
+
+
+def test_portfolio_pdf_includes_ownership_and_sanitized_material_risks(client, tmp_path, monkeypatch):
+    application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "executive-report")
+    monkeypatch.setattr(
+        "backend.route_reports.team_store.load",
+        lambda: [{
+            "id": "team-platform",
+            "name": "Platform",
+            "business_unit": "Digital",
+            "owner": "anelegit",
+            "applications": ["acme/api"],
+        }],
+    )
+    monkeypatch.setattr(
+        "backend.route_reports.load_findings_many",
+        lambda identifiers: {
+            application_id: [{
+                "severity": "critical",
+                "title": "password=super-secret-value",
+                "rule_id": "REPO-SEC-001",
+                "evidence": "do-not-export-this-evidence",
+                "location": "src/config.py",
+            }]
+        },
+    )
+    response = client.get("/api/reports/portfolio.pdf")
+    _assert_pdf_response(response)
+    _assert_pdf_contains(
+        response.data,
+        b"Management actions",
+        b"Material risks",
+        b"Accountable ownership",
+        b"Platform",
+        b"Digital",
+        b"anelegit",
+        b"CRITICAL",
+        b"REPO-SEC-001",
+        b"[REDACTED]",
+    )
+    _assert_pdf_excludes(
+        response.data,
+        b"super-secret-value",
+        b"do-not-export-this-evidence",
+        b"src/config.py",
+    )
+
+
+def test_digest_groups_by_team_and_links_to_application_records(client, tmp_path, monkeypatch):
+    application_id = ingest(client, tmp_path, "acme/api", VULNERABLE, "digest-deep-link")
+    monkeypatch.setattr(settings, "PUBLIC_URL", "https://secguard.example/")
+    monkeypatch.setattr(
+        "backend.reports.digest.team_store.load",
+        lambda: [{
+            "name": "Platform",
+            "business_unit": "Digital",
+            "owner": "anelegit",
+            "applications": ["acme/api"],
+        }],
+    )
+    rows = digest_rows()
+    assert rows[0]["application_id"] == application_id
+    assert rows[0]["teams"] == [{
+        "name": "Platform",
+        "business_unit": "Digital",
+        "owner": "anelegit",
+    }]
+    message = digest_message(rows)
+    assert "Platform · Digital · owner anelegit" in message.lines
+    assert any(
+        f"application={application_id}" in line
+        and "Open: https://secguard.example/application-health.html" in line
+        for line in message.lines
+    )
+    assert message.link == "https://secguard.example/applications.html"
