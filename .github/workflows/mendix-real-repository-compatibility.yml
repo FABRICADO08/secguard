@@ -242,6 +242,31 @@ jobs:
           report_path = Path(os.environ["REPORT_PATH"])
           report = json.loads(report_path.read_text(encoding="utf-8"))
           mendix = report.get("mendix") or {}
+          findings = report.get("findings") or []
+          rule_families = {}
+          severity_counts = {}
+          for finding in findings:
+              rule_id = str(finding.get("rule_id") or "unknown")
+              family = rule_id.split("-", 1)[0] if "-" in rule_id else "other"
+              rule_families[family] = rule_families.get(family, 0) + 1
+              severity = str(finding.get("severity") or "unknown").lower()
+              severity_counts[severity] = severity_counts.get(severity, 0) + 1
+          scan = report.get("scan") or {}
+          scan_coverage = scan.get("coverage") or {}
+          source_coverage = scan_coverage.get("source_security") or {}
+          quality = (report.get("quality") or {}).get("metrics") or {}
+          repository_scan = {
+              "status": scan.get("status", "unknown"),
+              "total_findings": len(findings),
+              "findings_by_rule_family": dict(sorted(rule_families.items())),
+              "findings_by_severity": dict(sorted(severity_counts.items())),
+              "source_security": source_coverage,
+              "source_files_analysed": quality.get("files", 0),
+              "source_languages": quality.get("languages", {}),
+              "dependencies_discovered": (report.get("statistics") or {}).get("dependencies", 0),
+              "dependency_ecosystems": (report.get("statistics") or {}).get("ecosystems", []),
+              "limitations": scan.get("limitations") or [],
+          }
           projects = mendix.get("projects") or []
           mpr_path = os.environ["MPR_PATH"]
           project = next((item for item in projects if item.get("path") == mpr_path), None)
@@ -304,6 +329,7 @@ jobs:
               "analysis_status": project.get("status"),
               "coverage": coverage,
               "element_type_inventory": element_type_inventory,
+              "repository_scan": repository_scan,
               "raw_export_retained": False,
           }
           Path(os.environ["SUMMARY_PATH"]).write_text(
