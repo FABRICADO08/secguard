@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "17 3 * * 1"
 
+concurrency:
+  # Keep the newest validation for each PR; cancel obsolete commits from the same PR.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
