@@ -715,3 +715,35 @@ def test_required_check_status_endpoint_validates_commit_sha_and_returns_diagnos
     assert response.get_json()["diagnostic"]["state"] == "policy_failed"
     assert observed == {"repository": "acme/api", "sha": sha}
 
+
+
+def test_workflow_scan_status_uses_the_repository_default_branch(monkeypatch):
+    calls = []
+
+    def fake_api(method, path, token, **kwargs):
+        calls.append((method, path, kwargs.get("params") or {}))
+        if path.endswith("/actions/workflows/secguard.yml/runs"):
+            return FakeResponse(payload={"workflow_runs": [{
+                "id": 88,
+                "name": "SecGuard",
+                "status": "completed",
+                "conclusion": "success",
+                "event": "workflow_dispatch",
+                "head_branch": "trunk",
+                "head_sha": "a" * 40,
+                "created_at": "2026-12-14T08:00:00Z",
+                "updated_at": "2026-12-14T08:05:00Z",
+                "html_url": "https://github.com/acme/legacy/actions/runs/88",
+            }]})
+        return FakeResponse(payload={"jobs": []})
+
+    monkeypatch.setattr(github_auth, "_api", fake_api)
+    user = github_auth.GitHubUser(login="octo", name="Octo Cat", avatar_url="", token="gho_test")
+
+    run = github_auth.workflow_scan_status(
+        user,
+        {"name": "acme/legacy", "default_branch": "trunk"},
+    )
+
+    assert run["head_branch"] == "trunk"
+    assert calls[0][2] == {"branch": "trunk", "per_page": 1}
