@@ -70,3 +70,24 @@ jobs:
           # This repository's parser fixtures are scanned by dedicated tests;
           # they are not part of SecGuard's own dependency inventory.
           exclude-paths: tests/fixtures/repositories
+
+      # Trigger the deployment's protected scheduler for URL targets.
+      # Repository targets use their own GitHub Actions schedules; model
+      # export targets remain manual because export credentials are customer-specific.
+      - name: Run daily hybrid URL target schedules
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        shell: bash
+        env:
+          SECGUARD_BASE_URL: ${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
+          SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_API_TOKEN }}
+        run: |
+          if [ -z "$SECGUARD_API_TOKEN" ]; then
+            echo "::warning::SECGUARD_API_TOKEN is not configured; daily hybrid URL targets were not dispatched."
+            exit 0
+          fi
+          curl --silent --show-error --fail-with-body \
+            --connect-timeout 10 --max-time 180 \
+            -X POST \
+            -H "Authorization: Bearer $SECGUARD_API_TOKEN" \
+            -H "Accept: application/json" \
+            "${SECGUARD_BASE_URL%/}/api/scan-targets/scheduled"
