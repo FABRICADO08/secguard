@@ -251,6 +251,14 @@ def test_objective_gate_api_requires_authorization_and_returns_machine_decision(
     assert response.get_json()["code"] == "objective_gate_failed"
 
 
+def test_objective_gate_rejects_missing_reports_as_client_error(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+    response = client.post("/api/objective-gates/evaluate", json={}, headers=headers)
+    assert response.status_code == 400
+    assert response.get_json()["success"] is False
+    assert "Head and base reports" in response.get_json()["error"]
+
+
 def test_objective_gate_rejects_unregistered_repository_without_passing(client, tmp_path, monkeypatch):
     headers = _api_headers(client, tmp_path, monkeypatch)
     now = datetime.now(timezone.utc)
