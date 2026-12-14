@@ -98,3 +98,36 @@ def test_a_missing_exporter_only_warns(monkeypatch, caplog):
     observability._configure_application_insights()
 
     assert "azure-monitor-opentelemetry is not installed" in caplog.text
+
+
+def test_scan_metrics_use_bounded_dimensions_and_classify_failures(client, monkeypatch):
+    class Instrument:
+        def __init__(self):
+            self.calls = []
+
+        def add(self, value, attributes=None):
+            self.calls.append((value, attributes or {}))
+
+        def record(self, value, attributes=None):
+            self.calls.append((value, attributes or {}))
+
+    requests = Instrument()
+    request_duration = Instrument()
+    scans = Instrument()
+    scan_duration = Instrument()
+    monkeypatch.setattr(observability, "_metric_instruments", lambda: {
+        "requests": requests,
+        "request_duration": request_duration,
+        "scans": scans,
+        "scan_duration": scan_duration,
+    })
+
+    response = client.post("/api/discover", json={})
+    assert response.status_code == 400
+    assert requests.calls[0][1]["http.route"] == "/api/discover"
+    assert scans.calls[0][1] == {"scan.type": "url", "scan.outcome": "failure"}
+    assert scan_duration.calls[0][1]["scan.type"] == "url"
+
+
+def test_repository_dispatch_is_not_counted_as_scan_success():
+    assert observability._SCAN_ENDPOINTS["trigger_repository_scan"] == "repository_dispatch"
