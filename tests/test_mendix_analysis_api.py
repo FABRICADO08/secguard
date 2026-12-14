@@ -25,24 +25,31 @@ def analyze(client, document):
     )
 
 
-def test_json_body_model_is_analyzed(client, model_document):
-    response = analyze(client, model_document)
+def _assert_mendix_health(application):
+    health = application["health"]["low_code"]
+    assert health["score"] is not None
+    assert health["platform"] == application["platform"]
 
+
+def _assert_mendix_analysis_response(response):
     payload = response.get_json()
     application = payload["application"]
     security = application["security"]
-
     assert response.status_code == 200
     assert application["platform"] == "Mendix"
     assert application["name"] == "sales.json"
     assert application["status"] == "analyzed"
-    assert application["health"]["low_code"]["score"] is not None
-    assert application["health"]["low_code"]["platform"] == application["platform"]
+    _assert_mendix_health(application)
     assert payload["model_statistics"]["entities"] == 2
     assert security["total_findings"] == len(security["findings"])
     assert security["risk_score"] > 0
     assert security["recommendations"]
     assert_recommendation_contract(security)
+
+
+def test_json_body_model_is_analyzed(client, model_document):
+    response = analyze(client, model_document)
+    _assert_mendix_analysis_response(response)
 
 
 def test_findings_are_normalized(client, model_document):
