@@ -12,6 +12,7 @@ from backend.platforms.mendix.service import EMPTY_MODEL as MENDIX_EMPTY_MODEL
 from backend.platforms.outsystems.findings import (
     RULE_CATALOGUE as OUTSYSTEMS_RULE_CATALOGUE,
 )
+from backend.platforms.health import low_code_health
 from backend.platforms.outsystems.service import (
     EMPTY_MODEL as OUTSYSTEMS_EMPTY_MODEL,
     MALFORMED_MODULE_COLLECTION,
@@ -141,6 +142,14 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         if export_diagnostics.get("status") == "partial"
         else "analyzed"
     )
+    application.health = {
+        "low_code": low_code_health(
+            platform,
+            application.model,
+            findings,
+            application.target_context,
+        )
+    }
     application.update_timestamp()
     save_application(application.to_dict())
     save_findings(application.id, findings)
@@ -153,6 +162,7 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
             "model_statistics": platform_model_statistics(
                 platform, application.model
             ),
+            "health": application.health,
         }
     )
 
