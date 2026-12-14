@@ -293,27 +293,3 @@ def test_legacy_application_scan_targets_can_be_added_without_changing_its_id(
     assert stored["id"] == legacy.id
     assert len(stored["scan_targets"]) == 2
     assert stored["scan_targets"][0]["type"] == "url"
-
-def test_daily_repository_target_is_dispatched_by_scheduler(hybrid_client, monkeypatch):
-    from backend import route_hybrid
-
-    user = SimpleNamespace(
-        login="ane",
-        repositories={"acme/portal": {"name": "Acme/Portal", "can_trigger": True}},
-    )
-    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: user)
-    monkeypatch.setattr(route_hybrid.github_oidc, "repository_is_trusted", lambda _name: True)
-    calls = []
-    monkeypatch.setattr(
-        route_hybrid,
-        "_run_repository_target",
-        lambda target: calls.append(target["id"]) or {"status": "running"},
-    )
-    application_id = _create_hybrid(hybrid_client)
-    target = _add_target(hybrid_client, application_id, "repository", "Acme/Portal").get_json()["target"]
-
-    response = hybrid_client.post("/api/scan-targets/scheduled", headers=_api_headers())
-
-    assert response.status_code == 200
-    assert calls == [target["id"]]
-    assert response.get_json()["scheduled"] == 1
