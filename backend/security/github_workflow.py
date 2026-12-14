@@ -68,7 +68,7 @@ def _pin_default_action_references(content: str) -> str:
         rf"\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
         content,
     )
-    content = content.replace("  push:\\n    branches: [main]", "  push:")
+    content = content.replace("  push:\n    branches: [main]", "  push:")
     content = content.replace("          ref: main", "          ref: ${{ github.ref }}")
     return re.sub(
         r"(?m)^(\s*server-url:\s*)\$\{\{\s*vars\.SECGUARD_URL\s*\}\}\s*$",
