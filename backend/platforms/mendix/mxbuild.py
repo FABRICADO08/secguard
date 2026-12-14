@@ -229,7 +229,13 @@ def diagnostic_summary(
     for label, filename in (("stderr", stderr_path), ("stdout", stdout_path)):
         path = Path(filename)
         try:
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            with path.open("rb") as stream:
+                stream.seek(0, 2)
+                size = stream.tell()
+                offset = max(0, size - 65536)
+                stream.seek(offset)
+                tail = stream.read(65536).decode("utf-8", errors="replace")
+            lines = tail.splitlines()
         except OSError:
             lines = []
         excerpt = " | ".join(line.strip() for line in lines[-max_lines:] if line.strip())
