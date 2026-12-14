@@ -98,3 +98,17 @@ def test_sync_registered_repositories_persists_default_branch_for_oidc_validatio
         "branches": {"acme/portal": "develop"}
     }
     assert github_oidc._default_branch("acme/portal") == "develop"
+
+
+def test_repository_registration_accepts_writable_non_main_default_branch():
+    user = SimpleNamespace(
+        login="owner",
+        repositories={
+            "acme/portal": {"name": "acme/portal", "can_trigger": True, "default_branch": "develop"}
+        },
+    )
+
+    repository, error = route_repositories._registration_error(user, "acme/portal")
+
+    assert error is None
+    assert repository["default_branch"] == "develop"
