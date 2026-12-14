@@ -372,9 +372,10 @@ jobs:
               status, payload = json_response(label, path, api_token)
               if status != 400:
                   code = payload.get("code") or payload.get("reason") or "missing"
+                  detail = str(payload.get("error") or "")[:240]
                   raise SystemExit(
                       f"{label} validation smoke test failed: expected HTTP 400 JSON, "
-                      f"received HTTP {status} code={code}."
+                      f"received HTTP {status} code={code}: {detail}"
                   )
               print(f"{label} route reached Flask and returned its expected JSON validation response.")
           PY
