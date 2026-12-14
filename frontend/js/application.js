@@ -736,6 +736,7 @@ async function load() {
             getJson(`/api/applications/${encodeURIComponent(applicationId)}/targets`).catch(() => ({ targets: [], summary: {} })),
         ]);
 
+        details.application.scan_targets = targetsPayload.targets || details.application.scan_targets || [];
         render(
             details.application,
             details.model_statistics,
