@@ -222,22 +222,31 @@ def _start_repository_scan_side_effects(application, findings, context):
     )
 
 
-def _repository_scan_success(application):
+def _link_hybrid_target_for_repository_scan(application):
     report = application.repository if isinstance(application.repository, dict) else {}
-    repository = report.get("repository") if isinstance(report.get("repository"), dict) else {}
-    scan = report.get("scan") if isinstance(report.get("scan"), dict) else {}
+    repository = report.get("repository")
+    repository = repository if isinstance(repository, dict) else {}
+    scan = report.get("scan")
+    scan = scan if isinstance(scan, dict) else {}
+    link_repository_scan(
+        str(repository.get("name") or ""),
+        application.id,
+        {
+            "repository": str(repository.get("name") or ""),
+            "commit": str(scan.get("commit") or ""),
+            "ref": str(scan.get("ref") or ""),
+        },
+    )
+
+
+def _repository_scan_success(application):
     try:
-        link_repository_scan(
-            str(repository.get("name") or ""),
-            application.id,
-            {
-                "repository": str(repository.get("name") or ""),
-                "commit": str(scan.get("commit") or ""),
-                "ref": str(scan.get("ref") or ""),
-            },
-        )
+        _link_hybrid_target_for_repository_scan(application)
     except Exception as error:
-        log.warning("Hybrid target scan linkage failed: exception_type=%s", type(error).__name__)
+        log.warning(
+            "Hybrid target scan linkage failed: exception_type=%s",
+            type(error).__name__,
+        )
     return jsonify(
         {
             "success": True,
@@ -250,7 +259,6 @@ def _repository_scan_success(application):
             },
         }
     ), 201
-
 
 def _ingest_repository_scan(max_bytes: int):
     if (request.content_length or 0) > max_bytes:
