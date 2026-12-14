@@ -72,6 +72,7 @@ def register_routes(app, frontend):
                 "status": "ok",
                 "service": "Application Security Platform",
                 "version": "0.2.0",
+                "build_sha": os.environ.get("SECGUARD_BUILD_SHA", "unknown"),
             }
         )
 
