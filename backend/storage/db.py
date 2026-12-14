@@ -351,6 +351,8 @@ def application_summary(data: dict[str, Any]) -> dict[str, Any]:
         ),
         "severity_counts": security.get("severity_counts", {}),
         "repository": (repository.get("repository") or {}).get("name", ""),
+        "scan_id": repository.get("scan_id") or data.get("id"),
+        "scan_history": repository.get("scan_history") or [],
         "health": repository.get("health") or {},
         "maintainability": (repository.get("maintainability") or {}).get("rating"),
         "scan": repository.get("scan") or {},

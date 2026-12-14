@@ -242,7 +242,7 @@ def evaluate_record(record: dict[str, Any], application: dict[str, Any] | None, 
         return {**base, "status": "retired"}
     if not application:
         return {**base, "status": "unmeasured", "reason": "No scan is available for this objective's scope."}
-    base.update(scan_id=application.get("id"), scan_updated_at=application.get("updated_at"))
+    base.update(scan_id=application.get("scan_id") or application.get("id"), scan_updated_at=application.get("updated_at"))
     _, status, freshness, reason = _scan_state(application, at)
     if reason:
         return {**base, "status": status, "freshness": freshness, "reason": reason}

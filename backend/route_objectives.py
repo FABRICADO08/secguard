@@ -157,9 +157,19 @@ def _history_point(record: dict, application: dict, at: datetime | None) -> dict
     }
 
 
+def _scan_events(applications: list[dict]) -> list[dict]:
+    events = []
+    for application in applications:
+        history = application.get("scan_history")
+        if isinstance(history, list):
+            events.extend(item for item in history if isinstance(item, dict))
+        events.append(application)
+    return events
+
+
 def _system_history(record: dict, system_key: str, applications: list[dict]) -> list[dict]:
     entries = sorted(
-        (item for item in applications if _system_key(item) == system_key),
+        (item for item in _scan_events(applications) if _system_key(item) == system_key),
         key=lambda item: str(item.get("updated_at") or item.get("created_at") or ""),
     )
     return [_history_point(record, item, _scan_datetime(item)) for item in entries[-50:]]
@@ -168,7 +178,7 @@ def _system_history(record: dict, system_key: str, applications: list[dict]) -> 
 def _portfolio_history(record: dict, applications: list[dict], expected_system_keys: set[str]) -> list[dict]:
     state = {}
     history = []
-    for event in sorted(applications, key=lambda item: str(item.get("updated_at") or item.get("created_at") or "")):
+    for event in sorted(_scan_events(applications), key=lambda item: str(item.get("updated_at") or item.get("created_at") or "")):
         key = _system_key(event)
         if key not in expected_system_keys:
             continue
