@@ -8,6 +8,12 @@ When `APPLICATIONINSIGHTS_CONNECTION_STRING` is configured and the optional `azu
 
 **Important limitation:** request access logs and Azure automatic request/dependency telemetry are not a substitute for scan/job business metrics. Scan outcome, scan-type duration, queue wait, backlog and worker retry metrics must be emitted by the scan/job lifecycle before dashboards or alerts can truthfully report them. Do not infer scan success from an HTTP 202 workflow-dispatch response.
 
+## Implemented telemetry baseline
+
+The shared Flask response hook emits OpenTelemetry API request counters and duration histograms when the OpenTelemetry API is installed and an exporter is configured. Dimensions use route templates, HTTP method and status class; raw URL paths, query strings, request bodies and application identifiers are not metric dimensions.
+
+The same hook emits scan counters for URL discovery, Mendix, OutSystems, hybrid targets, repository report ingestion, repository workflow dispatch and trusted workflow failure notifications. Repository dispatch is recorded as `accepted`, never as a completed scan. Synchronous URL/model/hybrid requests emit request-duration histograms. Repository scan duration still requires trusted start/end timestamps from the workflow lifecycle; queue wait/backlog/retry metrics and external integration reliability metrics remain outstanding.
+
 ## Service indicators
 
 | Indicator | Definition | Required dimensions |

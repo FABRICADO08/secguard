@@ -99,6 +99,69 @@ def _start_request() -> None:
     g.request_started = time.perf_counter()
 
 
+_METRIC_INSTRUMENTS = None
+_METRICS_UNAVAILABLE = False
+
+_SCAN_ENDPOINTS = {
+    "discover": "url",
+    "analyze_mendix_model": "mendix",
+    "analyze_outsystems": "outsystems",
+    "scan_application_target": "hybrid",
+    "scan_all_application_targets": "hybrid",
+    "run_scheduled_url_targets": "url_scheduled",
+    "ingest_repository_scan": "repository",
+    "notify_scan_failure": "repository",
+    "trigger_repository_scan": "repository_dispatch",
+}
+
+
+def _metric_instruments():
+    """Return optional OpenTelemetry instruments; never require cloud credentials."""
+    global _METRIC_INSTRUMENTS, _METRICS_UNAVAILABLE
+    if _METRIC_INSTRUMENTS is not None:
+        return _METRIC_INSTRUMENTS
+    if _METRICS_UNAVAILABLE:
+        return None
+    try:
+        from opentelemetry import metrics
+    except ImportError:
+        _METRICS_UNAVAILABLE = True
+        return None
+    meter = metrics.get_meter("secguard.observability")
+    _METRIC_INSTRUMENTS = {
+        "requests": meter.create_counter("secguard.http.requests", unit="{request}"),
+        "request_duration": meter.create_histogram("secguard.http.request.duration", unit="ms"),
+        "scans": meter.create_counter("secguard.scans", unit="{scan}"),
+        "scan_duration": meter.create_histogram("secguard.scans.duration", unit="ms"),
+    }
+    return _METRIC_INSTRUMENTS
+
+
+def _record_metrics(duration_ms: float, status: int) -> None:
+    instruments = _metric_instruments()
+    if not instruments:
+        return
+    route = request.url_rule.rule if request.url_rule is not None else "unmatched"
+    method = request.method
+    status_class = str(status // 100) + "xx"
+    instruments["requests"].add(1, {"http.route": route, "http.request.method": method, "http.response.status_class": status_class})
+    instruments["request_duration"].record(duration_ms, {"http.route": route, "http.request.method": method})
+    endpoint = request.endpoint or ""
+    scan_type = _SCAN_ENDPOINTS.get(endpoint)
+    if not scan_type:
+        return
+    if endpoint == "notify_scan_failure":
+        outcome = "failure"
+    elif endpoint == "trigger_repository_scan" and status < 400:
+        # Dispatch means accepted by GitHub, not that the scan completed successfully.
+        outcome = "accepted"
+    else:
+        outcome = "success" if status < 400 else "failure"
+    instruments["scans"].add(1, {"scan.type": scan_type, "scan.outcome": outcome})
+    if endpoint in {"discover", "analyze_mendix_model", "analyze_outsystems", "scan_application_target", "scan_all_application_targets", "run_scheduled_url_targets"}:
+        instruments["scan_duration"].record(duration_ms, {"scan.type": scan_type, "scan.outcome": outcome})
+
+
 def _finish_request(response):
     response.headers[REQUEST_ID_HEADER] = current_request_id()
     duration_ms = round((time.perf_counter() - g.get("request_started", time.perf_counter())) * 1000, 1)
@@ -113,6 +176,10 @@ def _finish_request(response):
         extra={"method": request.method, "path": request.path, "status": response.status_code,
                "duration_ms": duration_ms},
     )
+    try:
+        _record_metrics(duration_ms, response.status_code)
+    except Exception as error:  # telemetry must never break a user request
+        logging.getLogger(__name__).warning("Could not record observability metrics (%s)", type(error).__name__)
     return response
 
 
