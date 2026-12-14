@@ -105,7 +105,7 @@ def _clean_health_dimension(raw: Any) -> dict[str, Any] | None:
     status = str(raw.get("status") or "")
     if not valid_score or status not in allowed_statuses:
         return None
-    return {
+    clean = {
         "score": score,
         "status": status,
         "formula": str(raw.get("formula") or "")[:500],
@@ -114,6 +114,14 @@ def _clean_health_dimension(raw: Any) -> dict[str, Any] | None:
             if isinstance(item, str)
         ][:30],
     }
+    evidence_count = raw.get("evidence_count")
+    if type(evidence_count) is int and 0 <= evidence_count <= 100000:
+        clean["evidence_count"] = evidence_count
+    for key in ("analysed_areas", "assessed_areas"):
+        count = raw.get(key)
+        if type(count) is int and 0 <= count <= 100000:
+            clean[key] = count
+    return clean
 
 
 def _clean_project_health(raw: Any) -> dict[str, Any] | None:
@@ -133,6 +141,28 @@ def _clean_project_health(raw: Any) -> dict[str, Any] | None:
     comparison = comparison if isinstance(comparison, dict) else {}
     evidence = raw.get("source_evidence")
     evidence = evidence if isinstance(evidence, dict) else {}
+    raw_projects = raw.get("projects")
+    raw_projects = raw_projects if isinstance(raw_projects, list) else []
+    projects = []
+    for item in raw_projects[:50]:
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            continue
+        project_health = item.get("health")
+        project_health = project_health if isinstance(project_health, dict) else {}
+        project_score = project_health.get("score")
+        if type(project_score) is not int or not 0 <= project_score <= 100:
+            project_score = None
+        project_status = project_health.get("status")
+        if project_status not in {"measured", "partial", "unavailable"}:
+            project_status = "unavailable"
+        projects.append({
+            "path": item["path"][:300],
+            "health": {
+                "score": project_score,
+                "status": project_status,
+                "grade": str(project_health.get("grade") or "")[:2] or None,
+            },
+        })
     limitations = raw.get("limitations")
     limitations = limitations if isinstance(limitations, list) else []
     rule_ids = evidence.get("rule_ids")
@@ -151,6 +181,7 @@ def _clean_project_health(raw: Any) -> dict[str, Any] | None:
         "formula": str(raw.get("formula") or "")[:500],
         "dimensions": dimensions,
         "limitations": [str(item)[:300] for item in limitations if isinstance(item, str)][:50],
+        "projects": projects,
         "comparison": {
             "allowed": comparison.get("allowed") is True,
             "rule": str(comparison.get("rule") or "")[:300],
@@ -210,8 +241,9 @@ def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]
                 "allowed": False,
                 "rule": "The repository contains additional Mendix projects with incomplete scans.",
             }
-            health.setdefault("limitations", []).append(
-                "Other Mendix projects were not analysed: " + ", ".join(incomplete[:10])
+            health.setdefault("limitations", []).insert(
+                0,
+                "Other Mendix projects were not analysed: " + ", ".join(incomplete[:10]),
             )
         health["project"] = analysed[0]["path"]
         return health
