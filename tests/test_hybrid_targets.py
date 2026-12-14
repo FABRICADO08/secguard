@@ -339,7 +339,7 @@ def _new_correlation_targets(client, application_id):
         client, application_id, "url", "https://portal.example.test"
     ).get_json()["target"]
     model = _add_target(
-        client, application_id, "mendix", "CustomerApp.mpr"
+        client, application_id, "outsystems", "CustomerPortal.json"
     ).get_json()["target"]
     return [url, model]
 
@@ -364,7 +364,7 @@ def _assert_correlation_members(candidate, targets, child_ids):
 
     members = candidate["members"]
     assert candidate["status"] == "candidate_not_deduplicated"
-    assert {item["target_type"] for item in members} == {"url", "mendix"}
+    assert {item["target_type"] for item in members} == {"url", "outsystems"}
     assert {item["target_id"] for item in members} == {
         item["id"] for item in targets
     }
