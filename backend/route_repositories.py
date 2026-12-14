@@ -609,12 +609,6 @@ def _registration_error(user, full_name):
         return None, (jsonify({"success": False, "error": "This repository is not accessible to your signed-in GitHub account."}), 404)
     if not repository.get("can_trigger"):
         return None, (jsonify({"success": False, "error": "You need write access to register and run scans for this repository."}), 403)
-    if str(repository.get("default_branch") or "").lower() != "main":
-        return None, (jsonify({
-            "success": False,
-            "scan_status": "unsupported",
-            "error": "This repository's default branch is not 'main'. SecGuard schedules GitHub Actions workflows only from the default branch, so change the repository default branch to main before registering it."
-        }), 409)
     return repository, None
 
 
@@ -642,7 +636,7 @@ def _install_registration_workflow(user, repository):
 
 def _start_initial_repository_scan(user, repository, workflow):
     """Dispatch the first scan only when the workflow can upload trusted results."""
-    required = ("daily_schedule", "manual_dispatch", "push_main", "cancel_previous_runs", "oidc_upload", "main_checkout", "submodules", "timeout_minutes")
+    required = ("daily_schedule", "manual_dispatch", "push_default_branch", "cancel_previous_runs", "oidc_upload", "default_branch_checkout", "submodules", "timeout_minutes")
     if not all(workflow.get(flag) for flag in required):
         return False
     try:
