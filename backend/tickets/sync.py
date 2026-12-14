@@ -25,6 +25,8 @@ from backend.tickets.providers import (
 )
 
 RESERVATION = timedelta(minutes=5)
+RETRY_DELAYS = (30, 120, 480, 1800, 7200)
+MAX_RETRIES = len(RETRY_DELAYS)
 
 
 class TicketPending(TicketError):
@@ -107,6 +109,59 @@ def _with_ticket(ticket: dict[str, Any]):
     return change
 
 
+def _retry_allowed(ticket: dict[str, Any], force: bool = False) -> bool:
+    failure = ticket.get("sync_error") or {}
+    if force:
+        return True
+    if failure.get("dead_letter"):
+        return False
+    next_retry = str(failure.get("next_retry_at") or "")
+    if not next_retry:
+        return True
+    try:
+        return datetime.now(timezone.utc) >= datetime.fromisoformat(next_retry)
+    except ValueError:
+        return True
+
+
+def _record_sync_failure(system: str, key: str, operation: str) -> bool:
+    dead_lettered = False
+
+    def change(previous: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+        nonlocal dead_lettered
+        ticket = previous.get("ticket")
+        if not isinstance(ticket, dict):
+            return None, ""
+        old = ticket.get("sync_error") or {}
+        attempts = int(old.get("attempts") or 0) + 1
+        dead_lettered = attempts >= MAX_RETRIES
+        delay = RETRY_DELAYS[min(attempts - 1, len(RETRY_DELAYS) - 1)]
+        updated = dict(ticket)
+        updated["sync_error"] = {
+            "operation": operation,
+            "attempts": attempts,
+            "last_error": "provider_request_failed",
+            "next_retry_at": "" if dead_lettered else (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat(),
+            "dead_letter": dead_lettered,
+        }
+        return {**previous, "ticket": updated}, ""
+
+    triage_store.update_record(system, key, change)
+    return dead_lettered
+
+
+def _clear_sync_error(system: str, key: str) -> None:
+    def change(previous: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
+        ticket = previous.get("ticket")
+        if not isinstance(ticket, dict) or "sync_error" not in ticket:
+            return None, ""
+        updated = dict(ticket)
+        updated.pop("sync_error", None)
+        return {**previous, "ticket": updated}, ""
+
+    triage_store.update_record(system, key, change)
+
+
 def open_ticket(application: dict[str, Any], finding: dict[str, Any]) -> dict[str, Any]:
     """The finding's ticket, opened in the configured tracker unless it already has one.
 
@@ -142,12 +197,20 @@ def needs_push(status: str, state: str) -> bool:
     return target != state and not (target == OPEN and state == DONE)
 
 
-def _store_state(system: str, key: str, state: str, update: dict[str, str] | None = None, by: str = "") -> None:
+def _store_state(
+    system: str,
+    key: str,
+    state: str,
+    update: dict[str, str] | None = None,
+    by: str = "",
+    ticket_updates: dict[str, str] | None = None,
+) -> None:
     def change(previous: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
         if not previous.get("ticket"):
             return None, ""
         record = dict(triage.apply_update(previous, update, by)) if update else dict(previous)
-        record["ticket"] = {**previous["ticket"], "state": state, "synced_at": _now()}
+        ticket = {key: value for key, value in previous["ticket"].items() if key != "sync_error"}
+        record["ticket"] = {**ticket, "state": state, "synced_at": _now(), **(ticket_updates or {})}
         return record, ""
 
     triage_store.update_record(system, key, change)
@@ -170,8 +233,9 @@ def push(system: str, key: str, record: dict[str, Any], by: str) -> str:
     try:
         provider.set_state(str(ticket["id"]), target, comment)
     except TicketError:
-        LOG.warning("Could not update %s", actor(provider, str(ticket.get("id"))), exc_info=True)
-        return f"The {provider.label} could not be updated. The server log has the details."
+        _record_sync_failure(system, key, "push")
+        LOG.warning("Could not update %s (provider request failed).", actor(provider, str(ticket.get("id"))))
+        return f"The {provider.label} could not be updated. Retry is scheduled; use Sync now if it becomes stuck."
     _store_state(system, key, target)
     return ""
 
@@ -208,28 +272,36 @@ def latest_application_id(system: str) -> str:
     return str(newest.get("id") or "")
 
 
-def _pull(system: str, records: dict[str, dict[str, Any]], provider: Provider, result: dict[str, int]) -> None:
+def _pull(system: str, records: dict[str, dict[str, Any]], provider: Provider, result: dict[str, int], force: bool = False) -> None:
     for key, record in records.items():
         ticket = record.get("ticket") or {}
-        if ticket.get("provider") != provider.name:
+        if ticket.get("provider") != provider.name or not _retry_allowed(ticket, force):
             continue
         try:
             state = provider.state(str(ticket["id"]))
         except TicketError:
-            LOG.warning("Could not read %s", actor(provider, str(ticket.get("id"))), exc_info=True)
+            if _record_sync_failure(system, key, "pull"):
+                result["dead_lettered"] += 1
+            LOG.warning("Could not read %s (provider request failed).", actor(provider, str(ticket.get("id"))))
             result["errors"] += 1
             continue
         result["updated"] += apply_remote(system, key, record, state, provider)
 
 
-def _retry_pushes(system: str, records: dict[str, dict[str, Any]], provider: Provider, result) -> None:
+def _retry_pushes(system: str, records: dict[str, dict[str, Any]], provider: Provider, result, force: bool = False) -> None:
     """Push workflow changes whose ticket update failed earlier."""
     for key, record in records.items():
         ticket = record.get("ticket") or {}
         status = str(record.get("status") or triage.OPEN)
-        if ticket.get("provider") != provider.name or not needs_push(status, str(ticket.get("state"))):
+        if (
+            ticket.get("provider") != provider.name
+            or not needs_push(status, str(ticket.get("state")))
+            or not _retry_allowed(ticket, force)
+        ):
             continue
         if push(system, key, record, str(record.get("updated_by") or "SecGuard")):
+            if _record_sync_failure(system, key, "push"):
+                result["dead_lettered"] += 1
             result["errors"] += 1
         else:
             result["updated"] += 1
@@ -267,36 +339,47 @@ def _scan_target(detected: bool, record: dict[str, Any]) -> tuple[str, str] | No
     return None
 
 
-def _follow_scan(system: str, findings: list[dict[str, Any]], records, provider: Provider, result) -> None:
+def _follow_scan(system: str, findings: list[dict[str, Any]], records, provider: Provider, result, force: bool = False) -> None:
     detected = {finding_key(finding) for finding in findings}
     for key, record in records.items():
         ticket = record.get("ticket") or {}
         move = _scan_target(key in detected, record) if ticket.get("provider") == provider.name else None
-        if move is None:
+        if move is None or not _retry_allowed(ticket, force):
             continue
         try:
             provider.set_state(str(ticket["id"]), move[0], move[1])
         except TicketError:
-            LOG.warning("Could not update %s", actor(provider, str(ticket.get("id"))), exc_info=True)
+            if _record_sync_failure(system, key, "scan_push"):
+                result["dead_lettered"] += 1
+            LOG.warning("Could not update %s (provider request failed).", actor(provider, str(ticket.get("id"))))
             result["errors"] += 1
             continue
         _store_state(system, key, move[0])
         result["closed" if move[0] == DONE else "reopened"] += 1
 
 
-def sync_application(application: dict[str, Any], findings: list[dict[str, Any]]) -> dict[str, int]:
-    """Read every ticket's state, open missing tickets and, for the newest scan, close or reopen tickets."""
-    result = {"updated": 0, "opened": 0, "closed": 0, "reopened": 0, "errors": 0}
+def sync_application(
+    application: dict[str, Any],
+    findings: list[dict[str, Any]],
+    force: bool = False,
+) -> dict[str, int]:
+    """Read and sync tickets; manual resync can bypass retry backoff and dead-letter state."""
+    result = {"updated": 0, "opened": 0, "closed": 0, "reopened": 0, "errors": 0, "dead_lettered": 0}
     provider = active()
     if provider is None:
         return result
     system = triage.system_key(application)
-    _pull(system, triage_store.load_system(system), provider, result)
-    _retry_pushes(system, triage_store.load_system(system), provider, result)
+    records = triage_store.load_system(system)
+    if force:
+        for key, record in records.items():
+            if (record.get("ticket") or {}).get("sync_error"):
+                _clear_sync_error(system, key)
+    _pull(system, triage_store.load_system(system), provider, result, force)
+    _retry_pushes(system, triage_store.load_system(system), provider, result, force)
     if latest_application_id(system) != application.get("id"):
         return result
     _open_missing(application, findings, triage_store.load_system(system), result)
-    _follow_scan(system, findings, triage_store.load_system(system), provider, result)
+    _follow_scan(system, findings, triage_store.load_system(system), provider, result, force)
     return result
 
 
@@ -319,8 +402,8 @@ def _ticket_record(system: str, ticket_id: str) -> tuple[str, dict[str, Any]] | 
     return None
 
 
-def apply_github_event(payload: dict[str, Any]) -> bool:
-    """Apply a GitHub "issues" webhook event; True when it concerned a SecGuard ticket."""
+def apply_github_event(payload: dict[str, Any], delivery_id: str = "") -> bool:
+    """Apply an idempotent, ordered GitHub issues webhook for a SecGuard ticket."""
     provider = active()
     issue = payload.get("issue") or {}
     repository = str((payload.get("repository") or {}).get("full_name") or "")
@@ -330,5 +413,23 @@ def apply_github_event(payload: dict[str, Any]) -> bool:
     found = _ticket_record(system, f"{repository}#{issue['number']}")
     if found is None:
         return False
-    apply_remote(system, found[0], found[1], _github_state(issue), provider)
+    ticket = found[1].get("ticket") or {}
+    if delivery_id and ticket.get("last_webhook_delivery_id") == delivery_id:
+        return True
+    updated_at = str(issue.get("updated_at") or "")
+    previous_at = str(ticket.get("last_webhook_updated_at") or "")
+    if updated_at and previous_at:
+        try:
+            incoming = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+            previous = datetime.fromisoformat(previous_at.replace("Z", "+00:00"))
+            if incoming <= previous:
+                return True
+        except ValueError:
+            pass
+    metadata = {}
+    if delivery_id:
+        metadata["last_webhook_delivery_id"] = delivery_id
+    if updated_at:
+        metadata["last_webhook_updated_at"] = updated_at
+    apply_remote(system, found[0], found[1], _github_state(issue), provider, metadata)
     return True
