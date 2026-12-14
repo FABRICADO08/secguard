@@ -61,16 +61,19 @@ def _scan_summary(application: dict | None) -> dict | None:
     repository = repository if isinstance(repository, dict) else {}
     security = application.get("security")
     security = security if isinstance(security, dict) else {}
+    # list_applications() returns compact summaries, while direct storage
+    # reads return the full application document. Support both shapes so
+    # the repository portfolio does not silently drop measured health.
     summary = {
         "id": application.get("id"),
         "updated_at": application.get("updated_at"),
         "status": application.get("status"),
-        "scan": repository.get("scan"),
-        "maintainability": repository.get("maintainability"),
-        "severity_counts": security.get("severity_counts") or {},
-        "total_findings": security.get("total_findings", 0),
-        "risk_grade": security.get("risk_grade"),
-        "health": repository.get("health"),
+        "scan": repository.get("scan") or application.get("scan"),
+        "maintainability": repository.get("maintainability") or application.get("maintainability"),
+        "severity_counts": security.get("severity_counts") or application.get("severity_counts") or {},
+        "total_findings": security.get("total_findings", application.get("total_findings", 0)),
+        "risk_grade": security.get("risk_grade") or application.get("risk_grade"),
+        "health": repository.get("health") or application.get("health"),
     }
     return summary
 
