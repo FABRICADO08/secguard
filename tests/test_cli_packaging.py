@@ -52,3 +52,35 @@ def test_scan_progress_callback_reports_stages(tmp_path):
         "Assembling the scan report.",
         "Scan complete.",
     ]
+
+
+
+def test_cli_progress_can_be_disabled(monkeypatch, tmp_path):
+    from backend.repository import __main__ as cli
+
+    captured = {}
+
+    monkeypatch.setattr(cli, "_configure_scan_options", lambda arguments, token: ({}, None))
+    monkeypatch.setattr(cli, "_repository_scan_options", lambda arguments: {})
+    monkeypatch.setattr(
+        cli,
+        "_execute_scan",
+        lambda root, arguments, options, recorder: captured.update(options) or 0,
+    )
+
+    assert cli.main(["scan", str(tmp_path), "--no-progress"]) == 0
+    assert "progress_callback" not in captured
+
+    assert cli.main(["scan", str(tmp_path)]) == 0
+    assert callable(captured["progress_callback"])
+
+
+def test_cli_cancellation_returns_shell_interrupt_code(monkeypatch, tmp_path):
+    from backend.repository import __main__ as cli
+
+    monkeypatch.setattr(cli, "_configure_scan_options", lambda arguments, token: ({}, None))
+    monkeypatch.setattr(cli, "_repository_scan_options", lambda arguments: {})
+    monkeypatch.setattr(cli, "_repository_metadata", lambda arguments, root: {})
+    monkeypatch.setattr(cli, "scan_repository", lambda *args, **kwargs: (_ for _ in ()).throw(KeyboardInterrupt()))
+
+    assert cli.main(["scan", str(tmp_path), "--no-progress"]) == 130
