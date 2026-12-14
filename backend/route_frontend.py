@@ -42,7 +42,10 @@ def register_routes(app, frontend):
 
     @app.get("/applications.html")
     def legacy_applications():
-        """Send the retired portfolio overview to the single Portfolio page."""
+        """Preserve the Portfolio sign-in gate before redirecting the retired URL."""
+        gate = sign_in_gate("dashboard.html")
+        if gate is not None:
+            return gate
         return redirect("/dashboard.html#add-system", code=301)
 
     @app.get("/<path:path>")
