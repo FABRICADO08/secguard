@@ -57,7 +57,16 @@ def test_ready_with_file_storage(client):
     response = client.get("/api/health/ready")
 
     assert response.status_code == 200
-    assert response.get_json() == {"status": "ready", "checks": {"storage": "ok"}}
+    assert response.get_json() == {"status": "ready", "checks": {"storage": "ok"}, "build_sha": "unknown"}
+
+
+def test_health_endpoints_report_deployed_build_sha(client, monkeypatch):
+    monkeypatch.setenv("SECGUARD_BUILD_SHA", "abc123")
+    ready = client.get("/api/health/ready")
+    health = client.get("/api/health")
+
+    assert ready.get_json()["build_sha"] == "abc123"
+    assert health.get_json()["build_sha"] == "abc123"
 
 
 def test_an_unwritable_session_store_is_not_ready(client, monkeypatch, tmp_path):
