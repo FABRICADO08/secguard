@@ -16,7 +16,7 @@ The composite Action:
 4. Reads each native MPR version read-only or uses the explicit mendix-version override.
 5. Downloads the versioned MxBuild distribution from the official Mendix CDN with a 180-second download timeout.
 6. Runs mx dump-mpr with a 300-second subprocess timeout. Stdout and stderr are captured separately; failed exports retain a sanitized, bounded, single-line diagnostic summary.
-7. Runs `mx dump-mpr` through the bounded MxBuild adapter, streaming the complete JSON export to a temporary file with a 300-second timeout and separate stdout/stderr capture. Missing executables, timeouts and non-zero exits are recorded as explicit failure states with bounded diagnostics.
+7. Runs `mx dump-mpr` through the bounded MxBuild adapter, streaming the complete JSON export to a temporary file with a 300-second timeout and separate stdout/stderr capture. Missing executables are recorded as `tool_unavailable`, timeouts as `build_timeout`, and non-zero exits as `build_failed`, with bounded diagnostics.
 8. Sends successful and partial model data through the normal SecGuard repository report pipeline. The report retains the source repository, commit and ref. PR/non-default-branch uploads remain isolated by the existing trusted upload policy.
 8. Does not mark a scan clean when the tool is missing, the version is unsupported, export fails or a model is only partly analysed.
 
