@@ -239,6 +239,22 @@ def test_objective_gate_api_requires_authorization_and_returns_machine_decision(
     assert response.get_json()["code"] == "objective_gate_failed"
 
 
+def test_objective_gate_rejects_unregistered_repository_without_passing(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+    now = datetime.now(timezone.utc)
+    payload = {
+        "repository": "ghost/api",
+        "head": {**_report(name="ghost/api"), "generated_at": now.isoformat()},
+        "base": {**_report(name="ghost/api"), "generated_at": now.isoformat()},
+        "generated_at": now.isoformat(),
+    }
+    response = client.post("/api/objective-gates/evaluate", json=payload, headers=headers)
+    assert response.status_code == 409
+    assert response.get_json()["passed"] is False
+    assert response.get_json()["code"] == "repository_not_registered"
+    assert "complete a scan" in response.get_json()["reason"]
+
+
 def test_objective_gate_authorization_backend_failure_returns_safe_json(client, monkeypatch):
     def unavailable(scope):
         raise RuntimeError("private authorization detail")
