@@ -396,20 +396,31 @@ def _assert_correlation_candidate(payload, targets, child_ids):
     _assert_child_findings_are_independent(child_ids)
 
 
-def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
-    hybrid_client, monkeypatch
-):
+def _prepare_hybrid_correlation_case(client, monkeypatch):
     from backend import route_hybrid
 
     monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
-    application_id = _create_hybrid(hybrid_client, "Shared Service")
-    targets = _new_correlation_targets(hybrid_client, application_id)
+    application_id = _create_hybrid(client, "Shared Service")
+    targets = _new_correlation_targets(client, application_id)
     child_ids = _link_correlation_children(targets)
     _save_correlation_targets(application_id, targets)
-    response = hybrid_client.get(
+    return application_id, targets, child_ids
+
+
+def _fetch_hybrid_correlations(client, application_id):
+    return client.get(
         f"/api/applications/{application_id}/correlations",
         headers=_api_headers(),
     )
+
+
+def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
+    hybrid_client, monkeypatch
+):
+    application_id, targets, child_ids = _prepare_hybrid_correlation_case(
+        hybrid_client, monkeypatch
+    )
+    response = _fetch_hybrid_correlations(hybrid_client, application_id)
     assert response.status_code == 200
     _assert_correlation_candidate(response.get_json(), targets, child_ids)
 
