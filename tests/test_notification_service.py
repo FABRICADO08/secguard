@@ -268,9 +268,11 @@ def _action_failure_callback():
     return action[start:end]
 
 
-def test_action_failure_callback_is_scoped_to_trusted_main_branch():
+def test_action_failure_callback_is_scoped_to_trusted_default_branch():
     callback = _action_failure_callback()
-    assert "github.ref == 'refs/heads/main'" in callback
+    assert "github.event_name == 'schedule'" in callback
+    assert "github.ref == format('refs/heads/{0}', github.event.repository.default_branch)" in callback
+    assert "github.event_name != 'pull_request'" in callback
     assert "steps.scan.outputs.scan_status != 'completed'" in callback
     assert "/api/notifications/scan-failure" in callback
 
