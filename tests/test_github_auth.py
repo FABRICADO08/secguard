@@ -383,24 +383,33 @@ def _assert_invalid_and_forbidden_renames(client):
     assert client.put("/api/repositories/other/secret/name", json={"name": "Mine"}).status_code == 404
 
 
-def test_pages_send_signed_out_users_to_the_sign_in_page(client, github):
+def _assert_signed_out_pages_redirect(client):
     for path in ("/", "/applications.html", "/dashboard.html?period=90"):
         response = client.get(path)
         assert response.status_code == 302
         assert response.headers["Location"].startswith("/login.html?next=")
 
+
+def _assert_login_page_starts_oauth(client):
     login_page = client.get("/login.html")
     assert login_page.status_code == 302
     assert login_page.headers["Location"].startswith("/auth/github/login?next=")
     assert client.get("/css/views.css").status_code == 200
     assert client.get("/js/login.js").status_code == 200
 
-    sign_in(client)
 
+def _assert_legacy_portfolio_redirect(client):
     legacy = client.get("/applications.html", follow_redirects=False)
     assert legacy.status_code == 301
     assert legacy.headers["Location"] == "/dashboard.html#add-system"
     assert client.get("/login.html").headers["Location"] == "/dashboard.html"
+
+
+def test_pages_send_signed_out_users_to_the_sign_in_page(client, github):
+    _assert_signed_out_pages_redirect(client)
+    _assert_login_page_starts_oauth(client)
+    sign_in(client)
+    _assert_legacy_portfolio_redirect(client)
 
 
 def test_login_page_starts_oauth_and_preserves_safe_return_page(client, github):
