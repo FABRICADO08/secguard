@@ -578,6 +578,7 @@ async function startRepositoryScan() {
     clearResults();
 
     setStatus(statusBox, `Starting a scan of ${label}...`);
+    let workflowUrl = "";
 
     try {
         const fullName = select.value;
@@ -592,6 +593,7 @@ async function startRepositoryScan() {
         const previousRunId = previousRun?.id ?? null;
         const dispatchTime = Date.now();
         const result = await triggerRepositoryScan(fullName);
+        workflowUrl = result.actions_url || "";
 
         setStatus(statusBox, `Scan started for ${label}. Waiting for GitHub Actions...`, "success");
         const run = await waitForRepositoryScan(fullName, previousRunId, dispatchTime, current => {
@@ -601,6 +603,7 @@ async function startRepositoryScan() {
                 "success"
             );
         });
+        workflowUrl = run.html_url || workflowUrl;
         const refreshed = await loadGithubScan();
         const updatedRepository = (refreshed?.repositories || []).find(
             item => String(item.name || "").toLowerCase() === fullName.toLowerCase()
@@ -608,7 +611,13 @@ async function startRepositoryScan() {
         const latestScan = updatedRepository?.latest_scan;
         const previousTime = Date.parse(previousUpdatedAt || "");
         const latestTime = Date.parse((latestScan || {}).updated_at || "");
-        if (!latestScan || (Number.isFinite(previousTime) && Number.isFinite(latestTime) && latestTime <= previousTime)) {
+        const reportCommit = latestScan?.scan?.provenance?.commit || "";
+        const commitMismatch = Boolean(run.head_sha && reportCommit && run.head_sha !== reportCommit);
+        if (
+            !latestScan
+            || (Number.isFinite(previousTime) && (!Number.isFinite(latestTime) || latestTime <= previousTime))
+            || commitMismatch
+        ) {
             throw new Error("The workflow completed, but SecGuard did not receive a newer report for this application. Check the report-upload step and GitHub OIDC trust.");
         }
 
@@ -619,11 +628,19 @@ async function startRepositoryScan() {
             <a href="${escapeHtml(run.html_url || result.actions_url || "")}" target="_blank" rel="noopener">View workflow run</a>
         `;
     } catch (error) {
-        setStatus(
-            statusBox,
-            error.message || "Could not start the scan.",
-            "error"
-        );
+        if (workflowUrl) {
+            statusBox.className = "notice notice--error";
+            statusBox.innerHTML = `
+                ${escapeHtml(error.message || "The scan did not complete successfully.")}
+                <a href="${escapeHtml(workflowUrl)}" target="_blank" rel="noopener">Open GitHub Actions</a>
+            `;
+        } else {
+            setStatus(
+                statusBox,
+                error.message || "Could not start the scan.",
+                "error"
+            );
+        }
     } finally {
         button.disabled = false;
     }
