@@ -66,7 +66,7 @@ def _register_settings_routes(app):
                 continue
             seen.add(system)
             latest = sync.latest_application_id(system)
-            result = sync.sync_application(load_application(latest), load_findings(latest))
+            result = sync.sync_application(load_application(latest), load_findings(latest), force=True)
             for name, count in result.items():
                 totals[name] = totals.get(name, 0) + count
         return jsonify({"success": True, "result": totals})
@@ -106,7 +106,7 @@ def _register_application_routes(app):
             return jsonify({"success": False, "error": _WRITE_ACCESS}), 403
         if active() is None:
             return jsonify({"success": False, "error": _NOT_CONFIGURED}), 409
-        result = sync.sync_application(load_application(application_id), load_findings(application_id))
+        result = sync.sync_application(load_application(application_id), load_findings(application_id), force=True)
         return jsonify({"success": True, "result": result})
 
 
@@ -128,7 +128,7 @@ def _register_webhook_route(app):
         payload, error = json_object_body("GitHub webhook payload must be a JSON object.")
         if error:
             return error
-        return jsonify({"success": True, "applied": sync.apply_github_event(payload)})
+        return jsonify({"success": True, "applied": sync.apply_github_event(payload, request.headers.get("X-GitHub-Delivery", ""))})
 
 
 def register_routes(app):
