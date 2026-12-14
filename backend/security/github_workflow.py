@@ -70,21 +70,7 @@ def _pin_default_action_references(content: str) -> str:
         content,
     )
     content = content.replace("  push:\n    branches: [main]", "  push:")
-    content = re.sub(
-        r"(?m)^(\s*ref:\s*)main\s*$",
-        r"\1${{ github.ref }}",
-        content,
-    )
-    content = re.sub(
-        r"(?m)^(\s*)branches:\s*\[\s*main\s*\]\s*$",
-        "",
-        content,
-    )
-    content = re.sub(
-        r"(?m)^(\s*)branches:\s*\n\1\s*-\s*main\s*\n",
-        "",
-        content,
-    )
+    content = content.replace("          ref: main", "          ref: ${{ github.ref }}")
     return re.sub(
         r"(?m)^(\s*server-url:\s*)\$\{\{\s*vars\.SECGUARD_URL\s*\}\}\s*$",
         r"\1${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}",
