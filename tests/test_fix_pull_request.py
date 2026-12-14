@@ -257,7 +257,7 @@ def test_manifest_preflight_rejects_invalid_npm_json():
 
 def test_manifest_preflight_rejects_invalid_python_requirement():
     with pytest.raises(FixError, match="validation_failed"):
-        _validate_manifest("PyPI", "django===not a version")
+        _validate_manifest("PyPI", "django==not a version")
 
 
 def test_manifest_preflight_accepts_requirements_options_and_hashes():
@@ -268,8 +268,8 @@ def test_manifest_preflight_accepts_requirements_options_and_hashes():
 def test_invalid_manifest_preflight_creates_no_branch(client, stored, monkeypatch):
     _sign_in(monkeypatch)
     github = _GitHub({
-        "requirements.txt": "django==1.2.0\n",
-        "web/package.json": '{"dependencies": []}',
+        "requirements.txt": "django==1.2.0\nthis is not a requirement\n",
+        "web/package.json": '{"dependencies": {}}',
     })
     monkeypatch.setattr(app_module.github_auth, "_api", github)
 
