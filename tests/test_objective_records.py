@@ -204,7 +204,7 @@ def test_objective_record_api_update_keeps_audit_history(client, tmp_path, monke
     assert updated["history"][-1]["action"] == "updated"
 
 
-def test_partial_system_objective_update_preserves_stable_system_identity(client, tmp_path, monkeypatch):
+def _create_system_objective_for_api_test(client, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
     application_id = auth_tests.ingest(client, tmp_path, "acme/api")
     monkeypatch.setattr(settings, "API_TOKEN", "token")
@@ -216,7 +216,11 @@ def test_partial_system_objective_update_preserves_stable_system_identity(client
     )
     assert created.status_code == 201
     record = next(item for item in created.get_json()["records"] if item["scope"] == "system")
+    return application_id, headers, record
 
+
+def test_partial_system_objective_update_preserves_stable_system_identity(client, tmp_path, monkeypatch):
+    application_id, headers, record = _create_system_objective_for_api_test(client, tmp_path, monkeypatch)
     response = client.patch(
         f"/api/objective-records/{record['id']}",
         json={"target": 1, "owner": "platform-security"},
