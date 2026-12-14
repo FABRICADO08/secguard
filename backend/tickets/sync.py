@@ -391,34 +391,64 @@ def _ticket_record(system: str, ticket_id: str) -> tuple[str, dict[str, Any]] | 
     return None
 
 
-def apply_github_event(payload: dict[str, Any], delivery_id: str = "") -> bool:
-    """Apply an idempotent, ordered GitHub issues webhook for a SecGuard ticket."""
-    provider = active()
+def _github_webhook_context(
+    payload: dict[str, Any],
+    provider: Provider | None,
+) -> tuple[dict[str, Any], str, str, dict[str, Any]] | None:
     issue = payload.get("issue") or {}
     repository = str((payload.get("repository") or {}).get("full_name") or "")
     if provider is None or provider.name != "github" or not repository or "number" not in issue:
-        return False
+        return None
     system = f"github:{repository.lower()}"
     found = _ticket_record(system, f"{repository}#{issue['number']}")
     if found is None:
+        return None
+    return issue, system, found[0], found[1]
+
+
+def _webhook_is_stale(updated_at: str, previous_at: str) -> bool:
+    if not updated_at or not previous_at:
         return False
-    ticket = found[1].get("ticket") or {}
-    if delivery_id and ticket.get("last_webhook_delivery_id") == delivery_id:
-        return True
-    updated_at = str(issue.get("updated_at") or "")
-    previous_at = str(ticket.get("last_webhook_updated_at") or "")
-    if updated_at and previous_at:
-        try:
-            incoming = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
-            previous = datetime.fromisoformat(previous_at.replace("Z", "+00:00"))
-            if incoming <= previous:
-                return True
-        except (ValueError, TypeError):
-            pass
+    try:
+        incoming = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+        previous = datetime.fromisoformat(previous_at.replace("Z", "+00:00"))
+        return incoming <= previous
+    except (ValueError, TypeError):
+        return False
+
+
+def _webhook_metadata(delivery_id: str, updated_at: str) -> dict[str, str]:
     metadata = {}
     if delivery_id:
         metadata["last_webhook_delivery_id"] = delivery_id
     if updated_at:
         metadata["last_webhook_updated_at"] = updated_at
-    apply_remote(system, found[0], found[1], _github_state(issue), provider, metadata)
+    return metadata
+
+
+def apply_github_event(payload: dict[str, Any], delivery_id: str = "") -> bool:
+    """Apply an idempotent, ordered GitHub issues webhook for a SecGuard ticket."""
+    provider = active()
+    context = _github_webhook_context(payload, provider)
+    if context is None:
+        return False
+    issue, system, key, record = context
+    ticket = record.get("ticket") or {}
+    if delivery_id and ticket.get("last_webhook_delivery_id") == delivery_id:
+        return True
+    updated_at = str(issue.get("updated_at") or "")
+    previous_at = str(ticket.get("last_webhook_updated_at") or "")
+    if _webhook_is_stale(updated_at, previous_at):
+        return True
+    apply_remote(
+        system,
+        key,
+        record,
+        _github_state(issue),
+        provider,
+        _webhook_metadata(delivery_id, updated_at),
+    )
     return True
+
+
+
