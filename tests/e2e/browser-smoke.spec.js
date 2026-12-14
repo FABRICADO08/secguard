@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 const pages = [
   ["/index.html", ""],
   ["/dashboard.html", ""],
-  ["/applications.html", ""],
+  ["/manage-systems.html", ""],
   ["/application.html?application=smoke-app", "smoke-app"],
   ["/application-health.html?application=smoke-app", "smoke-app"],
   ["/system-security.html?application=smoke-app", "smoke-app"],
@@ -212,14 +212,14 @@ test("pages remain usable when browser storage throws", async ({ page }) => {
     }
   });
   await mockApi(page);
-  await page.goto("/applications.html");
-  await expect(page.getByRole("heading", { name: "My Applications" })).toBeVisible();
+  await page.goto("/manage-systems.html");
+  await expect(page.getByRole("heading", { name: "Manage systems" })).toBeVisible();
   await expect(page.locator(".app")).toBeVisible();
 });
 
 test("governed objectives show source evidence in portfolio and system views", async ({ page }) => {
   await mockApi(page);
-  await page.goto("/applications.html");
+  await page.goto("/manage-systems.html");
   await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
   await expect(page.getByText("Zero critical findings")).toBeVisible();
   await expect(page.getByText(/Source scan smoke-scan/)).toBeVisible();
@@ -233,7 +233,7 @@ test("governed objectives show source evidence in portfolio and system views", a
 
 test("objective creation submits a system scope, owner and due date", async ({ page }) => {
   await mockApi(page);
-  await page.goto("/applications.html");
+  await page.goto("/manage-systems.html");
   await page.locator("#objectiveRecordName").fill("Maintain healthy application");
   await page.locator("#objectiveRecordScope").selectOption("system");
   await page.locator("#objectiveRecordSystem").selectOption("smoke-app");
@@ -255,7 +255,7 @@ test("objective creation submits a system scope, owner and due date", async ({ p
 test("objective editing and retirement submit audited lifecycle actions", async ({ page }) => {
   await mockApi(page);
   page.on("dialog", dialog => dialog.accept());
-  await page.goto("/applications.html");
+  await page.goto("/manage-systems.html");
 
   const edit = page.locator('[data-objective-update="smoke-objective"]');
   await page.locator("details.objective-record-edit > summary").first().click();
@@ -696,7 +696,7 @@ test("first scan shows workflow failure instead of waiting ten minutes for a mis
     });
   });
 
-  await page.goto("/applications.html");
+  await page.goto("/manage-systems.html");
   await page.locator("#repositoryUrl").fill("https://github.com/owner/api");
   await page.getByRole("button", { name: "Add application" }).click();
   await expect(page.locator("#firstScanProgress")).toContainText("First scan failed: Upload scan report");
