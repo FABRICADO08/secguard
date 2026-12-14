@@ -397,11 +397,7 @@ def _add_gate_parser(commands: Any) -> None:
     gate_parser.set_defaults(handler=command_gate)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="secguard")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True)
-
+def _add_scan_parser(commands: Any) -> None:
     scan = commands.add_parser("scan", help="Scan a checked-out repository.")
     scan.add_argument("path", nargs="?", default=".")
     scan.add_argument("--name", default="", help="owner/repo; defaults to $GITHUB_REPOSITORY.")
@@ -435,14 +431,20 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--fail-on", default="none", choices=["none", *SEVERITY_RANK])
     scan.set_defaults(handler=command_scan)
 
+
+def _add_workspace_parsers(commands: Any) -> None:
     ide = commands.add_parser("ide", help="Run the experimental SecGuard Language Server Protocol adapter over stdio.")
     ide.add_argument("path", nargs="?", default=".", help="Workspace root to scan locally.")
     ide.set_defaults(handler=command_ide)
-
     projects = commands.add_parser("mendix-projects", help="List the Mendix projects (.mpr) the scan analyses.")
     projects.add_argument("path", nargs="?", default=".")
     projects.set_defaults(handler=command_mendix_projects)
+    lsp = commands.add_parser("lsp", help="Run the experimental local LSP server over stdio.")
+    lsp.add_argument("--root", default=".", help="Local repository root to scan.")
+    lsp.set_defaults(handler=command_lsp)
 
+
+def _add_review_parser(commands: Any) -> None:
     review = commands.add_parser("review", help="Post inline pull-request review comments.")
     review.add_argument("--report", default="secguard-report.json")
     review.add_argument("--root", default=".")
@@ -453,16 +455,17 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--min-severity", default="low", choices=list(SEVERITY_RANK))
     review.set_defaults(handler=command_review)
 
-    lsp = commands.add_parser("lsp", help="Run the experimental local LSP server over stdio.")
-    lsp.add_argument("--root", default=".", help="Local repository root to scan.")
-    lsp.set_defaults(handler=command_lsp)
 
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="secguard")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True)
+    _add_scan_parser(commands)
+    _add_workspace_parsers(commands)
+    _add_review_parser(commands)
     _add_gate_parser(commands)
-
     arguments = parser.parse_args(argv)
-
     return arguments.handler(arguments)
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
