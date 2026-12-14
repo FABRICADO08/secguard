@@ -299,7 +299,7 @@ runs:
       env:
         PYTHONPATH: ${{ github.action_path }}
         BASELINE: ${{ steps.base.outputs.report }}
-        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        HEAD_SHA: ${{ github.sha }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         GATE_NEW_SEVERITY: ${{ inputs.gate-new-severity }}
         GATE_MAX_RATING_DROP: ${{ inputs.gate-max-rating-drop }}
@@ -309,9 +309,7 @@ runs:
         OBJECTIVE_MIN_MAINTAINABILITY: ${{ inputs.objective-min-maintainability }}
         OBJECTIVE_MIN_HEALTH: ${{ inputs.objective-min-health }}
       run: |
-        python "$GITHUB_ACTION_PATH/scripts/validate_gate_reports.py" \\
-          --head "$RUNNER_TEMP/secguard/report.json" --base "$BASELINE" \\
-          --head-commit "$HEAD_SHA" --base-commit "$BASE_SHA"
+        python "$GITHUB_ACTION_PATH/scripts/validate_gate_reports.py" --head "$RUNNER_TEMP/secguard/report.json" --base "$BASELINE" --head-commit "$HEAD_SHA" --base-commit "$BASE_SHA"
         args=(gate --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE"
               --new-severity "$GATE_NEW_SEVERITY" --max-rating-drop "$GATE_MAX_RATING_DROP"
               --max-critical "$OBJECTIVE_MAX_CRITICAL" --max-high "$OBJECTIVE_MAX_HIGH"
