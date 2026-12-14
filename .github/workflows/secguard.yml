@@ -1,9 +1,9 @@
 # SecGuard scanning itself, using the action from this checkout.
 #
-# Runs every day at 06:00 UTC, on every push to main (so fixed alerts
-# close as soon as the fix merges), on pull requests, and on demand from
-# Actions > SecGuard > Run workflow. GitHub schedules are in UTC; for
-# 06:00 in UTC+2 use "0 4 * * *".
+# Runs daily, on pull requests, on demand, and after a successful
+# production deployment of main. Main-branch uploads are deliberately
+# sequenced after deployment so scans never post while App Service is
+# restarting. GitHub schedules are in UTC.
 
 name: SecGuard
 
@@ -11,9 +11,12 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
-  push:
-    branches: [main]
   pull_request:
+  workflow_run:
+    workflows:
+      - Build and deploy Python app to Azure Web App - SecGuard
+    types: [completed]
+    branches: [main]
 
 permissions:
   contents: read
@@ -24,6 +27,7 @@ concurrency:
 
 jobs:
   scan:
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -34,6 +38,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Scan the exact main commit that the successful production deployment used.
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
           # Full history, so secrets removed from the code but still in git are found.
           fetch-depth: 0
           persist-credentials: false
