@@ -425,7 +425,7 @@ def apply_github_event(payload: dict[str, Any], delivery_id: str = "") -> bool:
             previous = datetime.fromisoformat(previous_at.replace("Z", "+00:00"))
             if incoming <= previous:
                 return True
-        except ValueError:
+        except (ValueError, TypeError):
             pass
     metadata = {}
     if delivery_id:
