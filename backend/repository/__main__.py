@@ -413,6 +413,7 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--github-token-env", default="GITHUB_TOKEN", help="Env var with a token for upstream repository activity.")
     scan.add_argument("--upload", default="", help="SecGuard server URL to upload the report to.")
     scan.add_argument("--mendix-model", default="", help="Mendix dump-mpr JSON export, or a directory of <project>.mpr.json exports; defaults to $SECGUARD_MENDIX_MODEL.")
+    scan.add_argument("--no-progress", action="store_true", help="Disable scan progress messages on stderr.")
     scan.add_argument("--fail-on", default="none", choices=["none", *SEVERITY_RANK])
     scan.set_defaults(handler=command_scan)
 
