@@ -139,6 +139,7 @@ def analyse_code_security(
     history: bool | None = None,
     history_coverage: dict[str, Any] | None = None,
     source_coverage: dict[str, Any] | None = None,
+    exclude_paths: tuple[str, ...] = (),
 ) -> list[SecurityIssue]:
     current: set[str] = set()
     searched: set[str] = set()
@@ -152,7 +153,7 @@ def analyse_code_security(
     }
     secret_config = load_secret_config(root)
     issues: list[SecurityIssue] = []
-    for path in iter_files(root):
+    for path in iter_files(root, exclude_paths=exclude_paths):
         found, skipped, skipped_count = _scan_repository_file(
             root, path, current, searched, secret_config, archive_coverage
         )
