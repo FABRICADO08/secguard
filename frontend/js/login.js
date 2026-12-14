@@ -18,7 +18,7 @@ function nextPage() {
     const value = new URLSearchParams(window.location.search).get("next") || "";
 
     // Only SecGuard's own pages; the server checks this again.
-    return /^\/(?![/\\])/.test(value) ? value : "/applications.html";
+    return /^\/(?![/\\])/.test(value) ? value : "/dashboard.html";
 }
 
 
@@ -52,8 +52,8 @@ function signInMarkup(me) {
     if (me.authenticated) {
         return `
             <p>Signed in as <strong>${escapeHtml(me.user.login)}</strong>.</p>
-            <a class="button login__action" href="/applications.html">
-                Go to My Applications
+            <a class="button login__action" href="/dashboard.html">
+                Go to Portfolio
             </a>
         `;
     }
