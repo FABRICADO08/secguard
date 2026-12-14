@@ -12,7 +12,7 @@ PREVIOUS_SECGUARD_ACTION_SHAS = (
     "063bb704ee2ad683f3a19f6393e470501fb598c7",
     "c017a832413f08279bc8c019003b25b67393985b",
 )
-SECGUARD_ACTION_SHA = "052110c15f8c5142eb75764e04d25aabf4644981"
+SECGUARD_ACTION_SHA = "4d584f52f2f75bd2b59212284f78ebdd1063550c"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
@@ -24,7 +24,6 @@ on:
     - cron: "0 6 * * *"
   workflow_dispatch:
   push:
-    branches: [main]
 
 permissions:
   contents: read
@@ -43,7 +42,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
           submodules: recursive
       - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
