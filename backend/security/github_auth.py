@@ -49,7 +49,7 @@ LOGIN_PAGE = "login.html"
 
 DEFAULT_LANDING = "/dashboard.html"
 
-# Pages a sign-in may return to; anything else lands on My Applications.
+# Pages a sign-in may return to; anything else lands on Portfolio.
 LANDING_PAGES = frozenset(
     page.name for page in FRONTEND.glob("*.html") if page.name != LOGIN_PAGE
 )
