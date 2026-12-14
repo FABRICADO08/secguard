@@ -12,7 +12,7 @@ from backend.security.github_workflow import (
 )
 
 
-def _assert_scheduled_manual_and_main_push_triggers():
+def _assert_scheduled_manual_and_default_branch_push_triggers():
     assert 'cron: "0 6 * * *"' in WORKFLOW_TEMPLATE
     assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
     assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
@@ -25,13 +25,14 @@ def _assert_oidc_upload_and_main_checkout():
     assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in WORKFLOW_TEMPLATE
     assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in WORKFLOW_TEMPLATE
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in WORKFLOW_TEMPLATE
-    assert "ref: main" in WORKFLOW_TEMPLATE
+    assert "ref: ${{ github.ref }}" in WORKFLOW_TEMPLATE
 
 
-def _assert_pull_request_and_non_main_push_scans_are_disabled():
+def _assert_non_default_branch_uploads_are_server_gated():
     assert "GITHUB_SHA=" not in WORKFLOW_TEMPLATE
     assert "GITHUB_REF=" not in WORKFLOW_TEMPLATE
     assert "pull_request:" not in WORKFLOW_TEMPLATE
+    assert "github.event.repository.default_branch" in __import__("pathlib").Path("action.yml").read_text(encoding="utf-8")
     assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
 
@@ -52,9 +53,9 @@ def _assert_workflow_status_reports_all_required_capabilities():
 
 
 def test_installed_workflow_scans_main_on_schedule_manual_and_push():
-    _assert_scheduled_manual_and_main_push_triggers()
+    _assert_scheduled_manual_and_default_branch_push_triggers()
     _assert_oidc_upload_and_main_checkout()
-    _assert_pull_request_and_non_main_push_scans_are_disabled()
+    _assert_non_default_branch_uploads_are_server_gated()
     _assert_workflow_status_reports_all_required_capabilities()
 
 
