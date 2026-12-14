@@ -129,3 +129,15 @@ def test_action_uses_the_tested_bounded_export_helper():
     assert "backend.platforms.mendix.mxbuild import run_mxbuild_export" in action
     assert "timeout_seconds=300" in action
     assert 'state=build_timeout' in action
+
+def test_diagnostic_summary_reads_only_a_bounded_tail_of_large_exports(tmp_path):
+    stderr = tmp_path / "export.err"
+    stdout = tmp_path / "export.out"
+    stdout.write_bytes((b"old model export line\\n" * 20000) + b"latest export line\\n")
+    stderr.write_text("last error line", encoding="utf-8")
+
+    summary = diagnostic_summary(stderr, stdout, max_chars=160, max_lines=2)
+
+    assert len(summary) <= 160
+    assert "latest export line" in summary
+    assert "old model export line" not in summary
