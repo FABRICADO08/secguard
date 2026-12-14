@@ -21,32 +21,52 @@ def _load(path: Path, label: str) -> dict[str, Any]:
     return value
 
 
+def _scan_status_problem(scan: dict[str, Any], label: str) -> str:
+    status = scan.get("status")
+    if status == "completed":
+        return ""
+    return (
+        f"{label} scan is {status or 'unknown'}, not completed; "
+        "partial or unsupported coverage cannot establish a safe baseline."
+    )
+
+
+def _coverage_problems(scan: dict[str, Any], label: str) -> list[str]:
+    coverage = scan.get("coverage")
+    problems = []
+    if not isinstance(coverage, dict) or coverage.get("status") != "completed":
+        problems.append(f"{label} scan coverage is missing or incomplete.")
+    limitations = scan.get("limitations")
+    if limitations:
+        count = len(limitations) if isinstance(limitations, list) else 1
+        problems.append(f"{label} scan contains {count} coverage limitation(s).")
+    return problems
+
+
+def _provenance_problem(scan: dict[str, Any], label: str, expected_commit: str) -> str:
+    provenance = scan.get("provenance")
+    if not isinstance(provenance, dict):
+        return f"{label} scan has no provenance metadata."
+    actual_commit = str(provenance.get("commit") or "")
+    if not actual_commit:
+        return f"{label} scan does not identify the commit it analysed."
+    if expected_commit and actual_commit.lower() != expected_commit.lower():
+        return f"{label} scan analysed {actual_commit[:12]}, expected {expected_commit[:12]}."
+    return ""
+
+
 def validate_report(report: dict[str, Any], label: str, expected_commit: str) -> list[str]:
-    problems: list[str] = []
     scan = report.get("scan")
     if not isinstance(scan, dict):
         return [f"{label} report has no scan coverage metadata."]
-    if scan.get("status") != "completed":
-        problems.append(
-            f"{label} scan is {scan.get('status') or 'unknown'}, not completed; "
-            "partial or unsupported coverage cannot establish a safe baseline."
-        )
-    coverage = scan.get("coverage")
-    if not isinstance(coverage, dict) or coverage.get("status") != "completed":
-        problems.append(f"{label} scan coverage is missing or incomplete.")
-    if scan.get("limitations"):
-        problems.append(f"{label} scan contains {len(scan['limitations'])} coverage limitation(s).")
-    provenance = scan.get("provenance")
-    if not isinstance(provenance, dict):
-        problems.append(f"{label} scan has no provenance metadata.")
-    else:
-        actual_commit = str(provenance.get("commit") or "")
-        if not actual_commit:
-            problems.append(f"{label} scan does not identify the commit it analysed.")
-        elif expected_commit and actual_commit.lower() != expected_commit.lower():
-            problems.append(
-                f"{label} scan analysed {actual_commit[:12]}, expected {expected_commit[:12]}."
-            )
+    problems = []
+    status_problem = _scan_status_problem(scan, label)
+    if status_problem:
+        problems.append(status_problem)
+    problems.extend(_coverage_problems(scan, label))
+    provenance_problem = _provenance_problem(scan, label, expected_commit)
+    if provenance_problem:
+        problems.append(provenance_problem)
     return problems
 
 
