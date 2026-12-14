@@ -360,12 +360,12 @@ class RepositoryScanner(SupplyChainScannerMixin):
         findings.extend(
             code_security_finding(issue)
             for issue in analyse_code_security(
-                self.root, self.secret_history, history_status, source_coverage
+                self.root, self.secret_history, history_status, source_coverage, self.exclude_paths
             )
         )
         self.git_history_coverage = history_status
         self.source_security_coverage = source_coverage
-        quality = analyse_quality(self.root, self.test_path_patterns)
+        quality = analyse_quality(self.root, self.test_path_patterns, self.exclude_paths)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
         quality_findings.sort(key=lambda item: -int(item["risk"]["score"]))
