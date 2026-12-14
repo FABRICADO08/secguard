@@ -461,6 +461,8 @@ def _register_objective_gate_routes(app):
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify({"success": False, "error": "Send a JSON object containing repository, head, base and generated_at."}), 400
+        if not isinstance(payload.get("head"), dict) or not isinstance(payload.get("base"), dict):
+            return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
         repository, result, failure = _objective_gate_data(payload)
         if failure:
             stage, error = failure
