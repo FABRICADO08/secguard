@@ -94,7 +94,7 @@ function ticketMarkup(ticket, canEdit) {
             ? ""
             : syncError.dead_letter
                 ? `Sync paused after ${syncError.attempts} failed attempts. Use Sync now to retry.`
-                : `Sync retry scheduled (attempt ${syncError.attempts}/5; next retry ${syncError.next_retry_at || "soon}).`;
+                : `Sync retry scheduled (attempt ${syncError.attempts}/5; next retry ${syncError.next_retry_at || "soon"}).`;
         return `
             <p class="ticket-line">
                 Ticket: ${link
