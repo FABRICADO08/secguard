@@ -274,10 +274,15 @@ def run_mxbuild_export(
         )
     except OSError as error:
         message = "".join(char if char.isprintable() else " " for char in str(error))
+        message = message[:500] or "MxBuild could not be started."
+        try:
+            errors.write_text(message, encoding="utf-8")
+        except OSError:
+            pass
         return MxBuildExportResult(
-            status="build_failed",
+            status="tool_unavailable",
             exit_code=127,
-            diagnostic=message[:500] or "MxBuild could not be started.",
+            diagnostic=diagnostic_summary(errors, output),
         )
     exit_code = int(completed.returncode)
     return MxBuildExportResult(
