@@ -834,12 +834,12 @@ def _source_language(path: Path, root: Path, relative: str, report: QualityRepor
     return language
 
 
-def analyse_quality(root: Path, test_path_patterns: tuple[str, ...] = ()) -> QualityReport:
+def analyse_quality(root: Path, test_path_patterns: tuple[str, ...] = (), exclude_paths: tuple[str, ...] = ()) -> QualityReport:
     report = QualityReport(test_path_patterns=test_path_patterns)
 
     normalised: dict[str, list[tuple[int, str]]] = {}
 
-    for path in iter_files(root):
+    for path in iter_files(root, exclude_paths=exclude_paths):
         relative = path.relative_to(root).as_posix()
         language = _source_language(path, root, relative, report)
         if language is not None:
