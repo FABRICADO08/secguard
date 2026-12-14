@@ -377,22 +377,39 @@ def _repository_history_access_error(application):
 
 def _repository_health_history_record(
     application_id: str, repository_name: str
-) -> dict | None:
+) -> list[dict]:
     record = load_application(application_id)
     if github_auth.repository_name(record).lower() != repository_name:
-        return None
+        return []
     report = record.get("repository") or {}
-    health = report.get("health")
-    if not isinstance(health, dict):
-        return None
-    return {
-        "application_id": record.get("id"),
-        "scan_date": record.get("updated_at") or record.get("created_at") or "",
-        "status": (report.get("scan") or {}).get("status")
-            or record.get("status", "unknown"),
-        "commit": (report.get("repository") or {}).get("commit") or "",
-        "health": health,
-    }
+    snapshots = list(report.get("scan_history") or [])
+    snapshots.append({
+        "id": record.get("id"),
+        "scan_id": report.get("scan_id") or record.get("id"),
+        "updated_at": record.get("updated_at") or record.get("created_at") or "",
+        "status": record.get("status", "unknown"),
+        "repository": {
+            "repository": report.get("repository") or {},
+            "scan": report.get("scan") or {},
+            "health": report.get("health") or {},
+        },
+    })
+    entries = []
+    for snapshot in snapshots[-50:]:
+        snapshot_report = snapshot.get("repository") or {}
+        health = snapshot_report.get("health") or snapshot.get("health")
+        if not isinstance(health, dict):
+            continue
+        entries.append({
+            "application_id": record.get("id"),
+            "scan_id": snapshot.get("scan_id") or snapshot.get("id"),
+            "scan_date": snapshot.get("updated_at") or "",
+            "status": (snapshot_report.get("scan") or snapshot.get("scan") or {}).get("status")
+                or snapshot.get("status", "unknown"),
+            "commit": (snapshot_report.get("repository") or {}).get("commit") or "",
+            "health": health,
+        })
+    return entries
 
 
 def _repository_health_history_records(repository_name: str) -> list[dict]:
@@ -400,13 +417,9 @@ def _repository_health_history_records(repository_name: str) -> list[dict]:
         item for item in list_applications()
         if item.get("platform") == "Repository"
     ]
-    history = [
-        entry
-        for item in candidates
-        if (entry := _repository_health_history_record(
-            str(item.get("id") or ""), repository_name
-        )) is not None
-    ]
+    history = []
+    for item in candidates:
+        history.extend(_repository_health_history_record(str(item.get("id") or ""), repository_name))
     return sorted(history, key=lambda item: str(item["scan_date"]))
 
 

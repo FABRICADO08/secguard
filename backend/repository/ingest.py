@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from uuid import uuid4
 
 from backend.model.application import Application
 from backend.platforms.mendix.findings import PLATFORM as MENDIX_PLATFORM
@@ -196,18 +197,43 @@ def application_from_report(
     requested_url = f"{provider}://{name}"
     final_url = str(repository.get("url") or requested_url)
     label = _application_label(repository, name)
-    # Each completed scan is an immutable application snapshot. The
-    # repository key groups snapshots into one system in portfolio views;
-    # keeping a distinct scan record preserves objective and health history.
-    if existing and not repository.get("application_name") and not application_names.name_for(name):
-        label = str(existing.get("name") or label)
-    application = Application.create(
-        requested_url=requested_url,
-        final_url=final_url,
-        name=label,
-    )
+    if existing:
+        application = Application.from_dict(existing)
+        if not repository.get("application_name") and not application_names.name_for(name):
+            label = application.name or label
+        application.name = label
+        application.requested_url = requested_url
+        application.final_url = final_url
+    else:
+        application = Application.create(
+            requested_url=requested_url,
+            final_url=final_url,
+            name=label,
+        )
     application.platform = PLATFORM
     application.status = _application_status(scan_status, mendix)
     application.security = _application_security(findings)
-    application.repository = _application_repository(report, quality, mendix)
+    current_repository = _application_repository(report, quality, mendix)
+    previous_repository = (existing or {}).get("repository") or {}
+    scan_history = list(previous_repository.get("scan_history") or [])
+    if previous_repository:
+        previous_security = (existing or {}).get("security") or {}
+        snapshot_repository = {
+            key: previous_repository.get(key)
+            for key in ("repository", "scan", "health", "maintainability")
+        }
+        scan_history.append({
+            "id": existing.get("id"),
+            "scan_id": previous_repository.get("scan_id") or existing.get("id"),
+            "updated_at": existing.get("updated_at"),
+            "status": existing.get("status"),
+            "repository": snapshot_repository,
+            "scan": snapshot_repository.get("scan") or {},
+            "maintainability": snapshot_repository.get("maintainability") or {},
+            "health": snapshot_repository.get("health") or {},
+            "severity_counts": previous_security.get("severity_counts") or {},
+        })
+    current_repository["scan_history"] = scan_history[-50:]
+    current_repository["scan_id"] = str(uuid4())
+    application.repository = current_repository
     return application, findings
