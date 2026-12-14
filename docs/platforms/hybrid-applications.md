@@ -13,7 +13,7 @@ A parent retains its stable application ID. Each completed target analysis creat
 
 ## Backwards compatibility
 
-Existing URL-only and repository-only application records do not need a destructive migration. The target hydration layer infers a legacy target from the existing requested URL or repository name, preserving the original parent ID and timestamps. Existing repository scan history and commit/ref metadata are retained in the target's legacy last-scan provenance. New target fields are additive and default to empty when older application records are loaded.
+Existing URL-only and repository-only application records do not need a destructive migration. The target hydration layer infers a legacy target from the existing requested URL or repository name, preserving the original parent ID and timestamps. Existing repository scan history and commit/ref metadata are retained in the target's legacy last-scan provenance. New target fields are additive and default to empty when older application records are loaded. An absent `scan_targets` field triggers legacy hydration; an explicitly stored empty list remains empty, so deleting the last legacy target is durable and it cannot be inferred back on the next read.
 
 When an additional target is added to a legacy application, its existing primary target is retained alongside the new target. The parent is then represented as Hybrid. Removing one target removes only that target link; its child scan remains an independent stored record. The application and other target histories are not deleted.
 
