@@ -9,11 +9,13 @@ import re
 WORKFLOW_PATH = ".github/workflows/secguard.yml"
 CHECKOUT_ACTION_SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
 PREVIOUS_SECGUARD_ACTION_SHAS = (
+    "49e5b24d880741d71573b43fcb5576044da71516",
     "052110c15f8c5142eb75764e04d25aabf4644981",
+    "42b41922c77c4652be47528f30f0d805bb9c7777",
     "063bb704ee2ad683f3a19f6393e470501fb598c7",
     "c017a832413f08279bc8c019003b25b67393985b",
 )
-SECGUARD_ACTION_SHA = "42b41922c77c4652be47528f30f0d805bb9c7777"
+SECGUARD_ACTION_SHA = "c3a5d7b7ed640fe39285057b8eccd92d75727f11"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
@@ -25,6 +27,7 @@ on:
     - cron: "0 6 * * *"
   workflow_dispatch:
   push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -43,10 +46,10 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.ref }}
+          ref: main
           fetch-depth: 0
           submodules: recursive
-      - uses: FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777
+      - uses: FABRICADO08/secguard@c3a5d7b7ed640fe39285057b8eccd92d75727f11
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           # Override SECGUARD_URL only when using a different SecGuard deployment.
@@ -69,8 +72,6 @@ def _pin_default_action_references(content: str) -> str:
         rf"\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
         content,
     )
-    content = content.replace("  push:\n    branches: [main]", "  push:")
-    content = content.replace("          ref: main", "          ref: ${{ github.ref }}")
     return re.sub(
         r"(?m)^(\s*server-url:\s*)\$\{\{\s*vars\.SECGUARD_URL\s*\}\}\s*$",
         r"\1${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}",
@@ -97,8 +98,8 @@ def _status(content: str) -> dict:
         and "FABRICADO08/secguard@" in content
         and "server-url:" in content
     )
-    main_checkout = "ref: ${{ github.ref }}" in content
-    push_main = "  push:\n" in content
+    main_checkout = bool(re.search(r"(?m)^\s*ref:\s*main\s*$", content))
+    push_main = bool(re.search(r"(?ms)^  push:\s*\n    branches:\s*\[main\]\s*$", content))
     cancel_previous_runs = bool(
         re.search(r"(?m)^\s*cancel-in-progress:\s*true\s*$", content)
     )
@@ -114,8 +115,6 @@ def _status(content: str) -> dict:
         "oidc_upload": oidc_upload,
         "main_checkout": main_checkout,
         "push_main": push_main,
-        "default_branch_checkout": main_checkout,
-        "push_default_branch": push_main,
         "cancel_previous_runs": cancel_previous_runs,
         "submodules": "submodules: recursive" in content,
         "timeout_minutes": 60 if re.search(r"(?m)^\s*timeout-minutes:\s*60\s*$", content) else 0,
