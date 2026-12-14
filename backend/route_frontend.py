@@ -56,7 +56,7 @@ def register_routes(app, frontend):
         """Report whether storage is reachable, for load balancer health checks."""
         storage = "ok" if _storage_ready() else "unavailable"
         ready = storage == "ok"
-        return jsonify({"status": "ready" if ready else "unavailable", "checks": {"storage": storage}}), (
+        return jsonify({"status": "ready" if ready else "unavailable", "checks": {"storage": storage}, "build_sha": os.environ.get("SECGUARD_BUILD_SHA", "unknown")}), (
             200 if ready else 503
         )
 
@@ -68,6 +68,7 @@ def register_routes(app, frontend):
                 "status": "ok",
                 "service": "Application Security Platform",
                 "version": "0.2.0",
+                "build_sha": os.environ.get("SECGUARD_BUILD_SHA", "unknown"),
             }
         )
 
