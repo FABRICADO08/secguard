@@ -121,7 +121,7 @@ jobs:
           status="$(curl --silent --show-error --max-redirs 0 --connect-timeout 15 --max-time 30 \
             --dump-header "$WORK/oauth.headers" --output "$WORK/oauth.body" \
             --write-out '%{http_code}' \
-            "$SECGUARD_PRODUCTION_URL/auth/github/login?next=%2Fapplications.html" || true)"
+            "$SECGUARD_PRODUCTION_URL/auth/github/login?next=%2Fdashboard.html" || true)"
           python3 - "$WORK/oauth.headers" "$status" "$GITHUB_OUTPUT" <<'PY'
           import pathlib, sys
           from urllib.parse import urlsplit
