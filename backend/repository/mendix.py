@@ -27,7 +27,11 @@ def _export_for(model: Path, project: str, projects: list[str]) -> tuple[Path | 
     """A directory holds `<project path>.json` per project; a single file serves a single project."""
 
     if model.is_dir():
-        candidate = model / f"{project}{EXPORT_SUFFIX}"
+        direct_export = model / project
+        candidate = (
+            direct_export if project.lower().endswith(".json")
+            else model / f"{project}{EXPORT_SUFFIX}"
+        )
         return (candidate, "") if candidate.is_file() else (None, "No dump-mpr export was produced for this project.")
 
     if len(projects) == 1:
@@ -169,39 +173,58 @@ def _read_export_diagnostics(path: Path | None) -> dict[str, dict[str, Any]]:
             for item in parsed if item is not None}
 
 
+def _export_only_projects(model: Path | None) -> list[str]:
+    if model is None or not model.is_dir():
+        return []
+    exports = sorted(model.rglob("*.mpr.json"))
+    projects = [path.relative_to(model).as_posix()[:-5] for path in exports]
+    if projects:
+        return projects
+    return [
+        name
+        for name in ("dump-mpr.json", "mendix-model.json")
+        if (model / name).is_file()
+    ]
+
+
+def _project_inputs(root: Path, model: Path | None, exclude_paths: tuple[str, ...]) -> list[str]:
+    native = find_projects(root, exclude_paths)
+    return native or _export_only_projects(model)
+
+
+def _project_analysis(
+    project: str,
+    model: Path | None,
+    projects: list[str],
+    diagnostics: dict[str, dict[str, Any]],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    reason = "No dump-mpr export was supplied, so the model was not analysed."
+    export = None
+    if model is not None:
+        export, reason = _export_for(model, project, projects)
+    return _analyse_project(project, export, reason, diagnostics.get(project))
+
+
 def analyse_mendix(
     root: Path, model: Path | None, diagnostics: Path | None = None,
     exclude_paths: tuple[str, ...] = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Per-project Mendix summary for the report plus findings located at each project file."""
-
-    projects = find_projects(root, exclude_paths)
-
-    if not projects and model is not None and model.is_file():
-        projects = [model.name]
-
+    """Analyse native projects or supported export-only repositories."""
+    projects = _project_inputs(root, model, exclude_paths)
     if not projects:
         return {}, []
 
-    entries: list[dict[str, Any]] = []
-    findings: list[dict[str, Any]] = []
     export_diagnostics = _read_export_diagnostics(diagnostics)
-
-    for project in projects:
-        if model is None:
-            export, reason = None, "No dump-mpr export was supplied, so the model was not analysed."
-        else:
-            export, reason = _export_for(model, project, projects)
-        entry, project_findings = _analyse_project(project, export, reason, export_diagnostics.get(project))
-        entries.append(entry)
-        findings.extend(project_findings)
-
+    results = [
+        _project_analysis(project, model, projects, export_diagnostics)
+        for project in projects
+    ]
+    entries = [item[0] for item in results]
+    findings = [finding for _entry, project_findings in results for finding in project_findings]
+    all_analyzed = all(entry["analyzed"] for entry in entries)
     summary = {
-        "analyzed": all(entry["analyzed"] for entry in entries),
-        "status": (
-            "analysis_completed" if all(entry["analyzed"] for entry in entries)
-            else "analysis_partial"
-        ),
+        "analyzed": all_analyzed,
+        "status": "analysis_completed" if all_analyzed else "analysis_partial",
         "projects": entries,
         "findings": len(findings),
     }
