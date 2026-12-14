@@ -216,10 +216,19 @@ def _license_policy_delta(head: dict[str, Any], base: dict[str, Any]) -> tuple[i
     return current, new
 
 
+def _is_accepted_risk(finding: dict[str, Any]) -> bool:
+    """An explicitly accepted risk is reported but does not block a PR gate."""
+    triage = finding.get("triage")
+    return str(finding.get("status") or "") == "accepted_risk" or (
+        isinstance(triage, dict) and str(triage.get("status") or "") == "accepted_risk"
+    )
+
+
 def _finding_gate_problems(findings: list[dict[str, Any]], severity: str) -> list[str]:
-    if not findings:
+    blocking = [finding for finding in findings if not _is_accepted_risk(finding)]
+    if not blocking:
         return []
-    return [f"{len(findings)} new finding(s) at or above {severity} severity."]
+    return [f"{len(blocking)} new finding(s) at or above {severity} severity."]
 
 
 def _maintainability_gate_problem(before: float | None, after: float | None, max_drop: float) -> list[str]:
@@ -293,6 +302,8 @@ def gate(
     before = base_summary["maintainability"]
     after = head_summary["maintainability"]
     license_violations, new_license_violations = _license_policy_delta(head, base)
+    # Keep accepted-risk findings visible in the gate report and classification,
+    # but do not fail the build for risks that have an explicit accepted-risk decision.
     problems = _finding_gate_problems(added, severity)
     problems.extend(_maintainability_gate_problem(before, after, max_rating_drop))
     problems.extend(_objective_gate_problems(objectives, head_summary, base_summary))

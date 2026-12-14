@@ -215,6 +215,25 @@ def test_gate_classifies_new_existing_resolved_suppressed_and_accepted_risk():
 
 
 
+def test_explicitly_accepted_risk_is_reported_but_does_not_block_gate():
+    accepted = {**finding(rule="REPO-SEC-003", location="src/accepted.py:12", severity="critical"),
+                "status": "accepted_risk"}
+    result = gate(report([accepted]), report(), {})
+    assert result["passed"] is True
+    assert result["new_findings"] == [accepted]
+    assert result["finding_classification"]["accepted_risk"] == 1
+    assert result["finding_classification"]["new"] == 1
+
+
+def test_triage_accepted_risk_is_reported_but_does_not_block_gate():
+    accepted = {**finding(rule="REPO-SEC-004", location="src/triaged.py:8"),
+                "triage": {"status": "accepted_risk"}}
+    result = gate(report([accepted]), report(), {})
+    assert result["passed"] is True
+    assert result["new_findings"] == [accepted]
+    assert result["finding_classification"]["accepted_risk"] == 1
+
+
 def test_severity_escalation_is_a_regression_even_when_finding_identity_is_unchanged():
     before = finding(severity="high", location="src/service.py:10")
     after = finding(severity="critical", location="src/service.py:90")
