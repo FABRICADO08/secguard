@@ -203,6 +203,30 @@ def _clean_project_health(raw: Any) -> dict[str, Any] | None:
     }
 
 
+def _project_health_summaries(raw_projects: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    summaries = []
+    for item in raw_projects[:50]:
+        if not isinstance(item, dict):
+            continue
+        health = item.get("health") if item.get("analyzed") else {}
+        health = health if isinstance(health, dict) else {}
+        score = health.get("score")
+        if type(score) is not int or not 0 <= score <= 100:
+            score = None
+        status = health.get("status")
+        if status not in {"measured", "partial", "unavailable"}:
+            status = "unavailable"
+        summaries.append({
+            "path": str(item.get("path") or "Unknown project")[:300],
+            "health": {
+                "score": score,
+                "status": status,
+                "grade": str(health.get("grade") or "")[:2] or None,
+            },
+        })
+    return summaries
+
+
 def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]:
     raw_projects = (mendix or {}).get("projects", [])
     analysed = [
@@ -215,6 +239,7 @@ def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]
         for item in raw_projects
         if not item.get("analyzed")
     ]
+    project_summaries = _project_health_summaries(raw_projects)
     if not analysed:
         if not raw_projects:
             return {}
@@ -232,6 +257,7 @@ def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]
                 for item in raw_projects
             ][:50],
             "comparison": {"allowed": False, "rule": "A successful model export and measured coverage are required."},
+            "projects": project_summaries,
         }
     if len(analysed) == 1:
         health = dict(analysed[0]["health"])
@@ -246,6 +272,7 @@ def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]
                 "Other Mendix projects were not analysed: " + ", ".join(incomplete[:10]),
             )
         health["project"] = analysed[0]["path"]
+        health["projects"] = project_summaries
         return health
     return {
         "score_version": "low-code-health/1",
@@ -263,7 +290,7 @@ def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]
             "allowed": False,
             "rule": "Compare each project only with measured Mendix scans from the same comparison group.",
         },
-        "projects": analysed[:50],
+        "projects": project_summaries,
     }
 
 
