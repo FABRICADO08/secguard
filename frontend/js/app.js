@@ -25,13 +25,13 @@ view.innerHTML = `
             <h1>Start a security scan</h1>
             <p>Choose a connected application and launch an on-demand assessment, or upload an OutSystems model for analysis.</p>
         </div>
-        <a class="button button--ghost" href="/applications.html">Manage applications</a>
+        <a class="button button--ghost" href="/manage-systems.html">Manage applications</a>
     </header>
 
     <section class="card">
         <div class="card__head">
             <h2>GitHub applications</h2>
-            <a class="button button--ghost" href="/applications.html">Add an application</a>
+            <a class="button button--ghost" href="/manage-systems.html">Add an application</a>
         </div>
 
         <p class="card__subtitle">
@@ -624,7 +624,7 @@ async function startRepositoryScan() {
         statusBox.className = "notice notice--success";
         statusBox.innerHTML = `
             <strong>Scan completed and report received.</strong>
-            The latest findings and health data for ${escapeHtml(label)} have been refreshed in My Applications.
+            The latest findings and health data for ${escapeHtml(label)} have been refreshed in Manage systems.
             <a href="${escapeHtml(run.html_url || result.actions_url || "")}" target="_blank" rel="noopener">View workflow run</a>
         `;
     } catch (error) {
