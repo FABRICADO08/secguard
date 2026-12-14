@@ -127,6 +127,17 @@ Mendix model analysis supports Studio Pro **10.0.0 and later**. For supported ve
 Hybrid repository targets are triggered through their registered GitHub workflow and report back asynchronously. The bundled SecGuard workflow calls the protected scheduled-target endpoint on its daily schedule and on manual workflow_dispatch to run enabled daily URL targets; repository schedules remain owned by their registered repository workflows. Model-export targets are manual. Correlation groups are advisory candidates based on an exact advisory/component identity; findings retain their own target and scan records and are never suppressed or severity-merged.
 
 Implementation notes and boundaries: [Mendix Phase 4](docs/platforms/mendix-phase4.md), [OutSystems Phase 4](docs/platforms/outsystems-phase4.md), [hybrid target lifecycle and correlation](docs/platforms/hybrid-applications.md), and [low-code health scoring](docs/platforms/low-code-health.md).
+#### Current implementation notes — 14 December 2026
+
+The current Phase 4 work also includes these delivery guardrails:
+
+- Mendix repository reports retain project-level low-code health evidence. A single analysed project can expose its measured/partial score; multiple projects are shown individually rather than being combined into an unsupported average. Incomplete projects keep the repository health status partial or unavailable.
+- Hybrid correlation is an **investigation aid**, not deduplication. The correlations endpoint groups only exact advisory ID, ecosystem and package-name matches across different targets. Every original finding, child scan, severity and target provenance remains independent.
+- The composite GitHub Action fails explicitly if Mendix project detection itself fails. A genuinely empty detection result remains empty, so ordinary repositories without MPR files continue to scan normally.
+- Repository report ingestion bounds and validates the low-code health fields before persistence; malformed optional health metadata cannot turn an otherwise valid scan upload into an unhandled ingestion error.
+- The OutSystems connector boundary remains explicit: the supported scan input is the documented normalized JSON export. Native OML parsing and a live LifeTime connector are not included or represented as completed.
+
+The existing Phase 4 PR remains in validation. Do not close the linked issues or merge the PR solely because these features are present: the required CI, CodeQL, real Mendix compatibility, dependency-lock and restore-drill checks must complete successfully, and outstanding review findings must be resolved first.
 
 ## API
 
@@ -439,7 +450,9 @@ The response contains the token (`sgk_<id>_<secret>`). It is shown only once; Se
 | `SECGUARD_RATE_LIMIT_WINDOW` | `60` | Rate-limit window in seconds. |
 | `POSTGRES_URL` / `DATABASE_URL` | empty | Postgres connection string (e.g. from Neon) that moves storage from JSON files to the database. See **Database**. |
 
-Target policy is enforced before the first request, again on every redirect hop, and once more against the address each connection actually lands on, so neither a redirect nor a second DNS answer can steer the scanner onto an internal address. Scans always run over direct connections: proxy settings are ignored and an explicitly proxied request is refused, because a proxy would connect on the scanner's behalf. Other environment settings, such as `REQUESTS_CA_BUNDLE`, still apply. The rate limiter is in-process; running multiple workers would need a shared store.
+Target policy is enforced before the first request, again on every redirect hop, and once more against the address each connection actually lands on, so neither a redirect nor a second DNS answer can steer the scanner onto an internal address. Scans always run over direct connections: proxy settings are ignored and an explicitly proxied request is refused, because a proxy would connect on the scanner's behalf. Other environment settings, such as `REQUESTS_CA_BUNDLE`, still apply. The rate limiter uses the shared Postgres budget when Postgres is configured; its in-process fallback is for local single-worker development only.
+
+With Postgres configured, rate-limit budgets are shared atomically across workers and instances. The in-process limiter is for local single-worker development only; deployed rate-limited endpoints fail closed when the shared Postgres limiter is unavailable.
 
 Only scan applications you are authorised to test. The scanner is passive apart from unauthenticated GET requests to common paths; it does not attempt exploitation.
 
