@@ -161,7 +161,12 @@ def _path_pattern(value: Any, name: str) -> str:
     path = PurePosixPath(pattern)
     if path.is_absolute() or ".." in path.parts or pattern.startswith("~"):
         raise RepositoryConfigError(f"{CONFIG_NAME}: {name} must be repository-relative and cannot contain '..'.")
-    return pattern.lstrip("./")
+    if pattern.startswith("./"):
+        pattern = pattern[2:]
+    pattern = pattern.rstrip("/")
+    if not pattern:
+        raise RepositoryConfigError(f"{CONFIG_NAME}: {name} must identify a repository-relative path.")
+    return pattern
 
 
 def _string_list(value: Any, name: str, allow_glob: bool = False) -> tuple[str, ...]:
