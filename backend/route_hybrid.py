@@ -71,7 +71,8 @@ def _save_parent(application: dict[str, Any]) -> dict[str, Any]:
     summary = target_summary(targets)
     application["scan_targets"] = targets
     application["target_summary"] = summary
-    if str(application.get("platform") or "").lower() == "hybrid":
+    if str(application.get("platform") or "").lower() == "hybrid" or len(targets) > 1:
+        application["platform"] = "Hybrid"
         application["status"] = summary["status"]
     application["updated_at"] = _now()
     save_application(application)
