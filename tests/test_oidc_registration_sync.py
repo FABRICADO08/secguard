@@ -36,7 +36,7 @@ def test_sync_registered_repositories_backfills_existing_and_removes_stale_trust
     }
 
 
-def test_repository_portfolio_backfills_oidc_trust_only_for_writable_main_repositories(monkeypatch):
+def test_repository_portfolio_backfills_oidc_trust_for_writable_repositories_on_any_default_branch(monkeypatch):
     captured = {}
     user = SimpleNamespace(
         login="owner",
@@ -63,6 +63,6 @@ def test_repository_portfolio_backfills_oidc_trust_only_for_writable_main_reposi
     assert len(items) == 3
     assert captured == {
         "registered": registered,
-        "eligible": {"acme/eligible"},
+        "eligible": {"acme/eligible", "acme/non-main"},
         "owner": "owner",
     }
