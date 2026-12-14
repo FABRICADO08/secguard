@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from typing import Any, Callable
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 
@@ -23,10 +24,21 @@ def _github_request(method: str, url: str, token: str) -> dict[str, Any]:
             "User-Agent": "SecGuard-stale-pr-run-cleanup",
         },
     )
-    with urlopen(request, timeout=20) as response:
-        if method == "GET":
-            return json.loads(response.read().decode("utf-8"))
-        return {"status": response.status}
+    try:
+        with urlopen(request, timeout=20) as response:
+            if method == "GET":
+                return json.loads(response.read().decode("utf-8"))
+            return {"status": response.status}
+    except HTTPError as error:
+        # This is an optional runner-optimization. Concurrency cancellation is
+        # already enforced by the workflow, so API policy denials must not fail CI.
+        if error.code in {401, 403, 404}:
+            return {
+                "workflow_runs": [],
+                "status": error.code,
+                "_cleanup_skipped": True,
+            }
+        raise
 
 
 def _belongs_to_pull_request(run: dict[str, Any], pull_number: int) -> bool:
@@ -62,7 +74,9 @@ def _cancel_one_stale_run(
     if run.get("status") not in ACTIVE_STATES:
         return None
     run_id = int(run["id"])
-    request_json("POST", f"{root}/{run_id}/cancel", token)
+    response = request_json("POST", f"{root}/{run_id}/cancel", token)
+    if response.get("_cleanup_skipped") or int(response.get("status", 202)) >= 400:
+        return None
     return run_id
 
 
@@ -104,6 +118,8 @@ def cancel_stale_pr_runs(
     for page in range(1, max_pages + 1):
         url = f"{root}?per_page=100&page={page}"
         payload = request_json("GET", url, token)
+        if payload.get("_cleanup_skipped"):
+            break
         runs = payload.get("workflow_runs") or []
         cancelled.extend(
             _cancel_stale_runs_on_page(
@@ -121,7 +137,13 @@ def main() -> int:
     head_sha = os.environ.get("PR_HEAD_SHA", "")
     token = os.environ.get("GH_TOKEN", "")
     cancelled = cancel_stale_pr_runs(repository, pull_number, head_sha, token)
-    print(f"Cancelled {len(cancelled)} stale run(s) for PR #{pull_number}.")
+    if cancelled:
+        print(f"Cancelled {len(cancelled)} stale run(s) for PR #{pull_number}.")
+    else:
+        print(
+            "No stale runs were cancelled; this cleanup is best-effort and "
+            "same-PR concurrency cancellation remains enabled."
+        )
     return 0
 
 
