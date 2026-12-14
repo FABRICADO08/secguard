@@ -295,64 +295,71 @@ def test_legacy_application_scan_targets_can_be_added_without_changing_its_id(
     assert stored["scan_targets"][0]["type"] == "url"
 
 
+def _correlated_child_scan(index):
+    from backend.model.application import Application
+    from backend.storage.findings import save_findings
+    from backend.storage.scans import save_application
+
+    child = Application.create(
+        requested_url=f"scan://child-{index}",
+        final_url=f"scan://child-{index}",
+        name=f"Child scan {index}",
+    )
+    child.set_platform("Repository")
+    save_application(child.to_dict())
+    save_findings(child.id, [{
+        "id": f"finding-{index}",
+        "rule_id": "REPO-VULN-001",
+        "severity": "high",
+        "title": "Affected requests component",
+        "location": "requirements.txt",
+        "platform": "Repository",
+        "evidence": {
+            "cve_id": "CVE-2026-1234",
+            "ecosystem": "pypi",
+            "package_name": "requests",
+        },
+    }])
+    return child.id
+
+
+def _link_correlated_target(target, child_id):
+    from backend.portfolio.scan_targets import record_target_result
+
+    record_target_result(
+        target,
+        "completed",
+        application_id=child_id,
+        provenance={"target_id": target["id"]},
+    )
+
+
 def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
     hybrid_client, monkeypatch
 ):
-    from backend.model.application import Application
-    from backend.portfolio.scan_targets import record_target_result
-    from backend.storage.findings import load_findings, save_findings
-    from backend.storage.scans import load_application, save_application
-
     from backend import route_hybrid
+    from backend.storage.findings import load_findings
+    from backend.storage.scans import load_application, save_application
 
     monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
     application_id = _create_hybrid(hybrid_client, "Shared Service")
     targets = [
-        _add_target(hybrid_client, application_id, "url", "https://portal.example.test").get_json()["target"],
-        _add_target(hybrid_client, application_id, "url", "https://api.example.test").get_json()["target"],
+        _add_target(hybrid_client, application_id, "url", source).get_json()["target"]
+        for source in ("https://portal.example.test", "https://api.example.test")
     ]
-    child_ids = []
-    for index, target in enumerate(targets):
-        child = Application.create(
-            requested_url=f"scan://child-{index}",
-            final_url=f"scan://child-{index}",
-            name=f"Child scan {index}",
-        )
-        child.set_platform("Repository")
-        child_id = child.id
-        save_application(child.to_dict())
-        finding = {
-            "id": f"finding-{index}",
-            "rule_id": "REPO-VULN-001",
-            "severity": "high",
-            "title": "Affected requests component",
-            "location": "requirements.txt",
-            "platform": "Repository",
-            "evidence": {
-                "cve_id": "CVE-2026-1234",
-                "ecosystem": "pypi",
-                "package_name": "requests",
-            },
-        }
-        save_findings(child_id, [finding])
-        child_ids.append(child_id)
-        record_target_result(
-            target,
-            "completed",
-            application_id=child_id,
-            provenance={"target_id": target["id"]},
-        )
+    child_ids = [_correlated_child_scan(index) for index in range(len(targets))]
+    for target, child_id in zip(targets, child_ids):
+        _link_correlated_target(target, child_id)
 
     parent = load_application(application_id)
     parent["scan_targets"] = targets
     save_application(parent)
-
     response = hybrid_client.get(
         f"/api/applications/{application_id}/correlations",
         headers=_api_headers(),
     )
-
     payload = response.get_json()
+
     assert response.status_code == 200
     assert payload["candidate_count"] == 1
     candidate = payload["candidates"][0]
@@ -362,8 +369,7 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
     }
     assert {item["application_id"] for item in candidate["members"]} == set(child_ids)
     assert payload["correlation_policy"].startswith("Exact advisory ID")
-    assert len(load_findings(child_ids[0])) == 1
-    assert len(load_findings(child_ids[1])) == 1
+    assert all(len(load_findings(child_id)) == 1 for child_id in child_ids)
 
 
 def test_hybrid_outsystems_model_target_scan_persists_platform_health(hybrid_client):
