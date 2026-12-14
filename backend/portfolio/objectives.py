@@ -242,19 +242,47 @@ def gate(
     }
 
 
-def gate_markdown(result: dict[str, Any]) -> str:
-    """Job-summary text for a gate result."""
+def _finding_detail_url(report: dict[str, Any], finding: dict[str, Any]) -> str:
+    repository = report.get("repository") if isinstance(report.get("repository"), dict) else {}
+    name = str(repository.get("name") or "")
+    if not name or len(name.split("/")) != 2:
+        return ""
+    scan = report.get("scan") if isinstance(report.get("scan"), dict) else {}
+    provenance = scan.get("provenance") if isinstance(scan.get("provenance"), dict) else {}
+    commit = str(provenance.get("commit") or "")
+    if not commit:
+        return ""
+    from urllib.parse import quote
+
+    location = str(finding.get("location") or "")
+    path, separator, line = location.rpartition(":")
+    if not separator or not line.isdigit():
+        path, line = location, ""
+    if not path or path.startswith("/") or ".." in path.split("/"):
+        return ""
+    url = f"https://github.com/{name}/blob/{commit}/{quote(path, safe='/')}"
+    return f"{url}#L{line}" if line else url
+
+
+def gate_markdown(result: dict[str, Any], report: dict[str, Any] | None = None) -> str:
+    """Job-summary text for a gate result, including source links when provenance permits."""
     lines = ["## SecGuard pull-request gate", ""]
     lines.append("Passed: this change does not make the application worse." if result["passed"] else "Failed:")
     lines.extend(f"- {problem}" for problem in result["problems"])
     if result["new_findings"]:
-        lines += ["", "| Severity | Rule | Finding | Location |", "| --- | --- | --- | --- |"]
-        lines.extend(
-            "| {severity} | {rule_id} | {title} | `{location}` |".format(
-                **{key: str(finding.get(key) or "").replace("|", "\\|") for key in ("severity", "rule_id", "title", "location")}
+        lines += ["", "| Severity | Rule | Finding | Location | Details |", "| --- | --- | --- | --- | --- |"]
+        for finding in result["new_findings"][:50]:
+            cells = {
+                key: str(finding.get(key) or "").replace("|", "\\|").replace("\\n", " ")
+                for key in ("severity", "rule_id", "title", "location")
+            }
+            detail_url = _finding_detail_url(report or {}, finding)
+            details = f"[View]({detail_url})" if detail_url else "Unavailable"
+            lines.append(
+                "| {severity} | {rule_id} | {title} | `{location}` | {details} |".format(
+                    **cells, details=details
+                )
             )
-            for finding in result["new_findings"][:50]
-        )
     license_policy = result.get("license_policy", {})
     if license_policy.get("enforced"):
         lines += ["", f"Licence policy: {license_policy['new_violations']} new violation(s) (enforced)."]
