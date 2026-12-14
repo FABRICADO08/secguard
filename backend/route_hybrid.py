@@ -589,6 +589,7 @@ def _scan_all_targets(parent, payload, compatibility):
 
 
 
+def _register_correlations(app):
     @app.get("/api/applications/<application_id>/correlations")
     def list_application_correlations(application_id):
         if not _authorized():
@@ -637,4 +638,5 @@ def register_routes(app, compatibility):
     _register_target_collection(app)
     _register_target_item(app)
     _register_target_scans(app, compatibility)
+    _register_correlations(app)
     _register_scheduled_scans(app, compatibility)
