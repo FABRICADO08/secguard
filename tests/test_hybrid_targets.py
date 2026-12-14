@@ -334,30 +334,55 @@ def _link_correlated_target(target, child_id):
     )
 
 
-def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
-    hybrid_client, monkeypatch
-):
-    from backend import route_hybrid
-    from backend.storage.findings import load_findings
-    from backend.storage.scans import load_application, save_application
+def _new_correlation_targets(client, application_id):
+    url = _add_target(
+        client, application_id, "url", "https://portal.example.test"
+    ).get_json()["target"]
+    model = _add_target(
+        client, application_id, "mendix", "CustomerApp.mpr"
+    ).get_json()["target"]
+    return [url, model]
 
-    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
-    application_id = _create_hybrid(hybrid_client, "Shared Service")
-    targets = [
-        _add_target(
-            hybrid_client, application_id, "url", "https://portal.example.test"
-        ).get_json()["target"],
-        _add_target(
-            hybrid_client, application_id, "mendix", "CustomerApp.mpr"
-        ).get_json()["target"],
-    ]
-    child_ids = [_correlated_child_scan(index) for index in range(len(targets))]
-    for target, child_id in zip(targets, child_ids):
-        _link_correlated_target(target, child_id)
+
+def _link_correlation_children(targets):
+    child_ids = [_correlated_child_scan(0), _correlated_child_scan(1)]
+    _link_correlated_target(targets[0], child_ids[0])
+    _link_correlated_target(targets[1], child_ids[1])
+    return child_ids
+
+
+def _save_correlation_targets(application_id, targets):
+    from backend.storage.scans import load_application, save_application
 
     parent = load_application(application_id)
     parent["scan_targets"] = targets
     save_application(parent)
+
+
+def _assert_correlation_members(candidate, targets, child_ids):
+    from backend.storage.findings import load_findings
+
+    members = candidate["members"]
+    assert candidate["status"] == "candidate_not_deduplicated"
+    assert {item["target_type"] for item in members} == {"url", "mendix"}
+    assert {item["target_id"] for item in members} == {
+        item["id"] for item in targets
+    }
+    assert {item["application_id"] for item in members} == set(child_ids)
+    assert all(len(load_findings(child_id)) == 1 for child_id in child_ids)
+
+
+def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
+    hybrid_client, monkeypatch
+):
+    from backend import route_hybrid
+
+    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
+    application_id = _create_hybrid(hybrid_client, "Shared Service")
+    targets = _new_correlation_targets(hybrid_client, application_id)
+    child_ids = _link_correlation_children(targets)
+    _save_correlation_targets(application_id, targets)
+
     response = hybrid_client.get(
         f"/api/applications/{application_id}/correlations",
         headers=_api_headers(),
@@ -366,15 +391,8 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
 
     assert response.status_code == 200
     assert payload["candidate_count"] == 1
-    candidate = payload["candidates"][0]
-    assert candidate["status"] == "candidate_not_deduplicated"
-    assert {item["target_type"] for item in candidate["members"]} == {"url", "mendix"}
-    assert {item["target_id"] for item in candidate["members"]} == {
-        item["id"] for item in targets
-    }
-    assert {item["application_id"] for item in candidate["members"]} == set(child_ids)
     assert payload["correlation_policy"].startswith("Exact advisory ID")
-    assert all(len(load_findings(child_id)) == 1 for child_id in child_ids)
+    _assert_correlation_members(payload["candidates"][0], targets, child_ids)
 
 
 def test_hybrid_outsystems_model_target_scan_persists_platform_health(hybrid_client):
