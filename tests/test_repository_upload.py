@@ -267,3 +267,31 @@ def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
     assert records[application_id]["created_at"] == created_at
     assert records[application_id]["repository"]["generated_at"] == "2026-12-14T09:00:00Z"
     assert records[application_id]["repository"]["statistics"]["files_scanned"] == 5
+
+
+def test_repository_scan_summary_reads_persisted_scan_and_security_fields():
+    application = {
+        "id": "app-1",
+        "updated_at": "2026-12-14T09:00:00Z",
+        "status": "analyzed",
+        "repository": {
+            "scan": {"status": "completed", "coverage": {"dependencies": 8}},
+            "maintainability": {"rating": 4.1},
+            "health": {"overall": {"score": 93}},
+        },
+        "security": {
+            "severity_counts": {"critical": 0, "high": 1, "medium": 2, "low": 0},
+            "total_findings": 3,
+            "risk_grade": "D",
+        },
+    }
+
+    summary = route_repositories._scan_summary(application)
+
+    assert summary["scan"]["status"] == "completed"
+    assert summary["scan"]["coverage"]["dependencies"] == 8
+    assert summary["maintainability"]["rating"] == 4.1
+    assert summary["severity_counts"]["high"] == 1
+    assert summary["total_findings"] == 3
+    assert summary["risk_grade"] == "D"
+    assert summary["health"]["overall"]["score"] == 93
