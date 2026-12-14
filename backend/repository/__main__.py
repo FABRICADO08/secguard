@@ -346,7 +346,13 @@ def _review_coordinates(
 
 
 def command_mendix_projects(arguments: argparse.Namespace) -> int:
-    for project in find_projects(Path(arguments.path).resolve()):
+    root = Path(arguments.path).resolve()
+    try:
+        config = load_config(root)
+    except RepositoryConfigError as error:
+        print(f"Repository configuration error: {error}", file=sys.stderr)
+        return 2
+    for project in find_projects(root, config["scan"]["exclude_paths"]):
         print(project)
     return 0
 
