@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from backend.platforms.mendix.detector import detect_mendix_inputs
 from backend.platforms.mendix.service import analyze_model
 
 SKIPPED_DIRECTORIES = {".git", "node_modules", "deployment", "releases", ".mendix-cache"}
@@ -14,18 +15,11 @@ PLATFORM_MODULE = "System"
 
 
 def find_projects(root: Path, exclude_paths: tuple[str, ...] = ()) -> list[str]:
+    """Return supported native MPR project paths using the shared detector."""
     return sorted(
-        path.relative_to(root).as_posix()
-        for path in root.rglob("*.mpr")
-        if (
-            path.is_file()
-            and not SKIPPED_DIRECTORIES.intersection(path.relative_to(root).parts)
-            and not any(
-                path.relative_to(root).as_posix() == excluded
-                or path.relative_to(root).as_posix().startswith(excluded.rstrip("/") + "/")
-                for excluded in exclude_paths
-            )
-        )
+        item.path
+        for item in detect_mendix_inputs(root, exclude_paths)
+        if item.input_type == "mpr"
     )
 
 
