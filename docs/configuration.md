@@ -40,7 +40,7 @@ gate:
 - `gate.new_severity`: minimum severity for new-finding failures (`none`, `informational`, `low`, `medium`, `high`, or `critical`).
 - `gate.max_rating_drop`: permitted maintainability drop, from 0 to 5 stars.
 - `gate.fail_on_license_violations`: opt in to failing on newly introduced dependency licence violations.
-- `gate.objectives`: optional `max_critical`, `max_high`, `min_maintainability`, and `min_health` targets.
+- `gate.objectives`: optional `max_critical`, `max_high`, `min_maintainability`, and `min_health` targets. `max_critical` defaults to `0` to preserve the built-in critical-finding objective; set it to `null` to disable that objective.
 
 Command-line options override the matching gate settings. Use `secguard gate --root . --report head.json --baseline base.json` for a local evaluation. The GitHub Action evaluates pull requests with the target branch's validated policy (`--policy-source baseline`), so a pull request cannot weaken its own gate by editing `secguard.yml`; policy changes take effect after merge.
 
