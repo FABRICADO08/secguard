@@ -263,8 +263,288 @@ function governedObjectivesCard(data, applicationId) {
     `;
 }
 
+function lowCodeDimensionRow(name, dimension) {
+    const score = dimension.score === null || dimension.score === undefined
+        ? "Unavailable"
+        : `${dimension.score}/100`;
+    const state = titleCase(dimension.status || "unavailable");
+    const limitations = (dimension.limitations || []).slice(0, 3);
+    return `
+        <div class="target-dimension">
+            <div class="target-dimension__head">
+                <strong>${escapeHtml(titleCase(name.replace(/_/g, " ")))}</strong>
+                <span class="pill">${escapeHtml(score)} · ${escapeHtml(state)}</span>
+            </div>
+            <p class="muted">${escapeHtml(dimension.formula || "No scoring formula supplied.")}</p>
+            ${limitations.length ? `<ul class="target-limitations">${limitations.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+        </div>
+    `;
+}
 
-function render(application, statistics, system, findings, objectiveRecords) {
+
+function lowCodeHealthCard(health) {
+    const score = health.score === null || health.score === undefined ? "Not scored" : `${health.score}/100`;
+    const dimensions = health.dimensions || {};
+    const status = titleCase(health.status || "unavailable");
+    const comparison = health.comparison || {};
+    const limitations = (health.limitations || []).slice(0, 5);
+    return `
+        <section class="card low-code-health">
+            <div class="card__head">
+                <h2>Low-code platform health</h2>
+                <span class="pill">${escapeHtml(health.platform || "Low-code")} · ${escapeHtml(status)}</span>
+            </div>
+            <div class="low-code-health__score">
+                <strong>${escapeHtml(score)}</strong>
+                <span>Grade ${escapeHtml(health.grade || "—")}</span>
+            </div>
+            <p class="card__subtitle">This is a separate model-health measure, not the generic application security score. It uses only evidence recorded by the platform scan.</p>
+            ${Object.entries(dimensions).map(([name, dimension]) => lowCodeDimensionRow(name, dimension || {})).join("")}
+            ${limitations.length ? `<details class="target-limitations"><summary>Coverage limitations (${limitations.length})</summary><ul>${limitations.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>` : ""}
+            <p class="muted">Comparison: ${comparison.allowed ? "comparable only within the same platform and model version group" : "not comparable yet; complete and measured model evidence is required"}.</p>
+            <p class="muted">Comparison group: <code>${escapeHtml(health.comparison_group || "unverified")}</code></p>
+        </section>
+    `;
+}
+
+
+function targetSourceDescription(target) {
+    const labels = {
+        url: "URL",
+        repository: "GitHub repository",
+        mendix: "Mendix model export",
+        outsystems: "OutSystems model export",
+    };
+    return labels[target.type] || "Scan target";
+}
+
+
+function targetResultMarkup(target) {
+    const last = target.last_scan || {};
+    const status = titleCase(target.status || "pending");
+    const scanLink = last.application_id
+        ? `<a href="/system-security.html?application=${encodeURIComponent(last.application_id)}">Open scan result</a>`
+        : "";
+    const actionsLink = last.actions_url
+        ? `<a href="${escapeHtml(last.actions_url)}" target="_blank" rel="noopener">GitHub Actions</a>`
+        : "";
+    return `
+        <div class="target-result">
+            <span class="pill">${escapeHtml(status)}</span>
+            <span class="row-meta">${last.completed_at ? escapeHtml(formatDateTime(last.completed_at)) : "Not scanned yet"}</span>
+            ${last.error ? `<span class="notice notice--warning">${escapeHtml(last.error)}</span>` : ""}
+            <div class="button-row">${scanLink} ${actionsLink}</div>
+        </div>
+    `;
+}
+
+
+function targetModelEditor(target) {
+    if (!["mendix", "outsystems"].includes(target.type)) return "";
+    return `
+        <details class="target-model-input">
+            <summary>Model export input</summary>
+            <label for="target-model-${escapeHtml(target.id)}">Paste the JSON export for this target</label>
+            <textarea id="target-model-${escapeHtml(target.id)}" data-target-model="${escapeHtml(target.id)}" rows="5" spellcheck="false" placeholder='{"model": {...}}'></textarea>
+            <p class="muted">Paste the raw exported model JSON. SecGuard stores the analysed result and provenance; it does not upload native .mpr or .oml files through this form.</p>
+        </details>
+    `;
+}
+
+
+function targetRow(target) {
+    const disabled = !target.enabled;
+    const schedule = target.schedule === "daily" ? "Daily" : "Manual";
+    const pauseLabel = disabled ? "Resume" : "Pause";
+    return `
+        <article class="scan-target" data-target-row="${escapeHtml(target.id)}">
+            <div class="scan-target__head">
+                <div>
+                    <strong>${escapeHtml(target.label || targetSourceDescription(target))}</strong>
+                    <div class="row-meta">${escapeHtml(targetSourceDescription(target))} · ${escapeHtml(target.source || "")} · ${schedule}</div>
+                </div>
+                <div class="button-row">
+                    <button class="button button--ghost" type="button" data-target-action="toggle" data-target-id="${escapeHtml(target.id)}" data-enabled="${disabled}">${pauseLabel}</button>
+                    <button class="button button--ghost" type="button" data-target-action="run" data-target-id="${escapeHtml(target.id)}" ${disabled ? "disabled" : ""}>Run scan</button>
+                    <button class="button button--danger" type="button" data-target-action="remove" data-target-id="${escapeHtml(target.id)}">Remove</button>
+                </div>
+            </div>
+            ${targetResultMarkup(target)}
+            ${targetModelEditor(target)}
+            <details class="target-history">
+                <summary>Scan history (${(target.history || []).length})</summary>
+                <ol>${(target.history || []).slice().reverse().map(item => `
+                    <li>${escapeHtml(titleCase(item.status || "unknown"))} · ${escapeHtml(formatDateTime(item.completed_at))} · ${item.application_id ? `<a href="/system-security.html?application=${encodeURIComponent(item.application_id)}">result</a>` : "No child scan record"} ${item.error ? `· ${escapeHtml(item.error)}` : ""}</li>
+                `).join("") || "<li>No scan history.</li>"}</ol>
+            </details>
+        </article>
+    `;
+}
+
+
+function hybridTargetsCard(application, targetData) {
+    const targets = targetData?.targets || application.scan_targets || [];
+    const summary = targetData?.summary || application.target_summary || {};
+    const typeOptions = [
+        ["url", "Application URL"],
+        ["repository", "GitHub repository"],
+        ["mendix", "Mendix model export"],
+        ["outsystems", "OutSystems model export"],
+    ];
+    return `
+        <section class="card hybrid-targets" id="hybrid-targets">
+            <div class="card__head">
+                <h2>Application scan targets</h2>
+                <span class="pill">${escapeHtml(titleCase(summary.status || "pending"))} · ${escapeHtml(summary.enabled_targets ?? targets.filter(item => item.enabled).length)} active</span>
+            </div>
+            <p class="card__subtitle">Group the URL, source repository and low-code model under this application. Each target keeps its own findings, history and provenance.</p>
+            <div class="kpi">
+                ${metric("Targets", summary.target_count ?? targets.length)}
+                ${metric("Completed", summary.completed_targets ?? 0)}
+                ${metric("Partial", summary.partial_targets ?? 0)}
+                ${metric("Failed", summary.failed_targets ?? 0)}
+            </div>
+            <div class="target-list">${targets.length ? targets.map(targetRow).join("") : '<p class="muted">No additional targets have been added yet.</p>'}</div>
+            <form id="addScanTarget" class="target-add-form">
+                <h3>Add a scan target</h3>
+                <div class="grid-two">
+                    <label>Target type
+                        <select name="type">
+                            ${typeOptions.map(([value, label]) => `<option value="${value}">${label}</option>`).join("")}
+                        </select>
+                    </label>
+                    <label>Target label (optional)
+                        <input name="label" type="text" maxlength="120" placeholder="Production API, Customer model…">
+                    </label>
+                </div>
+                <label>Target source
+                    <input name="source" type="text" required placeholder="https://example.com, owner/repo, model file name…">
+                </label>
+                <div class="button-row">
+                    <button class="button" type="submit">Add target</button>
+                    <button class="button button--ghost" type="button" id="scanAllTargets" ${targets.some(item => !item.enabled) ? "" : ""}>Scan all enabled targets</button>
+                </div>
+                <p class="muted">URL targets use SSRF-protected discovery; repositories require GitHub sign-in, write access and a registered SecGuard workflow. Model exports are manual and require JSON input.</p>
+            </form>
+            <div id="targetFeedback" aria-live="polite"></div>
+        </section>
+    `;
+}
+
+
+async function targetRequest(url, method, payload) {
+    const response = await apiFetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+    const data = await readJson(response);
+    if (!response.ok) {
+        throw new Error(failureMessage(response, data, "The scan target request failed."));
+    }
+    return data;
+}
+
+
+function modelPayloadForTarget(container, targetId, targetType) {
+    if (!["mendix", "outsystems"].includes(targetType)) return {};
+    const input = container.querySelector(`textarea[data-target-model="${targetId}"]`);
+    const raw = input ? input.value.trim() : "";
+    if (!raw) throw new Error("Paste the exported model JSON before running this model target.");
+    let model;
+    try {
+        model = JSON.parse(raw);
+    } catch {
+        throw new Error("The model export is not valid JSON.");
+    }
+    if (!model || typeof model !== "object" || Array.isArray(model)) {
+        throw new Error("The model export must be a JSON object.");
+    }
+    return { name: targetId, model };
+}
+
+
+function wireTargetManager(application) {
+    const container = document.getElementById("hybrid-targets");
+    if (!container) return;
+    const endpoint = `/api/applications/${encodeURIComponent(application.id)}/targets`;
+    const feedback = container.querySelector("#targetFeedback");
+
+    const showFeedback = (error, message) => {
+        feedback.className = error ? "notice notice--error" : "notice notice--success";
+        feedback.textContent = message;
+    };
+
+    container.querySelector("#addScanTarget").addEventListener("submit", async event => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        const button = event.currentTarget.querySelector('button[type="submit"]');
+        button.disabled = true;
+        try {
+            await targetRequest(endpoint, "POST", {
+                type: form.get("type"),
+                source: form.get("source"),
+                label: form.get("label"),
+            });
+            await load();
+        } catch (error) {
+            showFeedback(true, error.message);
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    container.querySelector("#scanAllTargets").addEventListener("click", async event => {
+        event.currentTarget.disabled = true;
+        try {
+            const models = {};
+            for (const row of container.querySelectorAll("[data-target-row]")) {
+                const id = row.dataset.targetRow;
+                const editor = row.querySelector("textarea[data-target-model]");
+                if (!editor || !editor.value.trim()) continue;
+                models[id] = modelPayloadForTarget(container, id, "mendix");
+            }
+            await targetRequest(`${endpoint}/scan`, "POST", { models });
+            await load();
+        } catch (error) {
+            showFeedback(true, error.message);
+        } finally {
+            event.currentTarget.disabled = false;
+        }
+    });
+
+    container.querySelectorAll("[data-target-action]").forEach(button => {
+        button.addEventListener("click", async event => {
+            const control = event.currentTarget;
+            const targetId = control.dataset.targetId;
+            const action = control.dataset.targetAction;
+            const row = container.querySelector(`[data-target-row="${targetId}"]`);
+            control.disabled = true;
+            try {
+                if (action === "remove") {
+                    if (!window.confirm("Remove this target from the application? Its child scan records remain stored separately.")) return;
+                    await targetRequest(`${endpoint}/${encodeURIComponent(targetId)}`, "DELETE");
+                } else if (action === "toggle") {
+                    await targetRequest(`${endpoint}/${encodeURIComponent(targetId)}`, "PATCH", {
+                        enabled: control.dataset.enabled === "true",
+                    });
+                } else if (action === "run") {
+                    const target = (application.scan_targets || []).find(item => item.id === targetId);
+                    const payload = target ? modelPayloadForTarget(row, targetId, target.type) : {};
+                    await targetRequest(`${endpoint}/${encodeURIComponent(targetId)}/scan`, "POST", payload);
+                }
+                await load();
+            } catch (error) {
+                showFeedback(true, error.message);
+            } finally {
+                control.disabled = false;
+            }
+        });
+    });
+}
+
+
+function render(application, statistics, system, findings, objectiveRecords, targetData) {
     const surface = application.attack_surface || {};
 
     const security = application.security || {};
@@ -282,6 +562,8 @@ function render(application, statistics, system, findings, objectiveRecords) {
             : ""}
 
         ${summaryTop(application, findings, system, objectiveRecords)}
+        ${hybridTargetsCard(application, targetData)}
+        ${application.health?.low_code ? lowCodeHealthCard(application.health.low_code) : ""}
 
         <section class="card">
 
@@ -442,7 +724,7 @@ async function load() {
     view.innerHTML = '<div class="card empty">Loading system…</div>';
 
     try {
-        const [details, summary, findingsPayload, objectiveRecords] = await Promise.all([
+        const [details, summary, findingsPayload, objectiveRecords, targetsPayload] = await Promise.all([
             getJson(
                 `/api/applications/${encodeURIComponent(applicationId)}`
             ),
@@ -451,6 +733,7 @@ async function load() {
                 `/api/applications/${encodeURIComponent(applicationId)}/findings`
             ),
             getJson("/api/objective-records").catch(() => ({ records: [], measurement_window_days: 30 })),
+            getJson(`/api/applications/${encodeURIComponent(applicationId)}/targets`).catch(() => ({ targets: [], summary: {} })),
         ]);
 
         render(
@@ -460,8 +743,10 @@ async function load() {
                 system.history.some(entry => entry.id === applicationId)
             ),
             findingsPayload.findings || [],
-            objectiveRecords
+            objectiveRecords,
+            targetsPayload
         );
+        wireTargetManager(details.application);
     } catch (error) {
         renderLoadError(view, error, "Could not load the system.");
     }
