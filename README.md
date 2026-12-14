@@ -124,9 +124,9 @@ Phase 4 is being delivered through [PR #420](https://github.com/FABRICADO08/secg
 
 Mendix model analysis supports Studio Pro **10.0.0 and later**. For supported versions where the matching MxBuild export command is unavailable, the Action uses the documented compatibility exporter for older 10.x projects. Missing tooling, unreadable versions, failed exports and incomplete coverage must remain visible as partial/not-analysed outcomes, never as a clean model scan. OutSystems support in this phase is the documented JSON export contract; native `.oml` parsing and a live LifeTime connector are not claimed as implemented.
 
-Hybrid repository targets are triggered through their registered GitHub workflow and report back asynchronously. The protected scheduled-target endpoint runs daily URL targets; repository schedules remain owned by the registered repository workflows. Model-export targets are manual. Correlation groups are advisory candidates based on an exact advisory/component identity; findings retain their own target and scan records and are never suppressed or severity-merged.
+Hybrid repository targets are triggered through their registered GitHub workflow and report back asynchronously. The bundled SecGuard workflow calls the protected scheduled-target endpoint on its daily schedule and on manual workflow_dispatch to run enabled daily URL targets; repository schedules remain owned by their registered repository workflows. Model-export targets are manual. Correlation groups are advisory candidates based on an exact advisory/component identity; findings retain their own target and scan records and are never suppressed or severity-merged.
 
-Implementation notes and boundaries: [Mendix Phase 4](docs/platforms/mendix-phase4.md), [OutSystems Phase 4](docs/platforms/outsystems-phase4.md), and [low-code health scoring](docs/platforms/low-code-health.md).
+Implementation notes and boundaries: [Mendix Phase 4](docs/platforms/mendix-phase4.md), [OutSystems Phase 4](docs/platforms/outsystems-phase4.md), [hybrid target lifecycle and correlation](docs/platforms/hybrid-applications.md), and [low-code health scoring](docs/platforms/low-code-health.md).
 
 ## API
 
