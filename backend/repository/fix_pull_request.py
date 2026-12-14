@@ -15,6 +15,9 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from packaging.requirements import InvalidRequirement, Requirement
+from packaging.version import InvalidVersion, Version
+
+from backend.repository.dependency import normalize_package
 
 from backend.repository.upgrades import Upgrade, apply_upgrades
 from backend.security import github_auth
@@ -25,6 +28,7 @@ MESSAGES = {
     "refused": ("GitHub refused the change.", 502),
     "stale": ("The default branch no longer declares these versions. Run a new scan.", 409),
     "validation_failed": ("A proposed manifest edit failed syntax validation. No branch or pull request was created.", 422),
+    "conflict": ("The manifest contains conflicting constraints for a package SecGuard is upgrading. No branch or pull request was created.", 409),
 }
 
 
@@ -100,6 +104,35 @@ def _validate_manifest(ecosystem: str, text: str) -> str:
             raise FixError("validation_failed")
         return "requirements syntax passed"
     raise FixError("validation_failed")
+
+
+def _preflight_manifest(ecosystem: str, text: str, upgrades: list[Upgrade]) -> str:
+    check = _validate_manifest(ecosystem, text)
+    if ecosystem != "PyPI":
+        return check
+    requirements = []
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith(("#", "-")):
+            continue
+        line = line.split(" #", 1)[0].strip().rstrip("\\").strip()
+        if not line or line.startswith(("http://", "https://", "git+", "file:")) or "--hash=" in line:
+            continue
+        try:
+            requirements.append(Requirement(line))
+        except InvalidRequirement as error:
+            raise FixError("validation_failed") from error
+    try:
+        for upgrade in upgrades:
+            package = normalize_package("PyPI", upgrade.name)
+            target = Version(upgrade.target)
+            for requirement in requirements:
+                if normalize_package("PyPI", requirement.name) == package and requirement.specifier:
+                    if target not in requirement.specifier:
+                        raise FixError("conflict")
+    except InvalidVersion as error:
+        raise FixError("validation_failed") from error
+    return "requirements syntax and same-package constraints passed"
 
 
 def _edits(fix: FixRequest, upgrades: list[Upgrade]) -> list[tuple[str, str, str, list[Upgrade]]]:
@@ -183,7 +216,7 @@ def open_fix_pull_request(fix: FixRequest, upgrades: list[Upgrade]) -> dict:
         {
             "manifest": manifest,
             "status": "passed",
-            "check": _validate_manifest(items[0].ecosystem, text),
+            "check": _preflight_manifest(items[0].ecosystem, text, items),
         }
         for manifest, _, text, items in edits
     ]
