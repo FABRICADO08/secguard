@@ -23,19 +23,28 @@ def _error(line: int, message: str) -> RepositoryConfigError:
     return RepositoryConfigError(f"{CONFIG_NAME}:{line}: {message}")
 
 
+def _comment_state(char: str, quote: str, escaped: bool) -> tuple[str, bool]:
+    if quote == '"':
+        if escaped:
+            return quote, False
+        if char == "\\":
+            return quote, True
+        if char == quote:
+            return "", False
+        return quote, False
+    if quote:
+        return ("", False) if char == quote else (quote, False)
+    if char in ("'", '"'):
+        return char, False
+    return "", False
+
+
 def _comment_index(value: str) -> int:
     quote = ""
     escaped = False
     for index, char in enumerate(value):
-        if escaped:
-            escaped = False
-        elif char == "\\" and quote == '"':
-            escaped = True
-        elif quote and char == quote:
-            quote = ""
-        elif not quote and char in ("'", '"'):
-            quote = char
-        elif not quote and char == "#" and (index == 0 or value[index - 1].isspace()):
+        quote, escaped = _comment_state(char, quote, escaped)
+        if not quote and not escaped and char == "#" and (index == 0 or value[index - 1].isspace()):
             return index
     return -1
 

@@ -82,28 +82,37 @@ def _parse_requirement(value: str) -> Requirement:
         raise FixError("validation_failed") from error
 
 
+def _requirement_line_kind(line: str) -> str:
+    if not line or line.startswith("#"):
+        return "skip"
+    if line.startswith("--hash="):
+        return "hash"
+    if line.startswith(("-", "http://", "https://", "git+", "file:")):
+        return "skip"
+    return "requirement"
+
+
+def _consume_requirement_line(raw: str, pending: str) -> tuple[list[Requirement], str]:
+    line = raw.strip()
+    kind = _requirement_line_kind(line)
+    if kind == "skip":
+        return [], pending
+    if kind == "hash":
+        return ([_parse_requirement(pending.strip())] if pending else []), ""
+    line = line.split(" #", 1)[0].strip()
+    if not line:
+        return [], pending
+    if line.endswith("\\"):
+        return [], pending + line[:-1] + " "
+    return [_parse_requirement(pending + line)], ""
+
+
 def _requirements(text: str) -> list[Requirement]:
     requirements = []
     pending = ""
     for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("--hash="):
-            if pending:
-                requirements.append(_parse_requirement(pending.strip()))
-                pending = ""
-            continue
-        if line.startswith(("-", "http://", "https://", "git+", "file:")):
-            continue
-        line = line.split(" #", 1)[0].strip()
-        if not line:
-            continue
-        if line.endswith("\\"):
-            pending += line[:-1] + " "
-            continue
-        requirements.append(_parse_requirement(pending + line))
-        pending = ""
+        parsed, pending = _consume_requirement_line(raw, pending)
+        requirements.extend(parsed)
     if pending:
         raise FixError("validation_failed")
     return requirements
@@ -119,20 +128,27 @@ def _validate_manifest(ecosystem: str, text: str) -> str:
     raise FixError("validation_failed")
 
 
-def _npm_range_allows(spec: str, target_version: str) -> bool:
+def _npm_versions(spec: str, target_version: str) -> tuple[str, Version, Version]:
     prefix = spec[:1] if spec[:1] in {"^", "~", "="} else ""
     raw_version = spec[1:] if prefix else spec
     try:
-        current = Version(raw_version)
-        target = Version(target_version)
+        return prefix, Version(raw_version), Version(target_version)
     except InvalidVersion as error:
         raise FixError("validation_failed") from error
+
+
+def _caret_range_allows(current: Version, target: Version) -> bool:
+    if current.major:
+        return target.major == current.major
+    if current.minor:
+        return target.major == 0 and target.minor == current.minor
+    return target.major == 0 and target.minor == 0 and target.micro == current.micro
+
+
+def _npm_range_allows(spec: str, target_version: str) -> bool:
+    prefix, current, target = _npm_versions(spec, target_version)
     if prefix == "^":
-        if current.major:
-            return target.major == current.major
-        if current.minor:
-            return target.major == 0 and target.minor == current.minor
-        return target.major == 0 and target.minor == 0 and target.micro == current.micro
+        return _caret_range_allows(current, target)
     if prefix == "~":
         return target.major == current.major and target.minor == current.minor
     return target == current

@@ -178,17 +178,32 @@ def _assert_committed_manifests(github):
     }
 
 
-def _assert_remediation_pull_body(github):
-    pull = next(kwargs["json"] for method, path, kwargs in github.calls if path.endswith("/pulls"))
-    body = pull["body"]
+def _pull_payload(github):
+    return next(kwargs["json"] for _, path, kwargs in github.calls if path.endswith("/pulls"))
+
+
+def _assert_pull_metadata(pull):
     assert pull["base"] == "main"
     assert pull["head"].startswith("secguard/upgrade-vulnerable-")
+
+
+def _assert_preflight_body(body):
     assert "GHSA-test" in body
     assert "Preflight validation" in body
     assert "requirements syntax" in body
     assert "package.json JSON syntax" in body
+
+
+def _assert_safety_notes(body):
     assert "Lockfile generation was skipped" in body
     assert "Within current major" in body
+
+
+def _assert_remediation_pull_body(github):
+    pull = _pull_payload(github)
+    _assert_pull_metadata(pull)
+    _assert_preflight_body(pull["body"])
+    _assert_safety_notes(pull["body"])
 
 
 def _assert_pull_request(github):

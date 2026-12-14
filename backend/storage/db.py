@@ -326,13 +326,32 @@ def _affected_component_count(vulnerabilities: Any) -> int:
     return len(affected)
 
 
+def _application_security_summary(security: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "risk_score": security.get("risk_score", 0),
+        "risk_grade": security.get("risk_grade", ""),
+        "total_findings": security.get("total_findings", len(security.get("findings", []))),
+        "severity_counts": security.get("severity_counts", {}),
+    }
+
+
+def _application_repository_summary(data: dict[str, Any], repository: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "repository": (repository.get("repository") or {}).get("name", ""),
+        "scan_id": repository.get("scan_id") or data.get("id"),
+        "scan_history": repository.get("scan_history") or [],
+        "health": repository.get("health") or {},
+        "maintainability": (repository.get("maintainability") or {}).get("rating"),
+        "scan": repository.get("scan") or {},
+        "component_exposure": _component_exposure_summary(repository),
+    }
+
+
 def application_summary(data: dict[str, Any]) -> dict[str, Any]:
     """Build the public portfolio summary for one stored application."""
     data = redact_sensitive_urls(data)
     security = data.get("security") or {}
     repository = data.get("repository") or {}
-    component_exposure = _component_exposure_summary(repository)
-
     return {
         "id": data.get("id"),
         "name": data.get("name"),
@@ -343,20 +362,8 @@ def application_summary(data: dict[str, Any]) -> dict[str, Any]:
         "status": data.get("status", "unknown"),
         "created_at": data.get("created_at"),
         "updated_at": data.get("updated_at"),
-        "risk_score": security.get("risk_score", 0),
-        "risk_grade": security.get("risk_grade", ""),
-        "total_findings": security.get(
-            "total_findings",
-            len(security.get("findings", [])),
-        ),
-        "severity_counts": security.get("severity_counts", {}),
-        "repository": (repository.get("repository") or {}).get("name", ""),
-        "scan_id": repository.get("scan_id") or data.get("id"),
-        "scan_history": repository.get("scan_history") or [],
-        "health": repository.get("health") or {},
-        "maintainability": (repository.get("maintainability") or {}).get("rating"),
-        "scan": repository.get("scan") or {},
-        "component_exposure": component_exposure,
+        **_application_security_summary(security),
+        **_application_repository_summary(data, repository),
     }
 
 

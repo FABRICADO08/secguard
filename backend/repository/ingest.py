@@ -184,6 +184,32 @@ def _application_status(
     return "partial" if scan_status == "partial" or incomplete_mendix else "analyzed"
 
 
+def _scan_history(existing: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if not existing:
+        return []
+    previous_repository = existing.get("repository") or {}
+    history = list(previous_repository.get("scan_history") or [])
+    if not previous_repository:
+        return history[-50:]
+    previous_security = existing.get("security") or {}
+    snapshot_repository = {
+        key: previous_repository.get(key)
+        for key in ("repository", "scan", "health", "maintainability")
+    }
+    history.append({
+        "id": existing.get("id"),
+        "scan_id": previous_repository.get("scan_id") or existing.get("id"),
+        "updated_at": existing.get("updated_at"),
+        "status": existing.get("status"),
+        "repository": snapshot_repository,
+        "scan": snapshot_repository.get("scan") or {},
+        "maintainability": snapshot_repository.get("maintainability") or {},
+        "health": snapshot_repository.get("health") or {},
+        "severity_counts": previous_security.get("severity_counts") or {},
+    })
+    return history[-50:]
+
+
 def application_from_report(
     report: Any,
     existing: dict[str, Any] | None = None,
@@ -214,26 +240,7 @@ def application_from_report(
     application.status = _application_status(scan_status, mendix)
     application.security = _application_security(findings)
     current_repository = _application_repository(report, quality, mendix)
-    previous_repository = (existing or {}).get("repository") or {}
-    scan_history = list(previous_repository.get("scan_history") or [])
-    if previous_repository:
-        previous_security = (existing or {}).get("security") or {}
-        snapshot_repository = {
-            key: previous_repository.get(key)
-            for key in ("repository", "scan", "health", "maintainability")
-        }
-        scan_history.append({
-            "id": existing.get("id"),
-            "scan_id": previous_repository.get("scan_id") or existing.get("id"),
-            "updated_at": existing.get("updated_at"),
-            "status": existing.get("status"),
-            "repository": snapshot_repository,
-            "scan": snapshot_repository.get("scan") or {},
-            "maintainability": snapshot_repository.get("maintainability") or {},
-            "health": snapshot_repository.get("health") or {},
-            "severity_counts": previous_security.get("severity_counts") or {},
-        })
-    current_repository["scan_history"] = scan_history[-50:]
+    current_repository["scan_history"] = _scan_history(existing)
     current_repository["scan_id"] = str(uuid4())
     application.repository = current_repository
     return application, findings

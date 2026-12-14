@@ -375,6 +375,23 @@ def _repository_history_access_error(application):
     return None
 
 
+def _health_history_entry(record: dict, snapshot: dict) -> dict | None:
+    snapshot_report = snapshot.get("repository") or {}
+    health = snapshot_report.get("health") or snapshot.get("health")
+    if not isinstance(health, dict):
+        return None
+    scan = snapshot_report.get("scan") or snapshot.get("scan") or {}
+    repository = snapshot_report.get("repository") or {}
+    return {
+        "application_id": record.get("id"),
+        "scan_id": snapshot.get("scan_id") or snapshot.get("id"),
+        "scan_date": snapshot.get("updated_at") or "",
+        "status": scan.get("status") or snapshot.get("status", "unknown"),
+        "commit": repository.get("commit") or "",
+        "health": health,
+    }
+
+
 def _repository_health_history_record(
     application_id: str, repository_name: str
 ) -> list[dict]:
@@ -394,21 +411,11 @@ def _repository_health_history_record(
             "health": report.get("health") or {},
         },
     })
-    entries = []
-    for snapshot in snapshots[-50:]:
-        snapshot_report = snapshot.get("repository") or {}
-        health = snapshot_report.get("health") or snapshot.get("health")
-        if not isinstance(health, dict):
-            continue
-        entries.append({
-            "application_id": record.get("id"),
-            "scan_id": snapshot.get("scan_id") or snapshot.get("id"),
-            "scan_date": snapshot.get("updated_at") or "",
-            "status": (snapshot_report.get("scan") or snapshot.get("scan") or {}).get("status")
-                or snapshot.get("status", "unknown"),
-            "commit": (snapshot_report.get("repository") or {}).get("commit") or "",
-            "health": health,
-        })
+    entries = [
+        entry
+        for snapshot in snapshots[-50:]
+        if (entry := _health_history_entry(record, snapshot)) is not None
+    ]
     return entries
 
 
