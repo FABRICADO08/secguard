@@ -296,75 +296,55 @@ def _pull(system: str, records: dict[str, dict[str, Any]], provider: Provider, r
         result["updated"] += apply_remote(system, key, record, state, provider)
 
 
-def _retry_pushes(system: str, records: dict[str, dict[str, Any]], provider: Provider, result, force: bool = False) -> None:
-    """Push workflow changes whose ticket update failed earlier."""
-    for key, record in records.items():
-        ticket = record.get("ticket") or {}
-        status = str(record.get("status") or triage.OPEN)
-        if (
-            ticket.get("provider") != provider.name
-            or not needs_push(status, str(ticket.get("state")))
-            or not _retry_allowed(ticket, force)
-        ):
-            continue
-        if push(system, key, record, str(record.get("updated_by") or "SecGuard")):
-            current = triage_store.load_system(system).get(key, {}).get("ticket") or {}
-            if (current.get("sync_error") or {}).get("dead_letter"):
-                result["dead_lettered"] += 1
-            result["errors"] += 1
-        else:
-            result["updated"] += 1
+def _record_push_result(result: dict[str, int], error: str | None) -> None:
+    if error:
+        result["errors"] += 1
+    else:
+        result["updated"] += 1
 
 
-def _wants_ticket(finding: dict[str, Any], records: dict[str, dict[str, Any]], minimum: int) -> bool:
-    record = records.get(finding_key(finding)) or {}
-    if record.get("ticket") or (record.get("status") or triage.OPEN) not in triage.ACTIVE:
-        return False
-    return SEVERITY_RANK.get(str(finding.get("severity")), 0) >= minimum
-
-
-def _open_missing(application: dict[str, Any], findings: list[dict[str, Any]], records, result) -> None:
-    minimum = auto_threshold()
-    if minimum is None:
+def _retry_ticket_push(
+    system: str,
+    key: str,
+    record: dict[str, Any],
+    provider: Provider,
+    force: bool,
+    result: dict[str, int],
+) -> None:
+    if not _needs_push(record) or not _retry_allowed(record, force):
         return
-    for finding in (item for item in findings if _wants_ticket(item, records, minimum)):
-        try:
-            open_ticket(application, finding)
-            result["opened"] += 1
-        except TicketPending:
-            continue
-        except TicketError:
-            LOG.warning("Could not open a ticket for %s", finding_key(finding), exc_info=True)
-            result["errors"] += 1
+    error = push(system, key, record, provider)
+    _record_push_result(result, error)
 
 
-def _scan_target(detected: bool, record: dict[str, Any]) -> tuple[str, str] | None:
-    """Where the newest scan moves a ticket: closed when the finding is gone, reopened when it is back."""
-    state = (record.get("ticket") or {}).get("state")
-    if not detected and state == OPEN:
-        return DONE, "SecGuard: the latest scan no longer detects this finding."
-    if detected and state == DONE and (record.get("status") or triage.OPEN) in triage.ACTIVE:
-        return OPEN, "SecGuard: the latest scan still detects this finding."
-    return None
-
-
-def _follow_scan(system: str, findings: list[dict[str, Any]], records, provider: Provider, result, force: bool = False) -> None:
-    detected = {finding_key(finding) for finding in findings}
+def _retry_pushes(system: str, records: dict[str, dict[str, Any]], provider: Provider, force: bool, result: dict[str, int]) -> None:
     for key, record in records.items():
-        ticket = record.get("ticket") or {}
-        move = _scan_target(key in detected, record) if ticket.get("provider") == provider.name else None
-        if move is None or not _retry_allowed(ticket, force):
-            continue
-        try:
-            provider.set_state(str(ticket["id"]), move[0], move[1])
-        except TicketError:
-            if _record_sync_failure(system, key, "scan_push"):
-                result["dead_lettered"] += 1
-            LOG.warning("Could not update %s (provider request failed).", actor(provider, str(ticket.get("id"))))
-            result["errors"] += 1
-            continue
-        _store_state(system, key, move[0])
-        result["closed" if move[0] == DONE else "reopened"] += 1
+        _retry_ticket_push(system, key, record, provider, force, result)
+
+
+def _sync_scanned_ticket(
+    system: str,
+    key: str,
+    record: dict[str, Any],
+    latest: dict[str, dict[str, Any]],
+    provider: Provider,
+    force: bool,
+    result: dict[str, int],
+) -> None:
+    finding = latest.get(key)
+    if not finding:
+        return
+    target = _scan_target(finding)
+    ticket = record.get("ticket") or {}
+    if not target or target == ticket.get("state") or not _retry_allowed(record, force):
+        return
+    error = push(system, key, record, provider, target)
+    _record_push_result(result, error)
+
+
+def _follow_scan(system: str, records: dict[str, dict[str, Any]], latest: dict[str, dict[str, Any]], provider: Provider, force: bool, result: dict[str, int]) -> None:
+    for key, record in records.items():
+        _sync_scanned_ticket(system, key, record, latest, provider, force, result)
 
 
 def sync_application(
