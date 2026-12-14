@@ -427,7 +427,10 @@ def _objective_gate_data(payload: dict):
         # Validate the report identity and freshness before returning the explicit
         # missing-registration decision. An unknown repository must never pass
         # merely because no system objective can be associated with it.
-        result = gate_evaluation([], gate_payload)
+        try:
+            result = gate_evaluation([], gate_payload)
+        except Exception as error:
+            return None, None, ("evaluation", error)
         if result.get("code") == "no_applicable_objectives":
             result = {
                 "passed": False,
