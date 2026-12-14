@@ -252,10 +252,22 @@ jobs:
           app-name: 'SecGuard'
           slot-name: 'Production'
 
+      - name: Stamp deployed build and restart App Service
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+          BUILD_SHA: ${{ github.sha }}
+        run: |
+          set -Eeuo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          az webapp config appsettings set --name "$APP_NAME" --resource-group "$resource_group" --settings "SECGUARD_BUILD_SHA=$BUILD_SHA" --output none
+          az webapp restart --name "$APP_NAME" --resource-group "$resource_group"
+
       - name: Verify production health and Postgres readiness
         shell: bash
         env:
           APP_NAME: SecGuard
+          EXPECTED_BUILD_SHA: ${{ github.sha }}
         run: |
           set -Eeuo pipefail
           resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
@@ -270,9 +282,14 @@ jobs:
           python - "$response" <<'PY'
           import json, sys
           payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          expected = __import__("os").environ["EXPECTED_BUILD_SHA"]
           if payload.get("status") != "ready" or (payload.get("checks") or {}).get("storage") != "ok":
               raise SystemExit("Production readiness endpoint did not confirm healthy storage.")
-          print("Production /api/health/ready returned HTTP 200 with Postgres storage=ok.")
+          if payload.get("build_sha") != expected:
+              raise SystemExit(
+                  f"Production serves build {payload.get('build_sha')!r}, expected deployed commit {expected!r}."
+              )
+          print("Production readiness is healthy and the running build matches the deployed commit.")
           PY
 
       - name: Smoke-test Flask scan and objective-gate authorization
