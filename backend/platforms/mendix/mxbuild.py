@@ -228,8 +228,9 @@ def _read_diagnostic_tail(filename: str | Path, max_lines: int) -> str:
             tail = stream.read(65536).decode("utf-8", errors="replace")
     except OSError:
         return ""
+    lines = re.split(r"\r\n|\n|\\n", tail)
     excerpt = " | ".join(
-        line.strip() for line in tail.splitlines()[-max_lines:] if line.strip()
+        line.strip() for line in lines[-max_lines:] if line.strip()
     )
     return "".join(char if char.isprintable() else " " for char in excerpt)
 
@@ -244,8 +245,10 @@ def _bounded_diagnostic_sections(
     section_budget = max(1, (max_chars - separator_budget) // len(sections))
     formatted = []
     for label, excerpt in sections:
-        section = f"{label}: {excerpt}"
-        formatted.append(section[:section_budget])
+        prefix = f"{label}: "
+        excerpt_budget = max(0, section_budget - len(prefix))
+        suffix = excerpt[-excerpt_budget:] if excerpt_budget else ""
+        formatted.append(prefix[:section_budget] + suffix)
     return " ; ".join(formatted)[:max_chars]
 
 
