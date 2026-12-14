@@ -9,7 +9,7 @@ from backend.notifications import alerts, channels
 from backend.notifications.channels import Message
 from backend.reports.__main__ import main as reports_main
 from backend.reports.digest import digest_message, digest_rows
-from backend.reports.documents import portfolio_report
+from backend.reports.documents import application_report, portfolio_report
 from backend.reports.pdf import Document
 from backend.repository.scanner import scan_repository
 from backend.storage.scans import load_application, save_application
@@ -569,3 +569,57 @@ def test_team_pdf_ownership_does_not_disclose_other_team_assignments(client, tmp
     _assert_pdf_response(response)
     _assert_pdf_contains(response.data, b"Platform", b"platform-owner")
     _assert_pdf_excludes(response.data, b"Restricted Team", b"restricted-owner", b"Restricted BU")
+
+
+def _low_code_pdf_application():
+    return {
+        "name": "Customer Platform",
+        "platform": "Mendix",
+        "requested_url": "mendix-model://CustomerApp.mpr",
+        "final_url": "mendix-model://CustomerApp.mpr",
+        "updated_at": "2026-12-14T00:00:00+00:00",
+        "security": {
+            "severity_counts": {"high": 1},
+            "findings": [],
+            "recommendations": [{
+                "rule_id": "MXSEC-201",
+                "title": "Microflow bypasses entity access",
+                "action": "Enable entity access or enforce least-privilege object-level authorization.",
+                "recommendation": "Enable entity access or enforce least-privilege object-level authorization.",
+                "priority": "P1",
+                "verification_step": {
+                    "step": "Invoke the affected microflow as each allowed module role and test unauthorized records.",
+                    "expected_result": "Unauthorized records cannot be read or changed.",
+                },
+            }],
+        },
+        "repository": {},
+        "health": {
+            "low_code": {
+                "score_version": "low-code-health/1",
+                "platform": "Mendix",
+                "comparison_group": "mendix:10.24.1",
+                "score": 72,
+                "status": "partial",
+                "grade": "C",
+                "formula": "Weighted score from model evidence.",
+                "dimensions": {
+                    "model_security": {"score": 80, "status": "measured"},
+                    "model_coverage": {"score": 50, "status": "partial"},
+                },
+                "limitations": ["Some model areas are inventory only."],
+                "comparison": {"allowed": False},
+            }
+        },
+    }
+
+
+def test_application_pdf_includes_low_code_health_remediation_and_verification():
+    pdf = application_report("Customer Platform", _low_code_pdf_application(), {})
+
+    assert pdf.startswith(b"%PDF-1.4")
+    assert b"Low-code model health" in pdf
+    assert b"72/100" in pdf
+    assert b"Platform remediation and verification" in pdf
+    assert b"MXSEC-201" in pdf
+    assert b"Unauthorized records cannot be read or changed." in pdf
