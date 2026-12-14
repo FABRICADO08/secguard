@@ -702,10 +702,10 @@ test("first scan shows workflow failure instead of waiting ten minutes for a mis
   await expect(page.locator("#firstScanProgress")).toContainText("First scan failed: Upload scan report");
 });
 
-test("hybrid target manager edits labels and schedules, preserves manual model input and validates scan-all", async ({ page }) => {
+test("hybrid target manager edits labels and supported schedules, runs model targets and validates scan-all", async ({ page }) => {
   const targets = [
     { id: "target-url", type: "url", label: "Public website", source: "https://app.example.test", enabled: true, schedule: "manual", status: "pending", history: [] },
-    { id: "target-repo", type: "repository", label: "Application source", source: "owner/repo", enabled: true, schedule: "manual", status: "pending", history: [] },
+    { id: "target-repo", type: "repository", label: "Application source", source: "owner/repo", enabled: true, schedule: "daily", status: "pending", history: [] },
     { id: "target-mendix", type: "mendix", label: "Mendix model", source: "CustomerApp.mpr", enabled: true, schedule: "manual", status: "pending", history: [] },
     { id: "target-outsystems", type: "outsystems", label: "OutSystems model", source: "CustomerPortal.json", enabled: true, schedule: "manual", status: "pending", history: [] },
   ];
@@ -747,9 +747,16 @@ test("hybrid target manager edits labels and schedules, preserves manual model i
   await expect(page.locator('[data-target-row="target-url"]')).toContainText("Production web application");
   await expect(page.locator('[data-target-row="target-url"]')).toContainText("Daily");
 
+  const repositoryRow = page.locator('[data-target-row="target-repo"]');
+  await repositoryRow.locator("details.target-edit > summary").click();
+  await expect(repositoryRow.locator("[data-target-schedule]")).toBeDisabled();
+  await expect(repositoryRow.locator("[data-target-schedule]")).toHaveValue("daily");
+  await expect(repositoryRow).toContainText("Repository schedules are managed by the installed GitHub Actions workflow");
+
   const mendixRow = page.locator('[data-target-row="target-mendix"]');
   await mendixRow.locator("details.target-edit > summary").click();
-  await expect(mendixRow.locator('[data-target-schedule] option[value="daily"]')).toBeDisabled();
+  await expect(mendixRow.locator("[data-target-schedule]")).toBeDisabled();
+  await expect(mendixRow.locator("[data-target-schedule]")).toHaveValue("manual");
 
   const pauseRequest = page.waitForRequest(request =>
     request.url().endsWith("/api/applications/smoke-app/targets/target-repo") &&
