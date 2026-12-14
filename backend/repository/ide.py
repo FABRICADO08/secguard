@@ -57,43 +57,47 @@ def _location(root: Path, value: str) -> tuple[str, dict[str, dict[str, int]]] |
     }
 
 
+def _remediation_url(finding: dict[str, Any]) -> str:
+    return str(finding.get("remediation_url") or finding.get("reference_url") or finding.get("url") or "")
+
+
+def _diagnostic_message(finding: dict[str, Any]) -> str:
+    parts = [
+        str(finding.get("title") or finding.get("rule_id") or "Security finding"),
+        str(finding.get("description") or "").strip(),
+        str(finding.get("recommendation") or "").strip(),
+    ]
+    return "\\n\\n".join(part for part in parts if part)
+
+
+def _diagnostic_data(finding: dict[str, Any], severity: str, remediation: str) -> dict[str, str]:
+    return {
+        "interface_version": INTERFACE_VERSION,
+        "finding_id": str(finding.get("id") or finding.get("fingerprint") or ""),
+        "severity": severity,
+        "owner": str(finding.get("owner") or ""),
+        "remediation_url": remediation,
+    }
+
+
 def _diagnostic(finding: dict[str, Any], root: Path):
     located = _location(root, str(finding.get("location") or ""))
-    if located is None:
+    if not located:
         return None
     uri, source_range = located
     severity = str(finding.get("severity") or "informational").lower()
-    remediation = str(
-        finding.get("remediation_url")
-        or finding.get("reference_url")
-        or finding.get("url")
-        or ""
-    )
-    message = "\n\n".join(
-        part for part in (
-            str(finding.get("title") or finding.get("rule_id") or "Security finding"),
-            str(finding.get("description") or "").strip(),
-            str(finding.get("recommendation") or "").strip(),
-        ) if part
-    )
-    diagnostic: dict[str, Any] = {
+    remediation = _remediation_url(finding)
+    diagnostic = {
         "range": source_range,
         "severity": LSP_SEVERITY.get(severity, 3),
         "code": str(finding.get("rule_id") or "SECGUARD"),
         "source": SOURCE,
-        "message": message,
-        "data": {
-            "interface_version": INTERFACE_VERSION,
-            "finding_id": str(finding.get("id") or finding.get("fingerprint") or ""),
-            "severity": severity,
-            "owner": str(finding.get("owner") or ""),
-            "remediation_url": remediation,
-        },
+        "message": _diagnostic_message(finding),
+        "data": _diagnostic_data(finding, severity, remediation),
     }
     if remediation.startswith(("https://", "http://")):
         diagnostic["codeDescription"] = {"href": remediation}
     return uri, diagnostic
-
 
 def _objective_status(report: dict[str, Any]) -> dict[str, Any]:
     configuration = report.get("configuration") or {}
