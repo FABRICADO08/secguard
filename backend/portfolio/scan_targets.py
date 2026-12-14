@@ -154,8 +154,10 @@ def _legacy_provenance(application: dict[str, Any]) -> dict[str, Any]:
 
 
 def _stored_targets(application: dict[str, Any]) -> list[dict[str, Any]] | None:
+    if "scan_targets" not in application:
+        return None
     current = application.get("scan_targets")
-    if not isinstance(current, list) or not current:
+    if not isinstance(current, list):
         return None
     return [item for item in current if isinstance(item, dict)]
 
