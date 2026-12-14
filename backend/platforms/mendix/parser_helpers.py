@@ -19,6 +19,13 @@ class ParserHelpersMixin:
         )
 
     @staticmethod
+    def _is_nanoflow_type(node_type: str) -> bool:
+        return (
+            node_type in {"Nanoflows$Nanoflow", "Microflows$Nanoflow"}
+            or node_type.endswith(("Nanoflows$Nanoflow", "Microflows$Nanoflow"))
+        )
+
+    @staticmethod
     def _is_page_type(
         node_type: str,
     ) -> bool:

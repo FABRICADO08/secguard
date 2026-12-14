@@ -282,6 +282,12 @@ class Module:
         default_factory=list
     )
 
+    microflows: List["Microflow"] = field(default_factory=list)
+
+    nanoflows: List["Nanoflow"] = field(default_factory=list)
+
+    pages: List["Page"] = field(default_factory=list)
+
     documentation: str = ""
 
     # --------------------------------------------------------
@@ -327,6 +333,8 @@ class Microflow:
 
     documentation: str = ""
 
+    activities: List[Dict[str, Any]] = field(default_factory=list)
+
     # --------------------------------------------------------
     # Convenience properties
     # --------------------------------------------------------
@@ -342,6 +350,23 @@ class Microflow:
     def bypasses_entity_access(self) -> bool:
         """Whether the flow runs without entity access checks."""
         return not self.apply_entity_access
+
+
+# ============================================================
+# NANOFLOW
+# ============================================================
+
+@dataclass
+class Nanoflow:
+    """A client-side flow and its normalized action activity metadata."""
+
+    name: str
+
+    qualified_name: str = ""
+
+    module: str = ""
+
+    activities: List[Dict[str, Any]] = field(default_factory=list)
 
 
 # ============================================================
@@ -404,6 +429,10 @@ class MendixModel:
         default_factory=list
     )
 
+    nanoflows: List[Nanoflow] = field(
+        default_factory=list
+    )
+
     pages: List[Page] = field(
         default_factory=list
     )
@@ -415,6 +444,11 @@ class MendixModel:
     access_rules: List[AccessRule] = field(
         default_factory=list
     )
+
+    # Counts every typed node observed in the original dump-mpr document.
+    # This inventory makes unmodelled parts of an application visible.
+    element_type_counts: Dict[str, int] = field(default_factory=dict)
+    element_type_field_inventory: Dict[str, List[str]] = field(default_factory=dict)
 
     # ========================================================
     # STATISTICS
@@ -438,6 +472,9 @@ class MendixModel:
 
             "microflows":
                 len(self.microflows),
+
+            "nanoflows":
+                len(self.nanoflows),
 
             "pages":
                 len(self.pages),
@@ -623,55 +660,34 @@ class MendixModel:
     # SERIALIZATION
     # ========================================================
 
-    def to_dict(
-        self,
-    ) -> Dict[str, Any]:
-        """Serialize model collections to JSON-compatible dictionaries."""
+    @staticmethod
+    def _serialize_items(items: list[Any]) -> list[dict[str, Any]]:
+        return [item.__dict__ for item in items]
 
+    def _serialize_collections(self) -> dict[str, Any]:
+        collection_names = (
+            "modules", "entities", "attributes", "associations", "microflows",
+            "nanoflows", "pages", "module_roles", "access_rules",
+        )
         return {
-            "modules": [
-                module.__dict__
-                for module in self.modules
-            ],
+            name: self._serialize_items(getattr(self, name))
+            for name in collection_names
+        }
 
-            "entities": [
-                entity.__dict__
-                for entity in self.entities
-            ],
+    def _serialize_inventories(self) -> dict[str, Any]:
+        return {
+            "element_type_inventory": dict(sorted(self.element_type_counts.items())),
+            "element_type_field_inventory": {
+                key: list(value)
+                for key, value in sorted(self.element_type_field_inventory.items())
+            },
+        }
 
-            "attributes": [
-                attribute.__dict__
-                for attribute in self.attributes
-            ],
-
-            "associations": [
-                association.__dict__
-                for association in self.associations
-            ],
-
-            "microflows": [
-                microflow.__dict__
-                for microflow in self.microflows
-            ],
-
-            "pages": [
-                page.__dict__
-                for page in self.pages
-            ],
-
-            "module_roles": [
-                role.__dict__
-                for role in self.module_roles
-            ],
-
-            "access_rules": [
-                rule.__dict__
-                for rule in self.access_rules
-            ],
-
-            "statistics":
-                self.statistics(),
-
-            "security_statistics":
-                self.security_statistics(),
+    def to_dict(self) -> Dict[str, Any]:
+        """Serialize model collections to JSON-compatible dictionaries."""
+        return {
+            **self._serialize_collections(),
+            **self._serialize_inventories(),
+            "statistics": self.statistics(),
+            "security_statistics": self.security_statistics(),
         }

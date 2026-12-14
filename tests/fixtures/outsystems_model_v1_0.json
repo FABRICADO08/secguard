@@ -1,0 +1,27 @@
+{
+  "formatVersion": "1.0",
+  "name": "OutSystemsCurrentExport",
+  "modules": [
+    {
+      "name": "Integration",
+      "kind": "Service",
+      "exposedSoapWebServices": [
+        {
+          "name": "CustomerService",
+          "authentication": "Basic",
+          "operations": [
+            {
+              "name": "GetCustomer"
+            }
+          ]
+        }
+      ],
+      "consumedRestApis": [
+        {
+          "name": "Billing",
+          "baseUrl": "https://billing.example/api"
+        }
+      ]
+    }
+  ]
+}

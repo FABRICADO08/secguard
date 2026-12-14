@@ -3,6 +3,7 @@ Command line entry point, used by the SecGuard GitHub Action:
 
     python -m backend.repository scan . --output report.json --sarif secguard.sarif
     python -m backend.repository review --report report.json --pull 12
+    python -m backend.repository gate --report head.json --baseline base.json
 """
 
 from __future__ import annotations
@@ -11,12 +12,18 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 import requests
 
+from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
+from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
+from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
+from backend.repository.offline_bundle import OfflineBundleError, OfflineSnapshot, RecordingSnapshot
+from backend.repository.manifests import RepositoryScanLimitError
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, spdx
 from backend.repository.scanner import scan_repository
@@ -49,59 +56,159 @@ def _oidc_token(audience: str) -> str:
     return str(response.json().get("value") or "")
 
 
+def _transient_upload_response(response) -> bool:
+    """Retry gateway/startup failures, but never retry structured application errors."""
+    status = int(response.status_code)
+    if status in {429, 502, 503, 504}:
+        return True
+    if status != 500:
+        return False
+    headers = getattr(response, "headers", {}) or {}
+    return not getattr(response, "text", "") and not headers.get("Content-Type")
+
+
 def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any]:
     server = server.rstrip("/")
-    bearer = api_token or _oidc_token(server)
+    # Prefer short-lived, repository-scoped GitHub identity whenever available.
+    # The long-lived API token is only a compatibility fallback for callers
+    # that cannot mint an OIDC token; it must not override a trusted workflow identity.
+    oidc_bearer = _oidc_token(GITHUB_OIDC_AUDIENCE)
+    bearer = oidc_bearer or api_token
 
     if not bearer:
-        raise SystemExit("No SECGUARD_API_TOKEN and no GitHub OIDC token available for upload.")
+        raise SystemExit("No GitHub OIDC token or SECGUARD_API_TOKEN available for upload.")
 
-    response = requests.post(
-        f"{server}/api/repository/scans",
-        json=report,
-        headers={"Authorization": f"Bearer {bearer}"},
-        timeout=120,
+    url = f"{server}/api/repository/scans"
+    headers = {"Authorization": f"Bearer {bearer}"}
+    retry_delays = (5, 10, 20, 30, 30, 30)
+    for attempt in range(len(retry_delays) + 1):
+        response = requests.post(url, json=report, headers=headers, timeout=120)
+        if response.status_code == 401 and oidc_bearer:
+            raise SystemExit(
+                "Upload failed with HTTP 401: SecGuard rejected the GitHub Actions identity. "
+                "Register this exact repository in the SecGuard app, verify that its default "
+                "branch is main and that .github/workflows/secguard.yml exists on main, then "
+                "rerun the scan. The report was generated locally but was not saved to SecGuard. "
+                f"Server response: {response.text[:500]}"
+            )
+        if response.status_code < 400:
+            return response.json()
+        if _transient_upload_response(response) and attempt < len(retry_delays):
+            delay = retry_delays[attempt]
+            print(
+                f"SecGuard upload temporarily unavailable (HTTP {response.status_code}); "
+                f"retrying in {delay}s (attempt {attempt + 1}/{len(retry_delays) + 1}).",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
+            continue
+        detail = response.text[:500] or (
+            f"empty response body; content-type={response.headers.get('Content-Type', '')}; "
+            f"final-url={response.url}"
+        )
+        raise SystemExit(
+            f"Upload failed with HTTP {response.status_code} after {attempt + 1} attempt(s): {detail}"
+        )
+
+    raise SystemExit("Upload failed after the configured transient-error retries.")
+
+
+def _configure_secret_history(arguments: argparse.Namespace, options: dict[str, Any]) -> None:
+    if arguments.history:
+        options["secret_history"] = True
+    elif arguments.no_history:
+        options["secret_history"] = False
+
+
+def _offline_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
+    if not arguments.offline_bundle:
+        return {"fetch": offline_fetcher, "offline_mode": True}
+    snapshot = OfflineSnapshot.load(
+        arguments.offline_bundle,
+        max_age_days=arguments.offline_max_age_days,
     )
+    return {
+        "fetch": snapshot,
+        "post": snapshot.post,
+        "offline_snapshot": snapshot,
+        "offline_mode": True,
+    }
 
-    if response.status_code >= 400:
-        raise SystemExit(f"Upload failed with HTTP {response.status_code}: {response.text[:500]}")
 
-    return response.json()
+def _online_scan_options(arguments: argparse.Namespace, github_token: str):
+    fetcher = HttpFetcher()
+    recorder = (
+        RecordingSnapshot(fetcher, http_poster)
+        if arguments.export_offline_bundle else None
+    )
+    options: dict[str, Any] = {
+        "fetch": recorder or fetcher,
+        "post": recorder.post if recorder else http_poster,
+    }
+    if github_token:
+        options["github_fetch"] = HttpFetcher({"Authorization": f"Bearer {github_token}"})
+    return options, recorder
+
+
+def _configure_scan_options(arguments: argparse.Namespace, github_token: str):
+    offline = arguments.offline or bool(arguments.offline_bundle)
+    if offline and arguments.upload:
+        raise OfflineBundleError(
+            "Offline mode cannot upload scan results; transfer the report through an approved channel."
+        )
+    if offline and arguments.export_offline_bundle:
+        raise OfflineBundleError("--export-offline-bundle requires an online refresh scan.")
+    if offline:
+        return _offline_scan_options(arguments), None
+    return _online_scan_options(arguments, github_token)
+
+
+def _repository_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
+    options: dict[str, Any] = {}
+    mendix_model = arguments.mendix_model or os.environ.get("SECGUARD_MENDIX_MODEL", "")
+    if mendix_model:
+        options["mendix_model"] = Path(mendix_model).resolve()
+    mendix_diagnostics = os.environ.get("SECGUARD_MENDIX_DIAGNOSTICS", "")
+    if mendix_diagnostics:
+        options["mendix_diagnostics"] = Path(mendix_diagnostics).resolve()
+    _configure_secret_history(arguments, options)
+    options["exclude_paths"] = tuple(arguments.exclude_path)
+    options["test_path_patterns"] = tuple(arguments.test_path_pattern)
+    return options
+
+
+def _execute_scan(root: Path, arguments: argparse.Namespace, options, recorder) -> int:
+    print(f"SecGuard: scanning {root} with bounded metadata lookups.", flush=True)
+    try:
+        report = scan_repository(root, _repository_metadata(arguments, root), **options)
+    except RepositoryScanLimitError as error:
+        print(f"Repository scan failed: {error}", file=sys.stderr)
+        return 2
+    if recorder is not None:
+        recorder.write(arguments.export_offline_bundle, arguments.offline_source)
+        print(f"Offline metadata bundle written to {arguments.export_offline_bundle}.")
+    _write_scan_outputs(arguments, report)
+    _print_scan_summary(report, report["health"]["overall"], report["summary"]["severity_counts"])
+    if arguments.upload:
+        result = upload(report, arguments.upload, os.environ.get("SECGUARD_API_TOKEN", ""))
+        print(f"Uploaded as application {result.get('application_id')}.")
+    if _should_fail(report, arguments.fail_on):
+        print(f"Failing: findings at or above '{arguments.fail_on}'.", file=sys.stderr)
+        return 1
+    return 0
 
 
 def command_scan(arguments: argparse.Namespace) -> int:
     root = Path(arguments.path).resolve()
-
-    github_token = os.environ.get(arguments.github_token_env, "") if arguments.github_token_env else ""
-
-    options: dict[str, Any] = {}
-
-    if not arguments.offline:
-        options["fetch"] = HttpFetcher()
-        options["post"] = http_poster
-
-        if github_token:
-            options["github_fetch"] = HttpFetcher({"Authorization": f"Bearer {github_token}"})
-    else:
-        options["fetch"] = offline_fetcher
-
-    report = scan_repository(root, _repository_metadata(arguments, root), **options)
-    _write_scan_outputs(arguments, report)
-
-    health = report["health"]["overall"]
-    counts = report["summary"]["severity_counts"]
-
-    _print_scan_summary(report, health, counts)
-
-    if arguments.upload:
-        result = upload(report, arguments.upload, os.environ.get("SECGUARD_API_TOKEN", ""))
-        print(f"Uploaded as application {result.get('application_id')}.")
-
-    if _should_fail(report, arguments.fail_on):
-        print(f"Failing: findings at or above '{arguments.fail_on}'.", file=sys.stderr)
-        return 1
-
-    return 0
+    token = os.environ.get(arguments.github_token_env, "") if arguments.github_token_env else ""
+    try:
+        options, recorder = _configure_scan_options(arguments, token)
+    except OfflineBundleError as error:
+        print(f"Offline scan configuration error: {error}", file=sys.stderr)
+        return 2
+    options.update(_repository_scan_options(arguments))
+    return _execute_scan(root, arguments, options, recorder)
 
 
 def _repository_metadata(
@@ -115,21 +222,29 @@ def _repository_metadata(
         "provider": "github" if os.environ.get("GITHUB_ACTIONS") or arguments.name else "local",
         "trigger": os.environ.get("GITHUB_EVENT_NAME", "manual"),
     }
-    application_name = (
-        arguments.application_name
-        or os.environ.get("SECGUARD_APPLICATION_NAME", "")
-    )
-    if application_name.strip():
-        problem = application_names.name_problem(application_name)
-        if problem:
-            raise SystemExit(f"--application-name: {problem}")
-        repository["application_name"] = application_names.normalise(application_name)
+    application_name = _application_name(arguments)
+    if application_name:
+        repository["application_name"] = application_name
+    url = _repository_url()
+    if url:
+        repository["url"] = url
+    return repository
 
+
+def _application_name(arguments: argparse.Namespace) -> str:
+    value = arguments.application_name or os.environ.get("SECGUARD_APPLICATION_NAME", "")
+    if not value.strip():
+        return ""
+    problem = application_names.name_problem(value)
+    if problem:
+        raise SystemExit(f"--application-name: {problem}")
+    return application_names.normalise(value)
+
+
+def _repository_url() -> str:
     server_url = os.environ.get("GITHUB_SERVER_URL")
     repository_name = os.environ.get("GITHUB_REPOSITORY")
-    if server_url and repository_name:
-        repository["url"] = f"{server_url}/{repository_name}"
-    return repository
+    return f"{server_url}/{repository_name}" if server_url and repository_name else ""
 
 
 def _write_scan_outputs(
@@ -158,6 +273,12 @@ def _print_scan_summary(
         f"{counts['critical']} critical / {counts['high']} high / {counts['medium']} medium findings, "
         f"{len(report['quality']['findings'])} maintainability findings."
     )
+    for project in (report.get("mendix") or {}).get("projects", []):
+        print(
+            f"Mendix {project['path']}: {project['findings']} model findings."
+            if project["analyzed"]
+            else f"Mendix {project['path']}: not analysed. {project['reason']}"
+        )
 
 
 def _should_fail(report: dict[str, Any], fail_on: str) -> bool:
@@ -212,6 +333,51 @@ def _review_coordinates(
     return number, commit
 
 
+def command_mendix_projects(arguments: argparse.Namespace) -> int:
+    for project in find_projects(Path(arguments.path).resolve()):
+        print(project)
+    return 0
+
+
+def command_gate(arguments: argparse.Namespace) -> int:
+    head = json.loads(Path(arguments.report).read_text(encoding="utf-8"))
+    base = json.loads(Path(arguments.baseline).read_text(encoding="utf-8"))
+    objectives = {name: getattr(arguments, name) for name in CATALOGUE}
+    enforce_licenses = arguments.fail_on_license_violations or os.environ.get("SECGUARD_FAIL_ON_LICENSE_VIOLATIONS", "").lower() == "true"
+    result = gate(
+        head, base, objectives, arguments.new_severity,
+        arguments.max_rating_drop, enforce_licenses,
+    )
+    text = gate_markdown(result)
+    print(text)
+    summary = arguments.summary or os.environ.get("GITHUB_STEP_SUMMARY", "")
+    if summary:
+        with Path(summary).open("a", encoding="utf-8") as handle:
+            handle.write(text)
+    return 0 if result["passed"] else 1
+
+
+def _optional_number(value: str) -> float | None:
+    return float(value) if value.strip() else None
+
+
+def _add_gate_parser(commands: Any) -> None:
+    gate_parser = commands.add_parser("gate", help="Fail when a pull request makes the application worse than its base.")
+    gate_parser.add_argument("--report", default="secguard-report.json", help="Scan of the pull request.")
+    gate_parser.add_argument("--baseline", required=True, help="Scan of the pull request's base commit.")
+    gate_parser.add_argument("--new-severity", default="high", choices=["none", *SEVERITY_RANK], help="Fail on new findings at or above this severity.")
+    gate_parser.add_argument("--max-rating-drop", type=float, default=0.2, help="Largest allowed maintainability drop, in stars.")
+    gate_parser.add_argument(
+        "--fail-on-license-violations",
+        action="store_true",
+        help="Fail when the report contains any dependency licence policy violations.",
+    )
+    for name in CATALOGUE:
+        gate_parser.add_argument(f"--{name.replace('_', '-')}", dest=name, type=_optional_number, default=None, help=f"Objective: {CATALOGUE[name][0].lower()}.")
+    gate_parser.add_argument("--summary", default="", help="Append the result to this file; defaults to $GITHUB_STEP_SUMMARY.")
+    gate_parser.set_defaults(handler=command_gate)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m backend.repository")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -226,11 +392,31 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--sarif", default="")
     scan.add_argument("--cyclonedx", default="")
     scan.add_argument("--spdx", default="")
-    scan.add_argument("--offline", action="store_true", help="No registry or advisory lookups.")
+    scan.add_argument("--offline", action="store_true", help="Disable all external metadata lookups; use --offline-bundle to load verified local snapshots.")
+    scan.add_argument("--offline-bundle", default="", help="Checksum-verified local metadata bundle; implies --offline.")
+    scan.add_argument("--offline-max-age-days", type=int, default=30, help="Maximum bundle age before coverage is marked stale (default: 30).")
+    scan.add_argument("--export-offline-bundle", default="", help="Record successful online registry/advisory responses into a checksum-verified bundle for transfer to an air-gapped environment.")
+    scan.add_argument("--offline-source", default="OSV and package registries", help="Provenance label for a refreshed offline bundle.")
+    scan.add_argument(
+        "--exclude-path", action="append", default=[],
+        help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.",
+    )
+    scan.add_argument(
+        "--test-path-pattern", action="append", default=[],
+        help="Exclude matching repository-relative glob paths from complexity hotspots; repeat as needed.",
+    )
+    history = scan.add_mutually_exclusive_group()
+    history.add_argument("--history", action="store_true", help="Opt in to bounded git-history secret scanning.")
+    history.add_argument("--no-history", action="store_true", help="Disable git-history secret scanning.")
     scan.add_argument("--github-token-env", default="GITHUB_TOKEN", help="Env var with a token for upstream repository activity.")
     scan.add_argument("--upload", default="", help="SecGuard server URL to upload the report to.")
+    scan.add_argument("--mendix-model", default="", help="Mendix dump-mpr JSON export, or a directory of <project>.mpr.json exports; defaults to $SECGUARD_MENDIX_MODEL.")
     scan.add_argument("--fail-on", default="none", choices=["none", *SEVERITY_RANK])
     scan.set_defaults(handler=command_scan)
+
+    projects = commands.add_parser("mendix-projects", help="List the Mendix projects (.mpr) the scan analyses.")
+    projects.add_argument("path", nargs="?", default=".")
+    projects.set_defaults(handler=command_mendix_projects)
 
     review = commands.add_parser("review", help="Post inline pull-request review comments.")
     review.add_argument("--report", default="secguard-report.json")
@@ -241,6 +427,8 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--token-env", default="GITHUB_TOKEN")
     review.add_argument("--min-severity", default="low", choices=list(SEVERITY_RANK))
     review.set_defaults(handler=command_review)
+
+    _add_gate_parser(commands)
 
     arguments = parser.parse_args(argv)
 

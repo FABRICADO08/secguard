@@ -1,9 +1,15 @@
 """Frontend page-serving routes and sign-in redirects."""
 
-from flask import jsonify, redirect, request, send_from_directory
+import logging
+import os
+import tempfile
 from urllib.parse import urlencode
 
+from flask import jsonify, redirect, request, send_from_directory
+
 from backend.security import github_auth
+
+LOG = logging.getLogger(__name__)
 
 
 def sign_in_gate(page: str):
@@ -45,6 +51,15 @@ def register_routes(app, frontend):
             return send_from_directory(frontend, path)
         return jsonify({"error": "Frontend resource not found."}), 404
 
+    @app.get("/api/health/ready")
+    def readiness():
+        """Report whether storage is reachable, for load balancer health checks."""
+        storage = "ok" if _storage_ready() else "unavailable"
+        ready = storage == "ok"
+        return jsonify({"status": "ready" if ready else "unavailable", "checks": {"storage": storage}}), (
+            200 if ready else 503
+        )
+
     @app.get("/api/health")
     def health():
         """Return the service health and version."""
@@ -55,3 +70,30 @@ def register_routes(app, frontend):
                 "version": "0.2.0",
             }
         )
+
+
+def _writable(directory) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryFile(dir=directory) as probe:
+        probe.write(b"readiness probe")
+        probe.flush()
+        os.fsync(probe.fileno())
+
+
+def _storage_ready() -> bool:
+    from backend.storage import audit, db, scans, sessions
+
+    try:
+        if db.use_database():
+            db.ping()
+        else:
+            for directory in (scans.APPLICATIONS_DIR, sessions.SESSIONS_DIR, audit.AUDIT_FILE.parent):
+                _writable(directory)
+            # Opening for append writes nothing but fails when the log itself cannot be appended to.
+            with audit.AUDIT_FILE.open("a", encoding="utf-8"):
+                pass
+        return True
+    except Exception as error:  # noqa: BLE001 - any storage failure means not ready
+        # The exception text can carry connection details, so only its type is logged.
+        LOG.warning("Readiness check could not reach storage (%s)", type(error).__name__)
+        return False

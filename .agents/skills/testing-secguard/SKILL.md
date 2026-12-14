@@ -116,10 +116,8 @@ preservation via `curl /api/applications/<id>`.
 
 ## Mendix model analysis (`POST /api/mendix/analyze`)
 
-The discovery page has a **"Analyze a Mendix model" card** (`#mendixModel` file input,
-`#mendixButton`, `#mendixStatus`) that posts multipart field `model` and reuses `showResults()`;
-prefer it for UI testing. To set a file in the picker, focus it and use `ctrl+l` to type the path.
-The API is still the faster path for bulk adversarial cases:
+The New Scan page no longer has a Mendix upload card: Mendix models are analysed by the
+repository scan (`--mendix-model`, or the action's `mx dump-mpr` step). Use the API directly:
 
 ```bash
 # multipart
@@ -165,7 +163,7 @@ Portfolio scope:
   table with search and per-system delete.
 - `/portfolio-security.html` — findings-per-month trend (new/existing/resolved), severity split and
   the systems ranking with CSV export. The topbar period chip (3/6/12 months) redraws the trend.
-- `/index.html` — scan form (URL + authorization checkbox) and the Mendix/OutSystems model upload
+- `/index.html` — GitHub application picker (`#applicationSelect` + `#scanButton`, needs sign-in and write access; dispatches the repo's SecGuard workflow) and the OutSystems model upload. The Mendix upload card is gone (Mendix models come from the repository scan; `POST /api/mendix/analyze` still works through the API), and so is the API token chip
   cards; the result card links into the system security view.
 - `/settings.html` — API token (stored as `secguardApiToken`, sent as `X-API-Key`) and `/api/health`.
 
@@ -331,3 +329,29 @@ What to measure on each page (dashboard, portfolio-security, system-security, fi
 - Sessions live in Flask memory, so restarting Flask signs everyone out. Data in `data/` is kept.
 - For phone scrim clicks, `clientWidth` is 375 at a 390 viewport because of the scrollbar. Click the
   scrim at x of about 360, not 375 (x=375 lands on the scrollbar and looks like a broken scrim).
+
+## Isolated headed Playwright on the 3200x2400 VNC display (recording-friendly)
+- The desktop is 3200x2400, so a default 1024px Chromium window looks tiny in recordings, and `device_scale_factor` in a context does not scale a headed window. Launch Chromium with
+  `args=["--no-sandbox","--window-size=3200,2330","--force-device-scale-factor=3"]` and `new_context(no_viewport=True)`. That gives a CSS viewport of about 1067x700, still isolated from the shared Chrome. Then maximize it with `wmctrl -i -r <id> -b add,maximized_vert,maximized_horz` (get the id from `wmctrl -l`).
+- To drive steps one at a time between `annotate_recording` calls, use an interactive `python -i` in a tty shell. Write `_=p.screenshot(...)`: a bare `p.screenshot()` echoes the PNG bytes into the REPL output.
+- Scan-page selectors (`frontend/js/app.js`):
+  - GitHub scan: `#applicationSelect`, `#scanButton`, result in `#status` (class `notice--success|warning|error`). URL scans are API-only now (`POST /api/discover`).
+  - Model upload: `#outsystemsModel`/`#outsystemsButton`/`#outsystemsStatus` (Mendix only via `curl`, or `python -m backend.repository scan <dir with an .mpr> --offline --mendix-model tests/fixtures/mendix_model_access.json`). The upload form field is called `model`.
+- Model fixtures in `tests/fixtures/`:
+  - `mendix_model_access.json` gives MXSEC-101 "Sensitive entity allows deletion" and MXSEC-106.
+  - `mendix_model.json` gives MXSEC-101/102/401.
+  - `outsystems_model.json` gives OSSEC-101..107.
+- A closed loopback port gives a 502 with "Could not connect to <url>." (an expected error, not a 500). Check `/tmp/flask.log` for `" 500 "` and `Traceback`.
+
+## GitHub-backed New Scan page (`/index.html` "Scan an application" card)
+- States:
+  - No OAuth: amber "not configured" notice.
+  - Signed out: a "Sign in with GitHub" link. The HTML login gate (`/index.html` → `/login.html` → `/auth/github/login`) normally redirects before this renders.
+  - Signed in: `#applicationSelect` (only `can_trigger` repos, labelled by display name) and `#scanButton`, with the result in `#status`.
+  - No writable repos: amber "needs write access" notice.
+- The fake GitHub approves `/login/oauth/authorize` without asking. Clearing cookies and reloading signs you straight back in through the gate, so you won't normally see the signed-out card (or a Playwright `click("text=Sign in with GitHub")`).
+- Repos are fetched at sign-in and stored in the session. To switch the fake user's permissions, change the fake's response, then clear cookies and reload (the sign-in happens again).
+- A read-only switch is handy. Copy the fake and add a file flag (e.g. `/tmp/fakegh_readonly`) that sets `push:false` on every repo in `/user/repos`.
+- Dispatches are logged to `/tmp/fakegh.log` as `{"dispatch": "/repos/<o>/<r>/actions/workflows/secguard.yml/dispatches", "auth_ok": true, "body": {"ref": "<default_branch>"}}`.
+- When wiping `data/`, keep the tracked `data/applications/.gitkeep` and `data/findings/.gitkeep`. Delete only the subdirectories, `application_names.json` and `finding_triage.json` (finding workflow decisions, which otherwise carry over to a rescan of the same target).
+- To restart Flask without OAuth, pass empty `SECGUARD_GITHUB_CLIENT_ID`/`SECRET`. `/api/auth/me` should then report `github_enabled:false`.

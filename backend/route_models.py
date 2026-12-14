@@ -6,20 +6,25 @@ from flask import jsonify, request
 
 from backend.model.application import Application
 from backend.model.normalized import platform_model_statistics
-from backend.platforms.errors import EmptyModelError
+from backend.platforms.errors import EmptyModelError, UnsupportedModelVersionError
 from backend.platforms.mendix.findings import RULE_CATALOGUE as MENDIX_RULE_CATALOGUE
 from backend.platforms.mendix.service import EMPTY_MODEL as MENDIX_EMPTY_MODEL
 from backend.platforms.outsystems.findings import (
     RULE_CATALOGUE as OUTSYSTEMS_RULE_CATALOGUE,
 )
-from backend.platforms.outsystems.service import EMPTY_MODEL as OUTSYSTEMS_EMPTY_MODEL
-from backend.platforms.outsystems.service import analyze_model as analyze_outsystems_model
+from backend.platforms.outsystems.service import (
+    EMPTY_MODEL as OUTSYSTEMS_EMPTY_MODEL,
+    MALFORMED_MODULE_COLLECTION,
+    MalformedOutSystemsExportError,
+    analyze_model as analyze_outsystems_model,
+)
 from backend.recommendations import build_recommendations
 from backend.risk.scoring import summarize
-from backend.security.auth import require_api_token
+from backend.security.auth import SCAN, require_scope
 from backend.security.rate_limit import rate_limited
 from backend.storage.findings import save_findings
 from backend.storage.scans import save_application
+from backend.tickets import sync as ticket_sync
 
 
 def _model_name(value: str, fallback: str = "model.json") -> str:
@@ -84,6 +89,12 @@ def _model_error(message, status):
     return jsonify({"success": False, "error": message}), status
 
 
+def _empty_model_error(error, empty_model):
+    if isinstance(error, MalformedOutSystemsExportError):
+        return _model_error(MALFORMED_MODULE_COLLECTION, 400)
+    return _model_error(empty_model, 400)
+
+
 def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model, catalogue):
     max_bytes = compatibility.MAX_MODEL_BYTES
     document, name, problem = _read_model_upload(platform, max_bytes)
@@ -91,8 +102,14 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         return _model_error(problem, 400)
     try:
         result = analyzer(document)
-    except EmptyModelError:
-        return _model_error(empty_model, 400)
+    except EmptyModelError as error:
+        return _empty_model_error(error, empty_model)
+    except UnsupportedModelVersionError:
+        return _model_error(
+            "Unsupported OutSystems export format version. "
+            "Supported format versions: 1 and 1.0.",
+            400,
+        )
     except ValueError:
         app.logger.exception("Invalid %s model", platform)
         return _model_error(f"The {platform} model could not be read.", 400)
@@ -115,10 +132,19 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         "rules_evaluated": len(catalogue),
         "rule_errors": [],
     }
-    application.status = "analyzed"
+    export_diagnostics = (
+        application.model.get("export_diagnostics", {})
+        if isinstance(application.model, dict) else {}
+    )
+    application.status = (
+        "partial"
+        if export_diagnostics.get("status") == "partial"
+        else "analyzed"
+    )
     application.update_timestamp()
     save_application(application.to_dict())
     save_findings(application.id, findings)
+    ticket_sync.sync_in_background(application.to_dict(), findings)
     return jsonify(
         {
             "success": True,
@@ -133,7 +159,7 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
 
 def register_routes(app, compatibility):
     @app.post("/api/mendix/analyze")
-    @require_api_token
+    @require_scope(SCAN)
     @rate_limited
     def analyze_mendix_model():
         """Analyze and persist an uploaded Mendix model."""
@@ -147,7 +173,7 @@ def register_routes(app, compatibility):
         )
 
     @app.post("/api/outsystems/analyze")
-    @require_api_token
+    @require_scope(SCAN)
     @rate_limited
     def analyze_outsystems():
         """Analyze and persist an uploaded OutSystems model."""

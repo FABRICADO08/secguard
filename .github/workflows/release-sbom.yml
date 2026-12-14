@@ -1,0 +1,197 @@
+name: Release SBOM
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: Published release tag to build the SBOM for (blank uses the latest release)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  release-sbom:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve the published release tag
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+        run: |
+          set -Eeuo pipefail
+          if [ -n "$RELEASE_EVENT_TAG" ]; then
+            source_tag="$RELEASE_EVENT_TAG"
+          elif [ -n "$INPUT_TAG" ]; then
+            source_tag="$INPUT_TAG"
+          else
+            source_tag="$(gh release view --json tagName --jq .tagName)"
+          fi
+          if [ -z "$source_tag" ]; then
+            echo "No published GitHub release tag was found." >&2
+            exit 1
+          fi
+          immutable="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$source_tag" --jq '.immutable // false')"
+          if [ "$immutable" = "true" ]; then
+            # Immutable releases cannot accept assets after publication. Create
+            # the next patch release with the SBOM attached before publishing it.
+            tag="$(python3 - "$source_tag" <<'PY'
+          import re, sys
+          match = re.fullmatch(r"(.+?)(\d+)\.(\d+)\.(\d+)", sys.argv[1])
+          if not match:
+              raise SystemExit("Cannot derive a supported SBOM release from a non-semver source tag.")
+          prefix, major, minor, patch = match.groups()
+          print(f"{prefix}{major}.{minor}.{int(patch) + 1}")
+          PY
+          )"
+            echo "create_release=true" >> "$GITHUB_OUTPUT"
+          else
+            tag="$source_tag"
+            echo "create_release=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "source_tag=$source_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Check out the exact release source
+        env:
+          SOURCE_TAG: ${{ steps.release.outputs.source_tag }}
+        run: |
+          git fetch --no-tags origin "refs/tags/$SOURCE_TAG:refs/tags/$SOURCE_TAG"
+          git checkout --detach "refs/tags/$SOURCE_TAG"
+          test "$(git describe --tags --exact-match HEAD)" = "$SOURCE_TAG"
+      - name: Require reproducible lockfiles in the selected release
+        id: lockfiles
+        env:
+          SOURCE_TAG: ${{ steps.release.outputs.source_tag }}
+        run: |
+          if git cat-file -e "$SOURCE_TAG:requirements.lock" 2>/dev/null && git cat-file -e "$SOURCE_TAG:requirements-dev.lock" 2>/dev/null; then
+            echo "supported=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release $SOURCE_TAG predates hash-locked dependency manifests; no reproducible release SBOM can be claimed." >> "$GITHUB_STEP_SUMMARY"
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+            if [ "$GITHUB_EVENT_NAME" != "push" ]; then
+              exit 1
+            fi
+          fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+        if: steps.lockfiles.outputs.supported == 'true'
+      - name: Install exact locked runtime dependencies
+        run: |
+          python -m venv .sbom-runtime
+          .sbom-runtime/bin/python -m pip install --require-hashes -r requirements.lock
+          .sbom-runtime/bin/python -m pip freeze > "$RUNNER_TEMP/secguard-runtime.txt"
+        if: steps.lockfiles.outputs.supported == 'true'
+      - name: Install hash-locked CycloneDX generator
+        run: |
+          python -m venv .sbom-tools
+          .sbom-tools/bin/python -m pip install --require-hashes -r requirements-dev.lock
+        if: steps.lockfiles.outputs.supported == 'true'
+      - name: Generate release SBOM and bind it to release provenance
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          export RELEASE_COMMIT="$(git rev-parse HEAD)"
+          .sbom-tools/bin/cyclonedx-py requirements "$RUNNER_TEMP/secguard-runtime.txt" \
+            --sv 1.6 --of JSON --output-reproducible \
+            --output-file "$RUNNER_TEMP/secguard-release.cdx.json"
+          python - "$RUNNER_TEMP/secguard-release.cdx.json" <<'PY'
+          import json
+          import os
+          import sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as stream:
+              bom = json.load(stream)
+          if bom.get("bomFormat") != "CycloneDX" or bom.get("specVersion") != "1.6":
+              raise SystemExit("Unexpected CycloneDX format/version")
+          components = bom.get("components") or []
+          names = {str(item.get("name", "")).lower().replace("_", "-") for item in components}
+          required = {"flask", "requests", "beautifulsoup4", "gunicorn", "packaging", "pg8000", "pyjwt"}
+          missing = required - names
+          if missing:
+              raise SystemExit(f"SBOM missing runtime components: {sorted(missing)}")
+          metadata = bom.setdefault("metadata", {})
+          properties = metadata.setdefault("properties", [])
+          properties.extend([
+              {"name": "secguard:release-tag", "value": os.environ["RELEASE_TAG"]},
+              {"name": "secguard:source-commit", "value": os.environ["RELEASE_COMMIT"]},
+          ])
+          with open(path, "w", encoding="utf-8") as stream:
+              json.dump(bom, stream, indent=2, sort_keys=True)
+              stream.write("\n")
+          print(f"Validated {len(components)} runtime components for {os.environ['RELEASE_TAG']}")
+          PY
+        if: steps.lockfiles.outputs.supported == 'true'
+      - name: Publish a new supported release when the source release is immutable
+        if: steps.lockfiles.outputs.supported == 'true' && steps.release.outputs.create_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -Eeuo pipefail
+          expected_body="Supported production release with a provenance-bound CycloneDX 1.6 SBOM."
+          asset="$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            existing_body="$(gh release view "$RELEASE_TAG" --json body --jq .body)"
+            if [ "$existing_body" != "$expected_body" ]; then
+              echo "Release $RELEASE_TAG exists but is not the expected SecGuard SBOM release; refusing to overwrite it." >&2
+              exit 1
+            fi
+            echo "Reusing the already-published supported release $RELEASE_TAG."
+          else
+            SOURCE_COMMIT="$(git rev-parse HEAD)"
+            if ! gh release create "$RELEASE_TAG" --target "$SOURCE_COMMIT" --title "$RELEASE_TAG" \
+              --notes "$expected_body" "$asset"; then
+              # A concurrent run may have created the release after our check.
+              if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+                exit 1
+              fi
+              existing_body="$(gh release view "$RELEASE_TAG" --json body --jq .body)"
+              if [ "$existing_body" != "$expected_body" ]; then
+                echo "Concurrent release $RELEASE_TAG has unexpected metadata." >&2
+                exit 1
+              fi
+              echo "A concurrent run created the supported release $RELEASE_TAG."
+            fi
+          fi
+
+      - name: Upload SBOM to the GitHub release
+        if: steps.lockfiles.outputs.supported == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          local_digest="sha256:$(sha256sum "$RUNNER_TEMP/secguard-release.cdx.json" | awk '{print $1}')"
+          release_json="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG")"
+          immutable="$(jq -r '.immutable // false' <<< "$release_json")"
+          existing_digest="$(jq -r '.assets[]? | select(.name == "secguard-release.cdx.json") | .digest // empty' <<< "$release_json")"
+          if [[ "$existing_digest" == "$local_digest" ]]; then
+            echo "The immutable release already contains the exact generated SBOM; no upload is needed."
+            exit 0
+          fi
+          if [[ "$immutable" == "true" ]]; then
+            echo "::error::The immutable release does not contain the exact generated SBOM and cannot be modified. Publish a new supported release tag."
+            exit 1
+          fi
+          gh release upload "$RELEASE_TAG" "$RUNNER_TEMP/secguard-release.cdx.json#secguard-release.cdx.json" --clobber
+      - name: Retain SBOM as a workflow artifact
+        if: steps.lockfiles.outputs.supported == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-release-sbom-${{ steps.release.outputs.tag }}
+          path: ${{ runner.temp }}/secguard-release.cdx.json
+          if-no-files-found: error
+          retention-days: 90

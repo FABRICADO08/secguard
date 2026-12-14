@@ -1,0 +1,152 @@
+"""Contract tests for the workflow installed into registered applications."""
+
+import base64
+from types import SimpleNamespace
+
+from backend.security.github_workflow import (
+    CHECKOUT_ACTION_SHA,
+    SECGUARD_ACTION_SHA,
+    WORKFLOW_TEMPLATE,
+    _pin_default_action_references,
+    ensure_workflow,
+)
+
+
+def _assert_scheduled_manual_and_main_push_triggers():
+    assert 'cron: "0 6 * * *"' in WORKFLOW_TEMPLATE
+    assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
+    assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
+    assert "cancel-in-progress: true" in WORKFLOW_TEMPLATE
+
+
+def _assert_oidc_upload_and_main_checkout():
+    assert "id-token: write" in WORKFLOW_TEMPLATE
+    assert "server-url:" in WORKFLOW_TEMPLATE
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in WORKFLOW_TEMPLATE
+    assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in WORKFLOW_TEMPLATE
+    assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in WORKFLOW_TEMPLATE
+    assert "ref: main" in WORKFLOW_TEMPLATE
+
+
+def _assert_pull_request_and_non_main_push_scans_are_disabled():
+    assert "GITHUB_SHA=" not in WORKFLOW_TEMPLATE
+    assert "GITHUB_REF=" not in WORKFLOW_TEMPLATE
+    assert "pull_request:" not in WORKFLOW_TEMPLATE
+    assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
+    assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
+
+
+def _assert_workflow_status_reports_all_required_capabilities():
+    from backend.security.github_workflow import _status
+
+    status = _status(WORKFLOW_TEMPLATE)
+    assert status["daily_schedule"] is True
+    assert status["manual_dispatch"] is True
+    assert status["oidc_upload"] is True
+    assert status["main_checkout"] is True
+    assert status["push_main"] is True
+    assert status["cancel_previous_runs"] is True
+    assert status["submodules"] is True
+    assert status["timeout_minutes"] == 60
+    assert status["immutable_actions"] is True
+
+
+def test_installed_workflow_scans_main_on_schedule_manual_and_push():
+    _assert_scheduled_manual_and_main_push_triggers()
+    _assert_oidc_upload_and_main_checkout()
+    _assert_pull_request_and_non_main_push_scans_are_disabled()
+    _assert_workflow_status_reports_all_required_capabilities()
+
+
+def test_workflow_status_requires_dashboard_upload_and_main_checkout():
+    from backend.security.github_workflow import _status
+
+    incomplete = "on:\\n  workflow_dispatch:\\npermissions:\\n  contents: read\\n"
+    status = _status(incomplete)
+    assert status["oidc_upload"] is False
+    assert status["main_checkout"] is False
+
+
+def test_action_reference_migration_changes_only_generated_default_refs():
+    custom = (
+        "name: Customer workflow\n"
+        "steps:\n"
+        "  - uses: actions/checkout@v4\n"
+        "  - uses: FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7\n"
+        "  - uses: customer/custom-action@v3\n"
+        "  server-url: ${{ vars.SECGUARD_URL }}\n  # Customer-owned settings remain byte-for-byte unchanged\n"
+    )
+
+    updated = _pin_default_action_references(custom)
+
+    assert f"actions/checkout@{CHECKOUT_ACTION_SHA} # v4.2.2" in updated
+    assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated
+    assert "customer/custom-action@v3" in updated
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated
+    assert "# Customer-owned settings remain byte-for-byte unchanged" in updated
+
+
+def test_previous_published_action_pins_are_migrated_to_current_release():
+    old_pins = (
+        "063bb704ee2ad683f3a19f6393e470501fb598c7",
+        "c017a832413f08279bc8c019003b25b67393985b",
+    )
+    for old_pin in old_pins:
+        workflow = "\n".join(
+            ("steps:", f"  - uses: FABRICADO08/secguard@{old_pin}")
+        )
+        updated = _pin_default_action_references(workflow)
+        assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated
+
+
+def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizations():
+    original = WORKFLOW_TEMPLATE.replace(
+        f"actions/checkout@{CHECKOUT_ACTION_SHA} # v4.2.2",
+        "actions/checkout@v4",
+    ).replace(
+        f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
+        "FABRICADO08/secguard@063bb704ee2ad683f3a19f6393e470501fb598c7",
+    ).replace(
+        "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'",
+        "vars.SECGUARD_URL",
+    )
+    original += "      # keep this repository-specific comment\n"
+
+    class Response:
+        status_code = 200
+
+        def __init__(self, payload):
+            self.payload = payload
+
+        def json(self):
+            return self.payload
+
+    class GitHub:
+        def __init__(self):
+            self.updated = None
+
+        def _api(self, method, path, token, json=None):
+            if method == "GET":
+                return Response(
+                    {
+                        "sha": "workflow-file-sha",
+                        "content": base64.b64encode(original.encode()).decode(),
+                    }
+                )
+            self.updated = json
+            return Response({})
+
+    github = GitHub()
+    status = ensure_workflow(
+        github,
+        SimpleNamespace(token="test-token"),
+        {"name": "octo/demo", "default_branch": "main"},
+    )
+
+    assert status["workflow_updated"] is True
+    assert github.updated["sha"] == "workflow-file-sha"
+    updated_content = base64.b64decode(github.updated["content"]).decode()
+    assert f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in updated_content
+    assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in updated_content
+    assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated_content
+    assert "keep this repository-specific comment" in updated_content

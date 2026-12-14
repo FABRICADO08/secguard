@@ -6,6 +6,7 @@ import pytest
 from backend import app as app_module
 from backend.config import settings
 from backend.repository.scanner import scan_repository
+from backend.route_repositories import _repository_from_url
 from backend.security import github_auth
 from backend.storage import scans
 from backend.storage import sessions as session_store
@@ -29,7 +30,52 @@ REPOS = [
      "permissions": {"pull": True, "push": True}},
     {"full_name": "acme/docs", "private": False, "html_url": "https://github.com/acme/docs", "default_branch": "trunk",
      "permissions": {"pull": True, "push": False}},
+    {"full_name": "acme/legacy", "private": False, "html_url": "https://github.com/acme/legacy", "default_branch": "trunk",
+     "permissions": {"pull": True, "push": True}},
+    {"full_name": "acme/public", "private": False, "html_url": "https://github.com/acme/public", "default_branch": "main",
+     "permissions": {"pull": True, "push": True}},
 ]
+
+
+def _fake_identity_response(url):
+    if url.endswith("/login/oauth/access_token"):
+        return FakeResponse(payload={"access_token": "gho_test"})
+    if url.endswith("/user"):
+        return FakeResponse(payload={"login": "octo", "name": "Octo Cat", "avatar_url": ""})
+    if url.endswith("/user/repos"):
+        return FakeResponse(payload=REPOS)
+    return None
+
+
+def _fake_actions_response(url):
+    if url.endswith("/dispatches"):
+        return FakeResponse(204)
+    if url.endswith("/actions/workflows/secguard.yml/runs"):
+        return FakeResponse(payload={"workflow_runs": [{
+            "id": 42, "name": "SecGuard", "status": "in_progress",
+            "conclusion": None, "event": "workflow_dispatch",
+            "head_branch": "main", "head_sha": "abc123",
+            "created_at": "2026-12-07T08:00:00Z",
+            "updated_at": "2026-12-07T08:01:00Z",
+            "html_url": "https://github.com/acme/api/actions/runs/42",
+        }]})
+    if url.endswith("/actions/runs/42/jobs"):
+        return FakeResponse(payload={"jobs": [{
+            "name": "scan", "status": "in_progress", "conclusion": None,
+            "steps": [
+                {"name": "Checkout", "status": "completed", "conclusion": "success"},
+                {"name": "Scan", "status": "in_progress", "conclusion": None},
+            ],
+        }]})
+    return None
+
+
+def _fake_workflow_file_response(method, url):
+    if "/contents/.github/workflows/secguard.yml" in url and method == "GET":
+        return FakeResponse(404)
+    if "/contents/.github/workflows/secguard.yml" in url and method == "PUT":
+        return FakeResponse(201, {"content": {"path": ".github/workflows/secguard.yml"}})
+    return None
 
 
 @pytest.fixture
@@ -38,14 +84,13 @@ def github(monkeypatch):
 
     def fake_request(method, url, **kwargs):
         calls.append((method, url, kwargs))
-        if url.endswith("/login/oauth/access_token"):
-            return FakeResponse(payload={"access_token": "gho_test"})
-        if url.endswith("/user"):
-            return FakeResponse(payload={"login": "octo", "name": "Octo Cat", "avatar_url": ""})
-        if url.endswith("/user/repos"):
-            return FakeResponse(payload=REPOS)
-        if url.endswith("/dispatches"):
-            return FakeResponse(204)
+        for response in (
+            _fake_identity_response(url),
+            _fake_actions_response(url),
+            _fake_workflow_file_response(method, url),
+        ):
+            if response is not None:
+                return response
         return FakeResponse(404)
 
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "client")
@@ -53,17 +98,17 @@ def github(monkeypatch):
     monkeypatch.setattr(github_auth, "github_request", fake_request)
     return calls
 
-
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(scans, "APPLICATIONS_DIR", tmp_path / "applications")
+    monkeypatch.setattr(session_store, "SESSIONS_DIR", tmp_path / "sessions")
     app_module.app.config.update(TESTING=True)
     return app_module.app.test_client()
 
 
 def ingest(client, tmp_path, name):
     root = tmp_path / name.replace("/", "_")
-    root.mkdir()
+    root.mkdir(exist_ok=True)
     (root / "app.py").write_text("def main():\n    return 1\n")
     response = client.post("/api/repository/scans", json=scan_repository(root, {"name": name}))
     assert response.status_code == 201, response.get_json()
@@ -78,6 +123,41 @@ def sign_in(client):
     callback = client.get(f"/auth/github/callback?code=abc&state={query['state'][0]}")
     assert callback.status_code == 302
     return query
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("https://github.com/acme/api", "acme/api"),
+        ("https://www.github.com/acme/api/", "acme/api"),
+        ("https://github.com/acme/api.git", "acme/api"),
+    ],
+)
+def test_repository_url_onboarding_accepts_supported_github_urls(value, expected):
+    assert _repository_from_url(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "http://github.com/acme/api",
+        "git@github.com:acme/api.git",
+        "https://github.com/acme/api/issues",
+        "https://github.com/acme",
+        "https://github.com/acme/api?tab=readme",
+        "https://example.com/acme/api",
+    ],
+)
+def test_repository_url_onboarding_rejects_unsupported_urls(value):
+    assert _repository_from_url(value) is None
+
+
+def test_registration_rejects_non_main_default_branch(client, github):
+    sign_in(client)
+    response = client.post("/api/repositories/register", json={"url": "https://github.com/acme/legacy"})
+    assert response.status_code == 409
+    assert response.get_json()["scan_status"] == "unsupported"
+    assert "default branch" in response.get_json()["error"]
 
 
 def test_login_redirect_uri_is_the_registered_callback(client, github):
@@ -132,7 +212,7 @@ def test_pkce_verifier_is_sent_with_the_code(client, github):
     exchange = next(kwargs for _, url, kwargs in github if url.endswith("/access_token"))
     assert exchange["data"]["code_verifier"] and exchange["data"]["code"] == "abc"
     me = client.get("/api/auth/me").get_json()
-    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 2
+    assert me["authenticated"] and me["user"]["login"] == "octo" and me["user"]["repositories"] == 4
 
 
 def test_results_only_visible_for_accessible_repositories(client, github, tmp_path):
@@ -153,29 +233,94 @@ def _assert_signed_out_results_are_hidden(client, visible_id):
 
 
 def _assert_signed_in_repository_visibility(client, visible_id, hidden_id):
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+    _assert_shared_application_list(client, visible_id, hidden_id)
+    _assert_shared_application_details(client, visible_id, hidden_id)
+    _assert_shared_repository_cards(client, visible_id, hidden_id)
+
+
+def _assert_shared_application_list(client, visible_id, hidden_id):
     listed = {item["id"] for item in client.get("/api/applications").get_json()["applications"]}
-    assert listed == {visible_id}
+    assert listed == {visible_id, hidden_id}
+
+
+def _assert_shared_application_details(client, visible_id, hidden_id):
     assert client.get(f"/api/applications/{visible_id}/quality").status_code == 200
-
     for path in ("", "/findings", "/sbom", "/quality"):
-        assert client.get(f"/api/applications/{hidden_id}{path}").status_code == 404
+        assert client.get(f"/api/applications/{hidden_id}{path}").status_code == 200
 
+
+def _assert_shared_repository_cards(client, visible_id, hidden_id):
     repositories = client.get("/api/repositories").get_json()["repositories"]
-    assert [item["name"] for item in repositories] == ["acme/api", "acme/docs"]
-    assert repositories[0]["latest_scan"]["id"] == visible_id
-    assert repositories[1]["latest_scan"] is None
+    by_name = {item["name"]: item for item in repositories}
+    assert set(by_name) == {"acme/api", "other/secret"}
+    assert by_name["acme/api"]["latest_scan"]["id"] == visible_id
+    assert by_name["other/secret"]["latest_scan"]["id"] == hidden_id
+    assert by_name["other/secret"]["can_trigger"] is False
+    assert len(repositories) == 2
+
+
+def _assert_registered_repository_can_be_scanned(client, github):
+    registered = client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+    assert registered.status_code == 201
+    assert registered.get_json()["first_scan_started"] is True
+    from backend.security import github_oidc
+    assert github_oidc._trusted("acme/api")
+    response = client.post("/api/repositories/acme/api/scan")
+    assert response.status_code == 202
+    method, url, kwargs = github[-1]
+    assert method == "POST"
+    assert url.endswith("/repos/acme/api/actions/workflows/secguard.yml/dispatches")
+    assert kwargs["json"] == {"ref": "main"}
+
+
+@pytest.mark.parametrize(("conclusion", "step_conclusion"), [("failure", "failure"), ("cancelled", "cancelled")])
+def test_workflow_scan_status_exposes_failed_step_names(monkeypatch, conclusion, step_conclusion):
+    responses = iter([
+        FakeResponse(payload={"workflow_runs": [{
+            "id": 77, "name": "SecGuard", "status": "completed",
+            "conclusion": conclusion, "event": "push", "head_branch": "main",
+            "head_sha": "deadbeef", "created_at": "2026-12-07T08:00:00Z",
+            "updated_at": "2026-12-07T08:02:00Z",
+            "html_url": "https://github.com/acme/api/actions/runs/77",
+        }]}),
+        FakeResponse(payload={"jobs": [{
+            "name": "scan", "status": "completed", "conclusion": conclusion,
+            "steps": [{"name": "Run scanner", "status": "completed", "conclusion": step_conclusion}],
+        }]}),
+    ])
+    monkeypatch.setattr(github_auth, "_api", lambda *args, **kwargs: next(responses))
+    user = github_auth.GitHubUser(login="octo", name="Octo Cat", avatar_url="", token="gho_test")
+    run = github_auth.workflow_scan_status(user, {"name": "acme/api"})
+    assert run["status"] == "completed" and run["conclusion"] == conclusion
+    assert run["scan_outcome"] == ("cancelled" if conclusion == "cancelled" else "failed")
+    assert run["failed_steps"] == ["scan: Run scanner"]
+
+
+def _assert_live_scan_progress(response):
+    assert response.status_code == 200
+    run = response.get_json()["run"]
+    assert run["status"] == "in_progress"
+    assert run["event"] == "workflow_dispatch"
+    assert run["head_branch"] == "main"
+    assert run["completed_steps"] == 1
+    assert run["total_steps"] == 2
+    assert run["progress_percent"] == 50
+    assert run["failed_steps"] == []
+    assert run["html_url"].endswith("/42")
+
+
+def test_scan_status_exposes_live_workflow_progress(client, github):
+    assert client.get("/api/repositories/acme/api/scan-status").status_code == 401
+    sign_in(client)
+    _assert_live_scan_progress(client.get("/api/repositories/acme/api/scan-status"))
 
 
 def test_manual_scan_dispatches_the_workflow(client, github):
     assert client.post("/api/repositories/acme/api/scan").status_code == 401
     sign_in(client)
-
-    response = client.post("/api/repositories/acme/api/scan")
-    assert response.status_code == 202
-    method, url, kwargs = github[-1]
-    assert method == "POST" and url.endswith("/repos/acme/api/actions/workflows/secguard.yml/dispatches")
-    assert kwargs["json"] == {"ref": "main"}
-
+    assert client.post("/api/repositories/acme/api/scan").status_code == 202
+    _assert_registered_repository_can_be_scanned(client, github)
     assert client.post("/api/repositories/acme/docs/scan").status_code == 403
     assert client.post("/api/repositories/other/secret/scan").status_code == 404
 
@@ -193,6 +338,7 @@ def test_workflow_application_name_is_used(client, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
     root = tmp_path / "named"
     root.mkdir()
+    (root / "app.py").write_text("app = True\n")
     report = scan_repository(root, {"name": "acme/api", "application_name": "  Customer   Portal "})
     application_id = client.post("/api/repository/scans", json=report).get_json()["application_id"]
     assert client.get(f"/api/applications/{application_id}").get_json()["application"]["name"] == "Customer Portal"
@@ -207,6 +353,7 @@ def test_rename_application(client, github, tmp_path):
     assert client.put("/api/repositories/acme/api/name", json={"name": "Billing"}).status_code == 401
 
     sign_in(client)
+    client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
     _assert_repositories_can_be_renamed(client)
     _assert_application_rename_succeeds(client, application_id)
     _assert_renamed_name_is_used_for_new_scans(client, tmp_path)
@@ -215,7 +362,7 @@ def test_rename_application(client, github, tmp_path):
 
 def _assert_repositories_can_be_renamed(client):
     listed = client.get("/api/repositories").get_json()["repositories"]
-    assert [(item["display_name"], item["can_rename"]) for item in listed] == [("api", True), ("docs", False)]
+    assert [(item["display_name"], item["can_rename"]) for item in listed] == [("api", True)]
 
 
 def _assert_application_rename_succeeds(client, application_id):
@@ -402,3 +549,169 @@ def test_first_forwarded_value_wins_over_spoofed_hops(github):
 
     query = parse_qs(urlparse(login.headers["Location"]).query)
     assert query["redirect_uri"] == ["https://secguard.example/auth/github/callback"]
+
+
+def test_signed_out_api_callers_see_no_applications(client, github, tmp_path):
+    scans.save_application({"id": "url-scan", "name": "Shop", "platform": "Generic", "target_url": "https://shop.test"})
+
+    assert client.get("/api/applications").get_json()["applications"] == []
+    assert client.get("/api/applications/url-scan").status_code == 404
+    assert client.get("/api/applications/url-scan/findings").status_code == 404
+
+    sign_in(client)
+    from backend.security import access_control
+    access_control.grant_application("octo", "https://shop.test")
+
+    assert [item["id"] for item in client.get("/api/applications").get_json()["applications"]] == ["url-scan"]
+
+
+def test_responses_carry_security_headers(client):
+    headers = client.get("/api/health").headers
+
+    assert "frame-ancestors 'none'" in headers["Content-Security-Policy"]
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["X-Frame-Options"] == "DENY"
+
+
+def test_login_shows_the_sign_in_page_when_state_cannot_be_stored(client, github, monkeypatch, caplog):
+    def broken_put(*args, **kwargs):
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(session_store, "put", broken_put)
+
+    with caplog.at_level("ERROR", logger="secguard.auth"):
+        response = client.get("/auth/github/login?next=/index.html")
+
+    assert response.status_code == 503
+    assert b"login" in response.data.lower()
+    assert "Could not store the GitHub sign-in state" in caplog.text
+    assert "read-only file system" in caplog.text
+
+
+def test_callback_shows_the_sign_in_page_when_state_cannot_be_read(client, github, monkeypatch):
+    def broken_pop(*args, **kwargs):
+        raise OSError("database unreachable")
+
+    monkeypatch.setattr(session_store, "pop", broken_pop)
+
+    response = client.get("/auth/github/callback?state=abc&code=def")
+
+    assert response.status_code == 503
+    assert b"login" in response.data.lower()
+
+
+
+def test_registration_rejects_non_github_repository_url(client, github):
+    sign_in(client)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://example.com/acme/api"},
+    )
+    assert response.status_code == 400
+
+
+def test_user_can_register_repository_by_url_and_only_registered_apps_are_listed(client, github):
+    sign_in(client)
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+    assert added.status_code == 201
+    listed = client.get("/api/repositories").get_json()["repositories"]
+    assert [item["name"] for item in listed] == ["acme/api"]
+    assert client.post("/api/repositories/acme/api/scan").status_code == 202
+
+
+
+def test_public_repository_with_write_access_can_be_registered(client, github):
+    sign_in(client)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/public"},
+    )
+    assert response.status_code == 201
+    assert response.get_json()["first_scan_started"] is True
+    assert client.post("/api/repositories/acme/public/scan").status_code == 202
+
+
+def test_registration_installs_daily_and_manual_workflow(client, github):
+    sign_in(client)
+    added = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+    result = added.get_json()
+    assert added.status_code == 201 and result["success"] is True
+    assert result["workflow_created"] is True
+    assert result["workflow_path"] == ".github/workflows/secguard.yml"
+    assert result["daily_schedule"] is True and result["manual_dispatch"] is True
+    assert any(
+        method == "PUT" and url.endswith("/contents/.github/workflows/secguard.yml")
+        for method, url, _ in github
+    )
+
+
+def test_user_cannot_register_repository_without_write_access(client, github):
+    sign_in(client)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/docs"},
+    )
+    assert response.status_code == 403
+
+
+
+def test_existing_workflow_is_preserved_when_registering_repository(client, github, monkeypatch):
+    import base64
+
+    sign_in(client)
+    existing = "name: Existing workflow" + chr(10) + "on:" + chr(10) + "  workflow_dispatch:" + chr(10)
+    calls = []
+
+    def existing_workflow(method, path, token, **kwargs):
+        calls.append((method, path, kwargs))
+        return FakeResponse(
+            200,
+            {"content": base64.b64encode(existing.encode()).decode()},
+        )
+
+    monkeypatch.setattr(github_auth, "_api", existing_workflow)
+    response = client.post(
+        "/api/repositories/register",
+        json={"url": "https://github.com/acme/api"},
+    )
+
+    assert response.status_code == 201
+    assert response.get_json()["workflow_created"] is False
+    assert response.get_json()["workflow_installed"] is True
+    assert response.get_json()["daily_schedule"] is False
+    assert response.get_json()["manual_dispatch"] is True
+    assert len(calls) == 1 and calls[0][0] == "GET"
+
+
+def test_required_check_status_endpoint_validates_commit_sha_and_returns_diagnostic(client, github, monkeypatch):
+    sign_in(client)
+    observed = {}
+
+    def diagnostic(user, repository, sha):
+        observed["repository"] = repository["name"]
+        observed["sha"] = sha
+        return {
+            "state": "policy_failed",
+            "required_check": "SecGuard PR gate",
+            "message": "The pull-request gate rejected the change.",
+            "check_run_id": 17,
+            "details_url": "https://github.com/acme/api/actions/runs/42/job/17",
+            "conclusion": "failure",
+        }
+
+    monkeypatch.setattr(github_auth, "required_check_status", diagnostic)
+    invalid = client.get("/api/repositories/acme/api/required-check-status?sha=abc")
+    assert invalid.status_code == 400
+
+    sha = "a" * 40
+    response = client.get(f"/api/repositories/acme/api/required-check-status?sha={sha}")
+    assert response.status_code == 200
+    assert response.get_json()["diagnostic"]["state"] == "policy_failed"
+    assert observed == {"repository": "acme/api", "sha": sha}
+

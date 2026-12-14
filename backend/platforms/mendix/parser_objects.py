@@ -2,7 +2,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from .model import Microflow, ModuleRole, Page
+from .model import Microflow, ModuleRole, Nanoflow, Page
+from .microflows import extract_microflow_activities
 
 
 class ParserObjectsMixin:
@@ -22,12 +23,31 @@ class ParserObjectsMixin:
         microflow = self._construct(Microflow, {
             "name": name, "qualified_name": qualified_name, "module": module,
             "apply_entity_access": apply_access, "allowed_module_roles": roles,
-            "bypasses_entity_access": not apply_access,
+            "activities": extract_microflow_activities(node),
         })
         self._store_module_resource(
             self.microflows_by_name, "microflows", qualified_name, microflow, module
         )
         return microflow
+
+
+    def _parse_nanoflow(self, node: Dict[str, Any]) -> Optional[Nanoflow]:
+        details = self._module_resource_details(node, self.nanoflows_by_name)
+        if details is None:
+            return None
+        name, qualified_name, module, existing = details
+        if existing is not None:
+            return existing
+        nanoflow = self._construct(Nanoflow, {
+            "name": name,
+            "qualified_name": qualified_name,
+            "module": module,
+            "activities": extract_microflow_activities(node),
+        })
+        self._store_module_resource(
+            self.nanoflows_by_name, "nanoflows", qualified_name, nanoflow, module
+        )
+        return nanoflow
 
     def _module_resource_details(self, node: Dict[str, Any], index: Dict[str, Any]):
         name = self._name(node)
@@ -56,7 +76,7 @@ class ParserObjectsMixin:
         roles = self._find_string_list(node, ["moduleRoles", "allowedRoles"])
         page = self._construct(Page, {
             "name": name, "qualified_name": qualified_name,
-            "module": module, "allowed_roles": roles,
+            "module": module, "allowed_module_roles": roles,
         })
         self._store_module_resource(
             self.pages_by_name, "pages", qualified_name, page, module

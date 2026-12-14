@@ -81,6 +81,7 @@ def platform_model_statistics(
                 "entities",
                 "screens",
                 "rest_methods",
+                "soap_methods",
                 "consumed_apis",
                 "site_properties",
                 "queries",

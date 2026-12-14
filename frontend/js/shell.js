@@ -2,8 +2,8 @@
 |--------------------------------------------------------------------------
 | Application shell
 |--------------------------------------------------------------------------
-| Every page calls renderShell() with its scope and breadcrumbs; the rail,
-| navigation drawer and top bar are produced here so navigation stays
+| Every page calls renderShell() with its scope and breadcrumbs; the single
+| left navigation and the top bar are produced here so navigation stays
 | identical across the product and on every screen size.
 */
 
@@ -16,10 +16,6 @@ const PERIODS = [
 ];
 
 const ICONS = {
-    portfolio:
-        '<path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/>',
-    system:
-        '<path d="M12 2 3 6.5v5c0 5 3.8 9.2 9 10.5 5.2-1.3 9-5.5 9-10.5v-5z"/>',
     overview:
         '<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-5H4zM14 8h6V4h-6z"/>',
     security:
@@ -45,7 +41,7 @@ function icon(name) {
 
 
 function currentPeriod() {
-    const stored = localStorage.getItem(PERIOD_KEY);
+    const stored = storedValue(PERIOD_KEY);
 
     return PERIODS.some(period => period.value === stored)
         ? stored
@@ -78,115 +74,60 @@ function periodLabel() {
     return `${format(start)} - ${format(end)}`;
 }
 
+function bindSearchableRows({ rows, search, select, render, emptyRow, afterRender }) {
+    const paint = () => {
+        const term = search.value.trim();
+        const matching = select(term);
+        rows.innerHTML = matching.length
+            ? matching.map(render).join("")
+            : emptyRow;
+        if (afterRender) afterRender(matching, term);
+    };
+    search.addEventListener("input", paint);
+    paint();
+    return paint;
+}
 
-function navigationFor(scope, active, applicationId) {
+
+function navigationFor(applicationId) {
     const suffix = applicationId
         ? `?application=${encodeURIComponent(applicationId)}`
         : "";
 
-    if (scope === "system") {
-        return {
-            title: "System",
-            groups: [
-                {
-                    label: "",
-                    links: [
-                        {
-                            id: "overview",
-                            icon: "overview",
-                            text: "System Overview",
-                            href: `/application.html${suffix}`,
-                        },
-                    ],
-                },
-                {
-                    label: "Quality Aspects",
-                    links: [
-                        {
-                            id: "health",
-                            icon: "repository",
-                            text: "Application Health",
-                            href: `/application-health.html${suffix}`,
-                        },
-                        {
-                            id: "security",
-                            icon: "security",
-                            text: "Security",
-                            href: `/system-security.html${suffix}`,
-                        },
-                        {
-                            id: "surface",
-                            icon: "surface",
-                            text: "Attack Surface",
-                            href: `/attack-surface.html${suffix}`,
-                        },
-                    ],
-                },
-                {
-                    label: "Findings",
-                    links: [
-                        {
-                            id: "findings",
-                            icon: "security",
-                            text: "All Findings",
-                            href: `/findings.html${suffix}`,
-                        },
-                    ],
-                },
+    const groups = [
+        {
+            label: "Portfolio",
+            links: [
+                { scope: "portfolio", id: "overview", icon: "overview", text: "Portfolio", href: "/dashboard.html" },
+                { scope: "portfolio", id: "applications", icon: "repository", text: "Manage systems", href: "/applications.html" },
+                { scope: "portfolio", id: "security", icon: "security", text: "Security", href: "/portfolio-security.html" },
+                { scope: "portfolio", id: "opensource", icon: "repository", text: "Open source", href: "/portfolio-open-source.html" },
             ],
-        };
+        },
+    ];
+
+    if (applicationId) {
+        groups.push({
+            label: "This system",
+            links: [
+                { scope: "system", id: "overview", icon: "overview", text: "Summary", href: `/application.html${suffix}` },
+                { scope: "system", id: "health", icon: "overview", text: "Health", href: `/application-health.html${suffix}` },
+                { scope: "system", id: "security", icon: "security", text: "Security", href: `/system-security.html${suffix}` },
+                { scope: "system", id: "surface", icon: "surface", text: "Attack surface", href: `/attack-surface.html${suffix}` },
+                { scope: "system", id: "findings", icon: "security", text: "Findings", href: `/findings.html${suffix}` },
+            ],
+        });
     }
 
-    return {
-        title: "Portfolio",
-        groups: [
-            {
-                label: "",
-                links: [
-                    {
-                        id: "overview",
-                        icon: "overview",
-                        text: "Portfolio Overview",
-                        href: "/dashboard.html",
-                    },
-                    {
-                        id: "applications",
-                        icon: "repository",
-                        text: "My Applications",
-                        href: "/applications.html",
-                    },
-                ],
-            },
-            {
-                label: "Quality Aspects",
-                links: [
-                    {
-                        id: "security",
-                        icon: "security",
-                        text: "Security",
-                        href: "/portfolio-security.html",
-                    },
-                ],
-            },
-            {
-                label: "Analysis",
-                links: [
-                    {
-                        id: "scan",
-                        icon: "scan",
-                        text: "New Scan",
-                        href: "/index.html",
-                    },
-                    {
-                        id: "settings",
-                        icon: "settings",
-                        text: "Settings",
-                        href: "/settings.html",
-                    },
-                ],
-            },
+    groups.push({
+        label: "Workspace",
+        links: [
+            { scope: "workspace", id: "scan", icon: "scan", text: "New scan", href: "/index.html" },
+            { scope: "workspace", id: "settings", icon: "settings", text: "Settings", href: "/settings.html" },
         ],
-    };
+    });
+
+    return groups;
 }
 
 
@@ -217,6 +158,7 @@ async function fillUserSlot() {
         slot.innerHTML = userChipMarkup(me);
         bindSignOut();
     }
+
 }
 
 
@@ -233,32 +175,16 @@ function renderShell(options) {
     const applicationId =
         settings.applicationId || currentApplicationId();
 
-    const navigation = navigationFor(
-        scope,
-        settings.active,
-        applicationId
-    );
+    const groupsData = navigationFor(applicationId);
 
-    const railItems = [
-        {
-            id: "portfolio",
-            text: "Portfolio",
-            href: "/dashboard.html",
-            scope: "portfolio",
-        },
-        {
-            id: "system",
-            text: "System",
-            href: applicationId
-                ? `/system-security.html?application=${encodeURIComponent(
-                    applicationId
-                )}`
-                : "/dashboard.html",
-            scope: "system",
-        },
-    ];
+    const activeKey = `${scope}:${settings.active}`;
 
-    const groups = navigation.groups
+    // Scan and Settings are workspace pages whatever scope they pass.
+    const isActive = link =>
+        `${link.scope}:${link.id}` === activeKey ||
+        (link.scope === "workspace" && link.id === settings.active);
+
+    const groups = groupsData
         .map(group => `
             ${group.label
                 ? `<div class="nav__group">${escapeHtml(group.label)}</div>`
@@ -268,9 +194,10 @@ function renderShell(options) {
                 .map(link => `
                     <a
                         class="nav__link ${
-                            link.id === settings.active ? "is-active" : ""
+                            isActive(link) ? "is-active" : ""
                         }"
                         href="${escapeHtml(link.href)}"
+                        ${isActive(link) ? 'aria-current="page"' : ""}
                     >
                         ${icon(link.icon)}
                         <span>${escapeHtml(link.text)}</span>
@@ -307,37 +234,14 @@ function renderShell(options) {
     document.body.innerHTML = `
         <div class="app">
 
-            <nav class="rail" aria-label="Sections">
-
-                <a class="rail__brand" href="/dashboard.html" title="SecGuard">
-                    S
-                </a>
-
-                ${railItems
-                    .map(item => `
-                        <a
-                            class="rail__item ${
-                                item.scope === scope ? "is-active" : ""
-                            }"
-                            href="${escapeHtml(item.href)}"
-                        >
-                            ${icon(item.id)}
-                            <span>${escapeHtml(item.text)}</span>
-                        </a>
-                    `)
-                    .join("")}
-
-                <div class="rail__spacer"></div>
-
-            </nav>
-
-            <aside class="nav" id="navDrawer" aria-label="Navigation">
+            <aside class="nav" id="navDrawer" aria-label="Main navigation">
 
                 <div class="nav__head">
 
-                    <div class="nav__title">
-                        ${escapeHtml(navigation.title)}
-                    </div>
+                    <a class="nav__brand" href="/dashboard.html">
+                        <img src="/img/secguard-shield.png" alt="">
+                        <span>SecGuard</span>
+                    </a>
 
                     <button
                         class="nav__close"
@@ -367,11 +271,25 @@ function renderShell(options) {
                         aria-label="Open navigation"
                         aria-expanded="false"
                     >
-                        &#9776;
+                        Menu
                     </button>
 
                     <div class="breadcrumbs">
                         ${breadcrumbMarkup(settings.breadcrumbs || [])}
+                    </div>
+
+                    <div class="search" role="search">
+                        <label class="sr-only" for="globalSearch">Search systems</label>
+                        <input
+                            id="globalSearch"
+                            type="search"
+                            role="combobox"
+                            autocomplete="off"
+                            placeholder="Search systems (press /)"
+                            aria-expanded="false"
+                            aria-controls="searchResults"
+                        >
+                        <ul id="searchResults" class="search__results" role="listbox" hidden></ul>
                     </div>
 
                     <div class="topbar__tools">
@@ -389,33 +307,14 @@ function renderShell(options) {
         </div>
     `;
 
-    const toggle = document.getElementById("navToggle");
-    const close = document.getElementById("navClose");
-    const scrim = document.getElementById("navScrim");
-
-    const setOpen = open => {
-        document.body.classList.toggle("nav-open", open);
-        toggle.setAttribute("aria-expanded", String(open));
-    };
-
-    toggle.addEventListener("click", () =>
-        setOpen(!document.body.classList.contains("nav-open"))
-    );
-
-    close.addEventListener("click", () => setOpen(false));
-    scrim.addEventListener("click", () => setOpen(false));
-
-    document.addEventListener("keydown", event => {
-        if (event.key === "Escape") {
-            setOpen(false);
-        }
-    });
+    wireNavDrawer();
+    wireSearch();
 
     const period = document.getElementById("periodSelect");
 
     if (period) {
         period.addEventListener("change", () => {
-            localStorage.setItem(PERIOD_KEY, period.value);
+            storeValue(PERIOD_KEY, period.value);
 
             document.getElementById("periodLabel").textContent =
                 periodLabel();
@@ -427,6 +326,86 @@ function renderShell(options) {
     fillUserSlot();
 
     return document.getElementById("view");
+}
+
+
+/* ------------------------------------------------------- navigation drawer */
+
+/* Same breakpoint as shell.css: below it the drawer overlays the page. */
+const NARROW_SCREEN = "(max-width: 1024px)";
+
+const FOCUSABLE = "a[href], button:not([disabled]), input:not([disabled]), select:not([disabled])";
+
+
+function drawerIsOpen() {
+    return document.body.classList.contains("nav-open");
+}
+
+
+/* A closed overlay is only slid off-screen; `inert` keeps its links out of the tab order. */
+function syncDrawerAvailability() {
+    const drawer = document.getElementById("navDrawer");
+
+    if (drawer) {
+        drawer.inert = window.matchMedia(NARROW_SCREEN).matches && !drawerIsOpen();
+    }
+}
+
+
+function setDrawerOpen(open) {
+    const toggle = document.getElementById("navToggle");
+    const drawer = document.getElementById("navDrawer");
+    const focusWasInside = drawer.contains(document.activeElement);
+
+    document.body.classList.toggle("nav-open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    syncDrawerAvailability();
+
+    if (open) {
+        drawer.querySelector(FOCUSABLE)?.focus();
+    } else if (focusWasInside) {
+        toggle.focus();
+    }
+}
+
+
+/* Escape closes the drawer; Tab stays inside it while it overlays the page. */
+function handleDrawerKeys(event) {
+    if (!drawerIsOpen() || !window.matchMedia(NARROW_SCREEN).matches) {
+        return;
+    }
+
+    if (event.key === "Escape") {
+        setDrawerOpen(false);
+        return;
+    }
+
+    if (event.key !== "Tab") {
+        return;
+    }
+
+    const items = [...document.getElementById("navDrawer").querySelectorAll(FOCUSABLE)];
+    const edge = event.shiftKey ? items[0] : items[items.length - 1];
+
+    if (items.length && document.activeElement === edge) {
+        event.preventDefault();
+        (event.shiftKey ? items[items.length - 1] : items[0]).focus();
+    }
+}
+
+
+function wireNavDrawer() {
+    const toggle = document.getElementById("navToggle");
+
+    toggle.setAttribute("aria-controls", "navDrawer");
+    toggle.addEventListener("click", () => setDrawerOpen(!drawerIsOpen()));
+    document.getElementById("navClose").addEventListener("click", () => setDrawerOpen(false));
+    document.getElementById("navScrim").addEventListener("click", () => setDrawerOpen(false));
+
+    // The same function reference, so repeated renders never stack listeners.
+    document.addEventListener("keydown", handleDrawerKeys);
+    window.matchMedia(NARROW_SCREEN).addEventListener("change", syncDrawerAvailability);
+    syncDrawerAvailability();
 }
 
 
@@ -446,5 +425,135 @@ function renderFindingPage(applicationId, trailingBreadcrumbs) {
             },
             ...trailingBreadcrumbs,
         ],
+    });
+}
+
+
+/*
+|--------------------------------------------------------------------------
+| Quick search
+|--------------------------------------------------------------------------
+| Finds a system by name or address. The systems are loaded the first time
+| the box is used; "/" focuses it from anywhere on the page.
+*/
+
+const SEARCH_LIMIT = 8;
+
+let searchSystems = null;
+let searchActive = -1;
+
+
+async function loadSearchSystems() {
+    if (searchSystems) {
+        return searchSystems;
+    }
+
+    const summary = await getJson("/api/portfolio/summary");
+
+    searchSystems = summary.systems || [];
+
+    return searchSystems;
+}
+
+
+function searchMatches(term) {
+    const needle = term.trim().toLowerCase();
+
+    return needle
+        ? (searchSystems || [])
+            .filter(system =>
+                String(system.name).toLowerCase().includes(needle) ||
+                String(system.url || "").toLowerCase().includes(needle))
+            .slice(0, SEARCH_LIMIT)
+        : [];
+}
+
+
+function searchOption(system, index) {
+    return `
+        <li role="option" id="searchOption${index}" aria-selected="${index === searchActive}">
+            <a href="/application.html?application=${encodeURIComponent(system.id)}">
+                <span class="row-title">${escapeHtml(system.name)}</span>
+                <span class="row-meta">${escapeHtml(system.platform_label || platformLabel(system.platform))}</span>
+            </a>
+        </li>
+    `;
+}
+
+
+function paintSearch(input, list, message) {
+    const matches = searchMatches(input.value);
+    const hasText = Boolean(input.value.trim());
+
+    searchActive = matches.length ? Math.min(Math.max(searchActive, 0), matches.length - 1) : -1;
+
+    list.innerHTML = message
+        ? `<li class="search__empty">${escapeHtml(message)}</li>`
+        : matches.length
+            ? matches.map(searchOption).join("")
+            : hasText ? '<li class="search__empty">No system matches.</li>' : "";
+
+    list.hidden = !list.innerHTML;
+    input.setAttribute("aria-expanded", String(!list.hidden));
+}
+
+
+function moveSearch(event, input, list) {
+    const count = list.querySelectorAll("[role=option]").length;
+
+    if (event.key === "Escape") {
+        input.value = "";
+        paintSearch(input, list);
+
+        return;
+    }
+
+    if (!count || !["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) {
+        return;
+    }
+
+    event.preventDefault();
+
+    if (event.key === "Enter") {
+        list.querySelectorAll("[role=option] a")[Math.max(searchActive, 0)].click();
+
+        return;
+    }
+
+    searchActive = (searchActive + (event.key === "ArrowDown" ? 1 : count - 1)) % count;
+    paintSearch(input, list);
+    input.setAttribute("aria-activedescendant", `searchOption${searchActive}`);
+}
+
+
+function wireSearch() {
+    const input = document.getElementById("globalSearch");
+    const list = document.getElementById("searchResults");
+
+    input.addEventListener("input", async () => {
+        try {
+            await loadSearchSystems();
+            paintSearch(input, list);
+        } catch (error) {
+            paintSearch(input, list, "Search is unavailable. Sign in and try again.");
+        }
+    });
+
+    input.addEventListener("keydown", event => moveSearch(event, input, list));
+
+    document.addEventListener("click", event => {
+        if (!event.target.closest(".search")) {
+            list.hidden = true;
+            input.setAttribute("aria-expanded", "false");
+        }
+    });
+
+    document.addEventListener("keydown", event => {
+        const typing = event.target.closest("input, textarea, select, [contenteditable]");
+
+        if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey) {
+            event.preventDefault();
+            input.focus();
+        }
     });
 }

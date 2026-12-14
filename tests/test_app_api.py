@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from backend import app as app_module
@@ -66,12 +68,27 @@ def test_health(client):
     assert response.get_json()["status"] == "ok"
 
 
-def test_rules_catalogue_is_populated(client):
+def _has_complete_rule_metadata(rule):
+    required = {
+        "title", "severity", "category", "confidence", "platform",
+        "description", "recommendation", "evidence",
+    }
+    severities = {"critical", "high", "medium", "low", "informational", "varies"}
+    return (
+        required <= rule.keys()
+        and all(rule[field] for field in ("description", "recommendation", "evidence"))
+        and rule["severity"] in severities
+    )
+
+
+def test_rules_catalogue_is_populated_with_complete_metadata(client):
     payload = client.get("/api/rules").get_json()
+    rules = payload["rules"]
 
     assert payload["success"] is True
-    assert len(payload["rules"]) >= 20
-    assert all(rule["id"] for rule in payload["rules"])
+    assert len(rules) >= 20
+    assert all(rule["id"] for rule in rules)
+    assert all(_has_complete_rule_metadata(rule) for rule in rules)
 
 
 def test_rule_ids_are_unique(client):
@@ -279,7 +296,7 @@ def test_portfolio_summary_describes_each_stored_system(
     assert system["id"] == "app-1"
     assert system["total_findings"] == 2
     assert system["rating"] == 1.9
-    assert system["activity"] == {"new": 2, "existing": 0, "resolved": 0}
+    assert system["activity"] == {"new": 2, "existing": 0, "regressed": 0, "resolved": 0}
     assert len(payload["trend"]) == 12
 
 
@@ -288,3 +305,175 @@ def test_portfolio_summary_is_empty_without_scans(client):
 
     assert payload["systems"] == []
     assert payload["totals"]["findings"] == 0
+
+
+
+def test_discovery_redacts_secret_query_values_before_return_and_persist(
+    client,
+    monkeypatch,
+    stubbed_discovery,
+    allow_local_targets,
+):
+    stubbed_discovery([])
+    target = "http://127.0.0.1:8099/?access_token=scan-secret&mode=full"
+
+    monkeypatch.setattr(
+        app_module,
+        "fetch_application",
+        lambda url: {
+            "requested_url": url,
+            "final_url": url,
+            "status_code": 200,
+            "response_time_ms": 10,
+            "headers": {},
+            "cookies": [],
+            "body": "<html></html>",
+        },
+    )
+
+    response = client.post("/api/discover", json={"url": target})
+    payload = response.get_json()
+
+    assert response.status_code == 200
+    assert "scan-secret" not in json.dumps(payload)
+
+    application_id = payload["application_id"]
+    stored = scans.load_application(application_id)
+    assert stored["requested_url"] == (
+        "http://127.0.0.1:8099/?access_token=%5BREDACTED%5D&mode=full"
+    )
+    assert "scan-secret" not in json.dumps(scans.list_applications())
+
+
+def test_supply_chain_api_filters_and_returns_policy_evidence(client, stored_application):
+    stored_application["repository"] = {
+        "supply_chain": {
+            "policy": {"new_package_days": 30},
+            "suppressed_findings": [{
+                "rule_id": "REPO-SUP-002",
+                "package": "internal-lib",
+                "reason": "Reviewed internal package and approved for use.",
+                "expires": "2027-01-01",
+            }],
+        },
+        "dependencies": [
+            {"name": "left-pad", "ecosystem": "npm", "version": "1.0.0"},
+            {"name": "requests", "ecosystem": "PyPI", "version": "2.32.0"},
+        ],
+    }
+    stored_application["security"]["findings"] = [
+        {
+            "id": "risk-1",
+            "rule_id": "REPO-SUP-001",
+            "title": "Possible typo-squatted package",
+            "severity": "high",
+            "evidence": {"ecosystem": "npm", "package": "left-pad"},
+        },
+        {
+            "id": "risk-2",
+            "rule_id": "REPO-DEP-003",
+            "title": "Dependency appears unmaintained",
+            "severity": "medium",
+            "evidence": {"ecosystem": "PyPI", "package": "requests"},
+        },
+        {
+            "id": "vuln-1",
+            "rule_id": "REPO-DEP-001",
+            "title": "Known vulnerability",
+            "severity": "high",
+            "evidence": {"ecosystem": "npm", "package": "left-pad"},
+        },
+    ]
+    scans.save_application(stored_application)
+
+    response = client.get("/api/applications/app-1/supply-chain?ecosystem=npm&rule_id=REPO-SUP-001")
+    payload = response.get_json()
+
+    assert response.status_code == 200
+    assert payload["policy"]["new_package_days"] == 30
+    assert payload["findings"][0]["id"] == "risk-1"
+    assert [item["name"] for item in payload["dependencies"]] == ["left-pad"]
+    assert payload["suppressed_findings"][0]["package"] == "internal-lib"
+
+
+def test_supply_chain_api_rejects_non_supply_chain_rule_filter(client, stored_application):
+    stored_application["repository"] = {"dependencies": []}
+    scans.save_application(stored_application)
+
+    response = client.get("/api/applications/app-1/supply-chain?rule_id=REPO-DEP-001")
+
+    assert response.status_code == 400
+
+
+def test_portfolio_license_policy_update_is_audited_and_reevaluates_systems(
+    client, stored_application, monkeypatch
+):
+    import backend.route_license_policies as license_policies
+    from backend.storage import scans as scan_store
+
+    monkeypatch.setattr(license_policies, "_can_edit", lambda: True)
+    monkeypatch.setattr(license_policies, "_actor", lambda: "policy-admin")
+    stored_application["platform"] = "Repository"
+    stored_application["repository"] = {
+        "repository": {"name": "acme/api"},
+        "license_policy_config": {"version": 1, "default": "allow", "rules": [], "exceptions": []},
+        "dependencies": [{
+            "name": "copyleft-lib",
+            "ecosystem": "npm",
+            "version": "1.0.0",
+            "license": "GPL-3.0-only",
+            "license_category": "strong-copyleft",
+            "scope": "transitive",
+            "direct": False,
+            "manifest": "package-lock.json",
+        }],
+        "licenses": {},
+    }
+    stored_application["security"] = {"findings": [], "risk_score": 0}
+    scan_store.save_application(stored_application)
+
+    response = client.put("/api/portfolio/license-policy", json={
+        "version": 1,
+        "default": "allow",
+        "rules": [{
+            "id": "portfolio-deny-gpl",
+            "scope": "portfolio",
+            "target": "*",
+            "outcome": "deny",
+            "categories": ["strong-copyleft"],
+            "reason": "Strong copyleft requires legal approval before distribution.",
+        }],
+        "exceptions": [],
+    })
+
+    saved = scan_store.load_application("app-1")
+    dependency = saved["repository"]["dependencies"][0]
+    result = response.get_json()
+    assert all((
+        response.status_code == 200,
+        result["reevaluated_systems"] == 1,
+        dependency["license_policy"]["outcome"] == "deny",
+        any(item["rule_id"] == "REPO-LIC-007" for item in saved["security"]["findings"]),
+        result["history"][-1]["actor"] == "policy-admin",
+    ))
+
+
+def test_portfolio_license_policy_rejects_unowned_exceptions(client, monkeypatch):
+    import backend.route_license_policies as license_policies
+
+    monkeypatch.setattr(license_policies, "_can_edit", lambda: True)
+    response = client.put("/api/portfolio/license-policy", json={
+        "version": 1,
+        "default": "allow",
+        "rules": [],
+        "exceptions": [{
+            "scope": "package",
+            "target": "npm:demo",
+            "ecosystem": "npm",
+            "package": "demo",
+            "reason": "Temporary exception",
+            "owner": "",
+            "expires": "2027-01-01",
+        }],
+    })
+    assert response.status_code == 400

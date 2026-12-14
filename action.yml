@@ -15,12 +15,18 @@ inputs:
   application-name:
     description: Name of the application in SecGuard (for example "Customer Portal"). Defaults to the repository name.
     default: ""
+  exclude-paths:
+    description: Comma-separated repository-relative directories excluded from dependency inventory and unsupported-manifest coverage.
+    default: ""
   server-url:
     description: SecGuard server URL. When set, the report is uploaded there.
     default: ""
   api-token:
     description: "SecGuard API token for uploads. Leave empty to authenticate with GitHub OIDC (needs `id-token: write`)."
     default: ""
+  objective-gate:
+    description: "Evaluate app-defined portfolio and system objectives on same-repository pull requests (true/false)."
+    default: "true"
   upload-sarif:
     description: "Publish results to GitHub code scanning (needs `security-events: write`)."
     default: "true"
@@ -33,9 +39,39 @@ inputs:
   fail-on:
     description: Fail the job on findings at or above this severity (none, informational, low, medium, high, critical).
     default: "none"
+  gate:
+    description: On pull requests, also scan the base commit and fail when the change adds findings, lowers maintainability or newly misses an objective (true/false).
+    default: "true"
+  gate-new-severity:
+    description: Pull-request gate - fail on new findings at or above this severity (none, informational, low, medium, high, critical).
+    default: "high"
+  gate-max-rating-drop:
+    description: Pull-request gate - largest allowed maintainability drop, in stars.
+    default: "0.2"
+  gate-fail-on-license-violations:
+    description: Fail the pull-request gate when the change introduces a new dependency licence policy violation.
+    default: "false"
+  objective-max-critical:
+    description: Objective - critical findings at most. Empty switches it off.
+    default: "0"
+  objective-max-high:
+    description: Objective - high findings at most. Empty switches it off.
+    default: ""
+  objective-min-maintainability:
+    description: Objective - maintainability rating at least, in stars (0.5-5.5). Empty switches it off.
+    default: ""
+  objective-min-health:
+    description: Objective - health score at least (0-100). Empty switches it off.
+    default: ""
   github-token:
     description: Token for the pull-request review and upstream repository activity.
     default: ${{ github.token }}
+  mendix:
+    description: "Analyse the Mendix model of every Mendix project (.mpr) in the repository: downloads MxBuild and exports each model with `mx dump-mpr`."
+    default: "true"
+  mendix-version:
+    description: Full Mendix version (for example 10.18.0.54340) used for every project's MxBuild download. Read from each .mpr file when empty.
+    default: ""
 
 outputs:
   report:
@@ -45,13 +81,121 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
         python-version: "3.12"
 
     - name: Install SecGuard
       shell: bash
       run: python -m pip install --quiet -r "$GITHUB_ACTION_PATH/requirements.txt"
+
+    - name: Export Mendix models
+      id: mendix
+      if: ${{ inputs.mendix == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        SECGUARD_MENDIX_VERSION: ${{ inputs.mendix-version }}
+      run: |
+        mapfile -t projects < <(python -m backend.repository mendix-projects .)
+        if [ ${#projects[@]} -eq 0 ]; then exit 0; fi
+        exports="$RUNNER_TEMP/secguard/mendix"
+        diagnostics="$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl"
+        mkdir -p "$exports"
+        : > "$diagnostics"
+        echo "model=$exports" >> "$GITHUB_OUTPUT"
+        echo "diagnostics=$diagnostics" >> "$GITHUB_OUTPUT"
+        record_status() {
+          python -c 'import json,sys; item={"path":sys.argv[1],"status":sys.argv[2],"version":sys.argv[3],"reason":sys.argv[4],"exit_code":int(sys.argv[5]) if sys.argv[5] else None}; f=open(sys.argv[6],"a",encoding="utf-8"); f.write(json.dumps(item)+"\n"); f.close()' \
+            "$1" "$2" "$3" "$4" "$5" "$diagnostics"
+        }
+        for project in "${projects[@]}"; do
+          version="$SECGUARD_MENDIX_VERSION"
+          if [ -z "$version" ]; then
+            version=$(python -c 'import sqlite3, sys; print(sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True).execute("SELECT _ProductVersion FROM _MetaData").fetchone()[0])' "$project" 2>/dev/null || true)
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$ ]]; then
+            reason="Could not read the Mendix version; set the mendix-version input."
+            echo "::warning::$project: $reason"
+            record_status "$project" unsupported_version "" "$reason" ""
+            continue
+          fi
+          IFS=. read -r major minor _ <<< "$version"
+          if (( major < 10 )); then
+            reason="SecGuard supports Mendix Studio Pro 10.0.0 and later; this project version is older than 10.0.0."
+            echo "::warning::$project uses Mendix $version; $reason"
+            record_status "$project" unsupported_version "$version" "$reason" ""
+            continue
+          fi
+          export_version="$version"
+          if (( major == 10 && minor < 4 )); then
+            # dump-mpr was introduced in Studio Pro 10.4. A newer MxBuild can read
+            # older 10.x MPRs without changing the project file.
+            export_version="10.24.1.74050"
+            echo "::notice::$project uses Mendix $version; exporting with compatible MxBuild $export_version."
+          fi
+          tools="$RUNNER_TEMP/mxbuild-$export_version"
+          if [ ! -x "$tools/modeler/mx" ]; then
+            mkdir -p "$tools"
+            if ! curl --connect-timeout 15 --max-time 180 -fsSL "https://cdn.mendix.com/runtime/mxbuild-$export_version.tar.gz" | tar -xz -C "$tools"; then
+              reason="Could not download MxBuild $export_version."
+              echo "::warning::$project: $reason"
+              record_status "$project" tool_unavailable "$version" "$reason" ""
+              continue
+            fi
+          fi
+          mkdir -p "$exports/$(dirname "$project")"
+          rm -f "$RUNNER_TEMP/secguard/mendix-export.out" "$RUNNER_TEMP/secguard/mendix-export.err"
+          set +e
+          python - "$RUNNER_TEMP/secguard/mendix-export.out" "$RUNNER_TEMP/secguard/mendix-export.err" "$tools/modeler/mx" dump-mpr "$project" <<'PY'
+        import subprocess
+        import sys
+        
+        with open(sys.argv[1], "wb") as stdout, open(sys.argv[2], "wb") as stderr:
+            try:
+                result = subprocess.run(
+                    sys.argv[3:], stdout=stdout, stderr=stderr, timeout=300, check=False
+                )
+            except subprocess.TimeoutExpired:
+                sys.exit(124)
+        sys.exit(result.returncode)
+        PY
+          export_status=$?
+          set -e
+          if [ "$export_status" -ne 0 ]; then
+            rm -f "$exports/$project.json"
+            if [ "$export_status" -eq 124 ] || [ "$export_status" -eq 137 ]; then
+              state=build_timeout
+              reason="MxBuild $export_version dump-mpr exceeded the 300 second time limit."
+            else
+              state=build_failed
+              reason="MxBuild $export_version dump-mpr exited with status $export_status."
+            fi
+            # Preserve a bounded, single-line MxBuild diagnostic in the JSON evidence.
+            diagnostic_summary=$(python - "$RUNNER_TEMP/secguard/mendix-export.err" "$RUNNER_TEMP/secguard/mendix-export.out" <<'PY'
+        import sys
+        from pathlib import Path
+
+        sections = []
+        for label, name in (("stderr", sys.argv[1]), ("stdout", sys.argv[2])):
+            path = Path(name)
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
+            text = " | ".join(line.strip() for line in lines[-20:] if line.strip())
+            text = "".join(ch if ch.isprintable() else " " for ch in text)
+            if text:
+                sections.append(f"{label}: {text}")
+        print(" ; ".join(sections)[:2000] or "MxBuild produced no stdout or stderr output.")
+        PY
+            )
+            reason="$reason Diagnostic: $diagnostic_summary"
+            echo "::warning::$project: $state (see retained Mendix export diagnostics artifact)"
+            record_status "$project" "$state" "$version" "$reason" "$export_status"
+          else
+            mv "$RUNNER_TEMP/secguard/mendix-export.out" "$exports/$project.json"
+            record_status "$project" analysis_completed "$version" "mx dump-mpr completed using MxBuild $export_version." "$export_status"
+          fi
+        done
 
     - name: Scan
       id: scan
@@ -61,32 +205,45 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         SECGUARD_API_TOKEN: ${{ inputs.api-token }}
-        SECGUARD_SERVER: ${{ inputs.server-url }}
+        # Only trusted main-branch events are allowed to upload; PR scans stay isolated.
+        SECGUARD_SERVER: ${{ !(github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && inputs.server-url || '' }}
         SECGUARD_FAIL_ON: ${{ inputs.fail-on }}
         SECGUARD_APPLICATION_NAME: ${{ inputs.application-name }}
+        SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
+        SECGUARD_MENDIX_DIAGNOSTICS: ${{ steps.mendix.outputs.diagnostics }}
+        SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
       run: |
         out="$RUNNER_TEMP/secguard"
         mkdir -p "$out"
         args=(scan . --output "$out/report.json" --sarif "$out/secguard.sarif"
               --cyclonedx "$out/sbom.cdx.json" --spdx "$out/sbom.spdx.json"
               --fail-on "$SECGUARD_FAIL_ON")
+        IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
+        for excluded_path in "${excluded_paths[@]}"; do
+          if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
+        done
         if [ -n "$SECGUARD_SERVER" ]; then args+=(--upload "$SECGUARD_SERVER"); fi
         set +e
         python -m backend.repository "${args[@]}"
         status=$?
         set -e
+        scan_status=""
+        if [ -s "$out/report.json" ]; then
+          scan_status="$(python -c 'import json,sys; print((json.load(open(sys.argv[1])).get("scan") or {}).get("status", ""))' "$out/report.json")"
+        fi
         echo "report=$out/report.json" >> "$GITHUB_OUTPUT"
         echo "status=$status" >> "$GITHUB_OUTPUT"
+        echo "scan_status=$scan_status" >> "$GITHUB_OUTPUT"
 
-    - name: Upload SARIF
-      if: ${{ always() && inputs.upload-sarif == 'true' }}
-      uses: github/codeql-action/upload-sarif@v3
-      with:
-        sarif_file: ${{ runner.temp }}/secguard/secguard.sarif
-        category: secguard
+    - name: Upload SARIF with dedicated reporting token
+      if: ${{ always() && steps.scan.outputs.status == '0' && inputs.upload-sarif == 'true' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+      shell: bash
+      env:
+        SECGUARD_REPORTING_TOKEN: ${{ inputs.github-token }}
+      run: python "$GITHUB_ACTION_PATH/scripts/upload_sarif.py" --sarif "$RUNNER_TEMP/secguard/secguard.sarif"
 
     - name: Review pull request
-      if: ${{ always() && github.event_name == 'pull_request' && inputs.review-pull-requests == 'true' }}
+      if: ${{ always() && steps.scan.outputs.status == '0' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.review-pull-requests == 'true' }}
       shell: bash
       working-directory: ${{ inputs.path }}
       env:
@@ -97,12 +254,177 @@ runs:
 
     - name: Keep SBOM and report
       if: ${{ always() }}
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: secguard-report
-        path: ${{ runner.temp }}/secguard/
+        path: |
+          ${{ runner.temp }}/secguard/report.json
+          ${{ runner.temp }}/secguard/secguard.sarif
+          ${{ runner.temp }}/secguard/sbom.cdx.json
+          ${{ runner.temp }}/secguard/sbom.spdx.json
+          ${{ runner.temp }}/secguard/mendix-diagnostics.jsonl
+          ${{ runner.temp }}/secguard/mendix-export.err
+        if-no-files-found: ignore
+
+    - name: Scan the pull request's base
+      id: base
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.scan.outputs.report != '' && github.event_name == 'pull_request' && inputs.gate == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.path }}
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
+      run: |
+        tree="$RUNNER_TEMP/secguard-base"
+        prefix="$(git rev-parse --show-prefix)"
+        if ! git worktree add --detach "$tree" "$BASE_SHA" >/dev/null 2>&1; then
+          echo "::warning::SecGuard gate skipped: base commit $BASE_SHA is not available. Use actions/checkout with fetch-depth: 0."
+          exit 0
+        fi
+        args=(scan "$tree/$prefix" --name "$GITHUB_REPOSITORY" --commit "$BASE_SHA"
+              --output "$RUNNER_TEMP/secguard-base.json")
+        IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
+        for excluded_path in "${excluded_paths[@]}"; do
+          if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
+        done
+        python -m backend.repository "${args[@]}"
+        git worktree remove --force "$tree"
+        echo "report=$RUNNER_TEMP/secguard-base.json" >> "$GITHUB_OUTPUT"
+
+    - name: Pull-request gate
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' }}
+      shell: bash
+      env:
+        PYTHONPATH: ${{ github.action_path }}
+        BASELINE: ${{ steps.base.outputs.report }}
+        GATE_NEW_SEVERITY: ${{ inputs.gate-new-severity }}
+        GATE_MAX_RATING_DROP: ${{ inputs.gate-max-rating-drop }}
+        GATE_FAIL_ON_LICENSE_VIOLATIONS: ${{ inputs.gate-fail-on-license-violations }}
+        OBJECTIVE_MAX_CRITICAL: ${{ inputs.objective-max-critical }}
+        OBJECTIVE_MAX_HIGH: ${{ inputs.objective-max-high }}
+        OBJECTIVE_MIN_MAINTAINABILITY: ${{ inputs.objective-min-maintainability }}
+        OBJECTIVE_MIN_HEALTH: ${{ inputs.objective-min-health }}
+      run: |
+        args=(gate --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE"
+              --new-severity "$GATE_NEW_SEVERITY" --max-rating-drop "$GATE_MAX_RATING_DROP"
+              --max-critical "$OBJECTIVE_MAX_CRITICAL" --max-high "$OBJECTIVE_MAX_HIGH"
+              --min-maintainability "$OBJECTIVE_MIN_MAINTAINABILITY" --min-health "$OBJECTIVE_MIN_HEALTH")
+        if [ "$GATE_FAIL_ON_LICENSE_VIOLATIONS" = "true" ]; then
+          args+=(--fail-on-license-violations)
+        fi
+        python -m backend.repository "${args[@]}"
 
     - name: Apply fail-on threshold
       if: ${{ steps.scan.outputs.status != '0' }}
       shell: bash
       run: exit 1
+
+    - name: Evaluate SecGuard portfolio and system objectives
+      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && inputs.server-url != '' && inputs.objective-gate == 'true' }}
+      shell: bash
+      env:
+        SECGUARD_SERVER: ${{ inputs.server-url }}
+        OBJECTIVE_GATE_TOKEN: ${{ inputs.api-token }}
+        HEAD_REPORT: ${{ steps.scan.outputs.report }}
+        BASE_REPORT: ${{ steps.base.outputs.report }}
+        GITHUB_REPOSITORY: ${{ github.repository }}
+      run: |
+        python - <<'PY'
+        import json
+        import os
+        import sys
+        from datetime import datetime, timezone
+
+        import requests
+
+        token = os.environ.get("OBJECTIVE_GATE_TOKEN", "").strip()
+        if not token:
+            print("SecGuard objective gate cannot run because the api-token input is empty.", file=sys.stderr)
+            sys.exit(1)
+        with open(os.environ["HEAD_REPORT"], encoding="utf-8") as stream:
+            head = json.load(stream)
+        with open(os.environ["BASE_REPORT"], encoding="utf-8") as stream:
+            base = json.load(stream)
+        response = requests.post(
+            os.environ["SECGUARD_SERVER"].rstrip("/") + "/api/objective-gates/evaluate",
+            json={
+                "repository": os.environ["GITHUB_REPOSITORY"],
+                "head": head,
+                "base": base,
+                "generated_at": datetime.now(timezone.utc).isoformat(),
+            },
+            headers={"Authorization": "Bearer " + token},
+            timeout=60,
+        )
+        try:
+            result = response.json()
+        except ValueError:
+            result = {
+                "reason": "SecGuard returned a non-JSON objective gate response.",
+                "status_code": response.status_code,
+                "content_type": response.headers.get("Content-Type", ""),
+                "final_url": response.url,
+            }
+        print(json.dumps(result, indent=2))
+        if response.status_code >= 400 or result.get("passed") is not True:
+            print("SecGuard portfolio/system objective gate failed closed.", file=sys.stderr)
+            sys.exit(1)
+        PY
+
+    - name: Notify SecGuard of scan failure
+      if: ${{ failure() && steps.scan.outputs.status != '0' && steps.scan.outputs.scan_status != 'completed' && steps.scan.outputs.scan_status != 'partial' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.server-url != '' }}
+      shell: bash
+      env:
+        SECGUARD_SERVER: ${{ inputs.server-url }}
+      run: |
+        python - <<'PY'
+        import json
+        import os
+        import sys
+        from urllib.error import URLError
+        from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+        from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+        server = os.environ.get("SECGUARD_SERVER", "").rstrip("/")
+        server_parts = urlsplit(server)
+        if server_parts.scheme != "https" or not server_parts.netloc or server_parts.username or server_parts.password:
+            print("::warning::SecGuard scan failure notification skipped: server-url must be an HTTPS origin.")
+            sys.exit(0)
+        token_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+        request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+        if not (server and token_url and request_token):
+            print("::warning::SecGuard scan failure notification skipped: OIDC is unavailable.")
+            sys.exit(0)
+        class NoRedirect(HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+
+        opener = build_opener(NoRedirect)
+        try:
+            parts = urlsplit(token_url)
+            query = dict(parse_qsl(parts.query, keep_blank_values=True))
+            query["audience"] = server
+            token_request_url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment))
+            token_request = Request(token_request_url, headers={"Authorization": f"Bearer {request_token}"})
+            with opener.open(token_request, timeout=10) as response:
+                oidc_token = json.load(response)["value"]
+            notification = Request(
+                f"{server}/api/notifications/scan-failure",
+                data=b"{}",
+                headers={"Authorization": f"Bearer {oidc_token}", "Content-Type": "application/json"},
+                method="POST",
+            )
+            with opener.open(notification, timeout=10) as response:
+                print(f"SecGuard failure notification queued (HTTP {response.status}).")
+        except (KeyError, OSError, ValueError, URLError) as error:
+            print(f"::warning::SecGuard scan failure notification could not be delivered: {type(error).__name__}.")
+        PY
+
+    - name: Clean up temporary Mendix export tools
+      if: ${{ always() }}
+      shell: bash
+      run: |
+        rm -rf "$RUNNER_TEMP/secguard/mendix" "$RUNNER_TEMP"/mxbuild-*
+        rm -f "$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl"

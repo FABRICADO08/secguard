@@ -1,0 +1,37 @@
+{
+  "id": "GHSA-swift",
+  "summary": "Pinned offline SwiftURL advisory fixture",
+  "details": "Regression fixture for SwiftURL package version and fixed-release matching.",
+  "published": "2026-01-01T00:00:00Z",
+  "modified": "2026-02-01T00:00:00Z",
+  "database_specific": {
+    "severity": "HIGH"
+  },
+  "affected": [
+    {
+      "package": {
+        "name": "Alamofire",
+        "ecosystem": "SwiftURL"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "5.0.1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://osv.dev/vulnerability/GHSA-swift"
+    }
+  ]
+}

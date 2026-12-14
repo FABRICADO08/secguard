@@ -73,6 +73,7 @@ function render(application) {
     const libraries = surface.libraries || [];
 
     view.innerHTML = `
+        ${pageHeading("SYSTEM / ATTACK SURFACE", "Attack surface", `Review discovered assets for ${application.name || "this system"}.`)}
         <section class="card">
             <div class="card__head">
                 <h2>${escapeHtml(application.name)}</h2>

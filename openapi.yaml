@@ -6,6 +6,106 @@ info:
 servers:
   - url: /
 paths:
+  /api/keys:
+    get:
+      summary: List API keys without their secrets (administrators only)
+      responses:
+        "200":
+          description: Keys with id, name, scopes, created/expiry/revocation times and whether each is active.
+        "403":
+          description: The caller is not an administrator.
+    post:
+      summary: Create a scoped, expiring API key; the token is returned only once (administrators only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, scopes]
+              properties:
+                name:
+                  type: string
+                  maxLength: 100
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                    enum: [scan, admin]
+                expires_in_days:
+                  type: integer
+                  minimum: 1
+                  maximum: 365
+                  default: 90
+      responses:
+        "201":
+          description: The key's public record and its `sgk_` token.
+        "400":
+          description: Invalid name, scopes or expiry.
+        "403":
+          description: The caller is not an administrator.
+  /api/keys/{key_id}:
+    delete:
+      summary: Revoke an API key (administrators only)
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The key is revoked.
+        "403":
+          description: The caller is not an administrator.
+        "404":
+          description: No such key.
+  /api/retention/prune:
+    post:
+      summary: Delete scans older than SECGUARD_SCAN_RETENTION_DAYS, keeping each system's newest scan
+      parameters:
+        - name: dry_run
+          in: query
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: The retention window, cutoff and the IDs deleted (or that would be deleted).
+        "401":
+          description: Missing or invalid credentials.
+  /api/audit:
+    get:
+      summary: Newest audit entries, newest first (administrators only)
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 5000
+            default: 200
+      responses:
+        "200":
+          description: Audit entries with time, actor, method, path, status and address.
+        "403":
+          description: The caller is not an administrator.
+  /api/audit.csv:
+    get:
+      summary: Download audit entries as CSV (administrators only)
+      responses:
+        "200":
+          description: CSV with time, actor, method, path, status and address columns.
+        "403":
+          description: The caller is not an administrator.
+  /api/health/ready:
+    get:
+      summary: Check that storage is reachable, for load balancer health checks
+      responses:
+        "200":
+          description: Storage is reachable.
+        "503":
+          description: Storage cannot be reached.
   /api/health:
     get:
       summary: Check service health
@@ -82,7 +182,7 @@ paths:
   /api/mendix/analyze:
     post:
       summary: Analyze a Mendix model export
-      description: Accepts a JSON body containing model and optional name, or a multipart model file.
+      description: Accepts the normalized OutSystems JSON model contract (legacy unversioned, formatVersion 1 or 1.0) in a JSON body or multipart file. Native .oml files are not parsed; partial exports are marked partial and unsupported declared versions are rejected.
       security:
         - apiKey: []
       requestBody:
@@ -131,11 +231,29 @@ paths:
       summary: Get the portfolio summary
       responses:
         "200": { $ref: "#/components/responses/Success" }
+  /api/applications/{application_id}/fix-pull-request:
+    parameters:
+      - { name: application_id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: List the dependency upgrades a fix pull request would make
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+    post:
+      summary: Open a GitHub pull request upgrading the application's vulnerable direct dependencies
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+  /api/portfolio/open-source:
+    get:
+      summary: Get the third-party library inventory across the latest scan of every visible system
+      description: Includes per-system OSV source status, last checked time, latest upstream advisory modification time, and an aggregate count of systems with incomplete advisory coverage.
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
   /api/applications/{application_id}:
     parameters:
       - $ref: "#/components/parameters/ApplicationId"
     get:
       summary: Get an application and its model statistics
+      description: The stored security object includes prioritized recommendations. Each recommendation follows the Recommendation schema, including actionability, priority factors, verification and evidence-backed fixes.
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "404": { $ref: "#/components/responses/Error" }
@@ -217,6 +335,23 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/supply-chain:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: Get supply-chain heuristic findings and dependency evidence for an application
+      description: Returns policy thresholds, applied suppressions, heuristic risk findings and dependencies. Optional filters narrow results by ecosystem and supported supply-chain rule ID. Heuristic findings are not confirmed vulnerabilities.
+      parameters:
+        - in: query
+          name: ecosystem
+          schema: { type: string }
+        - in: query
+          name: rule_id
+          schema: { type: string, pattern: "^(REPO-SUP-[0-9]{3}|REPO-DEP-00[2-7])$" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/applications/{application_id}/quality:
     parameters:
       - $ref: "#/components/parameters/ApplicationId"
@@ -225,6 +360,19 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/health-history:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: Get historical repository health score snapshots
+      description: Returns per-scan dimension scores, scoring explanations, coverage status and commit provenance in chronological order.
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/repositories:
     get:
       summary: List repositories available to the current user
@@ -262,6 +410,94 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/repositories/{owner}/{name}/scan-status:
+    parameters:
+      - in: path
+        name: owner
+        required: true
+        schema: { type: string }
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+    get:
+      summary: Get the latest GitHub Actions scan progress and failure summary
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Latest main-branch scan run, job progress and failed step names
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  run:
+                    type: object
+                    nullable: true
+                    properties:
+                      id: { type: integer }
+                      status: { type: string, enum: [queued, in_progress, completed] }
+                      conclusion: { type: string, nullable: true }
+                      scan_outcome: { type: string, enum: [queued, in_progress, completed, failed, cancelled, unsupported] }
+                      event: { type: string }
+                      head_branch: { type: string }
+                      head_sha: { type: string }
+                      completed_steps: { type: integer }
+                      total_steps: { type: integer }
+                      progress_percent: { type: integer }
+                      failed_steps:
+                        type: array
+                        items: { type: string }
+                      html_url: { type: string }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/repositories/{owner}/{name}/required-check-status:
+    parameters:
+      - in: path
+        name: owner
+        required: true
+        schema: { type: string }
+      - in: path
+        name: name
+        required: true
+        schema: { type: string }
+      - in: query
+        name: sha
+        required: true
+        description: Full 40-character commit SHA to inspect.
+        schema: { type: string, pattern: "^[0-9a-fA-F]{40}$" }
+    get:
+      summary: Diagnose the SecGuard pull-request required check for a commit
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: Observed GitHub check state; this does not inspect or change repository rulesets.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  commit: { type: string }
+                  diagnostic:
+                    type: object
+                    properties:
+                      state:
+                        type: string
+                        enum: [passed, pending, missing_check, skipped_workflow, scan_failed, policy_failed, cancelled, check_failed, unknown]
+                      required_check: { type: string, example: "SecGuard PR gate" }
+                      message: { type: string }
+                      check_run_id: { type: integer, nullable: true }
+                      details_url: { type: string }
+                      conclusion: { type: string, nullable: true }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
   /api/repositories/{owner}/{name}/name:
     parameters:
       - in: path
@@ -291,6 +527,537 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+  /api/admin/access-control:
+    get:
+      summary: Legacy access-control endpoint (role management is paused)
+      responses:
+        "404":
+          description: Role management is paused; the endpoint is unavailable.
+    put:
+      summary: Legacy access-control update endpoint (role management is paused)
+      responses:
+        "404":
+          description: Role management is paused; the endpoint is unavailable.
+  /api/audit.json:
+    get:
+      summary: Download the audit log as JSON (administrators only)
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/findings/{finding_id}/workflow:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+      - name: finding_id
+        in: path
+        required: true
+        schema: { type: string }
+    put:
+      summary: Update finding triage and workflow state
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                status:
+                  type: string
+                  enum: [open, in_progress, false_positive, accepted_risk]
+                owner:
+                  type: string
+                  maxLength: 100
+                due_date:
+                  type: string
+                  format: date
+                reason:
+                  type: string
+                  maxLength: 500
+                  description: Required for false_positive and accepted_risk dispositions.
+                review_date:
+                  type: string
+                  format: date
+                  description: Accepted-risk review deadline; defaults to 90 days after acceptance.
+      responses:
+        "200":
+          description: Updated disposition, audit history, scan lifecycle, first/last-seen dates and ticket reference.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/portfolio/license-policy:
+    get:
+      summary: Read portfolio licence policy and its change history
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Update scoped licence rules and time-bound exceptions
+      description: Validates policy scopes, allow/deny/review outcomes and exception owner, rationale and expiry. Updates are audited and re-evaluate stored repository systems.
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/objectives:
+    get:
+      summary: Read portfolio security objectives
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+    put:
+      summary: Update portfolio security objectives (administrators only)
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/objective-records:
+    get:
+      summary: List portfolio and system objectives with measured progress and audit history
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Create a portfolio or system objective
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/objective-records/{objective_id}:
+    parameters:
+      - name: objective_id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      summary: Update an active objective and append its audit history
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/objective-records/{objective_id}/retire:
+    parameters:
+      - name: objective_id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Retire an objective without deleting its audit history
+      security:
+        - cookieAuth: []
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/objective-gates/evaluate:
+    post:
+      summary: Evaluate current portfolio and system objectives for a pull-request head/base scan pair
+      description: Requires a scan-scoped API key or deployment credential. Missing, stale or incomplete scan evidence fails closed.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repository, head, base, generated_at]
+              properties:
+                repository: { type: string, example: owner/repository }
+                generated_at: { type: string, format: date-time }
+                head: { type: object }
+                base: { type: object }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/privacy/legal-holds:
+    post:
+      summary: Create a legal hold for an application or data subject
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/privacy/legal-holds/{hold_id}:
+    parameters:
+      - name: hold_id
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      summary: Release a legal hold
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/privacy/deletions/export:
+    get:
+      summary: Export the privacy deletion register for protected recovery workflows
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/notifications/preferences:
+    get:
+      summary: Read workspace notification subscriptions and configured channels
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Update workspace notification subscriptions and digest frequency
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                events: { type: object, additionalProperties: { type: boolean } }
+                channels: { type: object, additionalProperties: { type: boolean } }
+                digest_frequency: { type: string, enum: [off, daily, weekly] }
+                dedupe_window_minutes: { type: integer, minimum: 5, maximum: 1440 }
+                overdue_after_days: { type: integer, minimum: 1, maximum: 365 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/notifications/deliveries:
+    get:
+      summary: List recent notification delivery status (administrators only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/notifications/test:
+    post:
+      summary: Send a test notification through configured channels
+      security:
+        - cookieAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel: { type: string, enum: [slack, teams, email] }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/notifications/scan-failure:
+    post:
+      summary: Receive a scan failure from a trusted GitHub Actions OIDC identity
+      security:
+        - bearerAuth: []
+      responses:
+        "202": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/notifications/worker:
+    post:
+      summary: Process due notification digests and delivery retries
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/notifications/preferences:
+    get:
+      summary: Read workspace notification subscriptions and configured channels
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Update workspace notification subscriptions and digest frequency
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                events: { type: object, additionalProperties: { type: boolean } }
+                channels: { type: object, additionalProperties: { type: boolean } }
+                digest_frequency: { type: string, enum: [off, daily, weekly] }
+                dedupe_window_minutes: { type: integer, minimum: 5, maximum: 1440 }
+                overdue_after_days: { type: integer, minimum: 1, maximum: 365 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/notifications/deliveries:
+    get:
+      summary: List recent notification delivery status (administrators only)
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/notifications/test:
+    post:
+      summary: Send a test notification through configured channels
+      security:
+        - cookieAuth: []
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                channel: { type: string, enum: [slack, teams, email] }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/notifications/scan-failure:
+    post:
+      summary: Receive a scan failure from a trusted GitHub Actions OIDC identity
+      security:
+        - bearerAuth: []
+      responses:
+        "202": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/notifications/worker:
+    post:
+      summary: Process due notification digests and delivery retries
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "502": { $ref: "#/components/responses/Error" }
+  /api/alerts:
+    get:
+      summary: Read alert delivery configuration (administrators only)
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/alerts/test:
+    post:
+      summary: Send a test alert through the configured alert channel
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/reports/digest:
+    post:
+      summary: Queue and attempt an immediate portfolio security digest
+      security:
+        - cookieAuth: []
+      responses:
+        "202": { $ref: "#/components/responses/Success" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/report.pdf:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: Download a security report for an application as PDF
+      responses:
+        "200":
+          description: PDF report.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/reports/portfolio.pdf:
+    get:
+      summary: Download the portfolio security report as PDF
+      responses:
+        "200":
+          description: PDF report.
+          content:
+            application/pdf:
+              schema: { type: string, format: binary }
+  /api/repositories/register:
+    post:
+      summary: Register a GitHub repository as a SecGuard application
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [owner, name]
+              properties:
+                owner: { type: string }
+                name: { type: string }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/repositories/{owner}/{name}/registration:
+    parameters:
+      - name: owner
+        in: path
+        required: true
+        schema: { type: string }
+      - name: name
+        in: path
+        required: true
+        schema: { type: string }
+    delete:
+      summary: Remove a repository registration from SecGuard
+      security:
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/teams:
+    get:
+      summary: List portfolio teams (administrators only)
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Update portfolio teams (administrators only)
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: true }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/tickets:
+    get:
+      summary: Read external ticket-provider configuration
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/tickets/sync:
+    post:
+      summary: Synchronize all eligible findings with the configured ticket provider
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/findings/{finding_id}/ticket:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+      - name: finding_id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Create or link an external ticket for a finding
+      security:
+        - apiKey: []
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/tickets/sync:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    post:
+      summary: Synchronize an application's findings with the configured ticket provider
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/tickets/github/webhook:
+    post:
+      summary: Receive GitHub issue webhook updates for linked tickets
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     apiKey:
@@ -303,6 +1070,11 @@ components:
       in: cookie
       name: session
       description: GitHub sign-in session cookie.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Short-lived GitHub Actions OIDC token scoped to the SecGuard server audience.
   parameters:
     ApplicationId:
       in: path
@@ -316,6 +1088,63 @@ components:
       properties:
         model: { type: object, additionalProperties: true }
         name: { type: string }
+    Recommendation:
+      type: object
+      required: [rule_id, recommendation, finding_count, guidance_status, priority, priority_score, verification_step]
+      properties:
+        rule_id: { type: string }
+        title: { type: string }
+        description: { type: string }
+        category: { type: string }
+        severity: { type: string }
+        recommendation: { type: string, description: Backwards-compatible action text; empty only when no reviewed action exists. }
+        action: { type: [string, "null"] }
+        guidance_status: { type: string, enum: [actionable, unavailable] }
+        guidance_source: { type: [string, "null"] }
+        guidance_unavailable_reason: { type: [string, "null"] }
+        priority: { type: string, enum: [P0, P1, P2, P3] }
+        priority_label: { type: string }
+        priority_score: { type: integer, minimum: 0, maximum: 100 }
+        priority_reasons: { type: array, items: { type: string } }
+        priority_factors: { type: object, additionalProperties: true }
+        finding_count: { type: integer, minimum: 1 }
+        finding_ids: { type: array, items: { type: string } }
+        affected_scope: { type: array, items: { type: object, additionalProperties: true } }
+        smallest_safe_fix: { type: [object, "null"], additionalProperties: true }
+        smallest_safe_fixes: { type: array, items: { type: object, additionalProperties: true } }
+        smallest_safe_fix_count: { type: integer, minimum: 0 }
+        smallest_safe_fix_status: { type: string }
+        smallest_safe_fix_unavailable_reason: { type: [string, "null"] }
+        verification_step:
+          type: object
+          required: [step, method, expected_result, source]
+          properties:
+            step: { type: string }
+            method: { type: string }
+            expected_result: { type: string }
+            source: { type: string }
+        verification_steps:
+          type: array
+          items:
+            type: object
+            required: [step, method, expected_result, source]
+            properties:
+              step: { type: string }
+              method: { type: string }
+              expected_result: { type: string }
+              source: { type: string }
+        guidance_links:
+          type: array
+          items:
+            type: object
+            properties:
+              url: { type: string, format: uri }
+              label: { type: string }
+              source: { type: string }
+        effort: { type: [object, "null"], additionalProperties: true }
+        effort_status: { type: string }
+        effort_unavailable_reason: { type: [string, "null"] }
+        impact: { type: object, additionalProperties: true }
     Error:
       type: object
       properties:

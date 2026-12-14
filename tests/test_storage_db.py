@@ -54,6 +54,19 @@ def _select_pairs(table):
     return lambda tables, params: list(tables[table].items())
 
 
+def _upsert_triage(tables, params):
+    tables["triage"][(params[0], params[1])] = params[2]
+
+
+def _select_triage_row(tables, params):
+    data = tables["triage"].get((params[0], params[1]))
+    return [] if data is None else [(data,)]
+
+
+def _select_triage(tables, params):
+    return [(finding, data) for (system, finding), data in tables["triage"].items() if system == params[0]]
+
+
 # Sessions are keyed by (kind, id) and carry their expiry next to the data.
 
 
@@ -105,7 +118,19 @@ def _delete_expired_sessions(tables, params):
 
 # Each entry maps the normalized statement prefix to a handler returning the
 # result rows, or (rows, rowcount) when a count matters.
+def _migration_version(tables, params):
+    return [(max(tables.setdefault("migrations", {}), default=0),)]
+
+
+def _record_migration(tables, params):
+    tables.setdefault("migrations", {})[params[0]] = params[1]
+    return []
+
+
 HANDLERS = {
+    "SELECT pg_advisory_xact_lock": lambda tables, params: [],
+    "SELECT COALESCE(MAX(version), 0) FROM schema_migrations": _migration_version,
+    "INSERT INTO schema_migrations": _record_migration,
     "CREATE TABLE": lambda tables, params: [],
     "INSERT INTO applications": _upsert("applications"),
     "SELECT data FROM applications WHERE id": _select_row("applications"),
@@ -114,9 +139,18 @@ HANDLERS = {
     "DELETE FROM applications": _delete("applications"),
     "INSERT INTO findings": _upsert("findings"),
     "SELECT data FROM findings WHERE application_id": _select_row("findings"),
+    "SELECT application_id, data FROM findings WHERE application_id = ANY": lambda tables, params: [
+        (identifier, tables["findings"][identifier])
+        for identifier in params[0]
+        if identifier in tables["findings"]
+    ],
+    "UPDATE findings SET data": lambda tables, params: tables["findings"].__setitem__(params[1], params[0]) or [],
     "DELETE FROM findings": _delete("findings"),
     "INSERT INTO application_names": _upsert("names"),
     "SELECT repository, name FROM application_names": _select_pairs("names"),
+    "INSERT INTO finding_triage": _upsert_triage,
+    "SELECT finding, data FROM finding_triage": _select_triage,
+    "SELECT data FROM finding_triage": _select_triage_row,
     "INSERT INTO sessions": _upsert_session,
     "SELECT data, expires FROM sessions WHERE kind": _select_session,
     "DELETE FROM sessions WHERE expires": _delete_expired_sessions,
@@ -167,7 +201,7 @@ class FakeCursor:
 
 class FakeConnection:
     def __init__(self):
-        self.tables = {"applications": {}, "findings": {}, "names": {}, "sessions": {}}
+        self.tables = {"applications": {}, "findings": {}, "names": {}, "sessions": {}, "triage": {}}
         self.commits = 0
 
     def cursor(self):
@@ -405,3 +439,172 @@ def test_sessions_fall_back_to_files(fake_db, monkeypatch, tmp_path):
     # Unsafe characters never become a path.
     session_store.put("pending", "../x/../../etc", {"expires": time.time() + 60})
     assert [path.name for path in tmp_path.iterdir()] == ["pending-xetc.json"]
+
+
+def test_finding_triage_round_trip(fake_db):
+    from backend.storage import triage as triage_store
+
+    assert triage_store.load_system("github:octo/demo") == {}
+
+    triage_store.update_record("github:octo/demo", "R|a.py|T", lambda old: ({"status": "in_progress"}, ""))
+    triage_store.update_record("github:octo/other", "R|a.py|T", lambda old: ({"status": "open"}, ""))
+    seen = []
+    triage_store.update_record("github:octo/demo", "R|a.py|T", lambda old: (seen.append(old), (None, "no"))[1])
+
+    assert seen == [{"status": "in_progress"}]
+    assert triage_store.load_system("github:octo/demo") == {"R|a.py|T": {"status": "in_progress"}}
+
+
+def test_concurrent_first_callers_wait_for_schema_setup(monkeypatch):
+    import threading
+    import time
+
+    class Connection:
+        def commit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(db, "_connect", Connection)
+    monkeypatch.setattr(db, "_ready", set())
+    started, release, order = threading.Event(), threading.Event(), []
+
+    def setup(connection):
+        started.set()
+        release.wait(5)
+        order.append("setup")
+
+    def first():
+        with db._connection(init=setup):
+            pass
+
+    def second():
+        started.wait(5)
+        with db._connection(init=setup):
+            order.append("used")
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for thread in threads:
+        thread.start()
+    started.wait(5)
+    time.sleep(0.05)
+    release.set()
+    for thread in threads:
+        thread.join(5)
+
+    assert order == ["setup", "used"]
+
+
+def test_migrations_apply_once_and_record_their_version(fake_db):
+    db.init_schema()
+    db._ready.clear()
+    db.init_schema()
+
+    assert list(fake_db.tables["migrations"]) == [db.SCHEMA_VERSION]
+
+
+def test_a_database_from_a_newer_release_is_refused(fake_db):
+    fake_db.tables["migrations"] = {db.SCHEMA_VERSION + 1: 0.0}
+
+    with pytest.raises(db.SchemaTooNew):
+        db.init_schema()
+
+
+def test_postgres_storage_redacts_application_summaries_and_findings(fake_db):
+    application = {
+        "id": "secret-app",
+        "name": "Customer",
+        "requested_url": "https://example.test/?access_token=database-secret",
+        "final_url": "https://example.test/?signature=database-signature",
+        "updated_at": "2026-12-06T00:00:00Z",
+    }
+    scans.save_application(application)
+
+    stored = fake_db.tables["applications"]["secret-app"]
+    assert "database-secret" not in json.dumps(stored)
+    assert "database-signature" not in json.dumps(stored)
+
+    summary = next(item for item in scans.list_applications() if item["id"] == "secret-app")
+    assert "database-secret" not in json.dumps(summary)
+
+    findings_storage.save_findings(
+        "secret-app",
+        [{"id": "f1", "evidence": {"url": "https://example.test/?token=pg-secret"}}],
+    )
+    assert "pg-secret" not in json.dumps(fake_db.tables["findings"]["secret-app"])
+    assert "pg-secret" not in json.dumps(findings_storage.load_findings("secret-app"))
+
+
+def test_legacy_postgres_application_and_findings_are_scrubbed_on_read(fake_db):
+    legacy_application = {
+        "id": "legacy-db",
+        "name": "Legacy",
+        "requested_url": "https://example.test/?access_token=legacy-app-secret",
+        "final_url": "https://example.test/?signature=legacy-signature",
+    }
+    fake_db.tables["applications"]["legacy-db"] = legacy_application
+
+    loaded = scans.load_application("legacy-db")
+
+    assert "legacy-app-secret" not in json.dumps(loaded)
+    assert "legacy-signature" not in json.dumps(fake_db.tables["applications"]["legacy-db"])
+
+    legacy_findings = {
+        "application_id": "legacy-db",
+        "findings": [
+            {"id": "f1", "evidence": {"url": "https://example.test/?token=legacy-finding-secret"}}
+        ],
+    }
+    fake_db.tables["findings"]["legacy-db"] = legacy_findings
+
+    loaded_findings = findings_storage.load_findings("legacy-db")
+
+    assert "legacy-finding-secret" not in json.dumps(loaded_findings)
+    assert "legacy-finding-secret" not in json.dumps(fake_db.tables["findings"]["legacy-db"])
+
+
+
+def test_application_summary_exposes_repository_component_inventory_without_claiming_unknown_as_clean():
+    summary = db.application_summary({
+        "id": "repo-1",
+        "platform": "Repository",
+        "repository": {
+            "dependencies": [
+                {"name": "flask", "ecosystem": "PyPI"},
+                {"name": "requests", "ecosystem": "PyPI"},
+            ],
+            "vulnerabilities": [
+                {"package": "flask", "ecosystem": "PyPI", "id": "GHSA-1"},
+                {"package": "flask", "ecosystem": "PyPI", "id": "GHSA-2"},
+            ],
+        },
+    })
+
+    assert summary["component_exposure"] == {
+        "available": True,
+        "components": 2,
+        "vulnerabilities": 2,
+        "affected_components": 1,
+    }
+
+    unknown = db.application_summary({"id": "web-1", "platform": "Generic"})
+    assert unknown["component_exposure"] == {
+        "available": False,
+        "components": None,
+        "vulnerabilities": None,
+        "affected_components": None,
+    }
+
+
+
+def test_findings_batch_load_uses_one_query_and_returns_empty_for_missing_scans(fake_db):
+    findings_storage.save_findings("scan-a", [{"id": "f1", "severity": "high"}])
+    findings_storage.save_findings("scan-b", [{"id": "f2", "severity": "low"}])
+
+    result = findings_storage.load_findings_many(["scan-a", "scan-b", "scan-missing", "scan-a"])
+
+    assert result == {
+        "scan-a": [{"id": "f1", "severity": "high"}],
+        "scan-b": [{"id": "f2", "severity": "low"}],
+    }

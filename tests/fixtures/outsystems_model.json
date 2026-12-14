@@ -10,6 +10,10 @@
           "name": "Customer",
           "public": true,
           "exposeReadOnly": false,
+          "rolePermissions": {
+            "Agent": {"read": true, "create": true, "update": true},
+            "Anonymous": {"read": true}
+          },
           "attributes": [
             {"name": "Id", "dataType": "Long Integer"},
             {"name": "Email", "dataType": "Email"},

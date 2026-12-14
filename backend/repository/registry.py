@@ -9,6 +9,7 @@ and tests can substitute recorded responses.
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -16,10 +17,15 @@ from typing import Any
 from urllib.parse import quote
 
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from backend.repository.versions import (
+    CARGO,
     GO,
     NPM,
+    NUGET,
+    PUB,
     PYPI,
     RUBYGEMS,
     compare,
@@ -28,33 +34,60 @@ from backend.repository.versions import (
 
 Fetcher = Callable[[str], Any]
 
-TIMEOUT = 10
+TIMEOUT = (3, 5)
 
 USER_AGENT = "SecGuard-repository-scanner/1.0"
 
 
 class HttpFetcher:
-    """GET a JSON document, returning None on any failure. Cached."""
+    """Bounded, cached JSON GET client safe for concurrent scanner workers."""
 
     def __init__(self, headers: dict[str, str] | None = None) -> None:
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": USER_AGENT, **(headers or {})})
+        self.headers = {"User-Agent": USER_AGENT, **(headers or {})}
+        self._local = threading.local()
+        self._cache_lock = threading.Lock()
         self.cache: dict[str, Any] = {}
+        self.session = self._new_session()
+        self._local.session = self.session
+
+    def _new_session(self) -> requests.Session:
+        session = requests.Session()
+        session.headers.update(self.headers)
+        retry = Retry(
+            total=2,
+            connect=2,
+            read=2,
+            status=2,
+            backoff_factor=0.25,
+            backoff_max=2,
+            status_forcelist=(429, 500, 502, 503, 504),
+            allowed_methods=frozenset({"GET"}),
+            respect_retry_after_header=False,
+        )
+        session.mount("https://", HTTPAdapter(max_retries=retry))
+        session.mount("http://", HTTPAdapter(max_retries=retry))
+        return session
 
     def __call__(self, url: str) -> Any:
-        if url in self.cache:
-            return self.cache[url]
+        with self._cache_lock:
+            if url in self.cache:
+                return self.cache[url]
+
+        session = getattr(self._local, "session", None)
+        if session is None:
+            session = self._new_session()
+            self._local.session = session
 
         try:
-            response = self.session.get(url, timeout=TIMEOUT)
+            response = session.get(url, timeout=TIMEOUT)
             data = response.json() if response.status_code == 200 else None
         except (requests.RequestException, ValueError):
             data = None
 
-        self.cache[url] = data
+        with self._cache_lock:
+            self.cache[url] = data
 
         return data
-
 
 def offline_fetcher(_url: str) -> Any:
     return None
@@ -161,16 +194,8 @@ def _pypi(name: str, fetch: Fetcher) -> PackageInfo | None:
     license_text = _pypi_license(info)
 
     downloads = fetch(f"https://pypistats.org/api/packages/{quote(name.lower())}/recent")
-
-    weekly = None
-
-    if isinstance(downloads, dict):
-        weekly = (downloads.get("data") or {}).get("last_week")
-
-    urls = info.get("project_urls") or {}
-
-    ordered = sorted(dates.values())
-
+    weekly = (downloads.get("data") or {}).get("last_week") if isinstance(downloads, dict) else None
+    first_release, latest_release = _release_bounds(dates.values())
     latest = _stable_latest(PYPI, list(dates), str(info.get("version") or ""))
 
     return PackageInfo(
@@ -183,15 +208,22 @@ def _pypi(name: str, fetch: Fetcher) -> PackageInfo | None:
         ),
         maintainers=None,
         weekly_downloads=weekly if isinstance(weekly, int) else None,
-        first_release=ordered[0] if ordered else "",
-        latest_release=ordered[-1] if ordered else "",
+        first_release=first_release,
+        latest_release=latest_release,
         release_dates=dates,
-        repository=next(
-            (_github_repository(str(url)) for url in [*urls.values(), info.get("home_page") or ""]
-             if _github_repository(str(url))),
-            "",
-        ),
+        repository=_pypi_repository(info),
     )
+
+
+def _release_bounds(dates: Any) -> tuple[str, str]:
+    ordered = sorted(dates)
+    return (ordered[0], ordered[-1]) if ordered else ("", "")
+
+
+def _pypi_repository(info: dict[str, Any]) -> str:
+    urls = [*(info.get("project_urls") or {}).values(), info.get("home_page") or ""]
+    candidates = (_github_repository(str(url)) for url in urls)
+    return next((repository for repository in candidates if repository), "")
 
 
 def _npm_license(manifest: dict[str, Any], document: dict[str, Any]) -> str:
@@ -202,39 +234,42 @@ def _npm_license(manifest: dict[str, Any], document: dict[str, Any]) -> str:
 
 
 def _npm(name: str, fetch: Fetcher) -> PackageInfo | None:
-    encoded = quote(name, safe="@")
-    encoded = encoded.replace("/", "%2F")
-
-    document = fetch(f"https://registry.npmjs.org/{encoded}")
+    document = fetch(f"https://registry.npmjs.org/{quote(name, safe='@').replace('/', '%2F')}")
 
     if not isinstance(document, dict) or "versions" not in document:
         return None
 
-    times = {
+    times = _npm_release_times(document)
+    latest = str((document.get("dist-tags") or {}).get("latest") or "")
+    manifest = (document.get("versions") or {}).get(latest) or {}
+    downloads = fetch(f"https://api.npmjs.org/downloads/point/last-week/{name}")
+    first_release, latest_release = _release_bounds(times.values())
+
+    return PackageInfo(
+        latest=latest,
+        weekly_downloads=downloads.get("downloads") if isinstance(downloads, dict) else None,
+        first_release=str((document.get("time") or {}).get("created") or first_release),
+        latest_release=times.get(latest, latest_release),
+        release_dates=times,
+        **_npm_manifest_fields(document, manifest),
+    )
+
+
+def _npm_manifest_fields(document: dict[str, Any], manifest: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "license": _npm_license(manifest, document),
+        "deprecated": str(manifest.get("deprecated") or ""),
+        "maintainers": len(document.get("maintainers") or []) or None,
+        "repository": _npm_repository(document),
+    }
+
+
+def _npm_release_times(document: dict[str, Any]) -> dict[str, str]:
+    return {
         key: str(value)
         for key, value in (document.get("time") or {}).items()
         if key not in {"created", "modified"}
     }
-
-    latest = str((document.get("dist-tags") or {}).get("latest") or "")
-
-    manifest = (document.get("versions") or {}).get(latest) or {}
-
-    license_value = _npm_license(manifest, document)
-    downloads = fetch(f"https://api.npmjs.org/downloads/point/last-week/{name}")
-    ordered = sorted(times.values())
-
-    return PackageInfo(
-        latest=latest,
-        license=license_value,
-        deprecated=str(manifest.get("deprecated") or ""),
-        maintainers=len(document.get("maintainers") or []) or None,
-        weekly_downloads=(downloads or {}).get("downloads") if isinstance(downloads, dict) else None,
-        first_release=str((document.get("time") or {}).get("created") or (ordered[0] if ordered else "")),
-        latest_release=times.get(latest, ordered[-1] if ordered else ""),
-        release_dates=times,
-        repository=_npm_repository(document),
-    )
 
 
 def _go(name: str, fetch: Fetcher) -> PackageInfo | None:
@@ -267,7 +302,86 @@ def _rubygems(name: str, fetch: Fetcher) -> PackageInfo | None:
     )
 
 
-LOOKUPS = {PYPI: _pypi, NPM: _npm, GO: _go, RUBYGEMS: _rubygems}
+def _nuget(name: str, fetch: Fetcher) -> PackageInfo | None:
+    document = fetch(f"https://api.nuget.org/v3-flatcontainer/{quote(name.lower())}/index.json")
+    listed = document.get("versions") if isinstance(document, dict) else None
+    versions = [str(version) for version in listed or []]
+
+    if not versions:
+        return None
+
+    return PackageInfo(
+        latest=_stable_latest(NUGET, versions, versions[-1]),
+        release_dates=dict.fromkeys(versions, ""),
+    )
+
+
+def _crate_releases(document: dict[str, Any]) -> tuple[dict[str, str], dict[str, str]]:
+    versions = [item for item in document.get("versions") or [] if isinstance(item, dict) and item.get("num")]
+
+    return (
+        {str(item["num"]): str(item.get("created_at") or "") for item in versions},
+        {str(item["num"]): str(item.get("license") or "") for item in versions},
+    )
+
+
+def _crates(name: str, fetch: Fetcher) -> PackageInfo | None:
+    document = fetch(f"https://crates.io/api/v1/crates/{quote(name)}")
+
+    if not isinstance(document, dict) or not isinstance(document.get("crate"), dict):
+        return None
+
+    crate = document["crate"]
+    dates, licenses = _crate_releases(document)
+    latest = str(crate.get("max_stable_version") or crate.get("max_version") or "")
+
+    return PackageInfo(
+        latest=latest,
+        license=licenses.get(latest, ""),
+        first_release=str(crate.get("created_at") or ""),
+        latest_release=dates.get(latest, ""),
+        release_dates=dates,
+        repository=_github_repository(str(crate.get("repository") or "")),
+    )
+
+
+def _pub_releases(document: dict[str, Any]) -> dict[str, str]:
+    return {
+        str(item["version"]): str(item.get("published") or "")
+        for item in document.get("versions") or []
+        if isinstance(item, dict) and item.get("version")
+    }
+
+
+def _pub_repository(latest: dict[str, Any]) -> str:
+    pubspec = latest.get("pubspec")
+
+    if not isinstance(pubspec, dict):
+        return ""
+
+    return _github_repository(str(pubspec.get("repository") or pubspec.get("homepage") or ""))
+
+
+def _pub(name: str, fetch: Fetcher) -> PackageInfo | None:
+    document = fetch(f"https://pub.dev/api/packages/{quote(name)}")
+
+    if not isinstance(document, dict) or not isinstance(document.get("latest"), dict):
+        return None
+
+    latest = document["latest"]
+    dates = _pub_releases(document)
+
+    return PackageInfo(
+        latest=str(latest.get("version") or ""),
+        deprecated="Discontinued on pub.dev" if document.get("isDiscontinued") else "",
+        first_release=min((date for date in dates.values() if date), default=""),
+        latest_release=str(latest.get("published") or ""),
+        release_dates=dates,
+        repository=_pub_repository(latest),
+    )
+
+
+LOOKUPS = {PYPI: _pypi, NPM: _npm, GO: _go, RUBYGEMS: _rubygems, NUGET: _nuget, CARGO: _crates, PUB: _pub}
 
 
 def package_info(ecosystem: str, name: str, fetch: Fetcher) -> PackageInfo | None:

@@ -1,0 +1,7 @@
+abe91afddc5413e07c64bd3cee36c440f3bf4794:tests/test_code_security.py:generic-api-key:196
+b9a275a8098895dbb36289f0a89c6f4da5918843:tests/test_infrastructure.py:curl-auth-user:210
+c063d5cf56c8ee60ebdb2f6a56d4cbd87c8875fa:tests/test_deep_discovery.py:aws-access-token:149
+af445fa32634b85c8de307612ca675a24b46b458:tests/test_generic_rules_extended.py:gcp-api-key:158
+af445fa32634b85c8de307612ca675a24b46b458:tests/test_generic_rules_extended.py:aws-access-token:157
+af445fa32634b85c8de307612ca675a24b46b458:tests/test_generic_rules_extended.py:aws-access-token:202
+af445fa32634b85c8de307612ca675a24b46b458:tests/test_generic_rules_extended.py:stripe-access-token:160

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import logging
 import secrets
 import time
 from dataclasses import dataclass, field
@@ -29,13 +30,18 @@ from flask import (
 )
 
 from backend.config import settings
+from backend.security.github_checks import REQUIRED_CHECK_NAME, diagnose_required_check
+from backend.portfolio.teams import granted
 from backend.storage import sessions as session_store
+from backend.storage import teams as team_store
 
 TIMEOUT = 15
 
 MAX_REPOSITORY_PAGES = 10
 
 blueprint = Blueprint("github_auth", __name__)
+
+logger = logging.getLogger("secguard.auth")
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -175,19 +181,21 @@ def repository_name(application: dict[str, Any]) -> str:
     return str(value or "")
 
 
+def readable_keys(user: GitHubUser) -> set[str]:
+    """Repositories the user can read on GitHub plus applications granted through team membership."""
+    return set(user.repositories) | granted(user.login, team_store.load())
+
+
 def can_view(application: dict[str, Any]) -> bool:
-    """Check whether the current user may access a stored application."""
-    if application.get("platform") != "Repository" or not enabled():
-        return True
-
-    user = current_user()
-
-    return user is not None and repository_name(application).lower() in user.repositories
+    """Allow every authenticated SecGuard user to view every stored application."""
+    return not enabled() or current_user() is not None
 
 
 def visible(applications: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Filter application summaries to records visible to the current user."""
-    return [application for application in applications if can_view(application)]
+    """Share the full portfolio with signed-in users, but never anonymous visitors."""
+    if enabled() and current_user() is None:
+        return []
+    return applications
 
 
 def _callback_url() -> str:
@@ -246,15 +254,22 @@ def login():
     # handshake state cannot travel in the signed cookie (Flask cookies are
     # not shared across workers and a new key is drawn on restart when
     # SECGUARD_SECRET_KEY is unset) — keep it in the shared store instead.
-    session_store.put(
-        "pending",
-        state,
-        {
-            "verifier": verifier,
-            "next": safe_next(request.args.get("next", "")),
-            "expires": time.time() + session_store.PENDING_TTL_SECONDS,
-        },
-    )
+    try:
+        session_store.put(
+            "pending",
+            state,
+            {
+                "verifier": verifier,
+                "next": safe_next(request.args.get("next", "")),
+                "expires": time.time() + session_store.PENDING_TTL_SECONDS,
+            },
+        )
+    except Exception:
+        # Typically an unreachable database or an unwritable data/ folder.
+        # Log the cause for the operator and show the sign-in page rather
+        # than a bare 500.
+        logger.exception("Could not store the GitHub sign-in state")
+        return _sign_in_failed(503)
 
     query = urlencode(
         {
@@ -314,58 +329,68 @@ def _store_github_session(
     return session_id
 
 
-@blueprint.get("/auth/github/callback")
+class SignInError(Exception):
+    """A sign-in step failed; ``status`` is the HTTP status to answer with."""
+
+    def __init__(self, status: int):
+        super().__init__(status)
+        self.status = status
+
+
+def _take_pending(state: str, code: str) -> dict[str, Any]:
+    """Consume the handshake saved by /login; popping makes it single-use."""
+    if not state or not code:
+        raise SignInError(400)
+
+    try:
+        pending = session_store.pop("pending", state)
+    except Exception:
+        logger.exception("Could not read the GitHub sign-in state")
+        raise SignInError(503)
+
+    # Expired or forged handshakes fail closed.
+    if pending is None:
+        raise SignInError(400)
+
+    return pending
+
+
+def _fetch_profile(code: str, verifier: str) -> tuple[str, dict[str, Any], list[dict[str, Any]]]:
+    try:
+        token = _exchange_code(code, verifier)
+        if not token:
+            raise SignInError(400)
+        profile, repositories = _github_profile_and_repositories(token)
+    except (requests.RequestException, ValueError):
+        raise SignInError(502)
+
+    return token, profile, repositories
+
+
+def _save_session(profile: dict[str, Any], token: str, repositories: list[dict[str, Any]]) -> None:
+    try:
+        _store_github_session(profile, token, repositories)
+    except Exception:
+        logger.exception("Could not store the GitHub session")
+        raise SignInError(503)
+
+
+@blueprint.get("/auth/github/callback", strict_slashes=False)
 def callback():
     """Validate OAuth state, exchange the code, and persist the session."""
     if not enabled():
         return _not_configured()
-    state = request.args.get("state", "")
+
     code = request.args.get("code", "")
-    # Popping makes every state single-use; expired handshakes fail closed.
-    pending = session_store.pop("pending", state) if state else None
-    if pending is None or not code:
-        return _sign_in_failed(400)
-    verifier = str(pending.get("verifier") or "")
-    landing = safe_next(str(pending.get("next") or ""))
+
     try:
-        token = _exchange_code(code, verifier)
-        if not token:
-            return _sign_in_failed(400)
-        profile, repositories = _github_profile_and_repositories(token)
-    except (requests.RequestException, ValueError):
-        return _sign_in_failed(502)
-    _store_github_session(profile, token, repositories)
-    return redirect(landing)
+        pending = _take_pending(request.args.get("state", ""), code)
+        token, profile, repositories = _fetch_profile(code, str(pending.get("verifier") or ""))
+        _save_session(profile, token, repositories)
+    except SignInError as error:
+        return _sign_in_failed(error.status)
 
-
-def _github_user(code: str, verifier: str) -> GitHubUser | None:
-    exchange = github_request(
-        "POST",
-        f"{settings.GITHUB_URL}/login/oauth/access_token",
-        headers={"Accept": "application/json"},
-        data={
-            "client_id": settings.GITHUB_CLIENT_ID,
-            "client_secret": settings.GITHUB_CLIENT_SECRET,
-            "code": code,
-            "redirect_uri": _callback_url(),
-            "code_verifier": verifier,
-        },
-    )
-    token = str((exchange.json() or {}).get("access_token") or "")
-    if not token:
-        return None
-
-    profile_response = _api("GET", "/user", token)
-    profile_response.raise_for_status()
-    profile = profile_response.json()
-    return GitHubUser(
-        login=str(profile.get("login") or ""),
-        name=str(profile.get("name") or ""),
-        avatar_url=str(profile.get("avatar_url") or ""),
-        token=token,
-        repositories=fetch_repositories(token),
-        expires=time.time() + settings.SESSION_HOURS * 3600,
-    )
+    return redirect(safe_next(str(pending.get("next") or "")))
 
 
 @blueprint.post("/auth/logout")
@@ -392,7 +417,12 @@ def me():
             "github_enabled": enabled(),
             "authenticated": user is not None,
             "user": (
-                {"login": user.login, "name": user.name, "avatar_url": user.avatar_url, "repositories": len(user.repositories)}
+                {
+                    "login": user.login,
+                    "name": user.name,
+                    "avatar_url": user.avatar_url,
+                    "repositories": len(user.repositories),
+                }
                 if user
                 else None
             ),
@@ -408,6 +438,152 @@ def refresh_repositories(user: GitHubUser) -> None:
 
     if session_id:
         session_store.put("user", session_id, _encode(user))
+
+
+def _workflow_job_summary(job: dict[str, Any]) -> dict[str, Any]:
+    steps = [
+        {
+            "name": str(step.get("name") or "Step"),
+            "status": str(step.get("status") or "unknown"),
+            "conclusion": step.get("conclusion"),
+        }
+        for step in job.get("steps") or []
+    ]
+    return {
+        "name": str(job.get("name") or "Job"),
+        "status": str(job.get("status") or "unknown"),
+        "conclusion": job.get("conclusion"),
+        "steps": steps,
+    }
+
+
+def _workflow_progress(jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    steps = [step for job in jobs for step in job["steps"]]
+    completed = sum(step["status"] == "completed" for step in steps)
+    failed = [
+        f"{job['name']}: {step['name']}"
+        for job in jobs
+        for step in job["steps"]
+        if step["conclusion"] in {"failure", "timed_out", "cancelled"}
+    ]
+    return {
+        "completed_steps": completed,
+        "total_steps": len(steps),
+        "progress_percent": round(100 * completed / len(steps)) if steps else 0,
+        "failed_steps": failed,
+        "jobs": jobs,
+    }
+
+
+def _latest_workflow_run(user: GitHubUser, owner_repo: str) -> dict[str, Any] | None:
+    path = f"/repos/{owner_repo}/actions/workflows/{settings.GITHUB_WORKFLOW}/runs"
+    response = _api("GET", path, user.token, params={"branch": "main", "per_page": 1})
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    runs = response.json().get("workflow_runs") or []
+    return runs[0] if runs else None
+
+
+def _workflow_run_jobs(user: GitHubUser, owner_repo: str, run_id: int) -> list[dict[str, Any]]:
+    response = _api(
+        "GET", f"/repos/{owner_repo}/actions/runs/{run_id}/jobs", user.token,
+        params={"per_page": 100},
+    )
+    response.raise_for_status()
+    return [_workflow_job_summary(job) for job in (response.json().get("jobs") or [])]
+
+
+def _workflow_outcome(run: dict[str, Any]) -> str:
+    status = str(run.get("status") or "unknown")
+    conclusion = str(run.get("conclusion") or "")
+    if status != "completed":
+        return status
+    return {
+        "success": "completed",
+        "failure": "failed",
+        "timed_out": "failed",
+        "cancelled": "cancelled",
+    }.get(conclusion, "unsupported")
+
+
+def _workflow_run_payload(run: dict[str, Any], jobs: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "id": int(run["id"]),
+        "name": str(run.get("name") or "SecGuard"),
+        "status": str(run.get("status") or "unknown"),
+        "conclusion": run.get("conclusion"),
+        "scan_outcome": _workflow_outcome(run),
+        "event": str(run.get("event") or ""),
+        "head_branch": str(run.get("head_branch") or ""),
+        "head_sha": str(run.get("head_sha") or ""),
+        "created_at": run.get("created_at"),
+        "updated_at": run.get("updated_at"),
+        "html_url": str(run.get("html_url") or ""),
+        **_workflow_progress(jobs),
+    }
+
+
+def workflow_scan_status(user: GitHubUser, repository: dict[str, Any]) -> dict[str, Any] | None:
+    """Return safe progress and failure summaries for the latest main-branch scan."""
+    owner_repo = repository["name"]
+    run = _latest_workflow_run(user, owner_repo)
+    if run is None:
+        return None
+    jobs = _workflow_run_jobs(user, owner_repo, int(run["id"]))
+    return _workflow_run_payload(run, jobs)
+
+
+def _check_runs_for_sha(user: GitHubUser, owner_repo: str, sha: str) -> list[dict[str, Any]]:
+    response = _api(
+        "GET", f"/repos/{owner_repo}/commits/{sha}/check-runs", user.token,
+        params={"per_page": 100},
+    )
+    if response.status_code == 404:
+        return []
+    response.raise_for_status()
+    return response.json().get("check_runs") or []
+
+
+def _pr_workflow_runs_for_sha(user: GitHubUser, owner_repo: str, sha: str) -> list[dict[str, Any]]:
+    response = _api(
+        "GET", f"/repos/{owner_repo}/actions/workflows/secguard-pr.yml/runs", user.token,
+        params={"head_sha": sha, "per_page": 10},
+    )
+    if response.status_code == 404:
+        return []
+    response.raise_for_status()
+    return response.json().get("workflow_runs") or []
+
+
+def _run_id_from_check(check: dict[str, Any]) -> int | None:
+    parts = urlsplit(str(check.get("details_url") or "")).path.strip("/").split("/")
+    try:
+        return int(parts[parts.index("runs") + 1])
+    except (ValueError, IndexError):
+        return None
+
+
+def required_check_status(
+    user: GitHubUser,
+    repository: dict[str, Any],
+    sha: str,
+) -> dict[str, Any]:
+    """Inspect a commit's SecGuard PR gate without changing repository rulesets."""
+    owner_repo = repository["name"]
+    checks = _check_runs_for_sha(user, owner_repo, sha)
+    matching = [
+        item for item in checks
+        if item.get("name") == REQUIRED_CHECK_NAME
+        and (not (item.get("app") or {}).get("slug") or (item.get("app") or {}).get("slug") == "github-actions")
+    ]
+    if matching:
+        latest = max(matching, key=lambda item: str(item.get("started_at") or item.get("created_at") or ""))
+        run_id = _run_id_from_check(latest)
+        jobs = _workflow_run_jobs(user, owner_repo, run_id) if run_id else []
+        return diagnose_required_check(checks, [], jobs)
+    workflow_runs = _pr_workflow_runs_for_sha(user, owner_repo, sha)
+    return diagnose_required_check(checks, workflow_runs)
 
 
 def dispatch_workflow(user: GitHubUser, repository: dict[str, Any]) -> requests.Response:

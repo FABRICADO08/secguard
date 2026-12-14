@@ -1,3 +1,8 @@
+import json
+from pathlib import Path
+
+import pytest
+
 from backend.platforms.outsystems.analyzer import (
     OutSystemsSecurityAnalyzer,
 )
@@ -240,3 +245,144 @@ def test_single_word_pascal_case_flags_are_honoured():
         "OSSEC-101",
         "OSSEC-103",
     }
+
+
+
+def test_unsupported_export_format_version_is_rejected():
+    import pytest
+
+    from backend.platforms.errors import UnsupportedModelVersionError
+
+    with pytest.raises(UnsupportedModelVersionError, match="Supported format versions"):
+        OutSystemsModelParser({"formatVersion": "2"})._export_version()
+
+
+def test_partial_module_exports_are_diagnosed():
+    parser = OutSystemsModelParser({"modules": []})
+    module = parser._module({"name": "Core"})
+    warnings = parser._module_diagnostics({"name": "Core"}, module, 0)
+
+    assert warnings == ["module_Core_has_no_recognized_security_collections"]
+
+
+
+@pytest.mark.parametrize(
+    ("fixture_name", "expected_version"),
+    [
+        ("outsystems_model_v1.json", "1"),
+        ("outsystems_model_v1_0.json", "1.0"),
+    ],
+)
+def test_versioned_json_export_fixtures_are_recognized(fixture_name, expected_version):
+    fixture = Path(__file__).parent / "fixtures" / fixture_name
+    model = parse(json.loads(fixture.read_text(encoding="utf-8")))
+
+    assert model.export_version == expected_version
+    assert model.modules
+    assert model.export_diagnostics == []
+
+
+def test_scalar_roles_and_inline_parameters_are_preserved():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "roles": "Agent",
+            "screens": [{"name": "Dashboard", "roles": "Agent"}],
+            "queries": [
+                {
+                    "name": "Search",
+                    "kind": "Advanced SQL",
+                    "expandInline": "OrderBy",
+                },
+                {
+                    "name": "Filter",
+                    "kind": "Advanced SQL",
+                    "expandInline": {"SortColumn": True, "SafeValue": False},
+                },
+            ],
+        }]
+    })
+
+    assert model.roles == ["Agent"]
+    assert model.screens[0].roles == ["Agent"]
+    assert model.queries[0].inline_parameters == ["OrderBy"]
+    assert model.queries[1].inline_parameters == ["SortColumn"]
+
+
+def test_consumed_soap_services_are_parsed_with_protocol():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "consumedSoapWebServices": [
+                {"name": "LegacyBilling", "url": "http://soap.internal/service"}
+            ],
+        }]
+    })
+
+    assert len(model.consumed_apis) == 1
+    assert model.consumed_apis[0].protocol == "SOAP"
+    assert model.consumed_apis[0].base_url == "http://soap.internal/service"
+    assert model.export_diagnostics == []
+
+
+def test_inline_parameter_mapping_and_named_object_forms_are_supported():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "queries": [
+                {
+                    "name": "Mapped",
+                    "kind": "Advanced SQL",
+                    "expandInline": {"SortColumn": True, "FilterValue": False},
+                },
+                {
+                    "name": "Named",
+                    "kind": "Advanced SQL",
+                    "expandInline": {"name": "OrderBy"},
+                },
+            ],
+        }]
+    })
+
+    assert model.queries[0].inline_parameters == ["SortColumn"]
+    assert model.queries[1].inline_parameters == ["OrderBy"]
+
+
+
+def test_malformed_module_entries_are_reported_instead_of_silently_ignored():
+    model = parse({
+        "modules": [
+            {"name": "Core", "entities": [{"name": "Customer"}]},
+            "not-a-module",
+            None,
+        ]
+    })
+
+    assert model.entities[0].qualified_name == "Core.Customer"
+    assert model.export_diagnostics == [
+        "module_at_index_1_is_not_an_object",
+        "module_at_index_2_is_not_an_object",
+    ]
+
+
+def test_malformed_security_collections_are_reported():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "entities": "not-a-collection",
+            "screens": [{"name": "Home"}, "not-a-screen"],
+        }]
+    })
+
+    assert "module_Core_collection_entities_is_malformed" in model.export_diagnostics
+    assert (
+        "module_Core_collection_screens_contains_non_object_entries"
+        in model.export_diagnostics
+    )
+
+
+
+def test_malformed_top_level_module_collection_is_diagnosed():
+    model = parse({"modules": "not-a-list-or-map"})
+
+    assert model.export_diagnostics == ["modules_collection_malformed"]

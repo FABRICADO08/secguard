@@ -1,14 +1,16 @@
 import ast
 import json
+import subprocess
+import time
 from datetime import datetime, timezone
 
 import pytest
 
 from backend import app as app_module
-from backend.repository import licenses
+from backend.repository import code_secrets, licenses, manifests
 from backend.repository.__main__ import main
 from backend.repository.health import benchmark, grade, health_summary
-from backend.repository.manifests import Dependency, discover_dependencies
+from backend.repository.manifests import Dependency, discover_dependencies, iter_files
 from backend.repository.quality import (
     analyse_quality,
     cognitive_complexity,
@@ -30,8 +32,13 @@ from backend.repository.suggestions import (
 )
 from backend.repository.typosquat import damerau_levenshtein, typosquat_target
 from backend.repository.versions import (
+    CARGO,
+    MAVEN,
     NPM,
+    NUGET,
+    PUB,
     PYPI,
+    RUBYGEMS,
     is_breaking_upgrade,
     newest_satisfying,
     satisfies,
@@ -177,6 +184,22 @@ def test_manifests_skip_vendored_directories(repo):
     assert all("node_modules" not in dependency.manifest for dependency in discover_dependencies(repo))
 
 
+
+@pytest.mark.parametrize(
+    ("ecosystem", "candidate", "expected"),
+    [
+        (CARGO, "tokioo", "tokio"),
+        (MAVEN, "com.fasterxml.jackson.cores:jackson-databind", "com.fasterxml.jackson.core:jackson-databind"),
+        (NUGET, "newtonsoft.jso", "newtonsoft.json"),
+        (PUB, "httpp", "http"),
+        (RUBYGEMS, "nokogirii", "nokogiri"),
+    ],
+)
+def test_typosquat_detection_covers_additional_ecosystems(ecosystem, candidate, expected):
+    signal = typosquat_target(ecosystem, candidate)
+    assert signal is not None
+    assert signal.target == expected
+
 def test_typosquatting():
     assert typosquat_target(PYPI, "reqeusts").target == "requests"
     assert typosquat_target(NPM, "expresss").target == "express"
@@ -192,11 +215,36 @@ def test_reachability(repo):
     assert index.status(Dependency("lodash", NPM, "4.17.15")) == IMPORTED
     assert index.status(Dependency("@types/node", NPM, "1.0.0")) == UNKNOWN
 
+    evidence = index.evidence(Dependency("flask", PYPI, "3.1.0"))
+    assert evidence["matches"] == [{"path": "app.py", "line": 2, "symbol": "flask"}]
+    assert evidence["unknown_reason"] is None
+    unknown = index.evidence(Dependency("@types/node", NPM, "1.0.0"))
+    assert unknown["unknown_reason"] == "type_declarations_do_not_have_runtime_imports"
+
 
 def test_vulnerabilities_are_deduplicated_and_get_minimum_fix(report):
     _assert_jinja_vulnerability(report)
     _assert_lodash_vulnerability(report)
+    assert report["advisory_sources"]["osv"]["status"] == "available"
+    assert report["statistics"]["advisory_coverage_complete"] is True
 
+
+
+def test_osv_unavailability_is_explicit_in_repository_report(repo):
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=lambda _url, _payload: None,
+        today=TODAY,
+    )
+
+    assert report["advisory_sources"]["osv"]["status"] == "unavailable"
+    assert report["statistics"]["advisory_coverage_complete"] is False
+    assert report["statistics"]["advisory_lookup_status"] == "unavailable"
+    assert report["scan"]["status"] == "partial"
+    assert report["scan"]["coverage"]["advisory_coverage_complete"] is False
+    assert any("Vulnerability advisory coverage is incomplete" in item["reason"] for item in report["scan"]["limitations"])
 
 def _assert_jinja_vulnerability(report):
     jinja = [finding for finding in report["findings"] if finding["rule_id"] == "REPO-DEP-001" and finding["evidence"]["package"] == "jinja2"]
@@ -217,11 +265,26 @@ def test_supply_chain_and_license_findings(report):
     _assert_typosquat_findings(report)
     _assert_license_findings(report)
     _assert_deprecated_package_finding(report)
+    _assert_maintainer_concentration_findings(report)
     assert report["licenses"]["project"] == "MIT"
 
 
+def _assert_maintainer_concentration_findings(report):
+    _assert_exactly_one_registry_maintainer(report)
+    _assert_no_multi_maintainer_false_positive(report)
+
+
+def _assert_exactly_one_registry_maintainer(report):
+    finding = next(item for item in report["findings"] if item["rule_id"] == "REPO-DEP-007" and item["evidence"]["package"] == "left-pad")
+    assert (finding["evidence"]["maintainer_count"], finding["evidence"]["maintainer_count_source"], finding["evidence"]["maintainer_count_threshold"]) == (1, "registry", 1)
+    assert (finding["severity"], finding["confidence"]) == ("informational", "tentative")
+
+
+def _assert_no_multi_maintainer_false_positive(report):
+    assert all(item["evidence"]["package"] != "lodash" for item in report["findings"] if item["rule_id"] == "REPO-DEP-007")
+
+
 def _assert_typosquat_findings(report):
-    rules = _rules(report)
     squats = {finding["evidence"]["package"]: finding for finding in report["findings"] if finding["rule_id"] == "REPO-SUP-001"}
     assert squats["expresss"]["severity"] == "critical"
     assert squats["reqeusts"]["severity"] == "high"
@@ -244,6 +307,43 @@ def test_quality_metrics(repo):
     rules = {issue.rule_id for issue in quality.issues}
     assert {"REPO-MNT-003", "REPO-MNT-006", "REPO-MNT-007", "REPO-MNT-011"} <= rules
     assert quality.metrics()["docstring_coverage"] is not None
+
+
+def test_hotspots_exclude_tests_before_applying_limit(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "helper.py").write_text("def helper(x):\n    if x:\n        return 1\n    return 0\n")
+    (tmp_path / "test_external.py").write_text("def expensive(x):\n    if x:\n        return 1\n    return 0\n")
+    (tmp_path / "production.py").write_text(
+        "def test_embedded(x):\n    def nested():\n        return x\n    if x:\n        return nested()\n    return 0\n"
+        "def testability(x):\n    return x\n"
+        "class TestFeature:\n    def test_case(self):\n        return True\n    def helper(self):\n        return True\n"
+        "class TestRunner:\n    def execute(self):\n        return True\n"
+    )
+
+    quality = analyse_quality(tmp_path)
+    hotspots = quality.hotspots()
+    assert {(item["path"], item["name"]) for item in hotspots} == {
+        ("production.py", "testability"), ("production.py", "execute")
+    }
+    assert len(quality.hotspots(limit=1)) == 1
+    assert quality.metrics()["functions"] == 8
+
+
+def test_custom_hotspot_patterns_reach_cli_report(tmp_path):
+    (tmp_path / "checks").mkdir()
+    (tmp_path / "checks" / "verification.py").write_text("def verify(x):\n    return x\n")
+    (tmp_path / "application.py").write_text("def production(x):\n    return x\n")
+    output = tmp_path / "report.json"
+
+    assert main([
+        "scan", str(tmp_path), "--offline", "--no-history", "--output", str(output),
+        "--test-path-pattern", "**/checks/*.py",
+    ]) == 0
+    report = json.loads(output.read_text())
+    assert [(item["path"], item["name"]) for item in report["quality"]["hotspots"]] == [
+        ("application.py", "production")
+    ]
+    assert report["quality"]["metrics"]["functions"] == 2
 
 
 def test_complexity_measures():
@@ -273,6 +373,24 @@ def test_health_and_benchmark(report):
     assert clean["overall"]["grade"] == "A" and clean["overall"]["stars"] == 5.0
     ranks = benchmark({"a": 90, "b": 60, "c": 75})
     assert ranks["a"]["percentile"] == 100 and ranks["c"]["delta_from_median"] == 0
+
+
+def _assert_health_dimension_explanation(aspect):
+    assert aspect["grade"] in "ABCDF"
+    assert aspect["explanation"]["formula"]
+    assert isinstance(aspect["explanation"]["strengths"], list)
+    assert isinstance(aspect["explanation"]["limitations"], list)
+
+
+def test_representative_offline_repository_report_has_calibrated_explanations(report):
+    health = report["health"]
+    assert health["scoring_version"] == "repository-health/2"
+    assert 0 <= health["overall"]["score"] <= 100
+    assert health["security"]["score"] < 100
+    assert health["security"]["explanation"]["drivers"]
+    assert health["open_source"]["explanation"]["drivers"]
+    for name in ("overall", "security", "open_source", "maintainability"):
+        _assert_health_dimension_explanation(health[name])
 
 
 def test_sbom_and_sarif(report):
@@ -339,6 +457,12 @@ def test_ingest_and_serve_repository_scan(client, report):
     _assert_repository_findings(client, application_id)
     _assert_repository_sbom(client, application_id)
     _assert_repository_quality(client, application_id)
+    details = client.get(f"/api/applications/{application_id}").get_json()["application"]
+    scan = details["repository"]["scan"]
+    assert scan["status"] == "partial"
+    assert any("no resolved version" in item["reason"] for item in scan["limitations"])
+    assert scan["coverage"]["ecosystem_coverage"]
+    assert scan["provenance"]["provider"] == "github"
 
 
 def _ingest_repository_scan(client, report):
@@ -380,6 +504,15 @@ def test_ingest_rejects_tampered_reports(client, report):
     assert client.post("/api/repository/scans", json={**report, "repository": {"name": "../../etc"}}).status_code == 400
 
 
+def test_cli_returns_failed_status_when_repository_exceeds_resource_limit(repo, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_FILES", 0)
+    output = tmp_path / "limited.json"
+    status = main(["scan", str(repo), "--offline", "--output", str(output)])
+    assert status == 2
+    assert not output.exists()
+    assert "maximum of 0 files" in capsys.readouterr().err
+
+
 def test_cli_records_application_name(repo, tmp_path, monkeypatch):
     monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
     monkeypatch.setenv("SECGUARD_APPLICATION_NAME", "Customer Portal")
@@ -390,3 +523,327 @@ def test_cli_records_application_name(repo, tmp_path, monkeypatch):
     assert json.loads(output.read_text())["repository"]["application_name"] == "Billing"
     with pytest.raises(SystemExit):
         main(["scan", str(repo), "--offline", "--output", str(output), "--application-name", "x" * 81])
+
+
+def test_manual_scheduled_and_ci_scans_share_stable_finding_identity(repo):
+    fingerprints = []
+    for trigger in ("workflow_dispatch", "schedule", "push"):
+        report = scan_repository(
+            repo,
+            {
+                "name": "acme/demo",
+                "provider": "github",
+                "commit": "same-commit",
+                "ref": "refs/heads/main",
+                "trigger": trigger,
+            },
+            fetch=fake_fetch,
+            post=fake_post,
+            today=TODAY,
+        )
+        sarif = to_sarif(report)
+        fingerprints.append([
+            item["partialFingerprints"]["secguardFinding/v1"]
+            for run in sarif["runs"]
+            for item in run["results"]
+        ])
+    assert fingerprints[0]
+    assert fingerprints[0] == fingerprints[1] == fingerprints[2]
+
+
+def test_disabling_git_history_secret_scan_does_not_add_history_limitation(repo):
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        secret_history=False,
+    )
+    assert report["scan"]["status"] == "partial"  # unresolved dependency coverage is still incomplete
+    assert report["scan"]["coverage"]["git_history"]["status"] == "disabled"
+    assert not any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.email", "test@example.invalid"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "config", "user.name", "SecGuard Test"], check=True)
+    source = tmp_path / "app.py"
+    source.write_text("value = 1\n")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "app.py"], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qm", "first"], check=True)
+    source.write_text("value = 2\n")
+    subprocess.run(["git", "-C", str(tmp_path), "commit", "-qam", "second"], check=True)
+    monkeypatch.setattr(code_secrets, "HISTORY_COMMITS", 1)
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/history", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        secret_history=True,
+    )
+    history = report["scan"]["coverage"]["git_history"]
+    assert history["status"] == "partial"
+    assert history["commit_limit"] == 1
+    assert any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+
+
+def test_repository_traversal_skips_symlinked_files_and_directories(tmp_path):
+    root = tmp_path / "repo"
+    external = tmp_path / "external"
+    root.mkdir()
+    external.mkdir()
+    (external / "secret.py").write_text("value = 1\n")
+    try:
+        (root / "linked.py").symlink_to(external / "secret.py")
+        (root / "vendor").symlink_to(external, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks are unavailable on this runner")
+
+    assert list(iter_files(root)) == []
+
+
+def test_repository_directory_depth_limit_fails_closed(tmp_path, monkeypatch):
+    monkeypatch.setattr(manifests, "MAX_REPOSITORY_DEPTH", 1)
+    nested = tmp_path / "one" / "two"
+    nested.mkdir(parents=True)
+    (nested / "requirements.txt").write_text("flask==3.1.0\n")
+    with pytest.raises(manifests.RepositoryScanLimitError, match="maximum directory depth"):
+        scan_repository(
+            tmp_path,
+            {"name": "acme/deep", "provider": "github"},
+            fetch=fake_fetch,
+            post=fake_post,
+            today=TODAY,
+        )
+
+
+def test_git_history_timeout_marks_scan_partial(repo, monkeypatch):
+    class SlowProcess:
+        def __init__(self):
+            self.killed = False
+            self.stdout = self._lines()
+
+        def _lines(self):
+            time.sleep(0.03)
+            yield ""
+
+        def kill(self):
+            self.killed = True
+
+        def poll(self):
+            return -9 if self.killed else None
+
+        def wait(self):
+            return -9 if self.killed else 0
+
+    process = SlowProcess()
+    monkeypatch.setattr(
+        code_secrets,
+        "_git_history_info",
+        lambda _root, max_commits=1000: {"status": "available", "shallow": False, "commit_count": 1},
+    )
+    monkeypatch.setattr(code_secrets, "_git_log", lambda _root, max_commits=1000: process)
+    monkeypatch.setattr(code_secrets, "HISTORY_SECONDS", 0.001)
+
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        secret_history=True,
+    )
+    history = report["scan"]["coverage"]["git_history"]
+    assert history["status"] == "partial"
+    assert history["timed_out"] is True
+    assert report["scan"]["status"] == "partial"
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled", "unsupported"])
+def test_failed_cancelled_and_unsupported_reports_are_rejected(client, report, status):
+    invalid = {**report, "scan": {**report["scan"], "status": status}}
+    response = client.post("/api/repository/scans", json=invalid)
+    assert response.status_code == 400
+    assert response.get_json()["error"] == (
+        "The upload is not a valid SecGuard repository report. "
+        "Generate it with 'python -m backend.repository scan'."
+    )
+
+
+def test_typosquat_signal_survives_sparse_registry_metadata_with_provenance(tmp_path):
+    (tmp_path / "requirements.txt").write_text("reqeusts==1.0.0\n", encoding="utf-8")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/lookalike", "provider": "github"},
+        fetch=lambda _url: None,
+        post=lambda _url, _payload: {"results": [{"vulns": []}]},
+        today=TODAY,
+    )
+    finding = next(item for item in report["findings"] if item["rule_id"] == "REPO-SUP-001")
+    assert finding["confidence"] == "tentative"
+    assert finding["evidence"]["observed_at"] == TODAY.isoformat()
+    assert finding["evidence"]["metadata_sources"]["registry"] is None
+
+
+def test_repository_supply_chain_suppression_is_expiring_and_reported(tmp_path):
+    import json
+
+    (tmp_path / "requirements.txt").write_text("reqeusts==1.0.0\n", encoding="utf-8")
+    config = tmp_path / ".secguard"
+    config.mkdir()
+    (config / "supply-chain.json").write_text(json.dumps({
+        "version": 1,
+        "suppressions": [{
+            "ecosystem": "pypi",
+            "package": "reqeusts",
+            "rules": ["REPO-SUP-001"],
+            "reason": "Security team reviewed this private mirror package.",
+            "expires": "2026-12-31",
+        }],
+    }), encoding="utf-8")
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/lookalike", "provider": "github"},
+        fetch=lambda _url: None,
+        post=lambda _url, _payload: {"results": [{"vulns": []}]},
+        today=TODAY,
+    )
+    assert not any(item["rule_id"] == "REPO-SUP-001" for item in report["findings"])
+    suppressed = report["supply_chain"]["suppressed_findings"]
+    assert suppressed[0]["rule_id"] == "REPO-SUP-001"
+    assert suppressed[0]["expires"] == "2026-12-31"
+
+
+def test_benign_related_package_names_are_not_typosquat_findings():
+    assert typosquat_target(PYPI, "requests-toolbelt") is None
+    assert typosquat_target(NPM, "expressive") is None
+    assert typosquat_target(NPM, "@types/react") is None
+
+
+def test_scan_report_preserves_license_provenance_and_policy_outcomes(repo):
+    policy_dir = repo / ".secguard"
+    policy_dir.mkdir()
+    (policy_dir / "license-policy.json").write_text(json.dumps({
+        "version": 1,
+        "default": "allow",
+        "rules": [{
+            "id": "repo-deny-strong-copyleft",
+            "scope": "repository",
+            "target": "acme/demo",
+            "outcome": "deny",
+            "categories": ["strong-copyleft"],
+            "reason": "Strong copyleft requires approval for this repository.",
+        }],
+        "exceptions": [],
+    }), encoding="utf-8")
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    dependencies = {item["name"]: item for item in report["dependencies"]}
+    blocked = dependencies["oldlib"]
+    unknown = dependencies["reqeusts"]
+
+    assert all((
+        blocked["license_raw"] == "GPL-3.0-only",
+        blocked["license_spdx"] == "GPL-3.0-only",
+        blocked["license_provenance"]["source"] == "https://pypi.org",
+        blocked["license_provenance"]["observed_at"] == TODAY.isoformat(),
+        blocked["license_policy"]["outcome"] == "deny",
+        unknown["license_policy"]["status"] == "review_required",
+        report["license_policy"]["violations"] >= 1,
+        report["license_policy"]["review_required"] >= 1,
+        any(item["rule_id"] == "REPO-LIC-007" for item in report["findings"]),
+    ))
+
+
+def test_scan_excludes_fixture_manifests_from_inventory_and_coverage_but_nested_root_is_scanned(tmp_path):
+    (tmp_path / "app.py").write_text("def main():\\n    return 1\\n")
+    (tmp_path / "package.json").write_text(json.dumps({
+        "dependencies": {"express": "4.20.0"}
+    }))
+    fixture = tmp_path / "tests" / "fixtures" / "repositories" / "elixir"
+    fixture.mkdir(parents=True)
+    (fixture / "package.json").write_text(json.dumps({
+        "dependencies": {"fixture-only": "1.0.0"}
+    }))
+    (fixture / "mix.exs").write_text("defmodule Fixture.MixProject do\\nend\\n")
+
+    report = scan_repository(
+        tmp_path,
+        {"name": "acme/secguard", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        exclude_paths=("tests/fixtures/repositories",),
+    )
+
+    assert {item["name"] for item in report["dependencies"]} == {"express"}
+    assert report["scan"]["coverage"]["unsupported_manifests"] == 0
+    assert not any("tests/fixtures/repositories" in item["path"] for item in report["scan"]["limitations"])
+
+    nested_report = scan_repository(
+        fixture,
+        {"name": "acme/elixir-fixture", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+    )
+    assert nested_report["scan"]["status"] == "partial"
+    assert nested_report["scan"]["coverage"]["unsupported_manifests"] == 1
+
+
+def test_oversized_source_file_marks_repository_scan_partial(tmp_path, monkeypatch):
+    monkeypatch.setattr("backend.repository.code_security.MAX_SOURCE_BYTES", 10)
+    (tmp_path / "app.py").write_text("print('hello world')\\n")
+
+    report = scan_repository(tmp_path, {"name": "acme/oversized-source"})
+
+    coverage = report["scan"]["coverage"]["source_security"]
+    assert report["scan"]["status"] == "partial"
+    assert coverage["status"] == "partial"
+    assert coverage["files_skipped"] == 1
+    assert coverage["max_file_bytes"] == 10
+    assert coverage["skipped_paths"] == ["app.py"]
+    assert any(
+        item["platform"] == "Source security" and "were skipped" in item["reason"]
+        for item in report["scan"]["limitations"]
+    )
+
+
+def test_application_sboms_mark_partial_scan_completeness_and_limitations(report):
+    bom = cyclonedx(report)
+    properties = {
+        item["name"]: item["value"]
+        for item in bom["metadata"]["properties"]
+    }
+    assert properties["secguard:scan-status"] == "partial"
+    assert properties["secguard:scan-complete"] == "false"
+    assert int(properties["secguard:scan-limitations-count"]) > 0
+
+    document = spdx(report)
+    annotation = document["annotations"][0]
+    assert annotation["annotationType"] == "OTHER"
+    assert "status: partial" in annotation["comment"]
+    assert "complete: false" in annotation["comment"]
+    assert "must not be interpreted as a complete component inventory" in annotation["comment"]
+
+
+def test_application_sboms_fail_closed_when_scan_provenance_is_missing():
+    report = {"repository": {"name": "acme/unknown"}, "dependencies": []}
+
+    bom = cyclonedx(report)
+    properties = {item["name"]: item["value"] for item in bom["metadata"]["properties"]}
+    assert properties["secguard:scan-status"] == "unknown"
+    assert properties["secguard:scan-complete"] == "false"
+
+    annotation = spdx(report)["annotations"][0]
+    assert "status: unknown" in annotation["comment"]
+    assert "complete: false" in annotation["comment"]

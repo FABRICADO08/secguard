@@ -6,8 +6,9 @@ import re
 from typing import Any
 
 from backend.model.application import Application
+from backend.platforms.mendix.findings import PLATFORM as MENDIX_PLATFORM
 from backend.recommendations import build_recommendations
-from backend.repository.findings import PLATFORM, RULE_CATALOGUE
+from backend.repository.findings import PLATFORM, RULE_CATALOGUE, rule_metadata
 from backend.repository.scanner import SCHEMA
 from backend.risk.scoring import summarize
 from backend.rules.base import Finding
@@ -28,7 +29,9 @@ def _clean_finding(raw: Any) -> dict[str, Any]:
 
     rule_id = raw.get("rule_id")
 
-    if rule_id not in RULE_CATALOGUE:
+    metadata = rule_metadata(rule_id)
+
+    if metadata is None:
         raise InvalidReportError(f"Unknown repository rule '{rule_id}'.")
 
     values = {name: raw.get(name) for name in _FINDING_FIELDS if raw.get(name) is not None}
@@ -40,14 +43,12 @@ def _clean_finding(raw: Any) -> dict[str, Any]:
         if name in values and not isinstance(values[name], str):
             raise InvalidReportError(f"Finding field '{name}' must be a string.")
 
-    metadata = RULE_CATALOGUE[rule_id]
-
     # Category, platform, CWE and OWASP mapping are owned by the server;
     # risk is recomputed rather than trusted.
     return Finding(
         **{"title": metadata["title"], "severity": "medium", **values},
         category=metadata["category"],
-        platform=PLATFORM,
+        platform=metadata["platform"],
         cwe=metadata["cwe"],
         owasp=metadata["owasp"],
     ).to_dict()
@@ -65,14 +66,21 @@ def _validated_report(report: Any) -> tuple[dict[str, Any], str, list, dict]:
     if not REPOSITORY_NAME.match(name):
         raise InvalidReportError("Repository name must look like 'owner/repo'.")
 
+    findings, quality = _validated_findings(report)
+    return repository, name, findings, quality
+
+
+def _validated_findings(report: dict[str, Any]) -> tuple[list, dict]:
     raw_findings = report.get("findings") or []
     quality = report.get("quality") or {}
-    if not isinstance(raw_findings, list) or not isinstance(quality, dict) or not isinstance(quality.get("findings") or [], list):
+    if not isinstance(quality, dict):
         raise InvalidReportError("Findings must be lists.")
-
+    raw_quality = quality.get("findings") or []
+    if not isinstance(raw_findings, list) or not isinstance(raw_quality, list):
+        raise InvalidReportError("Findings must be lists.")
     findings = [_clean_finding(item) for item in raw_findings]
-    quality_findings = [_clean_finding(item) for item in quality.get("findings") or []]
-    return repository, name, findings, {**quality, "findings": quality_findings}
+    quality_findings = [_clean_finding(item) for item in raw_quality]
+    return findings, {**quality, "findings": quality_findings}
 
 
 def _application_label(repository: dict[str, Any], name: str) -> str:
@@ -86,21 +94,55 @@ def _application_label(repository: dict[str, Any], name: str) -> str:
     return application_names.name_for(name) or label or name.rsplit("/", 1)[-1]
 
 
-def application_from_report(report: Any) -> tuple[Application, list[dict[str, Any]]]:
-    """Validate a scanner report and convert it to a stored application."""
-    repository, name, findings, quality = _validated_report(report)
-    provider = "github" if repository.get("provider") == "github" else "repository"
+def _clean_mendix_project(entry: Any) -> dict[str, Any]:
+    if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
+        raise InvalidReportError("Every Mendix project must be an object with a path.")
 
-    application = Application.create(
-        requested_url=f"{provider}://{name}",
-        final_url=str(repository.get("url") or f"{provider}://{name}"),
-        name=_application_label(repository, name),
-    )
+    clean: dict[str, Any] = {"path": entry["path"][:300], "analyzed": entry.get("analyzed") is True}
 
-    application.platform = PLATFORM
-    application.status = "analyzed"
+    if isinstance(entry.get("reason"), str):
+        clean["reason"] = entry["reason"][:500]
 
-    application.security = {
+    clean.update({key: entry[key] for key in ("modules", "entities", "findings") if type(entry.get(key)) is int})
+
+    return clean
+
+
+def _clean_mendix(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or not isinstance(raw.get("projects"), list):
+        return None
+
+    projects = [_clean_mendix_project(entry) for entry in raw["projects"]]
+
+    if not projects:
+        return None
+
+    return {"analyzed": all(item["analyzed"] for item in projects), "projects": projects}
+
+
+def _check_mendix_findings(findings: list[dict[str, Any]], mendix: dict[str, Any] | None) -> None:
+    analysed = {item["path"] for item in (mendix or {}).get("projects", []) if item["analyzed"]}
+
+    for finding in findings:
+        if finding.get("platform") == MENDIX_PLATFORM and finding.get("location") not in analysed:
+            raise InvalidReportError("Mendix findings must belong to an analysed Mendix project in the report.")
+
+
+def _validated_scan_status(report: dict[str, Any]) -> str:
+    """Only successful or explicitly partial reports may become stored scans."""
+    scan = report.get("scan") if isinstance(report.get("scan"), dict) else {}
+    status = str(scan.get("status") or "completed").lower()
+    if status in {"failed", "cancelled", "unsupported"}:
+        raise InvalidReportError(
+            f"A {status} repository scan cannot be ingested as a completed result."
+        )
+    if status not in {"completed", "partial"}:
+        raise InvalidReportError("The repository report has an unknown scan status.")
+    return status
+
+
+def _application_security(findings: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
         **summarize(findings),
         "findings": findings,
         "recommendations": build_recommendations(findings),
@@ -108,15 +150,53 @@ def application_from_report(report: Any) -> tuple[Application, list[dict[str, An
         "rule_errors": [],
     }
 
-    application.repository = {
-        key: report.get(key)
-        for key in ("schema", "generated_at", "repository", "statistics", "dependencies", "vulnerabilities", "licenses", "freshness", "health")
-    }
 
-    application.repository["quality"] = {
+def _application_repository(
+    report: dict[str, Any], quality: dict[str, Any], mendix: dict[str, Any] | None
+) -> dict[str, Any]:
+    keys = (
+        "schema", "generated_at", "scan", "repository", "statistics",
+        "dependencies", "vulnerabilities", "advisory_sources", "licenses",
+        "freshness", "health", "maintainability", "supply_chain",
+        "license_policy", "license_policy_config",
+    )
+    repository = {key: report.get(key) for key in keys}
+    repository["quality"] = {
         "metrics": quality.get("metrics") or {},
         "hotspots": quality.get("hotspots") or [],
+        "refactoring": (
+            quality.get("refactoring")
+            if isinstance(quality.get("refactoring"), dict)
+            else None
+        ),
         "findings": quality["findings"],
     }
+    if mendix:
+        repository["mendix"] = mendix
+    return repository
 
+
+def _application_status(
+    scan_status: str, mendix: dict[str, Any] | None
+) -> str:
+    incomplete_mendix = bool(mendix and not mendix["analyzed"])
+    return "partial" if scan_status == "partial" or incomplete_mendix else "analyzed"
+
+
+def application_from_report(report: Any) -> tuple[Application, list[dict[str, Any]]]:
+    """Validate a scanner report and convert it to a stored application."""
+    repository, name, findings, quality = _validated_report(report)
+    mendix = _clean_mendix(report.get("mendix"))
+    _check_mendix_findings(findings, mendix)
+    scan_status = _validated_scan_status(report)
+    provider = "github" if repository.get("provider") == "github" else "repository"
+    application = Application.create(
+        requested_url=f"{provider}://{name}",
+        final_url=str(repository.get("url") or f"{provider}://{name}"),
+        name=_application_label(repository, name),
+    )
+    application.platform = PLATFORM
+    application.status = _application_status(scan_status, mendix)
+    application.security = _application_security(findings)
+    application.repository = _application_repository(report, quality, mendix)
     return application, findings

@@ -1,0 +1,38 @@
+# Copy to .github/workflows/secguard-pr.yml to create a branch-protection check.
+# The required GitHub Actions check name is: SecGuard PR gate.
+# This workflow runs on pull requests targeting main; it never uploads scan reports
+# to the SecGuard service or receives repository secrets from forked pull requests.
+
+name: SecGuard PR
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+  security-events: write
+
+concurrency:
+  group: secguard-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  secguard-pr:
+    name: SecGuard PR gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
+        with:
+          gate: "true"
+          gate-new-severity: high
+          fail-on: none
+          upload-sarif: "true"
+          review-pull-requests: "true"

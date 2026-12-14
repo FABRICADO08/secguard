@@ -5,6 +5,7 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from backend.security.url_redaction import redact_sensitive_urls
 from backend.storage import db
 
 ROOT = (
@@ -94,6 +95,8 @@ def save_application(
     application: dict[str, Any],
 ) -> None:
 
+    application = redact_sensitive_urls(application)
+
     if db.use_database():
         db.save_application(application)
 
@@ -116,7 +119,11 @@ def load_application(
 ) -> dict[str, Any]:
 
     if db.use_database():
-        return db.load_application(application_id)
+        data = db.load_application(application_id)
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            db.save_application(safe)
+        return safe
 
     path = (
         application_directory(
@@ -125,9 +132,11 @@ def load_application(
         / "application.json"
     )
 
-    return load_json(
-        path
-    )
+    data = load_json(path)
+    safe = redact_sensitive_urls(data)
+    if safe != data:
+        save_json(path, safe)
+    return safe
 
 
 def application_exists(
@@ -146,63 +155,30 @@ def application_exists(
     return path.exists()
 
 
-def delete_application(
-    application_id: str,
-) -> bool:
-    """
-    Remove an application and everything stored under it.
-
-    Returns False when the application does not exist or the id does
-    not resolve to a direct child of the applications directory.
-    """
-
-    if db.use_database():
-        return db.delete_application(application_id)
+def delete_application(application_id: str) -> bool:
+    """Remove an application record and its filesystem artefacts in either storage mode."""
+    if not application_id or "/" in application_id or "\\" in application_id:
+        return False
 
     ensure_storage()
-
-    directory = (
-        APPLICATIONS_DIR
-        / application_id
-    ).resolve()
-
+    directory = (APPLICATIONS_DIR / application_id).resolve()
     if directory.parent != APPLICATIONS_DIR.resolve():
         return False
 
-    if not directory.is_dir():
-        return False
+    deleted_record = db.delete_application(application_id) if db.use_database() else False
+    removed_files = False
+    if directory.is_dir():
+        shutil.rmtree(directory)
+        removed_files = True
 
-    shutil.rmtree(
-        directory
-    )
-
-    return True
+    if db.use_database():
+        return deleted_record or removed_files
+    return removed_files
 
 
 def _application_summary(data: dict[str, Any]) -> dict[str, Any]:
     """Build the public portfolio summary for one stored application."""
-    security = data.get("security") or {}
-    repository = data.get("repository") or {}
-
-    return {
-        "id": data.get("id"),
-        "name": data.get("name"),
-        "url": data.get("final_url"),
-        "requested_url": data.get("requested_url"),
-        "platform": data.get("platform", "Unknown"),
-        "status": data.get("status", "unknown"),
-        "created_at": data.get("created_at"),
-        "updated_at": data.get("updated_at"),
-        "risk_score": security.get("risk_score", 0),
-        "risk_grade": security.get("risk_grade", ""),
-        "total_findings": security.get(
-            "total_findings",
-            len(security.get("findings", [])),
-        ),
-        "severity_counts": security.get("severity_counts", {}),
-        "repository": (repository.get("repository") or {}).get("name", ""),
-        "health": repository.get("health") or {},
-    }
+    return db.application_summary(data)
 
 
 def _read_application_summary(directory: Path) -> dict[str, Any] | None:
@@ -212,7 +188,11 @@ def _read_application_summary(directory: Path) -> dict[str, Any] | None:
         return None
 
     try:
-        return _application_summary(load_json(application_file))
+        data = load_json(application_file)
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            save_json(application_file, safe)
+        return _application_summary(safe)
     except (json.JSONDecodeError, OSError, KeyError):
         return None
 

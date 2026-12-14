@@ -2,8 +2,9 @@
 |--------------------------------------------------------------------------
 | New scan
 |--------------------------------------------------------------------------
-| URL discovery plus the Mendix and OutSystems model uploads. All three
-| produce an application record and hand over to the system views.
+| Starts a scan of an application through its GitHub repository's SecGuard
+| workflow (Mendix projects in the repository included), plus the
+| OutSystems model upload.
 */
 
 const view = renderShell({
@@ -18,84 +19,60 @@ const view = renderShell({
 
 
 view.innerHTML = `
+    <header class="page-heading">
+        <div>
+            <div class="eyebrow">SECURITY ANALYSIS WORKSPACE</div>
+            <h1>Start a security scan</h1>
+            <p>Choose a connected application and launch an on-demand assessment, or upload an OutSystems model for analysis.</p>
+        </div>
+        <a class="button button--ghost" href="/applications.html">Manage applications</a>
+    </header>
+
     <section class="card">
-
         <div class="card__head">
-            <h2>Scan an application</h2>
-            <a class="chip" href="/settings.html">API token</a>
+            <h2>GitHub applications</h2>
+            <a class="button button--ghost" href="/applications.html">Add an application</a>
         </div>
 
-        <div class="field">
-            <label for="applicationUrl">Application URL</label>
-            <input
-                type="url"
-                id="applicationUrl"
-                placeholder="https://app.example.com"
-                autocomplete="off"
-            >
-        </div>
+        <p class="card__subtitle">
+            Each application is scanned from its GitHub repository,
+            including the Mendix model when the repository holds a Mendix
+            project. Scans run daily at 06:00 UTC; start one now from here.
+        </p>
 
-        <label class="checkbox">
-            <input type="checkbox" id="authorized">
-            <span>
-                I am authorized to assess this application.
-            </span>
-        </label>
+        <div id="githubScan"><div class="muted">Loading applications…</div></div>
 
-        <div class="toolbar" style="margin-top:14px">
-            <button class="button" id="scanButton" type="button">
-                Start scan
-            </button>
-        </div>
-
-        <div id="status" class="muted" style="margin-top:12px"></div>
+        <div id="status" class="muted" role="status" aria-live="polite" style="margin-top:12px"></div>
 
     </section>
 
-    <div class="grid-two">
-
-        <section class="card">
-            <div class="card__head"><h2>Analyze a Mendix model</h2></div>
-            <div class="field">
-                <label for="mendixModel">Model export (JSON)</label>
-                <input type="file" id="mendixModel" accept=".json">
+    <section class="card">
+        <div class="card__head"><h2>Analyze an OutSystems model</h2></div>
+        <p class="card__subtitle">
+            Export the model as JSON from your OutSystems environment, choose
+            the file, then analyze it.
+        </p>
+        <div class="field">
+            <label for="outsystemsModel">Model export (JSON)</label>
+            <div class="file-picker">
+                <input type="file" id="outsystemsModel" accept=".json,application/json">
+                <label class="button button--ghost" for="outsystemsModel">Choose file</label>
+                <span class="file-picker__name muted" id="outsystemsFileName">No file chosen</span>
             </div>
-            <button class="button button--ghost" id="mendixButton"
-                type="button">
-                Analyze Mendix model
-            </button>
-            <div id="mendixStatus" class="muted"
-                style="margin-top:10px"></div>
-        </section>
-
-        <section class="card">
-            <div class="card__head"><h2>Analyze an OutSystems model</h2></div>
-            <div class="field">
-                <label for="outsystemsModel">Model export (JSON)</label>
-                <input type="file" id="outsystemsModel" accept=".json">
-            </div>
-            <button class="button button--ghost" id="outsystemsButton"
-                type="button">
-                Analyze OutSystems model
-            </button>
-            <div id="outsystemsStatus" class="muted"
-                style="margin-top:10px"></div>
-        </section>
-
-    </div>
+        </div>
+        <button class="button" id="outsystemsButton" type="button" disabled>
+            Analyze OutSystems model
+        </button>
+        <div id="outsystemsStatus" class="muted" role="status"
+            aria-live="polite" style="margin-top:10px"></div>
+    </section>
 
     <section class="card hidden" id="results"></section>
 `;
 
-const urlInput = document.getElementById("applicationUrl");
-const authorizedInput = document.getElementById("authorized");
-const scanButton = document.getElementById("scanButton");
+const githubScan = document.getElementById("githubScan");
 const statusBox = document.getElementById("status");
 const results = document.getElementById("results");
-
-const mendixInput = document.getElementById("mendixModel");
-const mendixButton = document.getElementById("mendixButton");
-const mendixStatusBox = document.getElementById("mendixStatus");
 
 const outsystemsInput = document.getElementById("outsystemsModel");
 const outsystemsButton = document.getElementById("outsystemsButton");
@@ -126,9 +103,145 @@ let requestInFlight = false;
 function setBusy(busy) {
     requestInFlight = busy;
 
-    scanButton.disabled = busy;
-    mendixButton.disabled = busy;
-    outsystemsButton.disabled = busy;
+    outsystemsButton.disabled = busy || !(outsystemsInput.files || []).length;
+}
+
+
+function recommendationActionHtml(recommendation, action) {
+    if (recommendation.guidance_status === "unavailable" || !action) {
+        return `<div class="notice notice--warning">
+            Action guidance unavailable:
+            ${escapeHtml(recommendation.guidance_unavailable_reason || "No reviewed action is registered for this finding.")}
+        </div>`;
+    }
+    return action
+        ? `<p><strong>Recommended action</strong><br>${escapeHtml(action)}</p>`
+        : "";
+}
+
+
+function recommendationFixHtml(recommendation) {
+    const fix = recommendation.smallest_safe_fix;
+    const fixes = recommendation.smallest_safe_fixes || (fix ? [fix] : []);
+    if (!fixes.length) {
+        const reason = recommendation.smallest_safe_fix_unavailable_reason
+            || "No scanner-verified minimum change is available.";
+        return `<p class="muted"><strong>Smallest safe fix:</strong> ${escapeHtml(reason)}</p>`;
+    }
+    const rows = fixes.map(item => `<li>${escapeHtml(item.action)}</li>`).join("");
+    const partial = recommendation.smallest_safe_fix_status === "partially-available";
+    return `<div><strong>Smallest verified fix${fixes.length > 1 ? "es" : ""}</strong>
+        <ul>${rows}</ul>
+        ${partial ? '<p class="muted">Verified fixes are available for only some grouped findings.</p>' : ""}
+    </div>`;
+}
+
+
+function recommendationVerificationHtml(verification, verificationSteps) {
+    const steps = verificationSteps?.length
+        ? verificationSteps
+        : verification?.step ? [verification] : [];
+    if (!steps.length) {
+        return "";
+    }
+    const content = steps.map(step => `
+        <div>
+            <p>${escapeHtml(step.step)}</p>
+            <p class="muted">Expected result: ${escapeHtml(step.expected_result || "The finding is no longer present after re-scan.")}</p>
+            <p class="muted">Verification source: ${escapeHtml(step.source || "rule-family checklist")} · ${escapeHtml(step.method || "targeted verification")}</p>
+        </div>
+    `).join("");
+    return `<div><strong>How to verify</strong>${content}</div>`;
+}
+
+
+function recommendationMetaHtml(recommendation) {
+    const effort = recommendation.effort;
+    const impact = recommendation.impact || {};
+    const effortReason = recommendation.effort_unavailable_reason || "";
+    const source = recommendation.guidance_source || "not recorded";
+    return `<p class="muted">
+        Guidance source: ${escapeHtml(source)}
+        · Effort: ${escapeHtml(effort?.level || "not estimated")}
+        ${effort?.basis ? ` · ${escapeHtml(effort.basis)}` : ""}
+        ${effortReason ? ` · ${escapeHtml(effortReason)}` : ""}
+        · Impact: ${escapeHtml(impact.business_impact || impact.severity || "not assessed")}
+        · Risk score: ${Number(impact.risk_score || 0)}/100
+    </p>`;
+}
+
+
+function recommendationScopeHtml(recommendation) {
+    const scope = (recommendation.affected_scope || []).map(item =>
+        Object.entries(item || {})
+            .map(([key, value]) => `${escapeHtml(key)}: ${escapeHtml(value)}`)
+            .join(" · ")
+    ).filter(Boolean);
+    return scope.length
+        ? `<p class="muted"><strong>Affected scope:</strong> ${scope.join(" | ")}</p>`
+        : "";
+}
+
+
+function recommendationPriorityHtml(recommendation) {
+    const reasons = (recommendation.priority_reasons || []).map(reason =>
+        `<li>${escapeHtml(reason)}</li>`
+    ).join("");
+    const factors = recommendation.priority_factors || {};
+    const exposure = factors.exposure || {};
+    const criticality = factors.asset_criticality || {};
+    const details = [
+        `Base risk score: ${Number(factors.risk_score || 0)}/100`,
+        `Severity: ${factors.severity || "unknown"}`,
+        `Confidence: ${factors.confidence || "unknown"}`,
+        `Exposure bonus: +${Number(exposure.bonus || 0)}`,
+        `Asset criticality: ${criticality.value || "not supplied"} (+${Number(criticality.bonus || 0)})`,
+        `Reviewed remediation: ${factors.remediation_available ? "available" : "unavailable"} (+${Number(factors.remediation_bonus || 0)})`,
+        `Final priority score: ${Number(recommendation.priority_score || 0)}/100`,
+    ].map(value => `<li>${escapeHtml(value)}</li>`).join("");
+    return `<details><summary>Why this priority?</summary>
+        <ul>${reasons}</ul><strong>Scoring factors</strong><ul>${details}</ul>
+    </details>`;
+}
+
+
+function recommendationLinksHtml(recommendation) {
+    const links = (recommendation.guidance_links || []).map(link => `
+        <a href="${escapeHtml(link.url)}" target="_blank" rel="noopener noreferrer">
+            ${escapeHtml(link.label || link.url)}
+        </a>
+    `).join(" · ");
+    return links ? `<p class="muted"><strong>References:</strong> ${links}</p>` : "";
+}
+
+
+function recommendationCard(recommendation) {
+    const action = recommendation.action || recommendation.recommendation || "";
+    const priority = recommendation.priority || "P3";
+    const label = recommendation.priority_label || "Low";
+    const verification = recommendation.verification_step || {};
+    return `
+        <article class="card recommendation-card">
+            <div class="card__head">
+                <div>
+                    <strong>${escapeHtml(recommendation.rule_id || "Finding")}</strong>
+                    <p class="muted">${escapeHtml(recommendation.title || "")}</p>
+                </div>
+                <span class="pill">${escapeHtml(priority)} · ${escapeHtml(label)} · ${Number(recommendation.priority_score || 0)}/100</span>
+            </div>
+            <p class="muted">
+                ${escapeHtml(recommendation.severity || "unknown")} severity ·
+                ${Number(recommendation.finding_count || 1)} finding(s)
+            </p>
+            ${recommendationActionHtml(recommendation, action)}
+            ${recommendationFixHtml(recommendation)}
+            ${recommendationVerificationHtml(verification, recommendation.verification_steps)}
+            ${recommendationMetaHtml(recommendation)}
+            ${recommendationScopeHtml(recommendation)}
+            ${recommendationPriorityHtml(recommendation)}
+            ${recommendationLinksHtml(recommendation)}
+        </article>
+    `;
 }
 
 
@@ -276,23 +389,7 @@ function showResults(data) {
                         Recommendations
                     </h2>
                     ${security.recommendations
-                        .map(
-                            recommendation => `
-                                <p>
-                                    <strong>${escapeHtml(
-                                        recommendation.rule_id
-                                    )}</strong>
-                                    ${escapeHtml(
-                                        recommendation.recommendation
-                                    )}
-                                    <span class="muted">
-                                        (${escapeHtml(
-                                            recommendation.finding_count ?? 1
-                                        )} finding(s))
-                                    </span>
-                                </p>
-                            `
-                        )
+                        .map(recommendationCard)
                         .join("")}
                 </div>`
             : ""}
@@ -300,95 +397,150 @@ function showResults(data) {
 }
 
 
-async function startDiscovery() {
-    if (requestInFlight) {
+function scannableOptions(repositories) {
+    const scannable = repositories
+        .filter(item => item.can_trigger)
+        .map(item => ({
+            name: item.name,
+            label: item.display_name || systemName(item.name),
+        }));
+
+    const uses = {};
+
+    scannable.forEach(item => {
+        uses[item.label] = (uses[item.label] || 0) + 1;
+    });
+
+    return scannable
+        .map(item => {
+            const label = uses[item.label] > 1
+                ? `${item.label} (${item.name})`
+                : item.label;
+
+            return `<option value="${escapeHtml(item.name)}">${escapeHtml(label)}</option>`;
+        })
+        .join("");
+}
+
+
+function renderGithubScan(me, data) {
+    if (!me.github_enabled) {
+        githubScan.innerHTML = `
+            <div class="notice notice--warning">
+                GitHub sign-in is not configured on this server, so scans
+                start from each repository's SecGuard workflow on GitHub.
+            </div>
+        `;
+
         return;
     }
+
+    if (!me.authenticated) {
+        githubScan.innerHTML = `
+            <p>
+                <a class="button" href="${escapeHtml(signInUrl())}">
+                    Sign in with GitHub
+                </a>
+            </p>
+        `;
+
+        return;
+    }
+
+    const options = scannableOptions(data.repositories);
+
+    if (!options) {
+        githubScan.innerHTML = `
+            <div class="notice notice--warning">
+                None of your applications can be scanned from your account.
+                Starting a scan needs write access to the application's
+                GitHub repository.
+            </div>
+        `;
+
+        return;
+    }
+
+    githubScan.innerHTML = `
+        <div class="field">
+            <label for="applicationSelect">Application</label>
+            <select id="applicationSelect">${options}</select>
+        </div>
+        <div class="toolbar" style="margin-top:14px">
+            <button class="button" id="scanButton" type="button">
+                Run scan
+            </button>
+        </div>
+    `;
+
+    document
+        .getElementById("scanButton")
+        .addEventListener("click", startRepositoryScan);
+}
+
+
+async function loadGithubScan() {
+    const me = await currentUser();
+
+    if (!me.unavailable && (!me.github_enabled || !me.authenticated)) {
+        renderGithubScan(me, { repositories: [] });
+
+        return;
+    }
+
+    try {
+        const data = await getJson("/api/repositories");
+
+        renderGithubScan(
+            me.unavailable
+                ? { github_enabled: data.github_enabled, authenticated: true }
+                : me,
+            data
+        );
+    } catch (error) {
+        githubScan.innerHTML = "";
+
+        setStatus(
+            statusBox,
+            error.message || "Could not load applications.",
+            "error"
+        );
+    }
+}
+
+
+async function startRepositoryScan() {
+    const select = document.getElementById("applicationSelect");
+    const button = document.getElementById("scanButton");
+
+    const label = select.options[select.selectedIndex].textContent;
+
+    button.disabled = true;
 
     clearResults();
 
-    const url = urlInput.value.trim();
-
-    if (!url) {
-        setStatus(statusBox, "Enter an application URL.", "error");
-
-        return;
-    }
-
-    if (!/^https?:\/\//i.test(url)) {
-        setStatus(
-            statusBox,
-            "URL must start with http:// or https://.",
-            "error"
-        );
-
-        return;
-    }
-
-    if (!authorizedInput.checked) {
-        setStatus(
-            statusBox,
-            "Confirm that you are authorized to assess this application.",
-            "error"
-        );
-
-        return;
-    }
-
-    setBusy(true);
-
-    setStatus(statusBox, "Discovering application...");
+    setStatus(statusBox, `Starting a scan of ${label}...`);
 
     try {
-        const response = await apiFetch("/api/discover", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ url }),
-        });
+        const result = await triggerRepositoryScan(select.value);
 
-        const data = await response.json();
+        statusBox.className = "notice notice--success";
 
-        if (!response.ok) {
-            throw new Error(data.error || "Discovery failed.");
-        }
-
-        if (!data.application) {
-            throw new Error(
-                "Discovery completed but no application data was returned."
-            );
-        }
-
-        showResults(data);
-
-        if (data.partial) {
-            setStatus(
-                statusBox,
-                `${
-                    data.error || "The target could not be fetched."
-                } Only the TLS findings were recorded. Application ID: ${
-                    data.application_id || "unknown"
-                }`,
-                "warning"
-            );
-        } else {
-            setStatus(
-                statusBox,
-                `Discovery completed. Application ID: ${
-                    data.application_id || "unknown"
-                }`,
-                "success"
-            );
-        }
+        statusBox.innerHTML = `
+            Scan started for ${escapeHtml(label)}. Results appear under
+            My Applications when the workflow finishes.
+            <a href="${escapeHtml(result.actions_url)}" target="_blank" rel="noopener">
+                Follow it on GitHub
+            </a>
+        `;
     } catch (error) {
-        console.error("Discovery error:", error);
-
         setStatus(
             statusBox,
-            error.message || "Discovery failed.",
+            error.message || "Could not start the scan.",
             "error"
         );
     } finally {
-        setBusy(false);
+        button.disabled = false;
     }
 }
 
@@ -457,22 +609,17 @@ async function analyzePlatformModel(platform, endpoint, input, box) {
 }
 
 
-scanButton.addEventListener("click", startDiscovery);
+outsystemsInput.addEventListener("change", () => {
+    const file = (outsystemsInput.files || [])[0];
 
-urlInput.addEventListener("keydown", event => {
-    if (event.key === "Enter") {
-        startDiscovery();
-    }
+    document.getElementById("outsystemsFileName").textContent = file
+        ? `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`
+        : "No file chosen";
+
+    outsystemsButton.disabled = !file;
+    setStatus(outsystemsStatusBox, "");
 });
 
-mendixButton.addEventListener("click", () =>
-    analyzePlatformModel(
-        "Mendix",
-        "/api/mendix/analyze",
-        mendixInput,
-        mendixStatusBox
-    )
-);
 
 outsystemsButton.addEventListener("click", () =>
     analyzePlatformModel(
@@ -482,3 +629,6 @@ outsystemsButton.addEventListener("click", () =>
         outsystemsStatusBox
     )
 );
+
+
+loadGithubScan();

@@ -19,16 +19,22 @@ from __future__ import annotations
 import json
 import ssl
 import threading
+import time
+from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 from backend.config import settings
+from backend.security.url_redaction import redact_sensitive_urls
 
 _lock = threading.Lock()
 
 # Schemas (setup functions) already created in this process.
 _ready: set = set()
+
+# Held while a schema is created, so concurrent first callers wait for the tables.
+_setup_lock = threading.RLock()
 
 # Tests override selection/connection through these two hooks.
 _override = None
@@ -73,16 +79,34 @@ def _connect():
     return pg8000.connect(**_connection_kwargs(settings.DATABASE_URL))
 
 
+def ping() -> None:
+    """Run a trivial query; raises when the database cannot be reached."""
+    connection = _connect()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT 1")
+        cursor.fetchone()
+    finally:
+        connection.close()
+
+
 def _schema_ready(schema) -> bool:
     """The schema is created once per process per table group."""
 
     with _lock:
-        if schema in _ready:
-            return False
+        return schema in _ready
 
-        _ready.add(schema)
 
-    return True
+def _run_setup(setup, connection) -> None:
+    with _setup_lock:
+        if _schema_ready(setup):
+            return
+
+        setup(connection)
+        connection.commit()
+
+        with _lock:
+            _ready.add(setup)
 
 
 @contextmanager
@@ -91,31 +115,56 @@ def _connection(init=None):
 
     ``init`` defaults to the core schema; modules with their own tables
     pass a setup function so their schema exists without forcing the core
-    one. A failed setup clears the process flag so the next call retries.
+    one. Concurrent first callers wait for the setup; a failed setup is
+    not marked done, so the next call retries.
     """
 
     setup = init or init_schema
 
-    if _schema_ready(setup):
-        connection = _connect()
-    else:
-        connection = _connect()
+    connection = _connect()
 
-        try:
-            setup(connection)
-            connection.commit()
-        except BaseException:
-            with _lock:
-                _ready.discard(setup)
-
-            connection.close()
-            raise
+    try:
+        if not _schema_ready(setup):
+            _run_setup(setup, connection)
+    except BaseException:
+        connection.close()
+        raise
 
     try:
         yield connection
         connection.commit()
     finally:
         connection.close()
+
+
+TABLES = (
+    """
+            CREATE TABLE IF NOT EXISTS applications (
+                id TEXT PRIMARY KEY,
+                data JSONB NOT NULL
+            )
+    """,
+    """
+            CREATE TABLE IF NOT EXISTS findings (
+                application_id TEXT PRIMARY KEY,
+                data JSONB NOT NULL
+            )
+    """,
+    """
+            CREATE TABLE IF NOT EXISTS application_names (
+                repository TEXT PRIMARY KEY,
+                name TEXT NOT NULL
+            )
+    """,
+    """
+            CREATE TABLE IF NOT EXISTS finding_triage (
+                system TEXT NOT NULL,
+                finding TEXT NOT NULL,
+                data JSONB NOT NULL,
+                PRIMARY KEY (system, finding)
+            )
+    """,
+)
 
 
 def init_schema(connection=None) -> None:
@@ -126,49 +175,50 @@ def init_schema(connection=None) -> None:
     """
 
     if connection is None:
-        if not _schema_ready(init_schema):
+        if _schema_ready(init_schema):
             return
 
         owned = _connect()
 
         try:
-            init_schema(owned)
-            owned.commit()
-        except BaseException:
-            with _lock:
-                _ready.discard(init_schema)
-
-            raise
+            _run_setup(init_schema, owned)
         finally:
             owned.close()
 
         return
 
     with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS applications (
-                id TEXT PRIMARY KEY,
-                data JSONB NOT NULL
-            )
-            """
-        )
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS findings (
-                application_id TEXT PRIMARY KEY,
-                data JSONB NOT NULL
-            )
-            """
-        )
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS application_names (
-                repository TEXT PRIMARY KEY,
-                name TEXT NOT NULL
-            )
-            """
-        )
+        _migrate(cursor)
+
+
+# Append a version for every schema change; never edit an applied one.
+MIGRATIONS: dict[int, tuple[str, ...]] = {1: TABLES}
+
+SCHEMA_VERSION = max(MIGRATIONS)
+
+_MIGRATION_LOCK = 0x5EC6A4D
+
+
+class SchemaTooNew(RuntimeError):
+    """The database was migrated by a newer SecGuard release than this one."""
+
+
+def _migrate(cursor) -> None:
+    cursor.execute(
+        "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at DOUBLE PRECISION NOT NULL)"
+    )
+    # Held until commit, so workers and instances starting together migrate one at a time.
+    cursor.execute("SELECT pg_advisory_xact_lock(%s)", (_MIGRATION_LOCK,))
+    cursor.execute("SELECT COALESCE(MAX(version), 0) FROM schema_migrations")
+    current = int(cursor.fetchone()[0])
+
+    if current > SCHEMA_VERSION:
+        raise SchemaTooNew(f"Database schema version {current} is newer than this release ({SCHEMA_VERSION}).")
+
+    for version in sorted(version for version in MIGRATIONS if version > current):
+        for statement in MIGRATIONS[version]:
+            cursor.execute(statement)
+        cursor.execute("INSERT INTO schema_migrations (version, applied_at) VALUES (%s, %s)", (version, time.time()))
 
 
 def reset() -> None:
@@ -192,6 +242,7 @@ def _as_dict(value: Any) -> dict[str, Any]:
 
 
 def save_application(application: dict[str, Any]) -> None:
+    application = redact_sensitive_urls(application)
     with _connection() as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -250,6 +301,63 @@ def delete_application(application_id: str) -> bool:
             return cursor.rowcount > 0
 
 
+def _component_exposure_summary(repository: dict[str, Any]) -> dict[str, Any]:
+    dependencies = repository.get("dependencies")
+    vulnerabilities = repository.get("vulnerabilities")
+    affected = _affected_component_count(vulnerabilities)
+    return {
+        "available": isinstance(dependencies, list),
+        "components": len(dependencies) if isinstance(dependencies, list) else None,
+        "vulnerabilities": len(vulnerabilities) if isinstance(vulnerabilities, list) else None,
+        "affected_components": affected if isinstance(vulnerabilities, list) else None,
+    }
+
+
+def _affected_component_count(vulnerabilities: Any) -> int:
+    if not isinstance(vulnerabilities, list):
+        return 0
+    affected = set()
+    for item in vulnerabilities:
+        if not isinstance(item, dict):
+            continue
+        package = item.get("package") or item.get("name")
+        if package:
+            affected.add((str(item.get("ecosystem") or "").lower(), str(package).lower()))
+    return len(affected)
+
+
+def application_summary(data: dict[str, Any]) -> dict[str, Any]:
+    """Build the public portfolio summary for one stored application."""
+    data = redact_sensitive_urls(data)
+    security = data.get("security") or {}
+    repository = data.get("repository") or {}
+    component_exposure = _component_exposure_summary(repository)
+
+    return {
+        "id": data.get("id"),
+        "name": data.get("name"),
+        "url": data.get("final_url"),
+        "requested_url": data.get("requested_url"),
+        "target_url": data.get("target_url") or data.get("requested_url") or data.get("final_url"),
+        "platform": data.get("platform", "Unknown"),
+        "status": data.get("status", "unknown"),
+        "created_at": data.get("created_at"),
+        "updated_at": data.get("updated_at"),
+        "risk_score": security.get("risk_score", 0),
+        "risk_grade": security.get("risk_grade", ""),
+        "total_findings": security.get(
+            "total_findings",
+            len(security.get("findings", [])),
+        ),
+        "severity_counts": security.get("severity_counts", {}),
+        "repository": (repository.get("repository") or {}).get("name", ""),
+        "health": repository.get("health") or {},
+        "maintainability": (repository.get("maintainability") or {}).get("rating"),
+        "scan": repository.get("scan") or {},
+        "component_exposure": component_exposure,
+    }
+
+
 def list_applications() -> list[dict[str, Any]]:
     with _connection() as connection:
         with connection.cursor() as cursor:
@@ -264,31 +372,10 @@ def list_applications() -> list[dict[str, Any]]:
         except (ValueError, TypeError):
             continue
 
-        security = data.get("security", {}) or {}
-
-        applications.append(
-            {
-                "id": data.get("id"),
-                "name": data.get("name"),
-                "url": data.get("final_url"),
-                "requested_url": data.get("requested_url"),
-                "platform": data.get("platform", "Unknown"),
-                "status": data.get("status", "unknown"),
-                "created_at": data.get("created_at"),
-                "updated_at": data.get("updated_at"),
-                "risk_score": security.get("risk_score", 0),
-                "risk_grade": security.get("risk_grade", ""),
-                "total_findings": security.get(
-                    "total_findings",
-                    len(security.get("findings", [])),
-                ),
-                "severity_counts": security.get("severity_counts", {}),
-                "repository": (
-                    (data.get("repository") or {}).get("repository") or {}
-                ).get("name", ""),
-                "health": (data.get("repository") or {}).get("health") or {},
-            }
-        )
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            save_application(safe)
+        applications.append(application_summary(safe))
 
     applications.sort(
         key=lambda item: item.get("updated_at") or "",
@@ -302,6 +389,7 @@ def list_applications() -> list[dict[str, Any]]:
 
 
 def save_findings(application_id: str, findings: list[dict[str, Any]]) -> None:
+    findings = redact_sensitive_urls(findings)
     payload = {"application_id": application_id, "findings": findings}
 
     with _connection() as connection:
@@ -328,7 +416,42 @@ def load_findings(application_id: str) -> list[dict[str, Any]]:
     if row is None:
         return []
 
-    return _as_dict(row[0]).get("findings", [])
+    data = _as_dict(row[0])
+    safe = redact_sensitive_urls(data)
+    if safe != data:
+        with _connection() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE findings SET data = %s WHERE application_id = %s",
+                    (safe, application_id),
+                )
+    return safe.get("findings", [])
+
+
+def load_findings_many(application_ids: list[str]) -> dict[str, list[dict[str, Any]]]:
+    """Load scan findings for a portfolio in one database round trip."""
+    identifiers = list(dict.fromkeys(str(item) for item in application_ids if item))
+    if not identifiers:
+        return {}
+    with _connection() as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT application_id, data FROM findings WHERE application_id = ANY(%s)",
+                (identifiers,),
+            )
+            rows = cursor.fetchall()
+    result = {}
+    for application_id, raw in rows:
+        data = _as_dict(raw)
+        safe = redact_sensitive_urls(data)
+        if safe != data:
+            with _connection() as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    "UPDATE findings SET data = %s WHERE application_id = %s",
+                    (safe, application_id),
+                )
+        result[str(application_id)] = safe.get("findings", [])
+    return result
 
 
 # ---------------------------------------------------------- application names
@@ -354,3 +477,54 @@ def set_name(repository: str, name: str) -> None:
                 """,
                 (repository.lower(), name),
             )
+
+
+# ------------------------------------------------------------- finding triage
+
+
+def load_triage(system: str) -> dict[str, dict[str, Any]]:
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT finding, data FROM finding_triage WHERE system = %s", (system,))
+        rows = cursor.fetchall()
+
+    return {str(finding): _as_dict(data) for finding, data in rows}
+
+
+def update_triage(
+    system: str,
+    finding: str,
+    change: Callable[[dict[str, Any]], tuple[dict[str, Any] | None, str]],
+) -> tuple[dict[str, Any] | None, str]:
+    """Read, change and write one record while holding a per-finding transaction lock."""
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"{system}\n{finding}",))
+        cursor.execute(
+            "SELECT data FROM finding_triage WHERE system = %s AND finding = %s",
+            (system, finding),
+        )
+        row = cursor.fetchone()
+        record, problem = change(_as_dict(row[0]) if row else {})
+        if record is not None:
+            cursor.execute(
+                """
+                INSERT INTO finding_triage (system, finding, data)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (system, finding) DO UPDATE SET data = EXCLUDED.data
+                """,
+                (system, finding, record),
+            )
+    return record, problem
+
+
+def delete_triage_system(system: str) -> int:
+    """Delete all workflow decisions for a system in one transaction."""
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM finding_triage WHERE system = %s", (system,))
+        return cursor.rowcount
+
+
+def remove_name(repository: str) -> bool:
+    """Delete a repository display-name override."""
+    with _connection() as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM application_names WHERE repository = %s", (repository.lower(),))
+        return cursor.rowcount > 0

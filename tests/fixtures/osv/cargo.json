@@ -1,0 +1,37 @@
+{
+  "id": "GHSA-cargo",
+  "summary": "Pinned offline crates.io advisory fixture",
+  "details": "Regression fixture for crates.io package version and fixed-release matching.",
+  "published": "2026-01-01T00:00:00Z",
+  "modified": "2026-02-01T00:00:00Z",
+  "database_specific": {
+    "severity": "HIGH"
+  },
+  "affected": [
+    {
+      "package": {
+        "name": "serde",
+        "ecosystem": "crates.io"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "1.0.1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://osv.dev/vulnerability/GHSA-cargo"
+    }
+  ]
+}

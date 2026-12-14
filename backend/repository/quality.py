@@ -12,10 +12,18 @@ import ast
 import hashlib
 import re
 from dataclasses import asdict, dataclass, field
+from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
 
+from backend.repository.code_issues import is_test_path
+from backend.repository.maintainability import (
+    UNIT_COMPLEXITY,
+    maintainability_rating,
+    stars,
+)
 from backend.repository.manifests import iter_files
+from backend.repository.units import BRACE_LANGUAGES, Unit, brace_units, import_targets
 
 SOURCE_SUFFIXES = {
     ".py": "Python", ".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript",
@@ -81,6 +89,23 @@ class QualityReport:
     has_readme: bool = False
     api_specs: list[str] = field(default_factory=list)
     has_web_api: bool = False
+    brace_units: list[Unit] = field(default_factory=list)
+    file_lines: dict[str, int] = field(default_factory=dict)
+    import_sources: dict[str, tuple[str, str]] = field(default_factory=dict)
+    test_path_patterns: tuple[str, ...] = ()
+    test_functions: set[tuple[str, int]] = field(default_factory=set)
+
+    def maintainability(self) -> dict[str, Any]:
+        units = [
+            Unit(item.path, item.name, item.line, item.lines, item.cyclomatic, item.parameters)
+            for item in self.functions
+        ] + self.brace_units
+        known = set(self.import_sources)
+        imports = {
+            path: import_targets(path, text, language, known)
+            for path, (language, text) in self.import_sources.items()
+        }
+        return maintainability_rating(units, self.file_lines, self.duplicated_lines, imports)
 
     def metrics(self) -> dict[str, Any]:
         return {
@@ -142,9 +167,115 @@ class QualityReport:
         }
 
     def hotspots(self, limit: int = 10) -> list[dict[str, Any]]:
-        ranked = sorted(self.functions, key=lambda item: (-item.cyclomatic, -item.lines))
-
+        production = (
+            item for item in self.functions
+            if not is_test_path(item.path)
+            and not _matches_test_pattern(item.path, self.test_path_patterns)
+            and (item.path, item.line) not in self.test_functions
+        )
+        ranked = sorted(production, key=lambda item: (-item.cyclomatic, -item.lines))
         return [asdict(item) for item in ranked[:limit]]
+
+    def refactoring_plan(self) -> dict[str, Any]:
+        units = _refactoring_units(self)
+        total = sum(unit.lines for unit in units)
+        properties = self.maintainability()["properties"]
+        complexity = properties.get("unit_complexity")
+        rated_count = sum(value is not None for value in properties.values())
+        candidates = _refactoring_candidates(self, units, total, complexity, rated_count)
+        candidates.sort(key=_refactoring_sort_key)
+        return {
+            "candidates": candidates,
+            "effort_minutes": sum(item["effort_minutes"] for item in candidates),
+        }
+
+
+def _refactoring_units(report: QualityReport) -> list[Unit]:
+    python_units = [
+        Unit(item.path, item.name, item.line, item.lines, item.cyclomatic, item.parameters)
+        for item in report.functions
+    ]
+    return python_units + report.brace_units
+
+
+def _refactoring_shares(units: list[Unit]) -> list[int]:
+    return [
+        sum(unit.lines for unit in units if unit.complexity > bound)
+        for bound in UNIT_COMPLEXITY.bounds
+    ]
+
+
+def _projected_complexity_rating(
+    item: dict[str, Any], shares: list[int], total_lines: int
+) -> float:
+    after = [
+        round(
+            100 * (share - (item["lines"] if item["cyclomatic"] > bound else 0))
+            / total_lines,
+            1,
+        )
+        for share, bound in zip(shares, UNIT_COMPLEXITY.bounds)
+    ]
+    ratings = [
+        stars(percent, [limit[index] for limit in UNIT_COMPLEXITY.limits])
+        for index, percent in enumerate(after)
+    ]
+    return round(min(ratings), 1)
+
+
+def _refactoring_candidate(
+    item: dict[str, Any], shares: list[int], total_lines: int,
+    baseline_rating: float, rated_count: int,
+) -> dict[str, Any]:
+    projected = _projected_complexity_rating(item, shares, total_lines)
+    gain = round(max(0.0, projected - baseline_rating) / rated_count, 4)
+    minutes = DEBT_MINUTES["REPO-MNT-001"] * max(
+        1, (item["cyclomatic"] - 5 + 9) // 10
+    )
+    return {
+        "name": item["name"],
+        "path": item["path"],
+        "line": item["line"],
+        "cyclomatic": item["cyclomatic"],
+        "estimated_gain": gain,
+        "effort_minutes": minutes,
+    }
+
+
+def _refactoring_candidates(
+    report: QualityReport, units: list[Unit], total: int,
+    complexity: dict[str, Any] | None, rated_count: int,
+) -> list[dict[str, Any]]:
+    if not total or not complexity or not rated_count:
+        return []
+    shares = _refactoring_shares(units)
+    hotspots = report.hotspots(limit=len(report.functions))
+    candidates = []
+    for item in hotspots:
+        if item["cyclomatic"] > UNIT_COMPLEXITY.bounds[0]:
+            candidates.append(
+                _refactoring_candidate(
+                    item, shares, total, complexity["rating"], rated_count
+                )
+            )
+    return candidates
+
+
+def _refactoring_sort_key(item: dict[str, Any]) -> tuple[float, int, str, int]:
+    return (
+        -item["estimated_gain"] / item["effort_minutes"],
+        -item["cyclomatic"],
+        item["path"],
+        item["line"],
+    )
+
+
+def _matches_test_pattern(path: str, patterns: tuple[str, ...]) -> bool:
+    return any(
+        fnmatchcase(path, pattern)
+        or (pattern.startswith("**/") and fnmatchcase(path, pattern[3:]))
+        for pattern in patterns
+    )
 
 
 # Rough remediation effort per issue, in minutes, in the SQALE spirit.
@@ -279,19 +410,25 @@ def _function_bindings(function: ast.AST) -> tuple[dict[str, int], set[str]]:
     return stored, loaded | declared_outer
 
 
+def _binding_targets(child: ast.AST) -> list[ast.AST]:
+    if isinstance(child, (ast.For, ast.AsyncFor, ast.comprehension)):
+        return [child.target]
+    if isinstance(child, ast.Assign):
+        return [target for target in child.targets if isinstance(target, (ast.Tuple, ast.List))]
+    if isinstance(child, ast.withitem) and child.optional_vars is not None:
+        return [child.optional_vars]
+    return []
+
+
 def _unpacked_names(function: ast.AST) -> set[str]:
-    unpacked: set[str] = set()
-    for child in ast.walk(function):
-        targets = []
-        if isinstance(child, (ast.For, ast.AsyncFor, ast.comprehension)):
-            targets.append(child.target)
-        elif isinstance(child, ast.Assign):
-            targets.extend(target for target in child.targets if isinstance(target, (ast.Tuple, ast.List)))
-        elif isinstance(child, ast.withitem) and child.optional_vars is not None:
-            targets.append(child.optional_vars)
-        for target in targets:
-            unpacked.update(name.id for name in ast.walk(target) if isinstance(name, ast.Name))
-    return unpacked
+    return {
+        name.id
+        for child in ast.walk(function)
+        for target in _binding_targets(child)
+        for name in ast.walk(target)
+        if isinstance(name, ast.Name)
+    }
+
 
 def _unused_locals(function: ast.AST) -> list[tuple[str, int]]:
     stored, used = _function_bindings(function)
@@ -354,34 +491,43 @@ def _record_python_function(
     report.functions.append(
         FunctionMetrics(path, node.name, node.lineno, span, cyclomatic, cognitive, len(parameters))
     )
-    end = node.end_lineno or node.lineno
-    if cyclomatic > COMPLEXITY_WARNING or cognitive > COGNITIVE_WARNING:
-        report.issues.append(
-            Issue("REPO-MNT-001", path, node.lineno, node.name,
-                  f"`{node.name}` has cyclomatic complexity {cyclomatic} and cognitive complexity {cognitive}.",
-                  float(cyclomatic), end)
-        )
-    if span > FUNCTION_LINES:
-        report.issues.append(
-            Issue("REPO-MNT-002", path, node.lineno, node.name,
-                  f"`{node.name}` is {span} lines long.", float(span), end)
-        )
-    if len(parameters) > PARAMETERS:
-        report.issues.append(
-            Issue("REPO-MNT-003", path, node.lineno, node.name,
-                  f"`{node.name}` takes {len(parameters)} parameters.", float(len(parameters)), end)
-        )
+    report.issues.extend(_function_size_issues(path, node, report.functions[-1]))
     for name, line in _unused_locals(node):
         report.issues.append(
             Issue("REPO-MNT-006", path, line, name, f"Local variable `{name}` in `{node.name}` is assigned but never used.")
         )
     if not is_test and not node.name.startswith("_"):
-        report.documentable += 1
-        report.documented += ast.get_docstring(node) is not None
-        report.annotatable += 1
-        report.annotated += node.returns is not None and all(
-            argument.annotation is not None for argument in parameters
-        )
+        _count_function_documentation(node, parameters, report)
+
+
+def _function_size_issues(
+    path: str, node: ast.FunctionDef | ast.AsyncFunctionDef, metrics: FunctionMetrics
+) -> list[Issue]:
+    end = node.end_lineno or node.lineno
+    checks = (
+        (metrics.cyclomatic > COMPLEXITY_WARNING or metrics.cognitive > COGNITIVE_WARNING, "REPO-MNT-001",
+         f"`{node.name}` has cyclomatic complexity {metrics.cyclomatic} and cognitive complexity {metrics.cognitive}.",
+         metrics.cyclomatic),
+        (metrics.lines > FUNCTION_LINES, "REPO-MNT-002", f"`{node.name}` is {metrics.lines} lines long.", metrics.lines),
+        (metrics.parameters > PARAMETERS, "REPO-MNT-003",
+         f"`{node.name}` takes {metrics.parameters} parameters.", metrics.parameters),
+    )
+    return [
+        Issue(rule_id, path, node.lineno, node.name, message, float(metric), end)
+        for exceeded, rule_id, message, metric in checks
+        if exceeded
+    ]
+
+
+def _count_function_documentation(
+    node: ast.FunctionDef | ast.AsyncFunctionDef, parameters: list[ast.arg], report: QualityReport
+) -> None:
+    report.documentable += 1
+    report.documented += ast.get_docstring(node) is not None
+    report.annotatable += 1
+    report.annotated += node.returns is not None and all(
+        argument.annotation is not None for argument in parameters
+    )
 
 
 def _analyse_python(path: str, source: str, report: QualityReport) -> None:
@@ -390,27 +536,109 @@ def _analyse_python(path: str, source: str, report: QualityReport) -> None:
     except (SyntaxError, ValueError):
         return
     is_test = bool(re.search(r"(^|/)(tests?|test_[^/]*|[^/]*_test)\.?", path))
-    if re.search(r"\b(flask|fastapi|django|starlette)\b", source) and re.search(
-        r"@\w+\.(route|get|post|put|delete|api_view)", source
-    ):
+    _record_python_api(source, report)
+    _record_python_documentation(tree, is_test, report)
+    _record_python_nodes(path, tree, is_test, report)
+    _record_python_unreachable(path, tree, report)
+    _record_python_imports(path, tree, report)
+
+
+def _record_python_api(source: str, report: QualityReport) -> None:
+    framework = re.search(r"\b(flask|fastapi|django|starlette)\b", source)
+    route = re.search(r"@\w+\.(route|get|post|put|delete|api_view)", source)
+    if framework and route:
         report.has_web_api = True
+
+
+def _record_python_documentation(
+    tree: ast.Module, is_test: bool, report: QualityReport
+) -> None:
     if not is_test:
         report.documentable += 1
         report.documented += ast.get_docstring(tree) is not None
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ClassDef):
-            _record_python_class(path, node, is_test, report)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            _record_python_function(path, node, is_test, report)
 
-    for statement in _unreachable(tree.body):
-        report.issues.append(
-            Issue("REPO-MNT-007", path, statement.lineno, "", "Statement can never run: it follows a return, raise, break or continue.")
+
+def _is_test_function(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    return bool(re.match(r"^test(?:_|[A-Z]|$)", node.name) or node.name == "runTest")
+
+
+def _is_test_case_class(node: ast.ClassDef) -> bool:
+    named_test = node.name.startswith("Test") and any(
+        isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and _is_test_function(child)
+        for child in node.body
+    )
+    inherited_test_case = any(
+        (isinstance(base, ast.Name) and base.id == "TestCase")
+        or (isinstance(base, ast.Attribute) and base.attr == "TestCase")
+        for base in node.bases
+    )
+    return named_test or inherited_test_case
+
+
+def _record_test_class_functions(
+    path: str, node: ast.ClassDef, report: QualityReport
+) -> None:
+    if _is_test_case_class(node):
+        report.test_functions.update(
+            (path, child.lineno)
+            for child in ast.walk(node)
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
         )
 
+
+def _record_python_class_node(
+    path: str, node: ast.ClassDef, is_test: bool, report: QualityReport
+) -> None:
+    _record_python_class(path, node, is_test, report)
+    _record_test_class_functions(path, node, report)
+
+
+def _record_python_function_node(
+    path: str,
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    is_test: bool,
+    report: QualityReport,
+) -> None:
+    if _is_test_function(node):
+        report.test_functions.update(
+            (path, child.lineno)
+            for child in ast.walk(node)
+            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef))
+        )
+    _record_python_function(path, node, is_test, report)
+
+
+def _record_python_nodes(
+    path: str, tree: ast.Module, is_test: bool, report: QualityReport
+) -> None:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ClassDef):
+            _record_python_class_node(path, node, is_test, report)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _record_python_function_node(path, node, is_test, report)
+
+
+def _record_python_unreachable(
+    path: str, tree: ast.Module, report: QualityReport
+) -> None:
+    for statement in _unreachable(tree.body):
+        report.issues.append(
+            Issue(
+                "REPO-MNT-007",
+                path,
+                statement.lineno,
+                "",
+                "Statement can never run: it follows a return, raise, break or continue.",
+            )
+        )
+
+
+def _record_python_imports(
+    path: str, tree: ast.Module, report: QualityReport
+) -> None:
     if not path.endswith("__init__.py"):
         _unused_imports(path, tree, report)
-
 
 def _unused_imports(path: str, tree: ast.Module, report: QualityReport) -> None:
     imported = _imported_names(tree)
@@ -421,17 +649,16 @@ def _unused_imports(path: str, tree: ast.Module, report: QualityReport) -> None:
             report.issues.append(Issue("REPO-MNT-005", path, line, name, f"`{name}` is imported but never used."))
 
 
+def _import_bindings(node: ast.stmt) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [(alias.asname or alias.name).split(".")[0] for alias in node.names]
+    if isinstance(node, ast.ImportFrom) and node.module != "__future__":
+        return [alias.asname or alias.name for alias in node.names if alias.name != "*"]
+    return []
+
+
 def _imported_names(tree: ast.Module) -> dict[str, int]:
-    imported: dict[str, int] = {}
-    for node in tree.body:
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                imported[(alias.asname or alias.name).split(".")[0]] = node.lineno
-        elif isinstance(node, ast.ImportFrom) and node.module != "__future__":
-            for alias in node.names:
-                if alias.name != "*":
-                    imported[alias.asname or alias.name] = node.lineno
-    return imported
+    return {name: node.lineno for node in tree.body for name in _import_bindings(node)}
 
 
 def _used_names(tree: ast.Module) -> set[str]:
@@ -497,7 +724,7 @@ def _duplicate_windows(
             chunk = "\n".join(text for _, text in lines[index:index + DUPLICATE_WINDOW])
             if len(chunk) < DUPLICATE_WINDOW * 8:
                 continue
-            digest = hashlib.sha1(chunk.encode("utf-8")).hexdigest()
+            digest = hashlib.sha1(chunk.encode("utf-8"), usedforsecurity=False).hexdigest()
             windows.setdefault(digest, []).append((path, index))
     return windows
 
@@ -558,6 +785,11 @@ def _inspect_quality_file(
     report.code_lines += len(code)
     report.languages[language] = report.languages.get(language, 0) + len(code)
     normalised[relative] = code
+    report.file_lines[relative] = len(code)
+    if language in ("Python", "JavaScript", "TypeScript"):
+        report.import_sources[relative] = (language, text)
+    if language in BRACE_LANGUAGES:
+        report.brace_units.extend(brace_units(relative, text))
     if language == "Python":
         _analyse_python(relative, text, report)
         if len(lines) > FILE_LINES:
@@ -574,45 +806,44 @@ def _coverage_findings(report: QualityReport) -> None:
     if report.has_web_api and not report.api_specs:
         report.issues.append(Issue("REPO-MNT-013", "", 0, "", "The code serves an HTTP API but no OpenAPI/Swagger specification was found."))
     metrics = report.metrics()
-    if metrics["docstring_coverage"] is not None and report.documentable >= 10 and metrics["docstring_coverage"] < 0.5:
-        report.issues.append(
-            Issue("REPO-MNT-009", "", 0, "", f"Only {metrics['docstring_coverage']:.0%} of public modules, classes and functions have a docstring.",
-                  metrics["docstring_coverage"])
-        )
-    if metrics["type_annotation_coverage"] is not None and report.annotatable >= 10 and metrics["type_annotation_coverage"] < 0.5:
-        report.issues.append(
-            Issue("REPO-MNT-010", "", 0, "", f"Only {metrics['type_annotation_coverage']:.0%} of public functions are fully type-annotated.",
-                  metrics["type_annotation_coverage"])
-        )
+    ratios = (
+        ("REPO-MNT-009", metrics["docstring_coverage"], report.documentable,
+         "of public modules, classes and functions have a docstring."),
+        ("REPO-MNT-010", metrics["type_annotation_coverage"], report.annotatable,
+         "of public functions are fully type-annotated."),
+    )
+    for rule_id, coverage, population, subject in ratios:
+        if coverage is not None and population >= 10 and coverage < 0.5:
+            report.issues.append(Issue(rule_id, "", 0, "", f"Only {coverage:.0%} {subject}", coverage))
 
 
-def analyse_quality(root: Path) -> QualityReport:
-    report = QualityReport()
+def _source_language(path: Path, root: Path, relative: str, report: QualityReport) -> str | None:
+    """The language to analyse ``path`` as; records READMEs and API specs."""
+    name = path.name.lower()
+    if name.startswith("readme"):
+        report.has_readme = report.has_readme or path.parent == root
+        return None
+    if re.fullmatch(r"(openapi|swagger)[^/]*\.(ya?ml|json)", name) or name.endswith((".raml", ".graphql")):
+        report.api_specs.append(relative)
+        return None
+    language = SOURCE_SUFFIXES.get(path.suffix.lower())
+    if language is None or path.stat().st_size > MAX_SOURCE_BYTES:
+        return None
+    if re.search(r"\.min\.(js|css)$|(^|/)(migrations|fixtures|generated)/", relative):
+        return None
+    return language
+
+
+def analyse_quality(root: Path, test_path_patterns: tuple[str, ...] = ()) -> QualityReport:
+    report = QualityReport(test_path_patterns=test_path_patterns)
 
     normalised: dict[str, list[tuple[int, str]]] = {}
 
     for path in iter_files(root):
         relative = path.relative_to(root).as_posix()
-        name = path.name.lower()
-
-        if name.startswith("readme"):
-            if path.parent == root:
-                report.has_readme = True
-            continue
-
-        if re.fullmatch(r"(openapi|swagger)[^/]*\.(ya?ml|json)", name) or name.endswith((".raml", ".graphql")):
-            report.api_specs.append(relative)
-            continue
-
-        language = SOURCE_SUFFIXES.get(path.suffix.lower())
-
-        if language is None or path.stat().st_size > MAX_SOURCE_BYTES:
-            continue
-
-        if re.search(r"\.min\.(js|css)$|(^|/)(migrations|fixtures|generated)/", relative):
-            continue
-
-        _inspect_quality_file(path, relative, language, report, normalised)
+        language = _source_language(path, root, relative, report)
+        if language is not None:
+            _inspect_quality_file(path, relative, language, report, normalised)
 
     _duplicates(normalised, report)
     _coverage_findings(report)

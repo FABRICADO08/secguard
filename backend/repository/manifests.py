@@ -9,21 +9,52 @@ developer would edit while still naming the version actually installed.
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import os
+import posixpath
 import re
 import sys
-from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
+from backend.repository.archives import read_mpk_text_members
+from backend.repository.manifest_limitations import manifest_limitations
+from backend.repository.manifest_php_ruby import (
+    parse_composer_json,
+    parse_composer_lock,
+    parse_gemfile,
+    parse_gemfile_lock,
+)
+from backend.repository.dependency import (
+    DEVELOPMENT,
+    RUNTIME,
+    Dependency,
+    normalize_package,
+)
+from backend.repository.dependency import line_of as _line_of
+from backend.repository.native_manifests import (
+    parse_cargo_lock,
+    parse_cargo_toml,
+    parse_gradle,
+    parse_gradle_catalog,
+    parse_gradle_lockfile,
+    parse_msbuild,
+    parse_nuget_lock,
+    parse_package_resolved,
+    parse_package_swift,
+    parse_packages_config,
+    parse_podfile,
+    parse_podfile_lock,
+    parse_pubspec,
+    parse_pubspec_lock,
+)
 from backend.repository.versions import (
     GO,
     MAVEN,
     NPM,
-    PACKAGIST,
     PYPI,
-    RUBYGEMS,
     is_exact,
 )
 
@@ -51,78 +82,105 @@ SKIPPED_DIRECTORIES = frozenset(
         ".mypy_cache",
         ".pytest_cache",
         "target",
+        "obj",
+        ".gradle",
+        ".build",
+        ".dart_tool",
+        "Pods",
     }
 )
 
 MAX_MANIFEST_BYTES = 10 * 1024 * 1024
+MAX_REPOSITORY_FILES = 50_000
+MAX_REPOSITORY_DEPTH = 40
 
-RUNTIME = "runtime"
-DEVELOPMENT = "development"
+# Common ecosystem manifests that are not parsed yet. Never treat an unknown
+# package-manager manifest as a successful empty dependency scan.
+UNSUPPORTED_MANIFESTS = {
+    "mix.exs": "Elixir / Mix",
+    "mix.lock": "Elixir / Mix",
+    "deno.json": "Deno",
+    "deno.jsonc": "Deno",
+    "deno.lock": "Deno",
+    "bun.lock": "Bun",
+    "bun.lockb": "Bun",
+    "pnpm-lock.yaml": "pnpm lockfile",
+    "yarn.lock": "Yarn lockfile",
+    "build.sbt": "Scala / sbt",
+    "Paket.lock": ".NET / Paket",
+    "Pipfile": "Python / Pipenv manifest",
+}
+
+
+class RepositoryScanLimitError(RuntimeError):
+    """The repository exceeded a documented traversal or input safety limit."""
+
+
+def _walk_error(error: OSError) -> None:
+    raise RepositoryScanLimitError(f"Repository traversal failed: {error.strerror or type(error).__name__}.")
+
 
 _REQUIREMENT = re.compile(
     r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)"
 )
 
 
-@dataclass
-class Dependency:
-    """A direct or transitive dependency and its source location."""
-
-    name: str
-    ecosystem: str
-    version: str = ""
-    spec: str = ""
-    manifest: str = ""
-    line: int = 0
-    direct: bool = True
-    scope: str = RUNTIME
-    resolved_from_range: bool = False
-
-    def key(self) -> tuple[str, str]:
-        """Return the normalized ecosystem and package identity."""
-        return (self.ecosystem, normalize_package(self.ecosystem, self.name))
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize dependency metadata for scan reports."""
-        return asdict(self)
+def _excluded(relative: str, exclude_paths: tuple[str, ...]) -> bool:
+    """Return whether a repository-relative path is explicitly excluded."""
+    normalized = relative.strip("/").replace("\\", "/")
+    return any(
+        normalized == excluded or normalized.startswith(excluded + "/")
+        for excluded in exclude_paths
+        if excluded
+    )
 
 
-def normalize_package(ecosystem: str, name: str) -> str:
-    """Normalize package spelling according to ecosystem conventions."""
-    if ecosystem == PYPI:
-        return re.sub(r"[-_.]+", "-", name).lower()
+def _should_visit_directory(
+    current_path: Path, name: str, relative_dir: str, exclude_paths: tuple[str, ...]
+) -> bool:
+    candidate = (Path(relative_dir) / name).as_posix()
+    return (
+        name not in SKIPPED_DIRECTORIES
+        and not (current_path / name).is_symlink()
+        and not _excluded(candidate, exclude_paths)
+    )
 
-    if ecosystem in (NPM, PACKAGIST, RUBYGEMS):
-        return name.lower()
 
-    return name
-
-
-def iter_files(root: Path):
-    """Yield repository files while skipping configured generated directories."""
-    for path in sorted(root.rglob("*")):
-        relative = path.relative_to(root)
-
-        if any(part in SKIPPED_DIRECTORIES for part in relative.parts[:-1]):
-            continue
-
-        if path.is_file():
+def iter_files(root: Path, exclude_paths: tuple[str, ...] = ()):
+    """Yield files deterministically with bounded depth/count and no symlink traversal."""
+    root = Path(root).resolve()
+    count = 0
+    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False, onerror=_walk_error):
+        current_path = Path(current)
+        relative_dir = current_path.relative_to(root).as_posix()
+        depth = len(current_path.relative_to(root).parts)
+        directories[:] = sorted(
+            name for name in directories
+            if _should_visit_directory(current_path, name, relative_dir, exclude_paths)
+        )
+        if depth >= MAX_REPOSITORY_DEPTH and directories:
+            raise RepositoryScanLimitError(
+                f"Repository exceeds the maximum directory depth of {MAX_REPOSITORY_DEPTH}.",
+            )
+        for filename in sorted(filenames):
+            path = current_path / filename
+            if path.is_symlink():
+                continue
+            count += 1
+            if count > MAX_REPOSITORY_FILES:
+                raise RepositoryScanLimitError(
+                    f"Repository exceeds the maximum of {MAX_REPOSITORY_FILES} files.",
+                )
             yield path
 
 
 def _read(path: Path) -> str:
     if path.stat().st_size > MAX_MANIFEST_BYTES:
-        return ""
+        raise RepositoryScanLimitError(
+            f"Manifest {path.name} exceeds the maximum size of {MAX_MANIFEST_BYTES} bytes."
+        )
 
     return path.read_text(encoding="utf-8", errors="replace")
-
-
-def _line_of(text: str, needle: str) -> int:
-    for number, line in enumerate(text.splitlines(), start=1):
-        if needle in line:
-            return number
-
-    return 0
 
 
 def _pin_from_spec(spec: str) -> str:
@@ -432,6 +490,90 @@ def parse_go_mod(text: str, manifest: str) -> list[Dependency]:
     return dependencies
 
 
+
+
+
+def parse_mendix_dependencies_json(text: str, manifest: str) -> list[Dependency]:
+    """Parse Mendix JavaScript-action dependencies.json entries."""
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(document, list):
+        return []
+    dependencies = []
+    for item in document:
+        if not isinstance(item, dict):
+            continue
+        for name, metadata in item.items():
+            if not isinstance(name, str) or not name or not isinstance(metadata, dict):
+                continue
+            version = str(metadata.get("version") or "").strip()
+            dependencies.append(Dependency(
+                name=name,
+                ecosystem=NPM,
+                version=version,
+                spec=version,
+                manifest=manifest,
+                line=_line_of(text, f'"{name}"'),
+                direct=not bool(metadata.get("transitive", False)),
+                scope=RUNTIME,
+            ))
+    return dependencies
+
+
+def _cyclonedx_maven_dependency(
+    component: Any, manifest: str
+) -> Dependency | None:
+    """Convert one Maven CycloneDX component into a resolved dependency."""
+    if not isinstance(component, dict):
+        return None
+    purl = str(component.get("purl") or "")
+    group = str(component.get("group") or "")
+    name = str(component.get("name") or "")
+    if not (purl.startswith("pkg:maven/") and group and name):
+        return None
+    version = str(component.get("version") or "")
+    return Dependency(
+        name=f"{group}:{name}", ecosystem=MAVEN, version=version,
+        spec=version, manifest=manifest, line=0, direct=False, scope=RUNTIME,
+    )
+
+
+def _cyclonedx_child_components(component: Any) -> list[Any]:
+    """Return nested components in source order for depth-first traversal."""
+    if not isinstance(component, dict):
+        return []
+    children = component.get("components")
+    return children if isinstance(children, list) else []
+
+
+def _visit_cyclonedx_components(
+    components: Any, manifest: str, dependencies: list[Dependency]
+) -> None:
+    """Collect Maven components from a nested CycloneDX component tree."""
+    pending = list(reversed(components)) if isinstance(components, list) else []
+    while pending:
+        component = pending.pop()
+        dependency = _cyclonedx_maven_dependency(component, manifest)
+        if dependency is not None:
+            dependencies.append(dependency)
+        pending.extend(reversed(_cyclonedx_child_components(component)))
+
+
+def parse_cyclonedx_sbom(text: str, manifest: str) -> list[Dependency]:
+    """Import Maven components from a CycloneDX SBOM as resolved dependencies."""
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
+        return []
+    dependencies: list[Dependency] = []
+    _visit_cyclonedx_components(document.get("components"), manifest, dependencies)
+    return dependencies
+
+
 def parse_pom(text: str, manifest: str) -> list[Dependency]:
     """Parse Maven dependency coordinates and resolve local properties."""
     try:
@@ -481,58 +623,6 @@ def _parse_pom_dependency(
     )
 
 
-def parse_composer_lock(text: str, manifest: str) -> list[Dependency]:
-    """Parse package records from a Composer lockfile."""
-    try:
-        document = json.loads(text)
-    except json.JSONDecodeError:
-        return []
-
-    return [
-        Dependency(
-            name=str(package.get("name")),
-            ecosystem=PACKAGIST,
-            version=str(package.get("version") or "").lstrip("v"),
-            manifest=manifest,
-            direct=False,
-            scope=scope,
-        )
-        for section, scope in (("packages", RUNTIME), ("packages-dev", DEVELOPMENT))
-        for package in document.get(section) or []
-        if package.get("name")
-    ]
-
-
-def parse_gemfile_lock(text: str, manifest: str) -> list[Dependency]:
-    """Parse resolved gem versions from a Gemfile lock."""
-    dependencies = []
-
-    in_specs = False
-
-    for raw in text.splitlines():
-        if raw.strip() == "specs:":
-            in_specs = True
-            continue
-
-        if in_specs and raw and not raw.startswith(" "):
-            in_specs = False
-
-        match = re.match(r"^    ([A-Za-z0-9_.-]+) \(([^)]+)\)$", raw)
-
-        if in_specs and match:
-            dependencies.append(
-                Dependency(
-                    name=match.group(1),
-                    ecosystem=RUBYGEMS,
-                    version=match.group(2).split("-")[0],
-                    manifest=manifest,
-                    direct=False,
-                )
-            )
-
-    return dependencies
-
-
 PARSERS = (
     (re.compile(r"(^|/)requirements[^/]*\.(txt|in)$"), parse_requirements),
     (re.compile(r"(^|/)pyproject\.toml$"), parse_pyproject),
@@ -540,12 +630,87 @@ PARSERS = (
     (re.compile(r"(^|/)Pipfile\.lock$"), parse_pipfile_lock),
     (re.compile(r"(^|/)package\.json$"), parse_package_json),
     (re.compile(r"(^|/)package-lock\.json$"), parse_package_lock),
+    (re.compile(r"(^|/)dependencies\.json$"), parse_mendix_dependencies_json),
+    (re.compile(r"(^|/)(?:vendorlib-sbom|sbom|bom|cyclonedx)\.json$|\.cdx\.json$"), parse_cyclonedx_sbom),
     (re.compile(r"(^|/)npm-shrinkwrap\.json$"), parse_package_lock),
     (re.compile(r"(^|/)go\.mod$"), parse_go_mod),
     (re.compile(r"(^|/)pom\.xml$"), parse_pom),
+    (re.compile(r"(^|/)composer\.json$"), parse_composer_json),
     (re.compile(r"(^|/)composer\.lock$"), parse_composer_lock),
+    (re.compile(r"(^|/)Gemfile$"), parse_gemfile),
     (re.compile(r"(^|/)Gemfile\.lock$"), parse_gemfile_lock),
+    (re.compile(r"\.(cs|fs|vb)proj$|(^|/)Directory\.(Packages|Build)\.props$"), parse_msbuild),
+    (re.compile(r"(^|/)packages\.config$"), parse_packages_config),
+    (re.compile(r"(^|/)packages\.lock\.json$"), parse_nuget_lock),
+    (re.compile(r"(^|/)build\.gradle(\.kts)?$"), parse_gradle),
+    (re.compile(r"(^|/)libs\.versions\.toml$"), parse_gradle_catalog),
+    (re.compile(r"(^|/)gradle\.lockfile$"), parse_gradle_lockfile),
+    (re.compile(r"(^|/)Cargo\.toml$"), parse_cargo_toml),
+    (re.compile(r"(^|/)Cargo\.lock$"), parse_cargo_lock),
+    (re.compile(r"(^|/)pubspec\.yaml$"), parse_pubspec),
+    (re.compile(r"(^|/)pubspec\.lock$"), parse_pubspec_lock),
+    (re.compile(r"(^|/)Package\.swift$"), parse_package_swift),
+    (re.compile(r"(^|/)Package\.resolved$"), parse_package_resolved),
+    (re.compile(r"(^|/)Podfile$"), parse_podfile),
+    (re.compile(r"(^|/)Podfile\.lock$"), parse_podfile_lock),
 )
+
+
+def _definition_root(manifest: str) -> str:
+    root = posixpath.dirname(manifest)
+
+    return posixpath.dirname(root) if posixpath.basename(root) == "gradle" else root
+
+
+def _root_depth(definition: Dependency) -> int:
+    root = _definition_root(definition.manifest)
+
+    return root.count("/") + 1 if root else 0
+
+
+def _applies_to(definition: Dependency, reference: Dependency) -> bool:
+    root = _definition_root(definition.manifest)
+
+    if root and not reference.manifest.startswith(root + "/"):
+        return False
+
+    if reference.alias:
+        return definition.alias == reference.alias
+
+    return definition.key() == reference.key()
+
+
+def _resolve_reference(reference: Dependency, definitions: list[Dependency]) -> list[Dependency]:
+    """A versionless reference takes the version from the nearest applicable definition(s)."""
+    candidates = [item for item in definitions if item.ecosystem == reference.ecosystem and _applies_to(item, reference)]
+
+    if not candidates:
+        return [] if reference.alias else [reference]
+
+    depth = max(_root_depth(item) for item in candidates)
+    nearest = [item for item in candidates if _root_depth(item) == depth]
+
+    return [
+        dataclasses.replace(reference, name=item.name, version=item.version, spec=item.spec, alias="")
+        for item in nearest
+    ]
+
+
+def _apply_definitions(found: list[Dependency]) -> list[Dependency]:
+    """Attach central version definitions to the references they serve; drop unused definitions."""
+    definitions = [item for item in found if item.defines]
+    applied: list[Dependency] = []
+
+    for dependency in found:
+        if dependency.defines:
+            continue
+
+        if dependency.direct and not dependency.spec and not dependency.version:
+            applied.extend(_resolve_reference(dependency, definitions))
+        else:
+            applied.append(dependency)
+
+    return applied
 
 
 def _merge(found: list[Dependency]) -> list[Dependency]:
@@ -557,6 +722,7 @@ def _merge(found: list[Dependency]) -> list[Dependency]:
     the manifest line. Lockfile-only packages are transitive.
     """
 
+    found = _apply_definitions(found)
     declared = [dependency for dependency in found if dependency.direct]
     locked = [dependency for dependency in found if not dependency.direct]
 
@@ -583,7 +749,7 @@ def _merge_declared(
 ) -> None:
     for dependency in declared:
         versions = resolved.get(dependency.key(), set())
-        if not dependency.version and len(versions) == 1:
+        if len(versions) == 1:
             dependency.version = next(iter(versions))
 
         identity = (*dependency.key(), dependency.version)
@@ -606,16 +772,192 @@ def _merge_locked(
             merged[identity] = dependency
 
 
-def discover_dependencies(root: Path) -> list[Dependency]:
-    """Find supported manifests, parse them, and merge locked versions."""
+def _validate_json_manifest(name: str, text: str) -> None:
+    document = json.loads(text)
+    if name == "composer.json" and not isinstance(document, dict):
+        raise ValueError("Composer manifest root must be an object.")
+    if name == "dependencies.json" and not isinstance(document, list):
+        raise ValueError("Mendix dependencies manifest root must be an array.")
+    if name in {"vendorlib-sbom.json", "sbom.json", "bom.json", "cyclonedx.json"}:
+        if not isinstance(document, dict) or document.get("bomFormat") != "CycloneDX":
+            raise ValueError("SBOM must be a CycloneDX document.")
+        if not isinstance(document.get("components"), list):
+            raise ValueError("CycloneDX components must be an array.")
+
+
+def _validate_manifest_syntax(relative: str, text: str) -> None:
+    """Reject malformed structured manifests instead of treating them as empty."""
+    name = posixpath.basename(relative).lower()
+    json_names = {
+        "package.json", "package-lock.json", "npm-shrinkwrap.json",
+        "pipfile.lock", "composer.json", "composer.lock", "packages.lock.json",
+        "package.resolved", "dependencies.json", "vendorlib-sbom.json",
+        "sbom.json", "bom.json", "cyclonedx.json",
+    }
+    toml_names = {"pyproject.toml", "cargo.toml", "cargo.lock", "libs.versions.toml"}
+    xml_names = (
+        "pom.xml", "packages.config", "directory.packages.props",
+    )
+    if name in json_names:
+        _validate_json_manifest(name, text)
+    elif name in toml_names:
+        tomllib.loads(text)
+    elif name in xml_names or name.endswith((".csproj", ".fsproj", ".vbproj")):
+        ElementTree.fromstring(text)
+
+
+def _collect_unsupported_cyclonedx(
+    components: Any, unsupported: set[str]
+) -> None:
+    if not isinstance(components, list):
+        return
+    for component in components:
+        if not isinstance(component, dict):
+            continue
+        purl = str(component.get("purl") or "")
+        if purl.startswith("pkg:"):
+            ecosystem = purl[4:].split("/", 1)[0].split("@", 1)[0].lower()
+            if ecosystem != "maven":
+                unsupported.add(ecosystem)
+        elif component.get("type") == "library":
+            unsupported.add("component-without-package-url")
+        _collect_unsupported_cyclonedx(component.get("components"), unsupported)
+
+
+def _cyclonedx_unsupported_components(text: str, relative: str) -> list[dict[str, str]]:
+    if not re.search(r"(?:vendorlib-sbom|sbom|bom|cyclonedx)\.json$|\.cdx\.json$", relative, re.IGNORECASE):
+        return []
+    try:
+        document = json.loads(text)
+    except (ValueError, TypeError):
+        return []
+    unsupported: set[str] = set()
+    components = document.get("components") if isinstance(document, dict) else None
+    _collect_unsupported_cyclonedx(components, unsupported)
+    if not unsupported:
+        return []
+    ecosystems = ", ".join(sorted(unsupported))
+    return [{
+        "platform": "Dependencies",
+        "path": relative,
+        "reason": (
+            "CycloneDX SBOM contains components from ecosystems not imported by this "
+            f"scanner version ({ecosystems}); vulnerability coverage for those components is incomplete."
+        ),
+    }]
+
+
+def _parse_manifest_file(
+    root: Path, path: Path, relative: str, parser: Any
+) -> tuple[list[Dependency], list[dict[str, str]]]:
+    text = _read(path)
+    try:
+        _validate_manifest_syntax(relative, text)
+    except (ValueError, tomllib.TOMLDecodeError, ElementTree.ParseError) as error:
+        return [], [{
+            "platform": "Dependencies",
+            "path": relative,
+            "reason": (
+                "Manifest syntax is invalid; dependencies in this file "
+                f"were not analysed ({type(error).__name__})."
+            ),
+        }]
+    return (
+        parser(text, relative),
+        manifest_limitations(root, relative, text)
+        + _cyclonedx_unsupported_components(text, relative),
+    )
+
+
+def _mpk_manifest_dependencies(member) -> tuple[list[Dependency], list[dict[str, str]]]:
+    for pattern, parser in PARSERS:
+        if not pattern.search(member.path):
+            continue
+        try:
+            _validate_manifest_syntax(member.path, member.content)
+        except (ValueError, tomllib.TOMLDecodeError, ElementTree.ParseError) as error:
+            return [], [{
+                "platform": "Dependencies", "path": member.path,
+                "reason": f"MPK dependency manifest syntax is invalid ({type(error).__name__}).",
+            }]
+        return (
+            parser(member.content, member.path),
+            _cyclonedx_unsupported_components(member.content, member.path),
+        )
+
+    member_name = member.path.rsplit("/", 1)[-1].casefold()
+    unsupported = {
+        name.casefold(): ecosystem
+        for name, ecosystem in UNSUPPORTED_MANIFESTS.items()
+    }
+    ecosystem = unsupported.get(member_name)
+    if ecosystem:
+        return [], [{
+            "platform": "Dependencies",
+            "path": member.path,
+            "reason": (
+                f"MPK dependency manifest uses an unsupported package manager "
+                f"({ecosystem}); dependencies in this manifest were not analysed."
+            ),
+        }]
+    return [], []
+
+
+def _mpk_dependency_discovery(path: Path, relative: str):
+    members, coverage = read_mpk_text_members(path, relative)
+    dependencies: list[Dependency] = []
+    limitations: list[dict[str, str]] = []
+    if coverage["files_skipped"] or coverage["errors"]:
+        unsupported = {
+            name.casefold(): ecosystem
+            for name, ecosystem in UNSUPPORTED_MANIFESTS.items()
+        }
+        details = list(coverage["errors"][:2])
+        for skipped in coverage["skipped_members"]:
+            member_name = skipped.rsplit("/", 1)[-1].casefold()
+            ecosystem = unsupported.get(member_name)
+            if ecosystem:
+                details.append(
+                    f"unsupported package-manager manifest {skipped} ({ecosystem})"
+                )
+        if not details:
+            details = ["one or more archive members were skipped."]
+        limitations.append({
+            "platform": "Dependencies", "path": relative,
+            "reason": "MPK archive dependency coverage is partial: " + "; ".join(details),
+        })
+    for member in members:
+        found, gaps = _mpk_manifest_dependencies(member)
+        dependencies.extend(found)
+        limitations.extend(gaps)
+    return dependencies, limitations
+
+
+def _manifest_dependencies(root: Path, path: Path, relative: str):
+    for pattern, parser in PARSERS:
+        if pattern.search(relative):
+            return _parse_manifest_file(root, path, relative, parser)
+    return [], []
+
+
+def discover_dependencies_with_limitations(
+    root: Path, exclude_paths: tuple[str, ...] = ()
+) -> tuple[list[Dependency], list[dict[str, str]]]:
+    """Find dependencies and report malformed structured manifests explicitly."""
+    root = Path(root).resolve()
     found: list[Dependency] = []
-
-    for path in iter_files(root):
+    limitations: list[dict[str, str]] = []
+    for path in iter_files(root, exclude_paths=exclude_paths):
         relative = path.relative_to(root).as_posix()
+        if path.suffix.lower() == ".mpk":
+            dependencies, gaps = _mpk_dependency_discovery(path, relative)
+        else:
+            dependencies, gaps = _manifest_dependencies(root, path, relative)
+        found.extend(dependencies)
+        limitations.extend(gaps)
+    return _merge(found), limitations
 
-        for pattern, parser in PARSERS:
-            if pattern.search(relative):
-                found.extend(parser(_read(path), relative))
-                break
 
-    return _merge(found)
+def discover_dependencies(root: Path) -> list[Dependency]:
+    """Backward-compatible dependency-only discovery interface."""
+    return discover_dependencies_with_limitations(root)[0]

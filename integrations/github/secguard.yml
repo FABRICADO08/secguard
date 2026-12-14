@@ -1,6 +1,8 @@
 # Copy to .github/workflows/secguard.yml in each repository to scan.
 #
-# Runs every day at 06:00 UTC, on pull requests, and on demand from
+# Runs every day at 06:00 UTC, on every push to the default branch (so
+# fixed alerts close as soon as the fix merges; rename "main" if your
+# default branch differs), on pull requests, and on demand from
 # Actions > SecGuard > Run workflow. GitHub schedules are in UTC; for
 # 06:00 in UTC+2 use "0 4 * * *".
 
@@ -10,6 +12,8 @@ on:
   schedule:
     - cron: "0 6 * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -25,14 +29,17 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-
-      - uses: FABRICADO08/secguard@main
         with:
-          # Set the SECGUARD_URL repository variable to send results to
-          # your SecGuard dashboard; leave it unset to only use GitHub
-          # code scanning and pull-request reviews.
-          server-url: ${{ vars.SECGUARD_URL }}
+          # Full history, so secrets removed from the code but still in git are found.
+          fetch-depth: 0
+
+      - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
+        with:
+          # Registered repositories use GitHub OIDC; no API-token secret is required.
+          # Override SECGUARD_URL when using a different SecGuard deployment.
+          server-url: ${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
           fail-on: none

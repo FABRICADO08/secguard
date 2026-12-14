@@ -214,6 +214,14 @@ def test_end_of_life_covers_the_branch_below_the_supported_one():
     assert end_of_life_for("jQuery", "3.6.0") is None
 
 
+def test_moment_maintenance_mode_is_distinguished_from_end_of_life():
+    moment = end_of_life_for("Moment", "2.29.4")
+    angular = end_of_life_for("AngularJS", "1.8.2")
+
+    assert moment is not None and moment.status == "maintenance"
+    assert angular is not None and angular.status == "end_of_life"
+
+
 def test_a_component_with_no_supported_branch_is_always_unsupported():
     assert end_of_life_for("Moment", "2.29.4") is not None
 
@@ -279,6 +287,15 @@ def test_an_unsupported_branch_is_reported_separately():
     findings = run(with_libraries(("AngularJS", "1.8.2")))
 
     assert {"GEN-DEP-001", "GEN-DEP-002"} <= rule_ids(findings)
+
+
+def test_maintenance_mode_is_low_severity_and_explicitly_labelled():
+    findings = run(with_libraries(("Moment", "2.29.4")))
+    support = next(item for item in findings if item["rule_id"] == "GEN-DEP-002")
+
+    assert support["severity"] == "low"
+    assert "maintenance mode" in support["title"]
+    assert support["evidence"]["support_status"] == "maintenance"
 
 
 def test_each_component_is_reported_once():

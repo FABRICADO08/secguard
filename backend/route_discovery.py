@@ -1,9 +1,8 @@
-from flask import current_app, jsonify, request
+from flask import current_app, jsonify
 
 from backend.discovery.fingerprint import (
     CertificateRejectedError,
     TargetUnreachableError,
-    fetch_application,
     validate_url,
 )
 from backend.discovery.libraries import detect_libraries
@@ -13,15 +12,17 @@ from backend.discovery.scripts import analyze_scripts
 from backend.discovery.tls import analyze_tls
 from backend.model.application import Application
 from backend.recommendations import build_recommendations
+from backend.request_validation import json_object_body
 from backend.risk.scoring import summarize
 from backend.rules.base import ScanContext
 from backend.rules.engine import analyze
-from backend.security.auth import require_api_token
+from backend.security.auth import SCAN, require_scope
+from backend.security.url_redaction import redact_sensitive_urls, redact_url
 from backend.security.rate_limit import rate_limited
 from backend.security.targets import BlockedTargetError, assert_target_allowed
 from backend.storage.findings import save_findings
 from backend.storage.scans import save_application
-
+from backend.tickets import sync as ticket_sync
 
 BLOCKED_TARGET_MESSAGE = (
     "The target, or a page it redirects to, is not allowed: only public "
@@ -54,18 +55,23 @@ def _analyze_and_save(application, response, technologies, status, observed=True
             response_observed=observed,
         )
     )
-    findings = analysis["findings"]
-    application.security = {
+    findings = redact_sensitive_urls(analysis["findings"])
+    application.requested_url = redact_url(application.requested_url)
+    application.final_url = redact_url(application.final_url)
+    application.name = redact_sensitive_urls(application.name)
+    application.attack_surface = redact_sensitive_urls(application.attack_surface)
+    application.security = redact_sensitive_urls({
         **summarize(findings),
         "findings": findings,
         "recommendations": build_recommendations(findings),
         "rules_evaluated": analysis["rules_evaluated"],
         "rule_errors": analysis["rule_errors"],
-    }
+    })
     application.status = status
     application.update_timestamp()
     save_application(application.to_dict())
     save_findings(application.id, findings)
+    ticket_sync.sync_in_background(application.to_dict(), findings)
 
 
 def _certificate_response(requested_url, final_url):
@@ -234,7 +240,7 @@ def _discover_application(url, compatibility):
         return jsonify(
             {
                 "success": False,
-                "error": f"Could not connect to {url}.",
+                "error": f"Could not connect to {redact_url(url)}.",
                 "reason": "unreachable",
             }
         ), 502
@@ -247,10 +253,12 @@ def _discover_application(url, compatibility):
 
 def register_routes(app, compatibility):
     @app.post("/api/discover")
-    @require_api_token
+    @require_scope(SCAN)
     @rate_limited
     def discover():
-        data = request.get_json(silent=True) or {}
+        data, error = json_object_body()
+        if error:
+            return error
         url = str(data.get("url", "") or "").strip()
         if not url:
             return jsonify(

@@ -9,12 +9,36 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from backend.repository.manifests import normalize_package
-from backend.repository.versions import GO, MAVEN, NPM, PACKAGIST, PYPI, RUBYGEMS
+from backend.repository.versions import (
+    CARGO,
+    COCOAPODS,
+    GO,
+    MAVEN,
+    NPM,
+    NUGET,
+    PACKAGIST,
+    PUB,
+    PYPI,
+    RUBYGEMS,
+    SWIFT,
+)
 
 TOOL_NAME = "SecGuard"
 TOOL_VERSION = "1.0"
 
-_PURL_TYPES = {PYPI: "pypi", NPM: "npm", GO: "golang", MAVEN: "maven", PACKAGIST: "composer", RUBYGEMS: "gem"}
+_PURL_TYPES = {
+    PYPI: "pypi",
+    NPM: "npm",
+    GO: "golang",
+    MAVEN: "maven",
+    PACKAGIST: "composer",
+    RUBYGEMS: "gem",
+    NUGET: "nuget",
+    CARGO: "cargo",
+    PUB: "pub",
+    SWIFT: "swift",
+    COCOAPODS: "cocoapods",
+}
 
 
 def purl(ecosystem: str, name: str, version: str) -> str:
@@ -48,29 +72,49 @@ def _license_choice(license_text: str, spdx_id: bool) -> list[dict[str, Any]]:
     return [{"license": {"name": license_text}}]
 
 
+def _cyclonedx_component(dependency: dict[str, Any]) -> dict[str, Any]:
+    reference = dependency.get("purl") or (
+        f"{dependency['ecosystem']}:{dependency['name']}@{dependency.get('version', '')}"
+    )
+    component: dict[str, Any] = {
+        "type": "library",
+        "bom-ref": reference,
+        "name": dependency["name"],
+        "scope": "optional" if dependency.get("scope") == "development" else "required",
+    }
+    for key in ("version", "purl"):
+        if dependency.get(key):
+            component[key] = dependency[key]
+    licenses = _license_choice(
+        dependency.get("license_spdx") or "", True
+    ) or _license_choice(dependency.get("license") or "", False)
+    if licenses:
+        component["licenses"] = licenses
+    return component
+
+
 def _cyclonedx_components(report: dict[str, Any]) -> list[dict[str, Any]]:
-    components = []
+    components: dict[str, dict[str, Any]] = {}
     for dependency in report.get("dependencies") or []:
-        reference = dependency.get("purl") or (
-            f"{dependency['ecosystem']}:{dependency['name']}@{dependency.get('version', '')}"
-        )
-        component: dict[str, Any] = {
-            "type": "library",
-            "bom-ref": reference,
-            "name": dependency["name"],
-            "scope": "optional" if dependency.get("scope") == "development" else "required",
-        }
-        if dependency.get("version"):
-            component["version"] = dependency["version"]
-        if dependency.get("purl"):
-            component["purl"] = dependency["purl"]
-        licenses = _license_choice(
-            dependency.get("license_spdx") or "", True
-        ) or _license_choice(dependency.get("license") or "", False)
-        if licenses:
-            component["licenses"] = licenses
-        components.append(component)
-    return components
+        component = _cyclonedx_component(dependency)
+        components.setdefault(component["bom-ref"], component)
+    return list(components.values())
+
+
+def _scan_completeness(report: dict[str, Any]) -> tuple[str, bool, int]:
+    """Return explicit scan status, completeness and limitation count for BOM metadata."""
+    scan = report.get("scan")
+    if not isinstance(scan, dict):
+        return "unknown", False, 0
+    status = str(scan.get("status") or "unknown").strip().lower()
+    limitations = scan.get("limitations")
+    limitation_count = len(limitations) if isinstance(limitations, list) else 0
+    return status, status == "complete" and limitation_count == 0, limitation_count
+
+
+def _generated_timestamp(report: dict[str, Any]) -> str:
+    value = str(report.get("generated_at") or datetime.now(timezone.utc).isoformat())
+    return value[:-1] + "+00:00" if value.endswith("Z") else value
 
 
 def _cyclonedx_vulnerabilities(report: dict[str, Any]) -> list[dict[str, Any]]:
@@ -101,6 +145,7 @@ def cyclonedx(report: dict[str, Any]) -> dict[str, Any]:
     repository = report.get("repository") or {}
     components = _cyclonedx_components(report)
     vulnerabilities = _cyclonedx_vulnerabilities(report)
+    scan_status, scan_complete, limitation_count = _scan_completeness(report)
 
     document: dict[str, Any] = {
         "bomFormat": "CycloneDX",
@@ -108,7 +153,12 @@ def cyclonedx(report: dict[str, Any]) -> dict[str, Any]:
         "serialNumber": f"urn:uuid:{uuid4()}",
         "version": 1,
         "metadata": {
-            "timestamp": report.get("generated_at") or datetime.now(timezone.utc).isoformat(),
+            "timestamp": _generated_timestamp(report),
+            "properties": [
+                {"name": "secguard:scan-status", "value": scan_status},
+                {"name": "secguard:scan-complete", "value": str(scan_complete).lower()},
+                {"name": "secguard:scan-limitations-count", "value": str(limitation_count)},
+            ],
             "tools": {"components": [{"type": "application", "name": TOOL_NAME, "version": TOOL_VERSION}]},
             "component": {
                 "type": "application",
@@ -217,6 +267,13 @@ def spdx(report: dict[str, Any]) -> dict[str, Any]:
     )
     packages.extend(dependency_packages)
     relationships.extend(dependency_relationships)
+    scan_status, scan_complete, limitation_count = _scan_completeness(report)
+    timestamp = _generated_timestamp(report)
+    completeness_annotation = (
+        f"SecGuard scan status: {scan_status}; complete: {str(scan_complete).lower()}; "
+        f"limitations: {limitation_count}. An incomplete or unknown scan must not be "
+        "interpreted as a complete component inventory."
+    )
 
     return {
         "spdxVersion": "SPDX-2.3",
@@ -225,9 +282,15 @@ def spdx(report: dict[str, Any]) -> dict[str, Any]:
         "name": f"{name} SBOM",
         "documentNamespace": f"https://secguard.local/spdx/{quote(name)}/{uuid4()}",
         "creationInfo": {
-            "created": (report.get("generated_at") or datetime.now(timezone.utc).isoformat()).split(".")[0].replace("+00:00", "") + "Z",
+            "created": timestamp.replace("+00:00", "Z"),
             "creators": [f"Tool: {TOOL_NAME}-{TOOL_VERSION}"],
         },
+        "annotations": [{
+            "annotationType": "OTHER",
+            "annotator": f"Tool: {TOOL_NAME}-{TOOL_VERSION}",
+            "annotationDate": timestamp.replace("+00:00", "Z"),
+            "comment": completeness_annotation,
+        }],
         "packages": packages,
         "relationships": relationships,
     }

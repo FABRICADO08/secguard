@@ -7,12 +7,21 @@ from backend.platforms.outsystems.analyzer import OutSystemsSecurityAnalyzer
 from backend.platforms.outsystems.findings import to_findings
 from backend.platforms.outsystems.model import OutSystemsModel
 from backend.platforms.outsystems.parser import OutSystemsModelParser
+from backend.platforms.outsystems.urls import redact_endpoint
 
 EMPTY_MODEL = (
-    "No OutSystems model elements were found. Upload an export "
-    "containing modules with entities, screens, exposed REST "
-    "APIs, site properties or queries."
+    "No OutSystems model elements were found. Upload a supported JSON export "
+    "containing modules with entities, screens, exposed REST/SOAP APIs, "
+    "site properties or queries."
 )
+MALFORMED_MODULE_COLLECTION = (
+    "OutSystems export is malformed: modules_collection_malformed. "
+    "The modules collection must be a JSON array or object."
+)
+
+
+class MalformedOutSystemsExportError(EmptyModelError):
+    """The top-level OutSystems module collection has an invalid shape."""
 
 
 def _modules_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
@@ -22,7 +31,12 @@ def _modules_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "kind": module.kind,
             "entity_count": len(module.entities),
             "screen_count": len(module.screens),
-            "rest_method_count": len(module.rest_methods),
+            "rest_method_count": sum(
+                method.protocol == "REST" for method in module.rest_methods
+            ),
+            "soap_method_count": sum(
+                method.protocol == "SOAP" for method in module.rest_methods
+            ),
             "role_count": len(module.roles),
         }
         for module in model.modules
@@ -37,6 +51,16 @@ def _entities_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "module": entity.module,
             "public": entity.is_public,
             "expose_read_only": entity.expose_read_only,
+            "access_rules": [
+                {
+                    "role": rule.role,
+                    "read": rule.can_read,
+                    "create": rule.can_create,
+                    "update": rule.can_update,
+                    "delete": rule.can_delete,
+                }
+                for rule in entity.access_rules
+            ],
             "attribute_count": len(entity.attributes),
         }
         for entity in model.entities
@@ -63,6 +87,7 @@ def _rest_methods_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "qualified_name": method.qualified_name,
             "module": method.module,
             "api": method.api,
+            "protocol": method.protocol,
             "http_method": method.http_method,
             "authentication": method.authentication,
             "roles": method.roles,
@@ -77,7 +102,8 @@ def _consumed_apis_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
             "name": api.name,
             "qualified_name": api.qualified_name,
             "module": api.module,
-            "base_url": api.base_url,
+            "base_url": redact_endpoint(api.base_url),
+            "protocol": api.protocol,
         }
         for api in model.consumed_apis
     ]
@@ -123,11 +149,23 @@ def model_summary(model: OutSystemsModel) -> dict[str, Any]:
         "modules": _modules_summary(model),
         "entities": _entities_summary(model),
         "screens": _screens_summary(model),
-        "rest_methods": _rest_methods_summary(model),
+        "rest_methods": [
+            item for item in _rest_methods_summary(model)
+            if item["protocol"] == "REST"
+        ],
+        "soap_methods": [
+            item for item in _rest_methods_summary(model)
+            if item["protocol"] == "SOAP"
+        ],
         "consumed_apis": _consumed_apis_summary(model),
         "site_properties": _site_properties_summary(model),
         "queries": _queries_summary(model),
         "roles": model.roles,
+        "export_diagnostics": {
+            "status": "partial" if model.export_diagnostics else "complete",
+            "format_version": model.export_version,
+            "warnings": list(model.export_diagnostics),
+        },
     }
 
 
@@ -148,7 +186,8 @@ def analyze_model(data: dict[str, Any]) -> dict[str, Any]:
     model = OutSystemsModelParser(data).parse()
 
     if model.is_empty:
-
+        if "modules_collection_malformed" in model.export_diagnostics:
+            raise MalformedOutSystemsExportError(MALFORMED_MODULE_COLLECTION)
         raise EmptyModelError(EMPTY_MODEL)
 
     findings = to_findings(

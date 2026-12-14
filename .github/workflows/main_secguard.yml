@@ -4,26 +4,42 @@
 
 name: Build and deploy Python app to Azure Web App - SecGuard
 
+permissions:
+  contents: read
+  pull-requests: read
+
 on:
   push:
     branches:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: secguard-main-production
+  cancel-in-progress: false
+
 jobs:
+  ci:
+    name: Required CI checks for this commit
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      pull-requests: read
+
   build:
     runs-on: ubuntu-latest
     permissions:
       contents: read #This is required for actions/checkout
 
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python version
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.15.0-rc.3'
-          allow-prereleases: true
+          python-version: '3.12'
 
       # 🛠️ Local Build Section (Optional)
       # The following section in your workflow is designed to catch build issues early on the client side, before deployment. This can be helpful for debugging and validation. However, if this step significantly increases deployment time and early detection is not critical for your workflow, you may remove this section to streamline the deployment process.
@@ -31,11 +47,17 @@ jobs:
         run: |
           python -m venv antenv
           source antenv/bin/activate
-          pip install -r requirements.txt
+          pip install --require-hashes -r requirements.txt
+
+      - name: Run the tests before deploying
+        run: |
+          source antenv/bin/activate
+          pip install --require-hashes -r requirements-dev.txt
+          python -m pytest -q
                 
       # By default, when you enable GitHub CI/CD integration through the Azure portal, the platform automatically sets the SCM_DO_BUILD_DURING_DEPLOYMENT application setting to true. This triggers the use of Oryx, a build engine that handles application compilation and dependency installation (e.g., pip install) directly on the platform during deployment. Hence, we exclude the antenv virtual environment directory from the deployment artifact to reduce the payload size. 
       - name: Upload artifact for deployment jobs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: python-app
           path: |
@@ -50,28 +72,309 @@ jobs:
 
   deploy:
     runs-on: ubuntu-latest
-    needs: build
+    needs: [build, ci]
     permissions:
       id-token: write #This is required for requesting the JWT
       contents: read #This is required for actions/checkout
 
     steps:
       - name: Download artifact from build job
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: python-app
       
       - name: Login to Azure
-        uses: azure/login@v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
         with:
           client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_C761A6AEB27F4843AD69F16BF8DD80FF }}
           tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_9E0DB50C00AA4E33A98E3C2FD9742A22 }}
           subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_3D58C66EF34848F1B3F1CBA6A269F3FF }}
 
+      - name: Verify managed identity and Key Vault reference resolution
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -euo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          if [ -z "$resource_group" ] || [ "$resource_group" = "None" ]; then
+            echo "App Service resource group could not be resolved for $APP_NAME." >&2
+            exit 1
+          fi
+          resource_id="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query id -o tsv)"
+          az webapp config appsettings list --name "$APP_NAME" --resource-group "$resource_group" --output json > "$RUNNER_TEMP/secguard-appsettings.json"
+          python - "$RUNNER_TEMP/secguard-appsettings.json" "$RUNNER_TEMP/secguard-plain-settings.txt" <<'PY'
+          import json
+          import sys
+          items = json.load(open(sys.argv[1], encoding="utf-8"))
+          settings = {item.get("name"): item.get("value", "") for item in items}
+          required = ["SECGUARD_SECRET_KEY", "SECGUARD_API_TOKEN", "SECGUARD_GITHUB_CLIENT_SECRET"]
+          database = "POSTGRES_URL" if settings.get("POSTGRES_URL") else "DATABASE_URL"
+          required.append(database)
+          optional_secrets = [
+              "SECGUARD_SLACK_WEBHOOK_URL", "SECGUARD_TEAMS_WEBHOOK_URL",
+              "SECGUARD_SMTP_PASSWORD", "SECGUARD_GITHUB_TICKET_TOKEN",
+              "SECGUARD_TICKET_WEBHOOK_SECRET", "SECGUARD_JIRA_API_TOKEN",
+              "SECGUARD_AZURE_DEVOPS_TOKEN",
+          ]
+          required.extend(name for name in optional_secrets if settings.get(name))
+          plain = []
+          for name in required:
+              value = str(settings.get(name, ""))
+              if not value:
+                  status = "missing"
+              elif value.startswith("@Microsoft.KeyVault("):
+                  status = "Key Vault reference"
+              else:
+                  status = "plain value"
+              print(f"{name}: {status}")
+              if status != "Key Vault reference":
+                  plain.append(name)
+          with open(sys.argv[2], "w", encoding="utf-8") as stream:
+              stream.write(", ".join(plain))
+          PY
+          echo "Key Vaults visible to the deployment identity in this subscription:"
+          vault_names="$(az keyvault list --query "[].name" --output tsv || true)"
+          if [ -n "$vault_names" ]; then
+            printf '%s\\n' "$vault_names"
+          else
+            echo "No Key Vault is visible to the deployment identity."
+          fi
+          principal_id="$(az webapp identity show --name "$APP_NAME" --resource-group "$resource_group" --query principalId --output tsv || true)"
+          if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
+            echo "These production settings must be migrated to Key Vault: $(cat "$RUNNER_TEMP/secguard-plain-settings.txt")" >&2
+          fi
+          if [ -z "$principal_id" ] || [ "$principal_id" = "None" ]; then
+            echo "App Service system-assigned managed identity is not enabled." >&2
+            exit 1
+          fi
+          if [ -s "$RUNNER_TEMP/secguard-plain-settings.txt" ]; then
+            exit 1
+          fi
+          az rest --method get \
+            --url "https://management.azure.com${resource_id}/config/configreferences/appsettings?api-version=2025-03-01" \
+            --output json > "$RUNNER_TEMP/secguard-keyvault-resolution.json"
+          python - "$RUNNER_TEMP/secguard-keyvault-resolution.json" <<'PY'
+          import json
+          import sys
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          references = {
+              str(item.get("id", "")).rsplit("/", 1)[-1]: item.get("properties") or {}
+              for item in payload.get("value", [])
+          }
+          required = ["SECGUARD_SECRET_KEY", "SECGUARD_API_TOKEN", "SECGUARD_GITHUB_CLIENT_SECRET"]
+          database = "POSTGRES_URL" if "POSTGRES_URL" in references else "DATABASE_URL"
+          required.append(database)
+          optional_secrets = [
+              "SECGUARD_SLACK_WEBHOOK_URL", "SECGUARD_TEAMS_WEBHOOK_URL",
+              "SECGUARD_SMTP_PASSWORD", "SECGUARD_GITHUB_TICKET_TOKEN",
+              "SECGUARD_TICKET_WEBHOOK_SECRET", "SECGUARD_JIRA_API_TOKEN",
+              "SECGUARD_AZURE_DEVOPS_TOKEN",
+          ]
+          required.extend(name for name in optional_secrets if name in references)
+          unresolved = [name for name in required if (references.get(name) or {}).get("status") != "Resolved"]
+          if unresolved:
+              raise SystemExit("Key Vault references are not resolved: " + ", ".join(unresolved))
+          print("App Service managed identity is enabled and all required Key Vault references are resolved.")
+          PY
+
+      - name: Allow unauthenticated platform health probes
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -Eeuo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          resource_id="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query id -o tsv)"
+          auth_url="https://management.azure.com${resource_id}/config/authsettingsV2?api-version=2022-03-01"
+          auth_file="$RUNNER_TEMP/secguard-authsettingsV2.json"
+          body_file="$RUNNER_TEMP/secguard-authsettingsV2-update.json"
+          az rest --method get --url "$auth_url" --output json > "$auth_file"
+          python - "$auth_file" "$body_file" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              resource = json.load(stream)
+          properties = resource.get("properties")
+          if not isinstance(properties, dict):
+              raise SystemExit("App Service authentication settings did not return a properties object.")
+          validation = properties.setdefault("globalValidation", {})
+          if not isinstance(validation, dict):
+              raise SystemExit("App Service globalValidation settings are malformed.")
+          exclusions = validation.setdefault("excludedPaths", [])
+          if not isinstance(exclusions, list):
+              raise SystemExit("App Service excludedPaths setting is malformed.")
+          # These paths bypass Azure Easy Auth only. Flask remains authoritative:
+          # scan endpoints enforce require_scope(SCAN); the objective-gate endpoint enforces
+          # request_is_authorized(SCAN); privacy export enforces require_api_token.
+          # GitHub OAuth still validates one-time state and PKCE.
+          for path in (
+              "/api/health",
+              "/api/health/ready",
+              "/auth/github/login",
+              "/auth/github/callback",
+              "/api/discover",
+              "/api/mendix/analyze",
+              "/api/outsystems/analyze",
+              "/api/repository/scans",
+              "/api/objective-gates/evaluate",
+              "/api/privacy/deletions/export",
+          ):
+              if path not in exclusions:
+                  exclusions.append(path)
+          with open(sys.argv[2], "w", encoding="utf-8") as stream:
+              json.dump({"properties": properties}, stream)
+          print("Configured health probes, Flask-owned OAuth, and Flask-authenticated API endpoints to bypass Azure Easy Auth.")
+          PY
+          az rest --method put --url "$auth_url" --headers "Content-Type=application/json" --body "@$body_file" --output none
+          az rest --method get --url "$auth_url" --output json > "$auth_file"
+          python - "$auth_file" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as stream:
+              resource = json.load(stream)
+          properties = resource.get("properties") or {}
+          validation = properties.get("globalValidation") or {}
+          exclusions = set(validation.get("excludedPaths") or [])
+          required = {
+              "/api/repository/scans",
+              "/api/objective-gates/evaluate",
+              "/api/privacy/deletions/export",
+          }
+          missing = sorted(required - exclusions)
+          if missing:
+              raise SystemExit(f"App Service Easy Auth exclusions were not persisted: {missing}")
+          print("Verified scan, objective-gate and privacy API routes bypass Easy Auth; Flask authorization remains active.")
+          PY
+
       - name: 'Deploy to Azure Web App'
-        uses: azure/webapps-deploy@v3
+        uses: azure/webapps-deploy@02a81bead70021f5284939794bcec79c271ab383 # v3
         id: deploy-to-webapp
         with:
           app-name: 'SecGuard'
           slot-name: 'Production'
-          
+
+      - name: Restart production App Service workers after deployment
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -euo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          if [ -z "$resource_group" ] || [ "$resource_group" = "None" ]; then
+            echo "::error::Could not resolve the production App Service resource group."
+            exit 1
+          fi
+          az webapp restart --name "$APP_NAME" --resource-group "$resource_group"
+          echo "Restarted all production App Service workers after deploying commit $GITHUB_SHA."
+
+      - name: Verify production health and Postgres readiness
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -Eeuo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          host="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query defaultHostName -o tsv)"
+          if [[ -z "$host" || "$host" == "None" ]]; then
+            echo "::error::Could not resolve the production App Service hostname."
+            exit 1
+          fi
+          response="$RUNNER_TEMP/secguard-readiness.json"
+          curl --fail-with-body --silent --show-error --retry 12 --retry-all-errors --retry-delay 10 \
+            --connect-timeout 10 --max-time 20 "https://$host/api/health/ready" --output "$response"
+          python - "$response" <<'PY'
+          import json, sys
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          if payload.get("status") != "ready" or (payload.get("checks") or {}).get("storage") != "ok":
+              raise SystemExit("Production readiness endpoint did not confirm healthy storage.")
+          print("Production /api/health/ready returned HTTP 200 with Postgres storage=ok.")
+          PY
+
+      - name: Smoke-test Flask scan and objective-gate authorization
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+          SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_API_TOKEN }}
+          OIDC_AUDIENCE: api://secguard
+        run: |
+          set -Eeuo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          host="$(az webapp show --name "$APP_NAME" --resource-group "$resource_group" --query defaultHostName -o tsv)"
+          python - "https://$host" <<'PY'
+          import json
+          import os
+          from urllib.error import HTTPError
+          from urllib.parse import urlencode
+          from urllib.request import Request, urlopen
+          import sys
+
+          base = sys.argv[1].rstrip("/")
+          request_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+          request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+          if not request_url or not request_token:
+              raise SystemExit("GitHub Actions OIDC token request is unavailable; verify id-token: write permission.")
+          separator = "&" if "?" in request_url else "?"
+          token_request = Request(
+              request_url + separator + urlencode({"audience": os.environ["OIDC_AUDIENCE"]}),
+              headers={"Authorization": f"Bearer {request_token}"},
+          )
+          with urlopen(token_request, timeout=20) as response:
+              oidc_token = json.load(response)["value"]
+
+          def post(path, token):
+              request = Request(
+                  base + path,
+                  data=b"{}",
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urlopen(request, timeout=30) as response:
+                      return response.status, response.headers, response.read()
+              except HTTPError as error:
+                  return error.code, error.headers, error.read()
+
+          def json_response(label, path, token):
+              status, headers, body = post(path, token)
+              content_type = headers.get("Content-Type", "")
+              try:
+                  payload = json.loads(body.decode("utf-8"))
+              except (UnicodeDecodeError, json.JSONDecodeError):
+                  payload = {}
+              if "application/json" not in content_type.lower():
+                  raise SystemExit(
+                      f"{label} smoke test failed: expected JSON, got HTTP {status}, "
+                      f"content-type={content_type or 'missing'}."
+                  )
+              return status, payload
+
+          # The deployment workflow is deliberately not an approved scanner.
+          # Confirm Flask rejects it rather than weakening the secguard.yml allow-list.
+          status, payload = json_response(
+              "Unapproved deployment-workflow scan identity",
+              "/api/repository/scans",
+              oidc_token,
+          )
+          rejection = payload.get("code") or payload.get("reason")
+          if status != 401 or rejection != "workflow_file_not_allowed":
+              raise SystemExit(
+                  "Scan-ingestion authorization smoke test failed: expected HTTP 401 "
+                  f"workflow_file_not_allowed, received HTTP {status} code={rejection or 'missing'}."
+              )
+          print("Scan-ingestion correctly rejected the unapproved deployment workflow identity.")
+
+          api_token = os.environ.get("SECGUARD_API_TOKEN", "")
+          if not api_token:
+              raise SystemExit("SECGUARD_API_TOKEN is not available to the deployment smoke test.")
+          for label, path in (
+              ("API-token scan-ingestion", "/api/repository/scans"),
+              ("API-token objective-gate", "/api/objective-gates/evaluate"),
+          ):
+              status, payload = json_response(label, path, api_token)
+              if status != 400:
+                  code = payload.get("code") or payload.get("reason") or "missing"
+                  raise SystemExit(
+                      f"{label} validation smoke test failed: expected HTTP 400 JSON, "
+                      f"received HTTP {status} code={code}."
+                  )
+              print(f"{label} route reached Flask and returned its expected JSON validation response.")
+          PY

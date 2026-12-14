@@ -1,6 +1,7 @@
 from typing import Any, Dict, List, Set
 
 from backend.platforms.mendix.analyzer_checks import MendixAnalyzerChecks
+from backend.platforms.mendix.microflows import analyze_microflows
 
 
 class MendixSecurityAnalyzer(MendixAnalyzerChecks):
@@ -100,6 +101,9 @@ class MendixSecurityAnalyzer(MendixAnalyzerChecks):
         self._check_sensitive_entities()
         self._check_sensitive_attributes()
         self._check_associations()
+        self.findings.extend(
+            analyze_microflows(self._get(self.model, "microflows", []) or [])
+        )
 
         return self.findings
 

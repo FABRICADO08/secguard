@@ -1,0 +1,274 @@
+name: CI
+
+on:
+  workflow_call:
+  pull_request:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt
+
+      - name: Ruff lint
+        run: python -m ruff check --select E4,E7,E9,F --ignore E402 backend tests
+
+      - name: ESLint frontend JavaScript
+        run: npx --yes eslint@9.39.1 frontend/js/*.js
+
+      - name: Tests and backend coverage
+        run: python -m pytest -q --cov=backend --cov-branch --cov-report=term-missing:skip-covered
+
+      - name: Benchmark secret detection on representative repositories
+        run: python scripts/benchmark_secret_detection.py --output "$RUNNER_TEMP/secret-detection-benchmark.json"
+
+      - name: Self-scan
+        run: |
+          python -m backend.repository scan . --offline --exclude-path tests/fixtures --output "$RUNNER_TEMP/self.json"
+          python - "$RUNNER_TEMP/self.json" <<'EOF'
+          import json, sys
+          report = json.load(open(sys.argv[1]))
+          quality = report.get("quality", {}).get("findings", [])
+          findings = report.get("findings", [])
+          coverage = report.get("scan", {}).get("coverage", {})
+          fixture_dependencies = [
+              item for item in report.get("dependencies", [])
+              if item.get("manifest", "").startswith("tests/fixtures/")
+          ]
+          if coverage.get("unsupported_manifests") != 0 or fixture_dependencies:
+              print("Self-scan included excluded parser fixtures or their unsupported manifests.")
+              sys.exit(1)
+          for item in quality + findings:
+              print(item.get("location", ""), item.get("title") or item.get("evidence", {}).get("message", ""))
+          sys.exit(1 if quality or findings else 0)
+          EOF
+
+      - name: Upload secret detection benchmark
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-secret-detection-benchmark
+          path: ${{ runner.temp }}/secret-detection-benchmark.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+
+  dependency-audit:
+    name: Audit runtime and development dependency locks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the hash-locked audit tool
+        run: python -m pip install --require-hashes -r requirements-dev.txt
+
+      - name: Audit runtime and development locks against PyPI advisory data
+        run: |
+          python scripts/audit_locked_dependencies.py \
+            --lock requirements.lock \
+            --lock requirements-dev.lock \
+            --exceptions .security/dependency-audit-exceptions.json \
+            --output "$RUNNER_TEMP/dependency-audit.json"
+
+      - name: Prove a known vulnerable pin fails the audit
+        shell: bash
+        run: |
+          set +e
+          python -m pip_audit --format=json --no-deps --timeout=30 \
+            --vulnerability-service=pypi \
+            -r tests/fixtures/dependency-audit/vulnerable-requirements.txt \
+            > "$RUNNER_TEMP/vulnerable-fixture.json"
+          status=$?
+          set -e
+          if [ "$status" -ne 1 ]; then
+            echo "Expected pip-audit to reject the known vulnerable Flask 0.5 fixture; exit=$status"
+            cat "$RUNNER_TEMP/vulnerable-fixture.json"
+            exit 1
+          fi
+
+      - name: Prove the fixed pin passes the audit
+        run: |
+          python -m pip_audit --format=json --no-deps --timeout=30 \
+            --vulnerability-service=pypi \
+            -r tests/fixtures/dependency-audit/fixed-requirements.txt
+
+      - name: Retain dependency audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-dependency-audit
+          path: "${{ runner.temp }}/dependency-audit.json"
+          if-no-files-found: ignore
+          retention-days: 90
+
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch exact pull request commits for history scan
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+
+      - name: Set up Go for the pinned Gitleaks CLI
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.24.11"
+          cache: false
+
+      - name: Install pinned Gitleaks CLI
+        run: go install github.com/zricethezav/gitleaks/v8@v8.30.1
+
+      - name: Scan repository history for secrets
+        run: |
+          set +e
+          "$(go env GOPATH)/bin/gitleaks" git --redact --no-banner --report-format json --report-path "$RUNNER_TEMP/gitleaks-report.json" --exit-code 1 .
+          status=$?
+          set -e
+          if [ -f "$RUNNER_TEMP/gitleaks-report.json" ]; then
+            python - "$RUNNER_TEMP/gitleaks-report.json" <<'PY'
+          import json
+          import sys
+
+          for finding in json.load(open(sys.argv[1], encoding="utf-8")):
+              print(
+                  "gitleaks finding:",
+                  f"rule={finding.get('RuleID')}",
+                  f"file={finding.get('File')}",
+                  f"line={finding.get('StartLine')}",
+                  f"commit={finding.get('Commit')}",
+                  f"fingerprint={finding.get('Fingerprint')}",
+              )
+          PY
+          fi
+          exit "$status"
+
+
+  browser-smoke:
+    name: Playwright browser smoke tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: Install pinned Playwright test runner
+        run: npm install --no-save --no-package-lock @playwright/test@1.58.2
+
+      - name: Install Chromium and system dependencies
+        run: npx playwright install --with-deps chromium
+
+      - name: Run responsive browser smoke tests
+        run: npx playwright test
+
+      - name: Upload Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-playwright-report
+          path: playwright-report/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  sbom:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Install hash-locked CycloneDX generator
+        run: |
+          python -m venv .sbom-tools
+          .sbom-tools/bin/python -m pip install --require-hashes -r requirements-dev.lock
+
+      - name: Resolve production dependencies and generate CycloneDX SBOM
+        run: |
+          python -m venv .sbom-runtime
+          .sbom-runtime/bin/python -m pip install --require-hashes -r requirements.txt
+          .sbom-runtime/bin/python -m pip freeze > "$RUNNER_TEMP/secguard-runtime-requirements.txt"
+          .sbom-tools/bin/cyclonedx-py requirements "$RUNNER_TEMP/secguard-runtime-requirements.txt" \
+            --sv 1.6 --of JSON --output-reproducible \
+            --output-file "$RUNNER_TEMP/secguard-runtime.cdx.json"
+
+      - name: Validate SBOM contents
+        run: |
+          python - "$RUNNER_TEMP/secguard-runtime.cdx.json" <<'PY'
+          import json
+          import sys
+          bom = json.load(open(sys.argv[1], encoding="utf-8"))
+          assert bom.get("bomFormat") == "CycloneDX"
+          assert bom.get("specVersion") == "1.6"
+          components = bom.get("components") or []
+          names = {str(item.get("name", "")).lower().replace("_", "-") for item in components}
+          required = {"flask", "requests", "beautifulsoup4", "gunicorn", "packaging", "pg8000", "pyjwt"}
+          missing = required - names
+          if missing:
+              raise SystemExit(f"SBOM missing runtime components: {sorted(missing)}")
+          print(f"Validated CycloneDX 1.6 SBOM with {len(components)} runtime components.")
+          PY
+
+      - name: Publish SecGuard runtime SBOM
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-runtime-sbom
+          path: ${{ runner.temp }}/secguard-runtime.cdx.json
+          if-no-files-found: error
+          retention-days: 90

@@ -1,0 +1,37 @@
+{
+  "id": "GHSA-cocoapods",
+  "summary": "Pinned offline CocoaPods advisory fixture",
+  "details": "Regression fixture for CocoaPods package version and fixed-release matching.",
+  "published": "2026-01-01T00:00:00Z",
+  "modified": "2026-02-01T00:00:00Z",
+  "database_specific": {
+    "severity": "HIGH"
+  },
+  "affected": [
+    {
+      "package": {
+        "name": "AFNetworking",
+        "ecosystem": "CocoaPods"
+      },
+      "ranges": [
+        {
+          "type": "ECOSYSTEM",
+          "events": [
+            {
+              "introduced": "0"
+            },
+            {
+              "fixed": "4.0.1"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://osv.dev/vulnerability/GHSA-cocoapods"
+    }
+  ]
+}

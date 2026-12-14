@@ -1,21 +1,13 @@
 # Security Policy
 
-## Supported Versions
+## Supported versions
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+Security fixes are made against the latest version on the repository's protected default branch. Deployments should use a supported release/commit and keep dependencies updated.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Please do not report exploitable vulnerabilities, credentials or customer data in a public GitHub issue.
 
-Use this section to tell people how to report a vulnerability.
+If private vulnerability reporting is enabled for this repository, use **Security → Advisories → Report a vulnerability**. If it is not enabled, contact the repository maintainer privately through GitHub to arrange a secure disclosure channel. Include the affected commit/version, impact and reproduction details, but do not include live credentials or customer exports.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Reports are triaged privately. The maintainer will assess impact, coordinate remediation and determine an appropriate disclosure timeline.
