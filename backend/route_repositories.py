@@ -57,25 +57,21 @@ def _scan_summary(application: dict | None) -> dict | None:
     """Select the fields used for a repository's latest-scan summary."""
     if not application:
         return None
-    summary = {
-        key: application.get(key)
-        for key in (
-            "id",
-            "updated_at",
-            "status",
-            "scan",
-            "maintainability",
-            "severity_counts",
-            "total_findings",
-            "risk_grade",
-        )
-    }
     repository = application.get("repository")
-    summary["health"] = (
-        repository.get("health")
-        if isinstance(repository, dict)
-        else application.get("health")
-    )
+    repository = repository if isinstance(repository, dict) else {}
+    security = application.get("security")
+    security = security if isinstance(security, dict) else {}
+    summary = {
+        "id": application.get("id"),
+        "updated_at": application.get("updated_at"),
+        "status": application.get("status"),
+        "scan": repository.get("scan"),
+        "maintainability": repository.get("maintainability"),
+        "severity_counts": security.get("severity_counts") or {},
+        "total_findings": security.get("total_findings", 0),
+        "risk_grade": security.get("risk_grade"),
+        "health": repository.get("health"),
+    }
     return summary
 
 
