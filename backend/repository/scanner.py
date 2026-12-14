@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import fnmatch
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from backend.repository import licenses as licensing
+from backend.repository.config import load_config
 from backend.repository.code_security import analyse_code_security
 from backend.repository.findings import (
     CONFIRMED,
@@ -878,6 +880,9 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     exclude_paths = options.pop("exclude_paths", ())
     test_path_patterns = options.pop("test_path_patterns", ())
     root = Path(root).resolve()
+    config = load_config(root)
+    exclude_paths = tuple(dict.fromkeys((*config["scan"]["exclude_paths"], *exclude_paths)))
+    test_path_patterns = tuple(dict.fromkeys((*config["scan"]["test_path_patterns"], *test_path_patterns)))
     scanner = RepositoryScanner(root, **options)
     scanner.progress_callback = progress_callback
     scanner.exclude_paths = tuple(
@@ -892,4 +897,16 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     scanner.mendix_diagnostics = Path(mendix_diagnostics) if mendix_diagnostics else None
     scanner.offline_snapshot = offline_snapshot
     scanner.offline_mode = bool(offline_mode)
-    return scanner.run(repository)
+    report = scanner.run(repository)
+    for finding in report.get("findings", []):
+        location = str(finding.get("location") or "")
+        path = location.rsplit(":", 1)[0] if location.rsplit(":", 1)[-1].isdigit() else location
+        for pattern, owner in config["owners"].items():
+            if fnmatch.fnmatchcase(path, pattern):
+                finding["owner"] = owner
+                break
+    report["configuration"] = {
+        "file": "secguard.yml" if (root / "secguard.yml").is_file() else None,
+        "version": config["version"],
+    }
+    return report
