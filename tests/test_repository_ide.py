@@ -1,10 +1,8 @@
 import io
-import json
 from pathlib import Path
 
 from backend.repository.ide import (
     INTERFACE_VERSION,
-    _location,
     _read_message,
     _write_message,
     serve,
