@@ -4,10 +4,18 @@ from scripts.validate_gate_reports import main, validate_report
 
 
 def report(commit="a" * 40, status="completed", coverage_status="completed", limitations=None):
+    coverage = {
+        "unresolved_dependencies": 0,
+        "mendix_projects_incomplete": 0,
+        "unsupported_manifests": 0,
+        "advisory_coverage_complete": True,
+    }
+    if coverage_status != "completed":
+        coverage["unresolved_dependencies"] = 1
     return {
         "scan": {
             "status": status,
-            "coverage": {"status": coverage_status},
+            "coverage": coverage,
             "limitations": limitations or [],
             "provenance": {"commit": commit},
         }
@@ -21,7 +29,7 @@ def test_complete_report_must_match_exact_commit():
 
 def test_partial_and_unsupported_scans_fail_closed():
     assert any("partial" in item for item in validate_report(report(status="partial"), "Head", "a" * 40))
-    assert any("coverage" in item for item in validate_report(report(coverage_status="partial"), "Base", "a" * 40))
+    assert any("unresolved dependencies" in item for item in validate_report(report(coverage_status="partial"), "Base", "a" * 40))
     assert any("unsupported" in item for item in validate_report(report(status="unsupported"), "Base", "a" * 40))
 
 
