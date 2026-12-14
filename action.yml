@@ -334,7 +334,7 @@ runs:
           exit 0
         fi
         if [ "$validation_status" -ne 0 ]; then exit "$validation_status"; fi
-        args=(gate --root . --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE")
+        args=(gate --root . --policy-source baseline --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE")
         if [ -n "$GATE_NEW_SEVERITY" ]; then args+=(--new-severity "$GATE_NEW_SEVERITY"); fi
         if [ -n "$GATE_MAX_RATING_DROP" ]; then args+=(--max-rating-drop "$GATE_MAX_RATING_DROP"); fi
         if [ -n "$OBJECTIVE_MAX_CRITICAL" ]; then args+=(--max-critical "$OBJECTIVE_MAX_CRITICAL"); fi
