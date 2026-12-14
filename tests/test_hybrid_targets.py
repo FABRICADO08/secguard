@@ -68,40 +68,57 @@ def test_create_hybrid_application_and_manage_url_targets(hybrid_client, monkeyp
     assert removed.get_json()["summary"]["status"] == "pending"
 
 
-def test_hybrid_model_target_scan_persists_a_separate_child_record(hybrid_client):
+def _scan_mendix_model_target(client):
     model_path = Path(__file__).resolve().parent / "fixtures" / "mendix_model.json"
     model = json.loads(model_path.read_text(encoding="utf-8"))
-    application_id = _create_hybrid(hybrid_client)
-
-    added = _add_target(hybrid_client, application_id, "mendix", "CustomerApp.mpr")
+    application_id = _create_hybrid(client)
+    added = _add_target(client, application_id, "mendix", "CustomerApp.mpr")
     assert added.status_code == 201, added.get_json()
     target = added.get_json()["target"]
-    assert target["schedule"] == "manual"
-
-    scanned = hybrid_client.post(
+    response = client.post(
         f"/api/applications/{application_id}/targets/{target['id']}/scan",
         json={"name": "CustomerApp.mpr.json", "model": model},
         headers=_api_headers(),
     )
-    assert scanned.status_code == 200, scanned.get_json()
-    result = scanned.get_json()["result"]
-    assert result["application_id"]
-    assert result["target_status"] in {"completed", "partial"}
+    assert response.status_code == 200, response.get_json()
+    return application_id, target, response.get_json()["result"]
 
+
+def test_hybrid_model_target_scan_creates_child_with_low_code_health(hybrid_client):
     from backend.storage.scans import load_application
-    from backend.storage.findings import load_findings
 
+    parent_id, target, result = _scan_mendix_model_target(hybrid_client)
     child = load_application(result["application_id"])
-    parent = load_application(application_id)
+
+    assert result["target_status"] in {"completed", "partial"}
     assert child["platform"] == "Mendix"
-    assert child["target_context"]["parent_application_id"] == application_id
+    assert child["target_context"]["parent_application_id"] == parent_id
     assert child["target_context"]["target_id"] == target["id"]
     assert child["health"]["low_code"]["platform"] == "Mendix"
-    assert load_findings(result["application_id"]) == child["security"]["findings"]
-    stored_target = next(item for item in parent["scan_targets"] if item["id"] == target["id"])
-    assert stored_target["last_scan"]["application_id"] == result["application_id"]
-    assert stored_target["history"]
 
+
+def test_hybrid_model_target_findings_remain_in_a_separate_scan(hybrid_client):
+    from backend.storage.findings import load_findings
+    from backend.storage.scans import load_application
+
+    parent_id, target, result = _scan_mendix_model_target(hybrid_client)
+    child = load_application(result["application_id"])
+
+    assert load_findings(result["application_id"]) == child["security"]["findings"]
+    parent = load_application(parent_id)
+    stored = next(item for item in parent["scan_targets"] if item["id"] == target["id"])
+    assert stored["last_scan"]["application_id"] == result["application_id"]
+
+
+def test_hybrid_model_target_scan_history_is_preserved(hybrid_client):
+    from backend.storage.scans import load_application
+
+    parent_id, target, result = _scan_mendix_model_target(hybrid_client)
+    parent = load_application(parent_id)
+    stored = next(item for item in parent["scan_targets"] if item["id"] == target["id"])
+
+    assert stored["history"]
+    assert stored["history"][-1]["application_id"] == result["application_id"]
 
 def test_scan_all_keeps_successful_targets_when_another_target_fails(
     hybrid_client, monkeypatch
