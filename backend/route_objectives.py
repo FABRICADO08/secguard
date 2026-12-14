@@ -441,7 +441,7 @@ def _objective_gate_data(payload: dict):
     repository = str(payload.get("repository") or "").strip().lower()
     head, base = payload.get("head"), payload.get("base")
     if not isinstance(head, dict) or not isinstance(base, dict):
-        return None, None, (None, None)
+        return None, None, None
     try:
         registered = latest_repository_scans().get(repository)
     except Exception as error:
