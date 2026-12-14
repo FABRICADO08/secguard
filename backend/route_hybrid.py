@@ -366,37 +366,8 @@ def _store_result(parent, target, result):
     }
 
 
-def _save_parent(application: dict[str, Any]) -> dict[str, Any]:
-    targets = hydrate_targets(application)
-    summary = target_summary(targets)
-    application["scan_targets"] = targets
-    application["target_summary"] = summary
-    if str(application.get("platform") or "").lower() == "hybrid":
-        application["status"] = summary["status"]
-    application["updated_at"] = _now()
-    save_application(application)
-    return summary
-
-
-def _application(application_id: str) -> dict[str, Any] | None:
-    if not application_exists(application_id):
-        return None
-    return load_application(application_id)
-
-
 def _parent_error(application_id):
     return _not_found("Application not found.")
-
-
-def _not_found(message: str):
-    return jsonify({"success": False, "error": message}), 404
-
-
-def _unauthorized():
-    return jsonify({
-        "success": False,
-        "error": "Sign in or provide a scan-scoped API key.",
-    }), 401
 
 
 def _request_object():
@@ -436,8 +407,8 @@ def _validate_new_target(payload):
             if error:
                 return None, error
         return target, None
-    except ValueError as error:
-        return None, (jsonify({"success": False, "error": str(error)}), 400)
+    except ValueError:
+        return None, (jsonify({"success": False, "error": "The target is invalid or cannot be reached under the scan policy."}), 400)
     except Exception:
         return None, (jsonify({"success": False, "error": "The target could not be validated."}), 400)
 
@@ -545,8 +516,8 @@ def _register_target_item(app):
             return _not_found("Scan target not found.")
         try:
             update_target(target, payload)
-        except ValueError as error:
-            return jsonify({"success": False, "error": str(error)}), 400
+        except ValueError:
+            return jsonify({"success": False, "error": "Target settings are invalid."}), 400
         summary = _save_parent(parent)
         return jsonify({"success": True, "target": target, "summary": summary})
 
