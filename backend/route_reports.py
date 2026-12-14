@@ -5,22 +5,26 @@ from __future__ import annotations
 import re
 
 from datetime import datetime, timezone
+import time
 from typing import Any
 
 from flask import Response, jsonify, request
 
-from backend.config import settings
+from backend.config import observability, settings
 from backend.notifications import alerts, service as notification_service
 from backend.notifications.channels import Message, configured, send
 from backend.portfolio.applications import application_name
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.summary import portfolio_summary
 from backend.reports.digest import digest_message, digest_rows
+from backend.reports.evidence import build_evidence_package
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
+from backend.route_audit import actor as audit_actor
 from backend.security import github_auth, github_oidc
 from backend.security.auth import SCAN, request_is_authorized
 from backend.security.rate_limit import rate_limited
+from backend.storage import audit as audit_store
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
 from backend.storage.findings import load_findings_many
@@ -189,6 +193,60 @@ def _register_notification_routes(app):
         result = notification_service.process_worker()
         success = result.get("errors", 0) == 0
         return jsonify({"success": success, **result}), 200 if success else 502
+
+
+def _evidence_time_window():
+    from_value, to_value = request.args.get("from"), request.args.get("to")
+    try:
+        from_at = datetime.fromisoformat(from_value.replace("Z", "+00:00")).timestamp() if from_value else None
+        to_at = datetime.fromisoformat(to_value.replace("Z", "+00:00")).timestamp() if to_value else None
+    except ValueError:
+        return None, (jsonify({"success": False, "error": "from and to must be ISO-8601 timestamps."}), 400)
+    if from_at is not None and to_at is not None and from_at > to_at:
+        return None, (jsonify({"success": False, "error": "from must be earlier than to."}), 400)
+    return (from_value, to_value, from_at, to_at), None
+
+
+def _evidence_response(application_id, application, window):
+    from_value, to_value, from_at, to_at = window
+    audit_store.record({
+        "at": time.time(),
+        "actor": audit_actor(),
+        "action": "report.evidence.export",
+        "target": f"application:{application_id}",
+        "method": "GET",
+        "path": request.path,
+        "status": 200,
+        "outcome": "success",
+        "request_id": observability.current_request_id(),
+        "metadata": {"from": from_value or "", "to": to_value or ""},
+    })
+    events, _ = audit_store.search(
+        {"target": application_id, "from_at": from_at, "to_at": to_at},
+        limit=1000,
+    )
+    findings = load_findings_many([application_id]).get(application_id, [])
+    content = build_evidence_package(application, findings, events, objective_store.load())
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(application.get("name") or application_id)).strip("_") or "secguard"
+    return Response(
+        content,
+        mimetype="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{name}-evidence.zip"'},
+    )
+
+
+def _register_evidence_routes(app):
+    @app.get("/api/applications/<application_id>/evidence.zip")
+    def application_evidence(application_id: str):
+        if not application_exists(application_id):
+            return jsonify({"success": False, "error": "Application not found."}), 404
+        application = load_application(application_id)
+        if github_auth.enabled() and not github_auth.can_view(application):
+            return jsonify({"success": False, "error": "Application not found."}), 404
+        window, error = _evidence_time_window()
+        if error:
+            return error
+        return _evidence_response(application_id, application, window)
 
 
 def _register_pdf_routes(app):
@@ -445,3 +503,4 @@ def register_report_routes(app):
     _register_notification_routes(app)
     _register_alert_routes(app)
     _register_pdf_routes(app)
+    _register_evidence_routes(app)
