@@ -288,6 +288,30 @@ function lowCodeHealthCard(health) {
     const status = titleCase(health.status || "unavailable");
     const comparison = health.comparison || {};
     const limitations = (health.limitations || []).slice(0, 5);
+    const projects = health.projects || [];
+    const projectRows = projects.map(project => {
+        const projectHealth = project.health || {};
+        const projectScore = projectHealth.score === null || projectHealth.score === undefined
+            ? "Not scored"
+            : `${projectHealth.score}/100`;
+        return `
+            <tr>
+                <td>${escapeHtml(project.path || "Mendix project")}</td>
+                <td>${escapeHtml(projectScore)}</td>
+                <td>${escapeHtml(titleCase(projectHealth.status || "unavailable"))}</td>
+                <td>${escapeHtml(projectHealth.grade || "—")}</td>
+            </tr>
+        `;
+    }).join("");
+    const projectPanel = projects.length ? `
+        <div class="table-wrap low-code-projects">
+            <h3>Per-project Mendix health</h3>
+            <table class="data">
+                <thead><tr><th>Project</th><th>Score</th><th>Evidence status</th><th>Grade</th></tr></thead>
+                <tbody>${projectRows}</tbody>
+            </table>
+        </div>
+    ` : health.project ? `<p class="muted">Model project: <code>${escapeHtml(health.project)}</code></p>` : "";
     return `
         <section class="card low-code-health">
             <div class="card__head">
@@ -299,6 +323,7 @@ function lowCodeHealthCard(health) {
                 <span>Grade ${escapeHtml(health.grade || "—")}</span>
             </div>
             <p class="card__subtitle">This is a separate model-health measure, not the generic application security score. It uses only evidence recorded by the platform scan.</p>
+            ${projectPanel}
             ${Object.entries(dimensions).map(([name, dimension]) => lowCodeDimensionRow(name, dimension || {})).join("")}
             ${limitations.length ? `<details class="target-limitations"><summary>Coverage limitations (${limitations.length})</summary><ul>${limitations.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>` : ""}
             <p class="muted">Comparison: ${comparison.allowed ? "comparable only within the same platform and model version group" : "not comparable yet; complete and measured model evidence is required"}.</p>
