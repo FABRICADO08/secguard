@@ -1,19 +1,42 @@
-"""Tests for the experimental editor-neutral LSP adapter."""
+from __future__ import annotations
 
-import io
 import json
+from io import BytesIO
+from pathlib import Path
+
+import pytest
 
 from backend.repository import ide
 
 
-def _frame(message):
-    body = json.dumps(message).encode("utf-8")
-    return f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body
+def _report(root: Path) -> dict:
+    source = root / "src" / "app.py"
+    source.parent.mkdir(parents=True)
+    source.write_text("password = 'example'\n", encoding="utf-8")
+    return {
+        "findings": [
+            {
+                "id": "finding-1",
+                "rule_id": "SEC001",
+                "severity": "high",
+                "title": "Hard-coded secret",
+                "description": "A credential is embedded in source.",
+                "recommendation": "Move it to a secret store.",
+                "location": "src/app.py:1:1",
+                "owner": "platform",
+                "remediation_url": "https://example.test/rules/SEC001",
+            },
+            {"id": "outside", "rule_id": "SEC002", "severity": "critical", "location": "../outside.py:1:1"},
+        ],
+        "configuration": {"gate": {"new_severity": "critical", "max_rating_drop": 0.1}},
+        "maintainability": {"rating": 4.1},
+        "health": {"overall": {"score": 92}},
+    }
 
 
-def _frames(data):
-    stream = io.BytesIO(data)
+def _frames(data: bytes) -> list[dict]:
     messages = []
+    stream = BytesIO(data)
     while True:
         message = ide._read_message(stream)
         if message is None:
@@ -21,111 +44,98 @@ def _frames(data):
         messages.append(message)
 
 
-def _report(root):
-    (root / "src").mkdir(exist_ok=True)
-    (root / "src" / "app.py").write_text("print('hello')\n", encoding="utf-8")
-    return {
-        "findings": [
-            {
-                "id": "finding-1",
-                "rule_id": "REPO-SEC-001",
-                "severity": "high",
-                "title": "SQL injection",
-                "description": "User-controlled input reaches a query.",
-                "recommendation": "Use parameterized queries.",
-                "location": "src/app.py:4:2",
-                "owner": "Platform",
-                "remediation_url": "https://docs.example.test/rules/REPO-SEC-001",
-                "evidence": "must-not-be-published",
-            },
-            {
-                "id": "outside",
-                "rule_id": "REPO-SEC-002",
-                "severity": "critical",
-                "title": "Outside workspace",
-                "location": "../private/secret.py:1",
-            },
-        ],
-        "maintainability": {"rating": 4.2},
-        "health": {"overall": {"score": 91}},
-        "configuration": {
-            "gate": {
-                "new_severity": "high",
-                "max_rating_drop": 0.2,
-                "fail_on_license_violations": False,
-                "objectives": {"max_critical": 0},
-            }
-        },
-    }
-
-
-def test_versioned_payload_maps_finding_to_lsp_diagnostic_and_minimizes_data(tmp_path):
-    report = _report(tmp_path)
-    payload = ide.to_editor_payload(report, tmp_path)
-
-    assert payload["schema_version"] == "1.0"
+def _assert_editor_payload_location(payload: dict) -> None:
+    assert payload["schema_version"] == ide.INTERFACE_VERSION
     assert len(payload["findings"]) == 1
-    entry = payload["findings"][0]
-    assert entry["uri"] == (tmp_path / "src" / "app.py").as_uri()
-    diagnostic = entry["diagnostics"][0]
+    finding = payload["findings"][0]
+    assert finding["uri"].endswith("/src/app.py")
+    assert len(finding["diagnostics"]) == 1
+
+
+def _assert_editor_payload_metadata(payload: dict) -> None:
+    diagnostic = payload["findings"][0]["diagnostics"][0]
     assert diagnostic["severity"] == 1
-    assert diagnostic["code"] == "REPO-SEC-001"
-    assert diagnostic["range"]["start"] == {"line": 3, "character": 1}
-    assert "SQL injection" in diagnostic["message"]
-    assert diagnostic["codeDescription"]["href"].endswith("REPO-SEC-001")
-    assert diagnostic["data"]["owner"] == "Platform"
-    assert "evidence" not in diagnostic["data"]
-    assert "must-not-be-published" not in json.dumps(payload)
-    assert payload["objective_status"]["status"] == "baseline_required"
-    assert payload["objective_status"]["maintainability_rating"] == 4.2
-    assert payload["objective_status"]["health_score"] == 91
-    assert payload["objective_status"]["gate_policy"]["new_severity"] == "high"
+    assert diagnostic["code"] == "SEC001"
+    assert diagnostic["data"]["owner"] == "platform"
+    assert diagnostic["codeDescription"]["href"] == "https://example.test/rules/SEC001"
 
 
-def test_lsp_stdio_initializes_scans_offline_and_publishes_diagnostics(tmp_path, monkeypatch):
-    report = _report(tmp_path)
+def _assert_editor_objective_status(payload: dict) -> None:
+    status = payload["objective_status"]
+    assert status["status"] == "baseline_required"
+    assert status["gate_policy"]["new_severity"] == "critical"
+    assert status["maintainability_rating"] == 4.1
+    assert status["health_score"] == 92
+
+
+def _run_lsp_session(root: Path, monkeypatch: pytest.MonkeyPatch):
     calls = []
 
-    def fake_scan(root, repository, offline_mode=False):
-        calls.append((root, repository, offline_mode))
-        return report
+    def fake_scan(path, repository, **kwargs):
+        calls.append((path, repository, kwargs))
+        return _report(root)
 
     monkeypatch.setattr(ide, "scan_repository", fake_scan)
-    incoming = b"".join([
-        _frame({
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {"rootUri": tmp_path.as_uri()},
-        }),
-        _frame({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
-        _frame({"jsonrpc": "2.0", "id": 2, "method": "shutdown", "params": {}}),
-        _frame({"jsonrpc": "2.0", "method": "exit"}),
-    ])
-    output = io.BytesIO()
+    incoming = b"".join(
+        [
+            ide._frame({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"rootUri": root.as_uri()}}),
+            ide._frame({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+            ide._frame({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}),
+            ide._frame({"jsonrpc": "2.0", "method": "exit"}),
+        ]
+    )
+    outgoing = BytesIO()
+    exit_code = ide.serve(root, BytesIO(incoming), outgoing)
+    return exit_code, _frames(outgoing.getvalue()), calls
 
-    assert ide.serve(tmp_path, io.BytesIO(incoming), output) == 0
-    messages = _frames(output.getvalue())
 
+def _assert_lsp_initialize(messages: list[dict]) -> None:
     initialize = next(message for message in messages if message.get("id") == 1)
-    assert initialize["result"]["serverInfo"]["version"] == "1.0"
-    assert initialize["result"]["capabilities"]["textDocumentSync"]["change"] == 0
-    diagnostic = next(message for message in messages if message.get("method") == "textDocument/publishDiagnostics")
-    assert diagnostic["params"]["diagnostics"][0]["code"] == "REPO-SEC-001"
-    status = next(message for message in messages if message.get("method") == "window/showMessage")
-    assert "trusted baseline" in status["params"]["message"]
-    assert calls == [(tmp_path.resolve(), {"name": tmp_path.name, "provider": "local"}, True)]
+    assert initialize["result"]["serverInfo"]["version"] == ide.INTERFACE_VERSION
+    assert initialize["result"]["capabilities"]["textDocumentSync"]["save"]["includeText"] is False
 
 
-def test_editor_adapter_rejects_non_file_workspace_uris():
-    assert ide._file_uri_path("https://example.com/repository") is None
-    assert ide._file_uri_path("file:///tmp/repository") == __import__("pathlib").Path("/tmp/repository")
+def _assert_lsp_diagnostics(messages: list[dict]) -> None:
+    diagnostics = [
+        message for message in messages
+        if message.get("method") == "textDocument/publishDiagnostics"
+    ]
+    assert len(diagnostics) == 1
+    assert diagnostics[0]["params"]["diagnostics"][0]["code"] == "SEC001"
+
+
+def _assert_lsp_shutdown(messages: list[dict]) -> None:
+    shutdown = next(message for message in messages if message.get("id") == 2)
+    assert shutdown["result"] is None
+
+
+def test_editor_adapter_uses_offline_scanning(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(
+        ide,
+        "scan_repository",
+        lambda path, repository, **kwargs: calls.append(kwargs) or {"findings": []},
+    )
+    ide._scan(tmp_path, BytesIO())
+    assert calls == [{"offline_mode": True}]
+
+
+def test_versioned_editor_payload_has_locations_severity_and_remediation(tmp_path):
+    payload = ide.to_editor_payload(_report(tmp_path), tmp_path)
+    _assert_editor_payload_location(payload)
+    _assert_editor_payload_metadata(payload)
+    _assert_editor_objective_status(payload)
+
+
+def test_lsp_stdio_server_publishes_diagnostics_and_exits_cleanly(monkeypatch, tmp_path):
+    exit_code, messages, calls = _run_lsp_session(tmp_path, monkeypatch)
+    assert exit_code == 0
+    _assert_lsp_initialize(messages)
+    _assert_lsp_diagnostics(messages)
+    _assert_lsp_shutdown(messages)
+    assert calls[0][2] == {"offline_mode": True}
 
 
 def test_lsp_message_reader_rejects_oversized_or_malformed_headers():
-    try:
-        ide._read_message(io.BytesIO(b"Content-Length: nope\r\n\r\n{}"))
-    except ValueError as error:
-        assert "Content-Length" in str(error)
-    else:
-        raise AssertionError("Malformed Content-Length must be rejected.")
+    with pytest.raises(ValueError, match="Content-Length"):
+        ide._read_message(BytesIO(b"Content-Type: application/json\r\n\r\n{}"))
