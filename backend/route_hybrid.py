@@ -328,21 +328,25 @@ def _run_target(parent, target, payload, compatibility):
     return handler()
 
 
+def _model_target_failure(target, message):
+    return {
+        "status": "failed",
+        "error": message,
+        "provenance": {"target_type": target.get("type"), "source": target.get("source")},
+    }
+
+
 def _run_model_target(parent, target, payload):
     try:
         return _model_result(parent, target, payload)
     except (ValueError, TypeError, KeyError, MalformedOutSystemsExportError):
-        return {
-            "status": "failed",
-            "error": "The model export is invalid or incomplete and could not be analysed.",
-            "provenance": {"target_type": target.get("type"), "source": target.get("source")},
-        }
+        return _model_target_failure(
+            target, "The model export is invalid or incomplete and could not be analysed."
+        )
     except Exception:
-        return {
-            "status": "failed",
-            "error": "The model export could not be analysed.",
-            "provenance": {"target_type": target.get("type"), "source": target.get("source")},
-        }
+        return _model_target_failure(
+            target, "The model export could not be analysed."
+        )
 
 
 def _store_result(parent, target, result):
