@@ -218,7 +218,9 @@ def target_summary(targets: list[dict[str, Any]]) -> dict[str, Any]:
     """Calculate application-level status while retaining each target's independent state."""
     enabled = [target for target in targets if target.get("enabled", True)]
     statuses = [str(target.get("status") or "pending") for target in enabled]
-    if not statuses:
+    if not targets:
+        status = "pending"
+    elif not statuses:
         status = "paused"
     elif "running" in statuses:
         status = "running"
@@ -250,15 +252,16 @@ def link_repository_scan(
     provenance: dict[str, Any] | None = None,
 ) -> int:
     """Attach a repository scan to matching hybrid-app targets without merging findings."""
-    from backend.storage.scans import list_applications, save_application
+    from backend.storage.scans import list_applications, load_application, save_application
 
     key = str(repository or "").strip().lower()
     if not key:
         return 0
     linked = 0
-    for parent in list_applications():
-        if str(parent.get("platform") or "").lower() != "hybrid":
+    for summary in list_applications():
+        if str(summary.get("platform") or "").lower() != "hybrid":
             continue
+        parent = load_application(str(summary.get("id") or ""))
         targets = hydrate_targets(parent)
         changed = False
         for target in targets:
