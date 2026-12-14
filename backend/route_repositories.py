@@ -176,7 +176,10 @@ def _scan_ingest_failure(stage: str, error: Exception):
 
 
 def _prepare_repository_scan(payload):
-    application, findings = application_from_report(payload)
+    repository = payload.get("repository") if isinstance(payload, dict) else None
+    repository_name = str(repository.get("name") or "").lower() if isinstance(repository, dict) else ""
+    existing = _previous_application(repository_name) if repository_name else None
+    application, findings = application_from_report(payload, existing)
     apply_current_policy(application.__dict__)
     return application, application.security.get("findings", [])
 
