@@ -284,6 +284,7 @@ runs:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         GATE_BASELINE_POLICY: ${{ inputs.gate-baseline-policy }}
         SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
+        SECGUARD_SKIP_HISTORY: ${{ inputs.skip-history }}
       run: |
         tree="$RUNNER_TEMP/secguard-base"
         prefix="$(git rev-parse --show-prefix)"
@@ -296,6 +297,9 @@ runs:
         trap 'git worktree remove --force "$tree" >/dev/null 2>&1 || true' EXIT
         args=(scan "$tree/$prefix" --name "$GITHUB_REPOSITORY" --commit "$BASE_SHA"
               --output "$RUNNER_TEMP/secguard-base.json")
+        if [ "$SECGUARD_SKIP_HISTORY" = "true" ]; then
+          args+=(--no-history)
+        fi
         IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
         for excluded_path in "${excluded_paths[@]}"; do
           if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
