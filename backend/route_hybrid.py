@@ -501,6 +501,8 @@ def _register_hybrid_creation(app):
 def _register_target_collection(app):
     @app.get("/api/applications/<application_id>/targets")
     def list_application_targets(application_id):
+        if not _authorized():
+            return _unauthorized()
         parent = _application(application_id)
         if parent is None:
             return _parent_error(application_id)
