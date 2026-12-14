@@ -53,6 +53,23 @@ def test_oidc_rejects_non_main_or_untrusted_trigger(monkeypatch):
         assert github_oidc.verify_request(JWT, "https://secguard.example") is None
 
 
+
+def test_oidc_accepts_registered_non_main_default_branch(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    claims = _claims(ref="refs/heads/master", workflow_ref="Acme/Portal/.github/workflows/secguard.yml@refs/heads/master")
+    monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: claims)
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: repository == "acme/portal")
+    assert github_oidc.verify_request(JWT, "https://secguard.example")["ref"] == "refs/heads/master"
+
+
+def test_oidc_rejects_workflow_ref_branch_mismatch(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    claims = _claims(ref="refs/heads/master", workflow_ref="Acme/Portal/.github/workflows/secguard.yml@refs/heads/main")
+    monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: claims)
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: True)
+    assert github_oidc.verify_request(JWT, "https://secguard.example") is None
+
+
 def test_oidc_accepts_registered_push_to_main(monkeypatch):
     monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
     monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: _claims(event_name="push"))
