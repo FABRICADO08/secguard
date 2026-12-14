@@ -415,33 +415,53 @@ def _gate_findings_section(result: dict[str, Any], report: dict[str, Any]) -> li
     return ["", *rows]
 
 
-def _gate_metadata_section(result: dict[str, Any]) -> list[str]:
+def _gate_commit_lines(result: dict[str, Any]) -> list[str]:
     lines = []
-    baseline = result.get("baseline", {})
-    head = result.get("head", {})
-    if baseline.get("repository") and baseline.get("commit"):
-        lines.append(f"Baseline: {baseline['repository']}@{baseline['commit'][:12]}")
-    if head.get("repository") and head.get("commit"):
-        lines.append(f"Head: {head['repository']}@{head['commit'][:12]}")
-    policy = result.get("policy", {})
-    if policy:
-        severity = policy.get("new_severity", "high")
-        rating_drop = policy.get("max_rating_drop", 0.2)
-        objectives = policy.get("objectives", {})
-        objective_text = ", ".join(f"{key}={value:g}" for key, value in sorted(objectives.items()) if value is not None)
-        details = f"new severity >= {severity}; max rating drop {rating_drop:g} stars"
-        if objective_text:
-            details += f"; objectives: {objective_text}"
-        details += f"; licence violations {'enforced' if policy.get('fail_on_license_violations') else 'not enforced'}"
-        lines.append(f"Policy: {details}")
-    license_policy = result.get("license_policy", {})
-    if license_policy.get("enforced"):
-        lines.extend(["", f"Licence policy: {license_policy['new_violations']} new violation(s) (enforced)."])
-    rating = result["maintainability"]
-    if rating["base"] is not None and rating["head"] is not None:
-        lines.extend(["", f"Maintainability: {rating['base']:.1f} → {rating['head']:.1f} stars."])
+    for label in ("baseline", "head"):
+        source = result.get(label, {})
+        repository = source.get("repository")
+        commit = source.get("commit")
+        if repository and commit:
+            lines.append(f"{label.title()}: {repository}@{commit[:12]}")
     return lines
 
+
+def _gate_policy_line(policy: dict[str, Any]) -> str:
+    severity = policy.get("new_severity", "high")
+    rating_drop = policy.get("max_rating_drop", 0.2)
+    objectives = policy.get("objectives", {})
+    objective_text = ", ".join(
+        f"{key}={value:g}" for key, value in sorted(objectives.items()) if value is not None
+    )
+    details = f"new severity >= {severity}; max rating drop {rating_drop:g} stars"
+    if objective_text:
+        details += f"; objectives: {objective_text}"
+    enforced = "enforced" if policy.get("fail_on_license_violations") else "not enforced"
+    return f"Policy: {details}; licence violations {enforced}"
+
+
+def _gate_license_lines(result: dict[str, Any]) -> list[str]:
+    policy = result.get("license_policy", {})
+    if not policy.get("enforced"):
+        return []
+    return ["", f"Licence policy: {policy['new_violations']} new violation(s) (enforced)."]
+
+
+def _gate_rating_lines(result: dict[str, Any]) -> list[str]:
+    rating = result["maintainability"]
+    if rating["base"] is None or rating["head"] is None:
+        return []
+    return ["", f"Maintainability: {rating['base']:.1f} → {rating['head']:.1f} stars."]
+
+
+def _gate_metadata_section(result: dict[str, Any]) -> list[str]:
+    lines = _gate_commit_lines(result)
+    policy = result.get("policy", {})
+    if policy:
+        lines.append(_gate_policy_line(policy))
+    lines.extend(_gate_license_lines(result))
+    lines.extend(_gate_rating_lines(result))
+    return lines
 
 def gate_markdown(result: dict[str, Any], report: dict[str, Any] | None = None) -> str:
     """Job-summary text for a gate result, including source links when provenance permits."""
