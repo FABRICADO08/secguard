@@ -79,6 +79,15 @@ def _save_parent(application: dict[str, Any]) -> dict[str, Any]:
     return summary
 
 
+def _authorized_parent(application_id):
+    if not _authorized():
+        return None, _unauthorized()
+    parent = _application(application_id)
+    if parent is None:
+        return None, _parent_error(application_id)
+    return parent, None
+
+
 def _not_found(message: str):
     return jsonify({"success": False, "error": message}), 404
 
@@ -502,11 +511,9 @@ def _register_target_collection(app):
     @app.post("/api/applications/<application_id>/targets")
     @rate_limited
     def add_application_target(application_id):
-        if not _authorized():
-            return _unauthorized()
-        parent = _application(application_id)
-        if parent is None:
-            return _parent_error(application_id)
+        parent, error = _authorized_parent(application_id)
+        if error:
+            return error
         payload = _request_object()
         if payload is None:
             return jsonify({"success": False, "error": "The request body must be a JSON object."}), 400
@@ -544,11 +551,9 @@ def _register_target_item(app):
     @app.delete("/api/applications/<application_id>/targets/<target_id>")
     @rate_limited
     def remove_application_target(application_id, target_id):
-        if not _authorized():
-            return _unauthorized()
-        parent = _application(application_id)
-        if parent is None:
-            return _parent_error(application_id)
+        parent, error = _authorized_parent(application_id)
+        if error:
+            return error
         targets = hydrate_targets(parent)
         remaining = [target for target in targets if target.get("id") != target_id]
         if len(remaining) == len(targets):
