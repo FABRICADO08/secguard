@@ -192,7 +192,7 @@ function objectivesCard(system) {
 
     return `
         <section class="card">
-            <div class="card__head"><h2>Objectives</h2><a class="chip" href="/applications.html">Edit objectives</a></div>
+            <div class="card__head"><h2>Objectives</h2><a class="chip" href="/manage-systems.html">Edit objectives</a></div>
             <p class="card__subtitle">Targets every system in the portfolio is measured against.</p>
             ${results.map(objectiveRow).join("")}
         </section>
