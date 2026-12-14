@@ -152,12 +152,11 @@ def test_repository_url_onboarding_rejects_unsupported_urls(value):
     assert _repository_from_url(value) is None
 
 
-def test_registration_rejects_non_main_default_branch(client, github):
+def test_registration_accepts_non_main_default_branch(client, github):
     sign_in(client)
     response = client.post("/api/repositories/register", json={"url": "https://github.com/acme/legacy"})
-    assert response.status_code == 409
-    assert response.get_json()["scan_status"] == "unsupported"
-    assert "default branch" in response.get_json()["error"]
+    assert response.status_code == 201
+    assert response.get_json()["first_scan_started"] is True
 
 
 def test_login_redirect_uri_is_the_registered_callback(client, github):
