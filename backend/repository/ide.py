@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.parse import unquote, urlparse
 
-from backend.repository.config import load_config
 from backend.repository.scanner import scan_repository
 
 INTERFACE_VERSION = "1.0"
@@ -97,7 +96,13 @@ def to_editor_payload(report: dict[str, Any], root: Path) -> dict[str, Any]:
             diagnostic["codeDescription"] = {"href": remediation}
         grouped[uri].append(diagnostic)
 
-    config = load_config(root)
+    configuration = report.get("configuration") or {}
+    gate_policy = configuration.get("gate") or {
+        "new_severity": "high",
+        "max_rating_drop": 0.2,
+        "fail_on_license_violations": False,
+        "objectives": {"max_critical": 0},
+    }
     maintainability = report.get("maintainability") or {}
     health = report.get("health") or {}
     overall_health = health.get("overall") if isinstance(health, dict) else {}
@@ -106,7 +111,7 @@ def to_editor_payload(report: dict[str, Any], root: Path) -> dict[str, Any]:
         "message": "Local diagnostics show scan metrics and configured thresholds. Pull-request pass/fail requires a trusted target-branch baseline in CI.",
         "maintainability_rating": maintainability.get("rating") if isinstance(maintainability, dict) else None,
         "health_score": overall_health.get("score") if isinstance(overall_health, dict) else None,
-        "gate_policy": config["gate"],
+        "gate_policy": gate_policy,
     }
     return {
         "schema_version": INTERFACE_VERSION,
