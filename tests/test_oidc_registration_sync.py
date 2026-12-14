@@ -53,8 +53,8 @@ def test_repository_portfolio_backfills_oidc_trust_for_writable_repositories_on_
     monkeypatch.setattr(
         github_oidc,
         "sync_registered_repositories",
-        lambda saved, eligible, owner: captured.update(
-            registered=saved, eligible=eligible, owner=owner
+        lambda saved, eligible, owner, default_branches=None: captured.update(
+            registered=saved, eligible=eligible, owner=owner, default_branches=default_branches
         ),
     )
 
@@ -65,4 +65,9 @@ def test_repository_portfolio_backfills_oidc_trust_for_writable_repositories_on_
         "registered": registered,
         "eligible": {"acme/eligible", "acme/non-main"},
         "owner": "owner",
+        "default_branches": {
+            "acme/eligible": "main",
+            "acme/read-only": "main",
+            "acme/non-main": "develop",
+        },
     }
