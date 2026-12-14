@@ -164,31 +164,61 @@ def _mendix_version(model: dict[str, Any], provenance: dict[str, Any]) -> tuple[
     return version, status
 
 
-def _mendix_compatibility(model: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
-    version, build_status = _mendix_version(model, provenance)
-    if not version:
-        return {
-            "score": None,
-            "status": "unavailable",
-            "version": "",
-            "formula": "Studio Pro/MxBuild compatibility cannot be scored without recorded version provenance.",
-            "limitations": ["No Studio Pro or MxBuild version was recorded for this model export."],
-        }
+def _missing_mendix_compatibility():
+    return {
+        "score": None,
+        "status": "unavailable",
+        "version": "",
+        "formula": "Studio Pro/MxBuild compatibility cannot be scored without recorded version provenance.",
+        "limitations": ["No Studio Pro or MxBuild version was recorded for this model export."],
+    }
+
+
+def _mendix_version_supported(version: str) -> bool:
     try:
         parts = tuple(int(item) for item in version.split(".")[:3])
     except ValueError:
-        parts = ()
-    supported = len(parts) == 3 and parts >= (10, 0, 0)
+        return False
+    return len(parts) == 3 and parts >= (10, 0, 0)
+
+
+def _mendix_compatibility_result(version: str, build_status: str) -> dict[str, Any]:
+    supported = _mendix_version_supported(version)
     successful = build_status in {"", "build_succeeded", "analysis_completed", "supported"}
+    measured = supported and successful
+    limitations = [] if measured else [
+        "Studio Pro version or MxBuild export is not within the supported successful boundary."
+    ]
     return {
-        "score": 100 if supported and successful else 0,
-        "status": "measured" if supported and successful else "partial",
+        "score": 100 if measured else 0,
+        "status": "measured" if measured else "partial",
         "version": version,
         "build_status": build_status or "exported_model",
         "formula": "Studio Pro 10.0.0+ with a successful model export scores 100; unsupported versions or failed builds score 0.",
-        "limitations": [] if supported and successful else [
-            "Studio Pro version or MxBuild export is not within the supported successful boundary."
-        ],
+        "limitations": limitations,
+    }
+
+
+def _mendix_compatibility(model: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
+    version, build_status = _mendix_version(model, provenance)
+    if not version:
+        return _missing_mendix_compatibility()
+    return _mendix_compatibility_result(version, build_status)
+
+
+def _outsystems_compatibility_result(version: str, warnings: list[str]) -> dict[str, Any]:
+    supported = version in {"legacy-unversioned", "1", "1.0"}
+    complete = not warnings
+    measured = supported and complete
+    limitations = warnings or ([] if measured else [
+        "OutSystems export compatibility or completeness is partial."
+    ])
+    return {
+        "score": 100 if measured else 60 if supported else 0,
+        "status": "measured" if measured else "partial",
+        "version": version,
+        "formula": "A supported JSON contract (legacy, 1 or 1.0) with complete export diagnostics scores 100; partial exports score 60.",
+        "limitations": limitations,
     }
 
 
@@ -196,18 +226,10 @@ def _outsystems_compatibility(model: dict[str, Any]) -> dict[str, Any]:
     diagnostics = model.get("export_diagnostics")
     diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
     version = str(diagnostics.get("format_version") or "")
-    supported = version in {"legacy-unversioned", "1", "1.0"}
-    complete = diagnostics.get("status") == "complete"
-    limitations = list(diagnostics.get("warnings") or [])
-    if not (supported and complete) and not limitations:
-        limitations = ["OutSystems export compatibility or completeness is partial."]
-    return {
-        "score": 100 if supported and complete else 60 if supported else 0,
-        "status": "measured" if supported and complete else "partial",
-        "version": version,
-        "formula": "A supported JSON contract (legacy, 1 or 1.0) with complete export diagnostics scores 100; partial exports score 60.",
-        "limitations": limitations,
-    }
+    warnings = list(diagnostics.get("warnings") or [])
+    if diagnostics.get("status") != "complete" and not warnings:
+        warnings = ["OutSystems export diagnostics are not complete."]
+    return _outsystems_compatibility_result(version, warnings)
 
 
 def _compatibility_dimension(
