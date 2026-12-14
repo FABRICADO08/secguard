@@ -108,6 +108,31 @@ def _validate_manifest(ecosystem: str, text: str) -> str:
 
 def _preflight_manifest(ecosystem: str, text: str, upgrades: list[Upgrade]) -> str:
     check = _validate_manifest(ecosystem, text)
+    if ecosystem == "npm":
+        document = json.loads(text)
+        sections = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+        for upgrade in upgrades:
+            for section in sections:
+                spec = (document.get(section) or {}).get(upgrade.name)
+                if not isinstance(spec, str):
+                    continue
+                prefix = spec[:1] if spec[:1] in {"^", "~"} else ""
+                raw_version = spec[1:] if prefix else spec
+                try:
+                    current, target = Version(raw_version), Version(upgrade.target)
+                except InvalidVersion as error:
+                    raise FixError("validation_failed") from error
+                if prefix == "^":
+                    compatible = target.major == current.major if current.major else (
+                        target.major == 0 and target.minor == current.minor
+                    )
+                elif prefix == "~":
+                    compatible = target.major == current.major and target.minor == current.minor
+                else:
+                    compatible = target == current
+                if not compatible:
+                    raise FixError("conflict")
+        return check
     if ecosystem != "PyPI":
         return check
     requirements = []
