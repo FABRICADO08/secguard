@@ -74,6 +74,51 @@ def test_dependabot_updates_python_and_github_actions_weekly():
     assert config.count("interval: weekly") == 2
 
 
+def test_secguard_pr_self_scan_skips_only_bounded_git_history():
+    action = (ROOT / "action.yml").read_text(encoding="utf-8")
+    workflow = (WORKFLOWS / "secguard.yml").read_text(encoding="utf-8")
+
+    assert "skip-history:" in action
+    assert 'default: "false"' in action
+    assert "SECGUARD_SKIP_HISTORY" in action
+    assert action.count("args+=(--no-history)") == 2
+    base_scan = action.split("name: Scan the pull request's base", 1)[1].split(
+        "name: Pull-request gate", 1
+    )[0]
+    assert "SECGUARD_SKIP_HISTORY: ${{ inputs.skip-history }}" in base_scan
+    assert 'if [ "$SECGUARD_SKIP_HISTORY" = "true" ]; then' in base_scan
+    assert "skip-history: ${{ github.event_name == 'pull_request' }}" in workflow
+    assert "scheduled/main scans retain history coverage." in workflow
+
+
+def test_expensive_pr_validation_workflows_cancel_superseded_commits():
+    names = (
+        "ci.yml",
+        "dependency-locks.yml",
+        "cli-platform-smoke.yml",
+        "mendix-real-repository-compatibility.yml",
+        "restore-drill.yml",
+    )
+    for name in names:
+        workflow = (WORKFLOWS / name).read_text(encoding="utf-8")
+        assert "concurrency:" in workflow, name
+        assert "github.event.pull_request.number || github.ref" in workflow, name
+        assert "cancel-in-progress: true" in workflow, name
+
+
+def test_ci_cancels_only_older_runs_for_the_same_pull_request():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    cleanup = (ROOT / "scripts" / "cancel_stale_pr_runs.py").read_text(encoding="utf-8")
+
+    assert "cancel-stale-pr-runs:" in ci
+    assert "actions: write" in ci
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in ci
+    assert "PR_NUMBER" in ci and "PR_HEAD_SHA" in ci
+    assert "_belongs_to_pull_request" in cleanup
+    assert "_uses_current_head" in cleanup
+    assert 'ACTIVE_STATES = {"queued", "in_progress", "waiting", "requested", "pending"}' in cleanup
+
+
 def test_security_docs_cover_secret_rotation_and_response():
     secrets = (ROOT / "docs" / "security" / "secrets-management.md").read_text(encoding="utf-8")
     response = (ROOT / "docs" / "security" / "response.md").read_text(encoding="utf-8")
@@ -108,6 +153,7 @@ def _job_permissions(source: str, job: str, filename: str) -> dict[str, str]:
 def test_each_workflow_job_has_explicit_minimal_permissions():
     expected = {
         "ci.yml": {
+            "cancel-stale-pr-runs": {"actions": "write", "contents": "read"},
             "test": {"contents": "read"},
             "dependency-audit": {"contents": "read"},
             "secret-scan": {"contents": "read"},

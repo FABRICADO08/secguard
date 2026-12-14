@@ -141,21 +141,51 @@ def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
     verification = item.get("verification_step") or {}
     action = item.get("action") or item.get("recommendation") or "Review the finding evidence."
     verify = verification.get("step") or "Re-run the platform model analysis."
-    return [
-        str(item.get("title") or item.get("rule_id") or "Platform recommendation"),
-        str(action),
-        str(verify),
-    ]
+    expected = verification.get("expected_result")
+    if expected:
+        verify = f"{verify} Expected result: {expected}"
+    rule_id = str(item.get("rule_id") or "")
+    title = str(item.get("title") or "Platform recommendation")
+    label = f"{rule_id}: {title}" if rule_id else title
+    return [label, str(action), str(verify)]
+
+
+def _platform_rule_prefix(application: dict[str, Any]) -> str:
+    health = application.get("health") or {}
+    low_code = health.get("low_code") or {}
+    return "MXSEC-" if low_code.get("platform") == "Mendix" else "OSSEC-"
+
+
+def _recommendation_matches_platform(item: Any, prefix: str) -> bool:
+    if not isinstance(item, dict):
+        return False
+    rule_id = str(item.get("rule_id") or "")
+    return rule_id.startswith(prefix)
+
+
+def _matching_platform_recommendations(
+    recommendations: Any, prefix: str
+) -> list[dict[str, Any]]:
+    if not isinstance(recommendations, list):
+        return []
+    matches = []
+    for item in recommendations:
+        if _recommendation_matches_platform(item, prefix):
+            matches.append(item)
+        if len(matches) == 12:
+            break
+    return matches
+
+
+def _platform_recommendations(application: dict[str, Any]) -> list[dict[str, Any]]:
+    security = application.get("security") or {}
+    recommendations = security.get("recommendations")
+    prefix = _platform_rule_prefix(application)
+    return _matching_platform_recommendations(recommendations, prefix)
 
 
 def _low_code_recommendations(document: Document, application: dict[str, Any]) -> None:
-    recommendations = (application.get("security") or {}).get("recommendations") or []
-    platform = (application.get("health") or {}).get("low_code") or {}
-    prefix = "MXSEC-" if platform.get("platform") == "Mendix" else "OSSEC-"
-    items = [
-        item for item in recommendations
-        if str(item.get("rule_id") or "").startswith(prefix)
-    ][:12]
+    items = _platform_recommendations(application)
     if not items:
         return
     document.heading("Platform remediation and verification")

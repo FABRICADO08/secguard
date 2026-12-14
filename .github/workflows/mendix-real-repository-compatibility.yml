@@ -12,6 +12,11 @@ on:
       - .github/workflows/mendix-real-repository-compatibility.yml
       - tests/test_mendix_repository_compatibility_workflow.py
 
+concurrency:
+  # Keep the newest validation for each PR; cancel obsolete commits from the same PR.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
