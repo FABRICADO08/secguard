@@ -10,8 +10,11 @@ commits and pull request, so GitHub records them under that user.
 from __future__ import annotations
 
 import base64
+import json
 from dataclasses import dataclass
 from urllib.parse import quote
+
+from packaging.requirements import InvalidRequirement, Requirement
 
 from backend.repository.upgrades import Upgrade, apply_upgrades
 from backend.security import github_auth
@@ -21,6 +24,7 @@ MESSAGES = {
     "forbidden": ("GitHub refused the change. Check your write access to the repository.", 403),
     "refused": ("GitHub refused the change.", 502),
     "stale": ("The default branch no longer declares these versions. Run a new scan.", 409),
+    "validation_failed": ("A proposed manifest edit failed syntax validation. No branch or pull request was created.", 422),
 }
 
 
@@ -53,6 +57,41 @@ def _call(fix: FixRequest, method: str, path: str, missing_ok: bool = False, **k
     return response.json() if response.content else {}
 
 
+def _validate_manifest(ecosystem: str, text: str) -> str:
+    if ecosystem == "npm":
+        try:
+            document = json.loads(text)
+        except json.JSONDecodeError as error:
+            raise FixError("validation_failed") from error
+        if not isinstance(document, dict):
+            raise FixError("validation_failed")
+        for section in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+            if section in document and not isinstance(document[section], dict):
+                raise FixError("validation_failed")
+        return "package.json JSON syntax and dependency sections passed"
+    if ecosystem == "PyPI":
+        pending = ""
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or line.startswith("-"):
+                continue
+            line = line.split(" #", 1)[0].strip()
+            if not line:
+                continue
+            if line.endswith("\\"):
+                pending += line[:-1] + " "
+                continue
+            try:
+                Requirement(pending + line)
+            except InvalidRequirement as error:
+                raise FixError("validation_failed") from error
+            pending = ""
+        if pending:
+            raise FixError("validation_failed")
+        return "requirements syntax passed"
+    raise FixError("validation_failed")
+
+
 def _edits(fix: FixRequest, upgrades: list[Upgrade]) -> list[tuple[str, str, str, list[Upgrade]]]:
     by_manifest: dict[str, list[Upgrade]] = {}
     for upgrade in upgrades:
@@ -65,24 +104,41 @@ def _edits(fix: FixRequest, upgrades: list[Upgrade]) -> list[tuple[str, str, str
         text = base64.b64decode(document.get("content") or "").decode("utf-8")
         changed, applied = apply_upgrades(text, planned)
         if applied:
+            _validate_manifest(planned[0].ecosystem, changed)
             edits.append((manifest, document["sha"], changed, applied))
     return edits
 
 
-def _body(applied: list[Upgrade]) -> str:
+def _body(applied: list[Upgrade], validations: list[dict[str, str]]) -> str:
     rows = "\n".join(
-        f"| `{item.name}` | `{item.manifest}` | `{item.spec}` | `{item.new_spec()}` | "
-        f"{', '.join(item.advisories) or '-'} |{' major upgrade' if item.breaking else ''}"
+        f"| {item.name} | {item.manifest} | {item.spec} | {item.new_spec()} | "
+        f"{', '.join(item.advisories) or '-'} | "
+        f"{'Major upgrade: manual API compatibility review required' if item.breaking else 'Within current major; CI compatibility checks still required'} |"
         for item in applied
     )
-    notes = "\n\nRegenerate the lockfile (`npm install`) before merging." if any(
-        item.ecosystem == "npm" for item in applied
-    ) else ""
+    validation_rows = "\n".join(
+        f"- {item['manifest']}: {item['status']} — {item['check']}."
+        for item in validations
+    )
+    lockfile_note = (
+        "Lockfile generation was skipped: SecGuard does not currently rewrite npm package-lock/yarn/pnpm "
+        "lockfiles or Python pip-tools/Poetry/uv lockfiles. Regenerate the matching lockfile and review the "
+        "resolved tree before merging."
+    )
     return (
-        "SecGuard found known vulnerabilities in these dependencies. Each one moves to the smallest "
-        "release that clears every known advisory.\n\n"
-        "| Package | Manifest | From | To | Advisories |\n|---|---|---|---|---|\n"
-        f"{rows}{notes}"
+        "SecGuard found known vulnerabilities in these direct dependencies. Proposed versions come from the "
+        "scan's advisory remediation metadata and select the smallest known fixed release, preferring a "
+        "non-breaking target when available.\n\n"
+        "| Package | Manifest | From | To | Advisories | Compatibility risk |\n"
+        "|---|---|---|---|---|---|\n"
+        f"{rows}\n\n"
+        "### Preflight validation\n"
+        f"{validation_rows}\n\n"
+        "### Checks not run\n"
+        "- Dependency installation/resolution and the repository test suite were not run by SecGuard; review the PR's CI results before merging.\n"
+        f"- {lockfile_note}\n\n"
+        "The change is committed to a dedicated SecGuard branch and opened as a pull request; the protected "
+        "default branch is never modified directly. Only the signed-in user's GitHub token is used."
     )
 
 
@@ -116,15 +172,30 @@ def open_fix_pull_request(fix: FixRequest, upgrades: list[Upgrade]) -> dict:
     head = _call(fix, "GET", f"/git/ref/heads/{quote(fix.base)}")
     _call(fix, "POST", "/git/refs", json={"ref": f"refs/heads/{fix.branch}", "sha": head["object"]["sha"]})
     applied = [upgrade for _, _, _, items in edits for upgrade in items]
+    validations = [
+        {
+            "manifest": manifest,
+            "status": "passed",
+            "check": _validate_manifest(items[0].ecosystem, text),
+        }
+        for manifest, _, text, items in edits
+    ]
     try:
         _commit(fix, edits)
         pull = _call(fix, "POST", "/pulls", json={
             "title": f"Upgrade {len(applied)} vulnerable dependenc{'y' if len(applied) == 1 else 'ies'}",
             "head": fix.branch,
             "base": fix.base,
-            "body": _body(applied),
+            "body": _body(applied, validations),
         })
     except (FixError, github_auth.requests.RequestException):
         _delete_branch(fix)
         raise
-    return {"url": pull.get("html_url", ""), "number": pull.get("number"), "upgrades": [item.to_dict() for item in applied]}
+    return {
+        "url": pull.get("html_url", ""),
+        "number": pull.get("number"),
+        "upgrades": [item.to_dict() for item in applied],
+        "validations": validations,
+        "lockfiles_updated": [],
+        "protected_branch_modified": False,
+    }
