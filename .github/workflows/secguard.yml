@@ -22,8 +22,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: secguard-${{ github.ref }}
-  cancel-in-progress: true
+  # Serialize main scans with production deployments; cancel superseded PR scans.
+  group: ${{ github.ref == 'refs/heads/main' && 'secguard-main-production' || format('secguard-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   scan:
