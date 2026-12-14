@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.platforms.mendix.detector import detect_mendix_inputs
+from backend.platforms.health import low_code_health
 from backend.platforms.mendix.service import analyze_model
 
 SKIPPED_DIRECTORIES = {".git", "node_modules", "deployment", "releases", ".mendix-cache"}
@@ -101,7 +102,18 @@ def _analyse_project(
     findings = _repository_model_findings(result, project)
     coverage = _model_coverage(result["model"])
     coverage_limitations = _model_coverage_limitations(coverage)
+    project_health = low_code_health(
+        "Mendix",
+        result["model"],
+        findings,
+        {
+            "mxbuild": diagnostic,
+            "studio_pro_version": diagnostic.get("version", ""),
+            "build_status": diagnostic.get("status", ""),
+        },
+    )
     entry.update(
+        health=project_health,
         analyzed=True,
         status="analysis_completed",
         coverage_status="partial" if coverage_limitations else "complete",
