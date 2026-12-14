@@ -184,19 +184,15 @@ def _application_status(
     return "partial" if scan_status == "partial" or incomplete_mendix else "analyzed"
 
 
-def _scan_history(existing: dict[str, Any] | None) -> list[dict[str, Any]]:
-    if not existing:
-        return []
-    previous_repository = existing.get("repository") or {}
-    history = list(previous_repository.get("scan_history") or [])
+def _scan_history_snapshot(existing: dict[str, Any], previous_repository: dict[str, Any]) -> dict[str, Any] | None:
     if not previous_repository:
-        return history[-50:]
+        return None
     previous_security = existing.get("security") or {}
     snapshot_repository = {
         key: previous_repository.get(key)
         for key in ("repository", "scan", "health", "maintainability")
     }
-    history.append({
+    return {
         "id": existing.get("id"),
         "scan_id": previous_repository.get("scan_id") or existing.get("id"),
         "updated_at": existing.get("updated_at"),
@@ -206,7 +202,17 @@ def _scan_history(existing: dict[str, Any] | None) -> list[dict[str, Any]]:
         "maintainability": snapshot_repository.get("maintainability") or {},
         "health": snapshot_repository.get("health") or {},
         "severity_counts": previous_security.get("severity_counts") or {},
-    })
+    }
+
+
+def _scan_history(existing: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if not existing:
+        return []
+    previous_repository = existing.get("repository") or {}
+    history = list(previous_repository.get("scan_history") or [])
+    snapshot = _scan_history_snapshot(existing, previous_repository)
+    if snapshot is not None:
+        history.append(snapshot)
     return history[-50:]
 
 

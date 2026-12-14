@@ -375,13 +375,33 @@ def _repository_history_access_error(application):
     return None
 
 
+def _history_report(snapshot: dict) -> dict:
+    value = snapshot.get("repository")
+    return value if isinstance(value, dict) else {}
+
+
+def _history_health(snapshot: dict, report: dict) -> dict | None:
+    value = report.get("health")
+    if not isinstance(value, dict):
+        value = snapshot.get("health")
+    return value if isinstance(value, dict) else None
+
+
+def _history_scan(snapshot: dict, report: dict) -> dict:
+    value = report.get("scan")
+    if not isinstance(value, dict):
+        value = snapshot.get("scan")
+    return value if isinstance(value, dict) else {}
+
+
 def _health_history_entry(record: dict, snapshot: dict) -> dict | None:
-    snapshot_report = snapshot.get("repository") or {}
-    health = snapshot_report.get("health") or snapshot.get("health")
-    if not isinstance(health, dict):
+    report = _history_report(snapshot)
+    health = _history_health(snapshot, report)
+    if health is None:
         return None
-    scan = snapshot_report.get("scan") or snapshot.get("scan") or {}
-    repository = snapshot_report.get("repository") or {}
+    scan = _history_scan(snapshot, report)
+    repository = report.get("repository")
+    repository = repository if isinstance(repository, dict) else {}
     return {
         "application_id": record.get("id"),
         "scan_id": snapshot.get("scan_id") or snapshot.get("id"),
@@ -392,13 +412,7 @@ def _health_history_entry(record: dict, snapshot: dict) -> dict | None:
     }
 
 
-def _repository_health_history_record(
-    application_id: str, repository_name: str
-) -> list[dict]:
-    record = load_application(application_id)
-    if github_auth.repository_name(record).lower() != repository_name:
-        return []
-    report = record.get("repository") or {}
+def _repository_health_snapshots(record: dict, report: dict) -> list[dict]:
     snapshots = list(report.get("scan_history") or [])
     snapshots.append({
         "id": record.get("id"),
@@ -411,11 +425,21 @@ def _repository_health_history_record(
             "health": report.get("health") or {},
         },
     })
-    entries = [
-        entry
-        for snapshot in snapshots[-50:]
-        if (entry := _health_history_entry(record, snapshot)) is not None
-    ]
+    return snapshots[-50:]
+
+
+def _repository_health_history_record(
+    application_id: str, repository_name: str
+) -> list[dict]:
+    record = load_application(application_id)
+    if github_auth.repository_name(record).lower() != repository_name:
+        return []
+    report = record.get("repository") or {}
+    entries = []
+    for snapshot in _repository_health_snapshots(record, report):
+        entry = _health_history_entry(record, snapshot)
+        if entry is not None:
+            entries.append(entry)
     return entries
 
 
