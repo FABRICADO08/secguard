@@ -334,3 +334,26 @@ def test_repository_mendix_health_is_not_measured_when_mxbuild_failed(tmp_path):
 
     assert report["scan"]["status"] == "partial"
     assert report["mendix"]["projects"][0]["health"] == {}
+
+def test_malformed_low_code_health_metadata_is_safely_normalized(tmp_path):
+    report = _ingestable(tmp_path)
+    report["mendix"]["projects"][0]["health"] = {
+        "platform": "Mendix",
+        "status": "partial",
+        "dimensions": ["not-a-dimension-map"],
+        "limitations": "not-a-list",
+        "source_evidence": {
+            "rule_ids": "not-a-list",
+            "model_coverage_keys": None,
+            "export_diagnostics": {"warnings": "not-a-list"},
+        },
+    }
+
+    application, _ = application_from_report(report)
+    health = application.health["low_code"]
+
+    assert health["dimensions"] == {}
+    assert health["limitations"] == []
+    assert health["source_evidence"]["rule_ids"] == []
+    assert health["source_evidence"]["model_coverage_keys"] == []
+    assert health["source_evidence"]["export_diagnostics"]["warnings"] == []
