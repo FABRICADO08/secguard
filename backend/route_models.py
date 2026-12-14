@@ -96,28 +96,31 @@ def _empty_model_error(error, empty_model):
     return _model_error(empty_model, 400)
 
 
-def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model, catalogue):
-    max_bytes = compatibility.MAX_MODEL_BYTES
-    document, name, problem = _read_model_upload(platform, max_bytes)
-    if problem:
-        return _model_error(problem, 400)
+def _run_model_analyzer(app, platform, analyzer, document, empty_model):
     try:
-        result = analyzer(document)
+        return analyzer(document), None
     except EmptyModelError as error:
-        return _empty_model_error(error, empty_model)
+        return None, _empty_model_error(error, empty_model)
     except UnsupportedModelVersionError:
-        return _model_error(
+        return None, _model_error(
             "Unsupported OutSystems export format version. "
             "Supported format versions: 1 and 1.0.",
             400,
         )
     except ValueError:
         app.logger.exception("Invalid %s model", platform)
-        return _model_error(f"The {platform} model could not be read.", 400)
+        return None, _model_error(f"The {platform} model could not be read.", 400)
     except Exception:
         app.logger.exception("%s model analysis failed", platform)
-        return _model_error(f"{platform} model analysis failed.", 500)
+        return None, _model_error(f"{platform} model analysis failed.", 500)
 
+
+def _application_status(model):
+    diagnostics = model.get("export_diagnostics", {})
+    return "partial" if diagnostics.get("status") == "partial" else "analyzed"
+
+
+def _persist_model_analysis(platform, name, catalogue, result):
     findings = result["findings"]
     application = Application.create(
         requested_url=f"{platform.lower()}-model://{name}",
@@ -133,38 +136,42 @@ def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model,
         "rules_evaluated": len(catalogue),
         "rule_errors": [],
     }
-    export_diagnostics = (
-        application.model.get("export_diagnostics", {})
-        if isinstance(application.model, dict) else {}
-    )
-    application.status = (
-        "partial"
-        if export_diagnostics.get("status") == "partial"
-        else "analyzed"
-    )
+    application.status = _application_status(application.model)
     application.health = {
         "low_code": low_code_health(
-            platform,
-            application.model,
-            findings,
-            application.target_context,
+            platform, application.model, findings, application.target_context
         )
     }
     application.update_timestamp()
     save_application(application.to_dict())
     save_findings(application.id, findings)
     ticket_sync.sync_in_background(application.to_dict(), findings)
-    return jsonify(
-        {
-            "success": True,
-            "application_id": application.id,
-            "application": application.to_dict(),
-            "model_statistics": platform_model_statistics(
-                platform, application.model
-            ),
-            "health": application.health,
-        }
+    return application
+
+
+def _analysis_response(application, platform):
+    return jsonify({
+        "success": True,
+        "application_id": application.id,
+        "application": application.to_dict(),
+        "model_statistics": platform_model_statistics(platform, application.model),
+        "health": application.health,
+    })
+
+
+def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model, catalogue):
+    document, name, problem = _read_model_upload(
+        platform, compatibility.MAX_MODEL_BYTES
     )
+    if problem:
+        return _model_error(problem, 400)
+    result, error_response = _run_model_analyzer(
+        app, platform, analyzer, document, empty_model
+    )
+    if error_response:
+        return error_response
+    application = _persist_model_analysis(platform, name, catalogue, result)
+    return _analysis_response(application, platform)
 
 
 def register_routes(app, compatibility):
