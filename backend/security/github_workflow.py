@@ -13,7 +13,7 @@ PREVIOUS_SECGUARD_ACTION_SHAS = (
     "063bb704ee2ad683f3a19f6393e470501fb598c7",
     "c017a832413f08279bc8c019003b25b67393985b",
 )
-SECGUARD_ACTION_SHA = "052110c15f8c5142eb75764e04d25aabf4644981"
+SECGUARD_ACTION_SHA = "49e5b24d880741d71573b43fcb5576044da71516"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
@@ -47,7 +47,7 @@ jobs:
           ref: main
           fetch-depth: 0
           submodules: recursive
-      - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
+      - uses: FABRICADO08/secguard@49e5b24d880741d71573b43fcb5576044da71516
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           # Override SECGUARD_URL only when using a different SecGuard deployment.
