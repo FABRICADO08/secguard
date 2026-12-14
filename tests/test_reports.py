@@ -625,6 +625,13 @@ def test_application_pdf_includes_low_code_health_remediation_and_verification()
     assert b"Unauthorized records cannot be read or changed." in pdf
 
 
+def _assert_evidence_http_errors(client, application_id):
+    assert client.get("/api/applications/missing-evidence/evidence.zip").status_code == 404
+    assert client.get(f"/api/applications/{application_id}/evidence.zip?from=not-a-date").status_code == 400
+    reversed_window = "?from=2026-12-15T00:00:00Z&to=2026-12-14T00:00:00Z"
+    assert client.get(f"/api/applications/{application_id}/evidence.zip{reversed_window}").status_code == 400
+
+
 def test_application_evidence_export_is_scoped_and_integrity_verifiable(client, tmp_path):
     import hashlib
     import io
@@ -633,17 +640,13 @@ def test_application_evidence_export_is_scoped_and_integrity_verifiable(client, 
 
     application_id = ingest(client, tmp_path, "acme/evidence-api", VULNERABLE, "evidence-api")
     response = client.get(f"/api/applications/{application_id}/evidence.zip")
-    assert response.status_code == 200
-    assert response.mimetype == "application/zip"
+    assert response.status_code == 200 and response.mimetype == "application/zip"
     with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
         evidence_bytes = archive.read("evidence.json")
         manifest = json.loads(archive.read("manifest.json"))
     evidence = json.loads(evidence_bytes)
-    assert evidence["system"]["id"] == application_id
-    assert evidence["scan_provenance"]
+    assert evidence["system"]["id"] == application_id and evidence["scan_provenance"]
     from backend.storage import audit
     assert any(event["action"] == "report.evidence.export" for event in audit.recent(10))
     assert manifest["files"]["evidence.json"]["sha256"] == hashlib.sha256(evidence_bytes).hexdigest()
-    assert client.get("/api/applications/missing-evidence/evidence.zip").status_code == 404
-    assert client.get(f"/api/applications/{application_id}/evidence.zip?from=not-a-date").status_code == 400
-    assert client.get(f"/api/applications/{application_id}/evidence.zip?from=2026-12-15T00:00:00Z&to=2026-12-14T00:00:00Z").status_code == 400
+    _assert_evidence_http_errors(client, application_id)

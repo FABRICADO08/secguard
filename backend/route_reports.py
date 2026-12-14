@@ -195,6 +195,46 @@ def _register_notification_routes(app):
         return jsonify({"success": success, **result}), 200 if success else 502
 
 
+def _evidence_time_window():
+    from_value, to_value = request.args.get("from"), request.args.get("to")
+    try:
+        from_at = datetime.fromisoformat(from_value.replace("Z", "+00:00")).timestamp() if from_value else None
+        to_at = datetime.fromisoformat(to_value.replace("Z", "+00:00")).timestamp() if to_value else None
+    except ValueError:
+        return None, (jsonify({"success": False, "error": "from and to must be ISO-8601 timestamps."}), 400)
+    if from_at is not None and to_at is not None and from_at > to_at:
+        return None, (jsonify({"success": False, "error": "from must be earlier than to."}), 400)
+    return (from_value, to_value, from_at, to_at), None
+
+
+def _evidence_response(application_id, application, window):
+    from_value, to_value, from_at, to_at = window
+    audit_store.record({
+        "at": time.time(),
+        "actor": audit_actor(),
+        "action": "report.evidence.export",
+        "target": f"application:{application_id}",
+        "method": "GET",
+        "path": request.path,
+        "status": 200,
+        "outcome": "success",
+        "request_id": observability.current_request_id(),
+        "metadata": {"from": from_value or "", "to": to_value or ""},
+    })
+    events, _ = audit_store.search(
+        {"target": application_id, "from_at": from_at, "to_at": to_at},
+        limit=1000,
+    )
+    findings = load_findings_many([application_id]).get(application_id, [])
+    content = build_evidence_package(application, findings, events, objective_store.load())
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(application.get("name") or application_id)).strip("_") or "secguard"
+    return Response(
+        content,
+        mimetype="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{name}-evidence.zip"'},
+    )
+
+
 def _register_evidence_routes(app):
     @app.get("/api/applications/<application_id>/evidence.zip")
     def application_evidence(application_id: str):
@@ -203,39 +243,10 @@ def _register_evidence_routes(app):
         application = load_application(application_id)
         if github_auth.enabled() and not github_auth.can_view(application):
             return jsonify({"success": False, "error": "Application not found."}), 404
-        try:
-            from_value = request.args.get("from")
-            to_value = request.args.get("to")
-            from_at = datetime.fromisoformat(from_value.replace("Z", "+00:00")).timestamp() if from_value else None
-            to_at = datetime.fromisoformat(to_value.replace("Z", "+00:00")).timestamp() if to_value else None
-        except ValueError:
-            return jsonify({"success": False, "error": "from and to must be ISO-8601 timestamps."}), 400
-        if from_at is not None and to_at is not None and from_at > to_at:
-            return jsonify({"success": False, "error": "from must be earlier than to."}), 400
-        audit_store.record({
-            "at": time.time(),
-            "actor": audit_actor(),
-            "action": "report.evidence.export",
-            "target": f"application:{application_id}",
-            "method": "GET",
-            "path": request.path,
-            "status": 200,
-            "outcome": "success",
-            "request_id": observability.current_request_id(),
-            "metadata": {"from": from_value or "", "to": to_value or ""},
-        })
-        events, _ = audit_store.search(
-            {"target": application_id, "from_at": from_at, "to_at": to_at},
-            limit=1000,
-        )
-        findings = load_findings_many([application_id]).get(application_id, [])
-        content = build_evidence_package(application, findings, events, objective_store.load())
-        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(application.get("name") or application_id)).strip("_") or "secguard"
-        return Response(
-            content,
-            mimetype="application/zip",
-            headers={"Content-Disposition": f'attachment; filename="{name}-evidence.zip"'},
-        )
+        window, error = _evidence_time_window()
+        if error:
+            return error
+        return _evidence_response(application_id, application, window)
 
 
 def _register_pdf_routes(app):

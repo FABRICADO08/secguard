@@ -43,10 +43,66 @@ def _finding_record(finding: dict[str, Any]) -> dict[str, Any]:
 
 def _audit_record(event: dict[str, Any]) -> dict[str, Any]:
     # Deliberately exclude address, metadata, request bodies and arbitrary event payloads.
+    fields = ("at", "actor", "action", "target", "method", "path", "status", "outcome", "request_id")
+    return {key: event.get(key) for key in fields}
+
+
+def _scan_summary(application: dict[str, Any]) -> dict[str, Any]:
+    security = application.get("security") if isinstance(application.get("security"), dict) else {}
+    repository = application.get("repository") if isinstance(application.get("repository"), dict) else {}
+    maintainability = repository.get("maintainability") or application.get("maintainability") or {}
+    rating = maintainability.get("rating") if isinstance(maintainability, dict) else None
     return {
-        key: event.get(key)
-        for key in ("at", "actor", "action", "target", "method", "path", "status", "outcome", "request_id")
+        "severity_counts": security.get("severity_counts") or application.get("severity_counts") or {},
+        "maintainability": rating,
+        "health": repository.get("health") or application.get("health") or {},
     }
+
+
+def _system_identity(application: dict[str, Any]) -> dict[str, str]:
+    repository = application.get("repository") if isinstance(application.get("repository"), dict) else {}
+    repository_data = repository.get("repository") if isinstance(repository.get("repository"), dict) else {}
+    return {
+        "id": _text(application.get("id"), 160),
+        "name": _text(application.get("name") or repository_data.get("name"), 200),
+        "platform": _text(application.get("platform"), 80),
+    }
+
+
+def _evidence_payload(application, findings, audit_events, objectives, created):
+    summary = _scan_summary(application)
+    return {
+        "schema_version": "secguard.evidence.v1",
+        "generated_at": created,
+        "system": _system_identity(application),
+        "scan_provenance": _scan_provenance(application),
+        "scan_summary": summary,
+        "policy_outcomes": evaluate(objectives, summary),
+        "findings": [_finding_record(item) for item in findings if isinstance(item, dict)],
+        "audit_events": [_audit_record(item) for item in audit_events if isinstance(item, dict)],
+        "limitations": [
+            "Finding source evidence, source-code snippets, raw locations, credentials and arbitrary metadata are intentionally excluded.",
+            "This package is an export of the records available at generation time, not a legal certification.",
+        ],
+    }
+
+
+def _manifest_bytes(payload, evidence):
+    manifest = {
+        "schema_version": "secguard.evidence-manifest.v1",
+        "generated_at": payload["generated_at"],
+        "system_id": payload["system"]["id"],
+        "files": {"evidence.json": {"sha256": hashlib.sha256(evidence).hexdigest(), "size_bytes": len(evidence)}},
+    }
+    return json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+
+
+def _zip_bytes(evidence, manifest):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("evidence.json", evidence)
+        archive.writestr("manifest.json", manifest)
+    return output.getvalue()
 
 
 def build_evidence_package(
@@ -58,42 +114,6 @@ def build_evidence_package(
 ) -> bytes:
     """Build a ZIP with bounded evidence fields and a SHA-256 integrity manifest."""
     created = (generated_at or datetime.now(UTC)).astimezone(UTC).isoformat(timespec="seconds")
-    security = application.get("security") if isinstance(application.get("security"), dict) else {}
-    repository = application.get("repository") if isinstance(application.get("repository"), dict) else {}
-    scan_summary = {
-        "severity_counts": security.get("severity_counts") or application.get("severity_counts") or {},
-        "maintainability": (repository.get("maintainability") or application.get("maintainability") or {}).get("rating")
-        if isinstance(repository.get("maintainability") or application.get("maintainability") or {}, dict) else None,
-        "health": repository.get("health") or application.get("health") or {},
-    }
-    payload = {
-        "schema_version": "secguard.evidence.v1",
-        "generated_at": created,
-        "system": {
-            "id": _text(application.get("id"), 160),
-            "name": _text(application.get("name") or ((repository.get("repository") or {}).get("name") if isinstance(repository.get("repository"), dict) else ""), 200),
-            "platform": _text(application.get("platform"), 80),
-        },
-        "scan_provenance": _scan_provenance(application),
-        "scan_summary": scan_summary,
-        "policy_outcomes": evaluate(objectives, scan_summary),
-        "findings": [_finding_record(item) for item in findings if isinstance(item, dict)],
-        "audit_events": [_audit_record(item) for item in audit_events if isinstance(item, dict)],
-        "limitations": [
-            "Finding source evidence, source-code snippets, raw locations, credentials and arbitrary metadata are intentionally excluded.",
-            "This package is an export of the records available at generation time, not a legal certification.",
-        ],
-    }
+    payload = _evidence_payload(application, findings, audit_events, objectives, created)
     evidence = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    manifest = {
-        "schema_version": "secguard.evidence-manifest.v1",
-        "generated_at": created,
-        "system_id": payload["system"]["id"],
-        "files": {"evidence.json": {"sha256": hashlib.sha256(evidence).hexdigest(), "size_bytes": len(evidence)}},
-    }
-    manifest_bytes = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
-    output = io.BytesIO()
-    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("evidence.json", evidence)
-        archive.writestr("manifest.json", manifest_bytes)
-    return output.getvalue()
+    return _zip_bytes(evidence, _manifest_bytes(payload, evidence))
