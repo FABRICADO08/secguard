@@ -114,7 +114,6 @@ def _edits(fix: FixRequest, upgrades: list[Upgrade]) -> list[tuple[str, str, str
         text = base64.b64decode(document.get("content") or "").decode("utf-8")
         changed, applied = apply_upgrades(text, planned)
         if applied:
-            _validate_manifest(planned[0].ecosystem, changed)
             edits.append((manifest, document["sha"], changed, applied))
     return edits
 
