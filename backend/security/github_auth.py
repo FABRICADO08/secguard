@@ -47,7 +47,7 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
 LOGIN_PAGE = "login.html"
 
-DEFAULT_LANDING = "/applications.html"
+DEFAULT_LANDING = "/dashboard.html"
 
 # Pages a sign-in may return to; anything else lands on My Applications.
 LANDING_PAGES = frozenset(
