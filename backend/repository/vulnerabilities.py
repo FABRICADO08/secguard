@@ -6,6 +6,7 @@ Known vulnerabilities for resolved dependencies, from the OSV database
 from __future__ import annotations
 
 import functools
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -17,12 +18,31 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from backend.repository.manifests import Dependency, normalize_package
+from backend.storage import advisory_cache
 from backend.repository.versions import compare, is_breaking_upgrade
 
 OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 OSV_VULN = "https://api.osv.dev/v1/vulns/"
 
 BATCH_SIZE = 500
+log = logging.getLogger(__name__)
+
+
+def _cache_get(key: str, source_status: dict[str, Any]):
+    try:
+        return advisory_cache.get(key)
+    except Exception as error:
+        source_status["cache_errors"] += 1
+        log.warning("OSV cache read failed (%s); continuing with source lookup", type(error).__name__)
+        return None
+
+
+def _cache_set(key: str, data: Any, ttl_seconds: int, source_status: dict[str, Any]) -> None:
+    try:
+        advisory_cache.set(key, "OSV", data, ttl_seconds=ttl_seconds)
+    except Exception as error:
+        source_status["cache_errors"] += 1
+        log.warning("OSV cache write failed (%s); scan continues without cache", type(error).__name__)
 
 Poster = Callable[[str, dict[str, Any]], Any]
 Fetcher = Callable[[str], Any]
@@ -299,7 +319,7 @@ def _parse(record: dict[str, Any], dependency: Dependency) -> Vulnerability | No
         source_url=f"{OSV_VULN}{record.get('id')}",
         source_published_at=str(record.get("published") or ""),
         source_modified_at=str(record.get("modified") or ""),
-        fetched_at=datetime.now(timezone.utc).isoformat(),
+        fetched_at=str(record.get("_secguard_fetched_at") or datetime.now(timezone.utc).isoformat()),
         range_types=range_types,
         unsupported_range_types=unsupported_range_types,
     )
@@ -409,12 +429,23 @@ def _result_ids(result: dict[str, Any] | None) -> list[str]:
     return [str(item.get("id")) for item in (result or {}).get("vulns") or [] if item.get("id")]
 
 
-def _post_osv_batch(post: Poster, chunk: list[tuple[int, Dependency]]) -> Any:
+def _post_osv_batch(post, chunk, source_status, cache_enabled):
     payload = {"queries": [_osv_query(dependency) for _, dependency in chunk]}
+    key = advisory_cache.cache_key("osv-batch", payload)
+    if cache_enabled:
+        cached = _cache_get(key, source_status)
+        if cached:
+            source_status["cache_hits"] += 1
+            return cached["data"]
+        source_status["cache_misses"] += 1
     try:
-        return post(OSV_BATCH, payload)
+        response = post(OSV_BATCH, payload)
     except Exception:
         return None
+    results = response.get("results") if isinstance(response, dict) else None
+    if cache_enabled and isinstance(results, list) and len(results) == len(chunk):
+        _cache_set(key, response, 21600, source_status)
+    return response
 
 
 def _valid_batch_results(
@@ -449,6 +480,7 @@ def _query_vulnerability_ids(
     dependencies: list[Dependency],
     post: Poster,
     source_status: dict[str, Any],
+    cache_enabled: bool = False,
 ) -> dict[int, list[str]]:
     checkable = [
         (index, dependency)
@@ -460,19 +492,38 @@ def _query_vulnerability_ids(
     identifiers: dict[int, list[str]] = {}
     for start in range(0, len(checkable), BATCH_SIZE):
         chunk = checkable[start:start + BATCH_SIZE]
-        response = _post_osv_batch(post, chunk)
+        response = _post_osv_batch(post, chunk, source_status, cache_enabled)
         results = _valid_batch_results(response, len(chunk), source_status)
         _store_batch_ids(chunk, results, identifiers, source_status)
     return identifiers
+
+def _update_latest_modified(record: dict[str, Any], source_status: dict[str, Any]) -> None:
+    modified = str(record.get("modified") or record.get("published") or "")
+    latest = str(source_status.get("latest_record_modified_at") or "")
+    if modified > latest:
+        source_status["latest_record_modified_at"] = modified
+
 
 def _load_osv_record(
     identifier: str,
     records: dict[str, dict[str, Any]],
     fetch: Fetcher,
     source_status: dict[str, Any],
+    cache_enabled: bool = False,
 ) -> dict[str, Any]:
     if identifier in records:
         return records[identifier]
+    key = advisory_cache.cache_key("osv-record", identifier)
+    if cache_enabled:
+        cached = _cache_get(key, source_status)
+        if cached:
+            source_status["cache_hits"] += 1
+            record = dict(cached["data"])
+            record["_secguard_fetched_at"] = record.get("_secguard_fetched_at") or cached["fetched_at"]
+            _update_latest_modified(record, source_status)
+            records[identifier] = record
+            return record
+        source_status["cache_misses"] += 1
     try:
         record = fetch(OSV_VULN + identifier)
     except Exception:
@@ -481,12 +532,13 @@ def _load_osv_record(
         source_status["failed_records"] += 1
         records[identifier] = {}
         return {}
+    fetched_at = datetime.now(timezone.utc).isoformat()
+    record = {**record, "_secguard_fetched_at": fetched_at}
+    if cache_enabled:
+        _cache_set(key, record, 86400, source_status)
     records[identifier] = record
     source_status["fetched_records"] += 1
-    modified = str(record.get("modified") or record.get("published") or "")
-    latest = str(source_status.get("latest_record_modified_at") or "")
-    if modified > latest:
-        source_status["latest_record_modified_at"] = modified
+    _update_latest_modified(record, source_status)
     return record
 
 
@@ -518,6 +570,7 @@ def _resolve_dependency_vulnerabilities(
     records: dict[str, dict[str, Any]],
     fetch: Fetcher,
     source_status: dict[str, Any],
+    cache_enabled: bool = False,
 ) -> tuple[list[Vulnerability], Remediation | None]:
     parsed: list[Vulnerability] = []
     ranges: dict[str, list[list[dict[str, str]]]] = {}
@@ -526,7 +579,7 @@ def _resolve_dependency_vulnerabilities(
     for identifier in ordered:
         if identifier in seen:
             continue
-        record = _load_osv_record(identifier, records, fetch, source_status)
+        record = _load_osv_record(identifier, records, fetch, source_status, cache_enabled)
         if record:
             _append_unique_advisory(record, dependency, seen, parsed, ranges, source_status)
     source_status["matched_advisories"] += len(parsed)
@@ -548,6 +601,9 @@ def _new_source_status() -> dict[str, Any]:
         "matched_advisories": 0,
         "unsupported_range_records": 0,
         "latest_record_modified_at": "",
+        "cache_hits": 0,
+        "cache_misses": 0,
+        "cache_errors": 0,
     }
 
 
@@ -556,13 +612,14 @@ def _resolve_all_dependencies(
     identifiers: dict[int, list[str]],
     fetch: Fetcher,
     source_status: dict[str, Any],
+    cache_enabled: bool = False,
 ) -> tuple[dict[int, list[Vulnerability]], dict[int, Remediation]]:
     records: dict[str, dict[str, Any]] = {}
     found: dict[int, list[Vulnerability]] = {}
     remediations: dict[int, Remediation] = {}
     for index, ids in identifiers.items():
         parsed, fix = _resolve_dependency_vulnerabilities(
-            dependencies[index], ids, records, fetch, source_status
+            dependencies[index], ids, records, fetch, source_status, cache_enabled
         )
         if parsed and fix is not None:
             found[index] = parsed
@@ -588,6 +645,7 @@ def find_vulnerabilities(
     post: Poster | None = http_poster,
     fetch: Fetcher | None = None,
     source_status: dict[str, Any] | None = None,
+    cache_enabled: bool | None = None,
 ) -> tuple[dict[int, list[Vulnerability]], dict[int, Remediation]]:
     """Return advisories and fixes while exposing source availability metadata."""
     status = source_status if source_status is not None else {}
@@ -599,8 +657,15 @@ def find_vulnerabilities(
     if not checkable:
         return {}, {}
     fetcher = fetch or (lambda url: _get(url))
-    identifiers = _query_vulnerability_ids(dependencies, post, status)
-    found, remediations = _resolve_all_dependencies(dependencies, identifiers, fetcher, status)
+    use_cache = (post is http_poster and fetch is None) if cache_enabled is None else cache_enabled
+    if use_cache:
+        try:
+            advisory_cache.prune()
+        except Exception as error:
+            status["cache_errors"] += 1
+            log.warning("OSV cache cleanup failed (%s); scan continues", type(error).__name__)
+    identifiers = _query_vulnerability_ids(dependencies, post, status, use_cache)
+    found, remediations = _resolve_all_dependencies(dependencies, identifiers, fetcher, status, use_cache)
     status["status"] = _coverage_status(status)
     return found, remediations
 
