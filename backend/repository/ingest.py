@@ -122,15 +122,25 @@ def _clean_project_health(raw: Any) -> dict[str, Any] | None:
     status = str(raw.get("status") or "")
     if status not in {"measured", "partial", "unavailable"}:
         return None
+    raw_dimensions = raw.get("dimensions")
+    raw_dimensions = raw_dimensions if isinstance(raw_dimensions, dict) else {}
     dimensions = {}
     for name in ("model_security", "model_coverage", "platform_compatibility"):
-        clean = _clean_health_dimension((raw.get("dimensions") or {}).get(name))
+        clean = _clean_health_dimension(raw_dimensions.get(name))
         if clean:
             dimensions[name] = clean
     comparison = raw.get("comparison")
     comparison = comparison if isinstance(comparison, dict) else {}
     evidence = raw.get("source_evidence")
     evidence = evidence if isinstance(evidence, dict) else {}
+    limitations = raw.get("limitations")
+    limitations = limitations if isinstance(limitations, list) else []
+    rule_ids = evidence.get("rule_ids")
+    rule_ids = rule_ids if isinstance(rule_ids, list) else []
+    coverage_keys = evidence.get("model_coverage_keys")
+    coverage_keys = coverage_keys if isinstance(coverage_keys, list) else []
+    export_diagnostics = evidence.get("export_diagnostics")
+    export_diagnostics = export_diagnostics if isinstance(export_diagnostics, dict) else {}
     return {
         "score_version": str(raw.get("score_version") or "low-code-health/1")[:40],
         "platform": "Mendix",
@@ -140,16 +150,24 @@ def _clean_project_health(raw: Any) -> dict[str, Any] | None:
         "grade": str(raw.get("grade") or "")[:2] or None,
         "formula": str(raw.get("formula") or "")[:500],
         "dimensions": dimensions,
-        "limitations": [str(item)[:300] for item in raw.get("limitations") or [] if isinstance(item, str)][:50],
+        "limitations": [str(item)[:300] for item in limitations if isinstance(item, str)][:50],
         "comparison": {
             "allowed": comparison.get("allowed") is True,
             "rule": str(comparison.get("rule") or "")[:300],
         },
         "source_evidence": {
             "finding_count": evidence.get("finding_count") if type(evidence.get("finding_count")) is int else 0,
-            "rule_ids": [str(item)[:80] for item in evidence.get("rule_ids") or [] if isinstance(item, str)][:100],
-            "model_coverage_keys": [str(item)[:120] for item in evidence.get("model_coverage_keys") or [] if isinstance(item, str)][:100],
-            "export_diagnostics": evidence.get("export_diagnostics") if isinstance(evidence.get("export_diagnostics"), dict) else {},
+            "rule_ids": [str(item)[:80] for item in rule_ids if isinstance(item, str)][:100],
+            "model_coverage_keys": [str(item)[:120] for item in coverage_keys if isinstance(item, str)][:100],
+            "export_diagnostics": {
+                "status": str(export_diagnostics.get("status") or "")[:40],
+                "format_version": str(export_diagnostics.get("format_version") or "")[:40],
+                "warnings": [
+                    str(item)[:300]
+                    for item in export_diagnostics.get("warnings", [])
+                    if isinstance(item, str)
+                ][:50] if isinstance(export_diagnostics.get("warnings", []), list) else [],
+            },
         },
     }
 
