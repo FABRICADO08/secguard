@@ -203,7 +203,7 @@ def test_pull_request_gate_uses_target_branch_policy_not_untrusted_working_tree(
     ])
 
     assert result == 0
-    assert "PASS" in capsys.readouterr().out
+    assert "Passed:" in capsys.readouterr().out
 
 
 def test_pull_request_gate_fails_closed_without_validated_baseline_policy(tmp_path, capsys):
