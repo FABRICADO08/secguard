@@ -35,7 +35,7 @@ const finding = {
   evidence: { fixture: true },
 };
 
-async function mockApi(page, withFinding = false, portfolioSummary = null, openSourceOverview = null, hybridTargetData = { targets: [], summary: {} }) {
+async function mockApi(page, withFinding = false, portfolioSummary = null, openSourceOverview = null, hybridTargetData = { targets: [], summary: {} }, lowCodeHealth = null) {
   const application = {
     id: "smoke-app",
     name: "Smoke Test Application",
@@ -55,6 +55,7 @@ async function mockApi(page, withFinding = false, portfolioSummary = null, openS
     },
     history: [],
   };
+  if (lowCodeHealth) application.health = { low_code: lowCodeHealth };
   const objectiveRecords = {
     records: [{
       id: "smoke-objective",
@@ -818,4 +819,42 @@ test("hybrid target manager edits labels and schedules, preserves manual model i
   await expect(page.locator("#targetFeedback")).toContainText("OutSystems model export target target-outsystems");
   await expect(page.locator("#targetFeedback")).toContainText("Paste the exported model JSON");
   expect(blockedScanRequests).toBe(0);
+});
+
+test("low-code health is separate from generic security and shows per-project coverage limits", async ({ page }) => {
+  const lowCodeHealth = {
+    score_version: "low-code-health/1",
+    platform: "Mendix",
+    comparison_group: "mendix:10.24.1",
+    score: 72,
+    grade: "C",
+    status: "partial",
+    formula: "Weighted mean of model evidence.",
+    dimensions: {
+      model_security: { score: 80, status: "measured", evidence_count: 1 },
+      model_coverage: { score: 50, status: "partial", assessed_areas: 3, analysed_areas: 1 },
+      platform_compatibility: { score: null, status: "unavailable" },
+    },
+    projects: [
+      { path: "billing/Billing.mpr", health: { score: null, status: "unavailable", grade: null } },
+      { path: "orders/Orders.mpr", health: { score: 72, status: "partial", grade: "C" } },
+    ],
+    limitations: ["billing/Billing.mpr: model export is unavailable."],
+    comparison: { allowed: false, rule: "Complete measured evidence is required." },
+  };
+  await mockApi(page, false, null, null, { targets: [], summary: {} }, lowCodeHealth);
+  await page.goto("/application.html?application=smoke-app");
+
+  const health = page.locator(".low-code-health");
+  await expect(health.getByRole("heading", { name: "Low-code platform health" })).toBeVisible();
+  await expect(health).toContainText("72/100");
+  await expect(health).toContainText("This is a separate model-health measure, not the generic application security score.");
+  await expect(health).toContainText("Model security");
+  await expect(health).toContainText("Model coverage");
+  await expect(health).toContainText("Platform compatibility");
+  await expect(health).toContainText("Per-project Mendix health");
+  await expect(health).toContainText("billing/Billing.mpr");
+  await expect(health).toContainText("Not scored");
+  await expect(health).toContainText("unavailable");
+  await expect(health).toContainText("not comparable yet");
 });
