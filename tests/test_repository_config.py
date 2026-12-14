@@ -1,6 +1,7 @@
 """Tests for safe, schema-validated secguard.yml configuration."""
 
 import json
+from pathlib import Path
 
 import pytest
 
@@ -115,7 +116,9 @@ owners:
     assert captured["root"] == tmp_path.resolve()
     assert report["findings"][0]["owner"] == "Platform"
     assert "owner" not in report["findings"][1]
-    assert report["configuration"] == {"file": "secguard.yml", "version": 1}
+    assert report["configuration"]["file"] == "secguard.yml"
+    assert report["configuration"]["version"] == 1
+    assert report["configuration"]["gate"]["new_severity"] == "high"
     assert report["findings"]
     assert captured["exclude_paths"] == ("vendor", "local-cache")
     assert captured["test_path_patterns"] == ("tests/**", "specs/**")
@@ -162,3 +165,66 @@ def test_malformed_config_is_reported_before_scan(tmp_path, capsys):
     result = main(["scan", str(tmp_path), "--offline", "--no-progress"])
     assert result == 2
     assert "secguard.yml" in capsys.readouterr().err
+
+
+def test_pull_request_gate_uses_target_branch_policy_not_untrusted_working_tree(tmp_path, capsys):
+    from backend.repository.__main__ import main
+
+    (tmp_path / "secguard.yml").write_text("gate:\\n  new_severity: high\\n", encoding="utf-8")
+    base = {
+        "findings": [],
+        "summary": {"severity_counts": {}},
+        "maintainability": {"rating": 4.0},
+        "health": {"overall": {"score": 80}},
+        "configuration": {
+            "version": 1,
+            "gate": {
+                "new_severity": "critical",
+                "max_rating_drop": 0.2,
+                "fail_on_license_violations": False,
+                "objectives": {},
+            },
+        },
+    }
+    head = {
+        "findings": [{"rule_id": "REPO-SEC-001", "location": "app.py:1", "severity": "high", "title": "High issue"}],
+        "summary": {"severity_counts": {"high": 1}},
+        "maintainability": {"rating": 4.0},
+        "health": {"overall": {"score": 80}},
+    }
+    (tmp_path / "base.json").write_text(json.dumps(base), encoding="utf-8")
+    (tmp_path / "head.json").write_text(json.dumps(head), encoding="utf-8")
+
+    result = main([
+        "gate", "--root", str(tmp_path), "--policy-source", "baseline",
+        "--report", str(tmp_path / "head.json"),
+        "--baseline", str(tmp_path / "base.json"),
+    ])
+
+    assert result == 0
+    assert "PASS" in capsys.readouterr().out
+
+
+def test_pull_request_gate_fails_closed_without_validated_baseline_policy(tmp_path, capsys):
+    from backend.repository.__main__ import main
+
+    base = {"findings": [], "summary": {"severity_counts": {}}}
+    head = {"findings": [], "summary": {"severity_counts": {}}}
+    (tmp_path / "base.json").write_text(json.dumps(base), encoding="utf-8")
+    (tmp_path / "head.json").write_text(json.dumps(head), encoding="utf-8")
+
+    result = main([
+        "gate", "--root", str(tmp_path), "--policy-source", "baseline",
+        "--report", str(tmp_path / "head.json"),
+        "--baseline", str(tmp_path / "base.json"),
+    ])
+
+    assert result == 2
+    assert "no validated secguard.yml policy" in capsys.readouterr().err
+
+
+def test_action_gate_uses_base_policy_and_leaves_config_values_unset_by_default():
+    action = (Path(__file__).resolve().parents[1] / "action.yml").read_text(encoding="utf-8")
+    gate = action[action.index("- name: Pull-request gate"):action.index("- name: Apply fail-on threshold")]
+    assert "--policy-source baseline" in gate
+    assert 'default: ""' in action[action.index("gate-new-severity:"):action.index("gate-max-rating-drop:")]
