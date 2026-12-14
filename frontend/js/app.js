@@ -537,7 +537,7 @@ async function waitForRepositoryScan(fullName, previousRunId, dispatchTime, onPr
         if (isNewDispatch) {
             break;
         }
-        await new Promise(resolve => setTimeout(resolve, 3000));
+        await new Promise(resolve => setTimeout(resolve, 5000));
     }
     if (!run || run.id === previousRunId || run.event !== "workflow_dispatch") {
         throw new Error("GitHub accepted the scan request, but no new workflow run appeared. Check the repository Actions page.");
@@ -546,7 +546,7 @@ async function waitForRepositoryScan(fullName, previousRunId, dispatchTime, onPr
     const runId = run.id;
     while (run.status !== "completed" && Date.now() < deadline) {
         onProgress(run);
-        await new Promise(resolve => setTimeout(resolve, 5000));
+        await new Promise(resolve => setTimeout(resolve, 10000));
         run = await repositoryScanStatus(fullName);
         if (!run || run.id !== runId) {
             throw new Error("The scan run could not be tracked to completion. Open the repository Actions page.");
