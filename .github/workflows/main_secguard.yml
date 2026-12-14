@@ -252,7 +252,7 @@ jobs:
           app-name: 'SecGuard'
           slot-name: 'Production'
 
-      - name: Stamp deployed build and restart App Service
+      - name: Stamp deployed build SHA
         shell: bash
         env:
           APP_NAME: SecGuard
@@ -261,7 +261,20 @@ jobs:
           set -Eeuo pipefail
           resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
           az webapp config appsettings set --name "$APP_NAME" --resource-group "$resource_group" --settings "SECGUARD_BUILD_SHA=$BUILD_SHA" --output none
+
+      - name: Restart production App Service workers after deployment
+        shell: bash
+        env:
+          APP_NAME: SecGuard
+        run: |
+          set -euo pipefail
+          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
+          if [ -z "$resource_group" ] || [ "$resource_group" = "None" ]; then
+            echo "::error::Could not resolve the production App Service resource group."
+            exit 1
+          fi
           az webapp restart --name "$APP_NAME" --resource-group "$resource_group"
+          echo "Restarted all production App Service workers after deploying commit $GITHUB_SHA."
 
       - name: Verify production health and Postgres readiness
         shell: bash
@@ -282,7 +295,8 @@ jobs:
           python - "$response" <<'PY'
           import json, sys
           payload = json.load(open(sys.argv[1], encoding="utf-8"))
-          expected = __import__("os").environ["EXPECTED_BUILD_SHA"]
+          import os
+          expected = os.environ["EXPECTED_BUILD_SHA"]
           if payload.get("status") != "ready" or (payload.get("checks") or {}).get("storage") != "ok":
               raise SystemExit("Production readiness endpoint did not confirm healthy storage.")
           if payload.get("build_sha") != expected:
