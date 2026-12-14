@@ -300,7 +300,8 @@ def _retry_pushes(system: str, records: dict[str, dict[str, Any]], provider: Pro
         ):
             continue
         if push(system, key, record, str(record.get("updated_by") or "SecGuard")):
-            if _record_sync_failure(system, key, "push"):
+            current = triage_store.load_system(system).get(key, {}).get("ticket") or {}
+            if (current.get("sync_error") or {}).get("dead_letter"):
                 result["dead_lettered"] += 1
             result["errors"] += 1
         else:
