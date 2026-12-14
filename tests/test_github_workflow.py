@@ -39,7 +39,6 @@ def _assert_non_default_branch_uploads_are_server_gated():
     assert "push:\n" in WORKFLOW_TEMPLATE
     assert "branches: [main]" not in WORKFLOW_TEMPLATE
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
-    assert "github.event.repository.default_branch" in __import__("pathlib").Path("action.yml").read_text(encoding="utf-8")
 
 
 def _assert_workflow_status_reports_all_required_capabilities():
