@@ -385,3 +385,9 @@ def test_partial_multi_project_repository_health_is_not_averaged(tmp_path):
     assert low_code["status"] == "partial"
     assert low_code["comparison"]["allowed"] is False
     assert "billing/Billing.mpr" in low_code["limitations"][0]
+    assert [item["path"] for item in low_code["projects"]] == [
+        "billing/Billing.mpr",
+        "orders/Orders.mpr",
+    ]
+    assert low_code["projects"][0]["health"]["status"] == "unavailable"
+    assert low_code["projects"][0]["health"]["score"] is None

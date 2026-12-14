@@ -80,10 +80,7 @@ def _health(document: Document, application: dict[str, Any]) -> None:
 
 
 
-def _low_code_health(document: Document, application: dict[str, Any]) -> None:
-    health = (application.get("health") or {}).get("low_code")
-    if not isinstance(health, dict):
-        return
+def _low_code_health_heading(document: Document, health: dict[str, Any]) -> None:
     score = health.get("score")
     score_label = "-" if score is None else f"{score}/100"
     document.heading("Low-code model health")
@@ -97,65 +94,119 @@ def _low_code_health(document: Document, application: dict[str, Any]) -> None:
         ("Model health score", score_label),
         ("Evidence status", str(health.get("status") or "unavailable").title()),
     ])
+
+
+def _low_code_project_health(document: Document, projects: Any) -> None:
+    if not isinstance(projects, list) or not projects:
+        return
+    rows = []
+    for item in projects[:50]:
+        item_health = item.get("health") or {}
+        score = item_health.get("score")
+        rows.append([
+            str(item.get("path") or "Mendix project"),
+            "-" if score is None else f"{score}/100",
+            str(item_health.get("status") or "unavailable").title(),
+            str(item_health.get("grade") or "-"),
+        ])
+    document.table(
+        ["Mendix project", "Score", "Status", "Grade"],
+        rows,
+        [0.46, 0.16, 0.22, 0.16],
+    )
+
+
+def _low_code_dimension_health(document: Document, dimensions: Any) -> None:
+    if not isinstance(dimensions, dict) or not dimensions:
+        return
+    rows = [
+        [
+            name.replace("_", " ").title(),
+            "-" if value.get("score") is None else f"{value.get('score')}/100",
+            str(value.get("status") or "unavailable").title(),
+        ]
+        for name, value in dimensions.items()
+        if isinstance(value, dict)
+    ]
+    if rows:
+        document.table(
+            ["Dimension", "Score", "Status"],
+            rows,
+            [0.5, 0.22, 0.28],
+        )
+
+
+def _low_code_health_limitations(document: Document, limitations: Any) -> None:
+    if not isinstance(limitations, list) or not limitations:
+        return
+    document.paragraph(
+        "Coverage limitations: " + "; ".join(str(item) for item in limitations[:5]),
+        9,
+    )
+
+
+def _low_code_health(document: Document, application: dict[str, Any]) -> None:
+    health = (application.get("health") or {}).get("low_code")
+    if not isinstance(health, dict):
+        return
+    _low_code_health_heading(document, health)
     project = health.get("project")
     if project:
         document.paragraph(f"Model project: {project}", 9)
-    projects = health.get("projects") or []
-    if projects:
-        document.table(
-            ["Mendix project", "Score", "Status", "Grade"],
-            [
-                [
-                    str(item.get("path") or "Mendix project"),
-                    "-" if (item.get("health") or {}).get("score") is None
-                    else f"{(item.get('health') or {}).get('score')}/100",
-                    str((item.get("health") or {}).get("status") or "unavailable").title(),
-                    str((item.get("health") or {}).get("grade") or "-"),
-                ]
-                for item in projects[:50]
-            ],
-            [0.46, 0.16, 0.22, 0.16],
-        )
-    dimensions = health.get("dimensions") or {}
-    if dimensions:
-        document.table(
-            ["Dimension", "Score", "Status"],
-            [
-                [
-                    name.replace("_", " ").title(),
-                    "-" if value.get("score") is None else f"{value.get('score')}/100",
-                    str(value.get("status") or "unavailable").title(),
-                ]
-                for name, value in dimensions.items()
-                if isinstance(value, dict)
-            ],
-            [0.5, 0.22, 0.28],
-        )
-    limitations = health.get("limitations") or []
-    if limitations:
-        document.paragraph("Coverage limitations: " + "; ".join(str(item) for item in limitations[:5]), 9)
-
+    _low_code_project_health(document, health.get("projects"))
+    _low_code_dimension_health(document, health.get("dimensions"))
+    _low_code_health_limitations(document, health.get("limitations"))
 
 
 def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
     verification = item.get("verification_step") or {}
     action = item.get("action") or item.get("recommendation") or "Review the finding evidence."
     verify = verification.get("step") or "Re-run the platform model analysis."
-    return [
-        str(item.get("title") or item.get("rule_id") or "Platform recommendation"),
-        str(action),
-        str(verify),
-    ]
+    expected = verification.get("expected_result")
+    if expected:
+        verify = f"{verify} Expected result: {expected}"
+    rule_id = str(item.get("rule_id") or "")
+    title = str(item.get("title") or "Platform recommendation")
+    label = f"{rule_id}: {title}" if rule_id else title
+    return [label, str(action), str(verify)]
+
+
+def _platform_rule_prefix(application: dict[str, Any]) -> str:
+    health = application.get("health") or {}
+    low_code = health.get("low_code") or {}
+    return "MXSEC-" if low_code.get("platform") == "Mendix" else "OSSEC-"
+
+
+def _recommendation_matches_platform(item: Any, prefix: str) -> bool:
+    if not isinstance(item, dict):
+        return False
+    rule_id = str(item.get("rule_id") or "")
+    return rule_id.startswith(prefix)
+
+
+def _matching_platform_recommendations(
+    recommendations: Any, prefix: str
+) -> list[dict[str, Any]]:
+    if not isinstance(recommendations, list):
+        return []
+    matches = []
+    for item in recommendations:
+        if _recommendation_matches_platform(item, prefix):
+            matches.append(item)
+        if len(matches) == 12:
+            break
+    return matches
+
+
+def _platform_recommendations(application: dict[str, Any]) -> list[dict[str, Any]]:
+    security = application.get("security") or {}
+    recommendations = security.get("recommendations")
+    prefix = _platform_rule_prefix(application)
+    return _matching_platform_recommendations(recommendations, prefix)
 
 
 def _low_code_recommendations(document: Document, application: dict[str, Any]) -> None:
-    recommendations = (application.get("security") or {}).get("recommendations") or []
-    platform = (application.get("health") or {}).get("low_code") or {}
-    prefix = "MXSEC-" if platform.get("platform") == "Mendix" else "OSSEC-"
-    items = [
-        item for item in recommendations
-        if str(item.get("rule_id") or "").startswith(prefix)
-    ][:12]
+    items = _platform_recommendations(application)
     if not items:
         return
     document.heading("Platform remediation and verification")
@@ -164,6 +215,11 @@ def _low_code_recommendations(document: Document, application: dict[str, Any]) -
         [_low_code_recommendation_row(item) for item in items],
         [0.23, 0.39, 0.38],
     )
+    for item in items:
+        verification = item.get("verification_step") or {}
+        expected = str(verification.get("expected_result") or "").strip()
+        if expected:
+            document.paragraph(f"Expected result: {expected}", 9)
 
 
 def _objectives(document: Document, application: dict[str, Any], objectives: dict[str, Any]) -> None:

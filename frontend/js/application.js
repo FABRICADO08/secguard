@@ -423,13 +423,27 @@ function targetModelEditor(target) {
 
 function targetRow(target) {
     const disabled = !target.enabled;
-    const schedule = target.schedule === "daily" ? "Daily" : "Manual";
+    const modelTarget = ["mendix", "outsystems"].includes(target.type);
+    const repositoryTarget = target.type === "repository";
+    const scheduleLocked = modelTarget || repositoryTarget;
+    const schedule = repositoryTarget
+        ? "Daily (GitHub Actions)"
+        : target.schedule === "daily" ? "Daily" : "Manual";
     const pauseLabel = disabled ? "Resume" : "Pause";
+    const label = target.label || targetSourceDescription(target);
+    const scheduleOptions = repositoryTarget
+        ? '<option value="daily" selected>Daily (GitHub Actions)</option>'
+        : modelTarget
+            ? '<option value="manual" selected>Manual</option>'
+            : `
+                <option value="manual" ${target.schedule === "daily" ? "" : "selected"}>Manual</option>
+                <option value="daily" ${target.schedule === "daily" ? "selected" : ""}>Daily</option>
+            `;
     return `
-        <article class="scan-target" data-target-row="${escapeHtml(target.id)}">
+        <article class="scan-target" data-target-row="${escapeHtml(target.id)}" data-target-type="${escapeHtml(target.type)}" data-target-enabled="${Boolean(target.enabled)}">
             <div class="scan-target__head">
                 <div>
-                    <strong>${escapeHtml(target.label || targetSourceDescription(target))}</strong>
+                    <strong>${escapeHtml(label)}</strong>
                     <div class="row-meta">${escapeHtml(targetSourceDescription(target))} · ${escapeHtml(target.source || "")} · ${schedule}</div>
                 </div>
                 <div class="button-row">
@@ -438,6 +452,23 @@ function targetRow(target) {
                     <button class="button button--danger" type="button" data-target-action="remove" data-target-id="${escapeHtml(target.id)}">Remove</button>
                 </div>
             </div>
+            <details class="target-edit">
+                <summary>Edit target settings</summary>
+                <label for="target-label-${escapeHtml(target.id)}">Target label</label>
+                <input id="target-label-${escapeHtml(target.id)}" data-target-label maxlength="120" value="${escapeHtml(label)}" required>
+                <label for="target-schedule-${escapeHtml(target.id)}">Schedule</label>
+                <select id="target-schedule-${escapeHtml(target.id)}" data-target-schedule ${scheduleLocked ? "disabled" : ""}>
+                    ${scheduleOptions}
+                </select>
+                ${repositoryTarget
+                    ? '<p class="muted">Repository schedules are managed by the installed GitHub Actions workflow; SecGuard can dispatch an individual or all-target run.</p>'
+                    : modelTarget
+                        ? '<p class="muted">Model exports require a manual scan because their source export and toolchain are customer-specific.</p>'
+                        : '<p class="muted">Daily URL scans are run by the protected SecGuard scheduler; manual scans remain available at any time.</p>'}
+                <div class="button-row">
+                    <button class="button button--ghost" type="button" data-target-action="save" data-target-id="${escapeHtml(target.id)}">Save settings</button>
+                </div>
+            </details>
             ${targetResultMarkup(target)}
             ${targetModelEditor(target)}
             <details class="target-history">
@@ -568,10 +599,15 @@ function wireTargetManager(application) {
         try {
             const models = {};
             for (const row of container.querySelectorAll("[data-target-row]")) {
+                if (row.dataset.targetEnabled !== "true") continue;
                 const id = row.dataset.targetRow;
-                const editor = row.querySelector("textarea[data-target-model]");
-                if (!editor || !editor.value.trim()) continue;
-                models[id] = modelPayloadForTarget(container, id, "mendix");
+                const targetType = row.dataset.targetType;
+                if (!["mendix", "outsystems"].includes(targetType)) continue;
+                try {
+                    models[id] = modelPayloadForTarget(row, id, targetType);
+                } catch (error) {
+                    throw new Error(`${targetSourceDescription({ type: targetType })} target ${id}: ${error.message}`);
+                }
             }
             await targetRequest(`${endpoint}/scan`, "POST", { models });
             await load();
@@ -597,6 +633,16 @@ function wireTargetManager(application) {
                     await targetRequest(`${endpoint}/${encodeURIComponent(targetId)}`, "PATCH", {
                         enabled: control.dataset.enabled === "true",
                     });
+                } else if (action === "save") {
+                    const labelInput = row.querySelector("[data-target-label]");
+                    const scheduleInput = row.querySelector("[data-target-schedule]");
+                    const label = labelInput?.value.trim() || "";
+                    if (!label) throw new Error("Target label must contain 1 to 120 characters.");
+                    const changes = { label };
+                    if (scheduleInput && !scheduleInput.disabled) {
+                        changes.schedule = scheduleInput.value;
+                    }
+                    await targetRequest(`${endpoint}/${encodeURIComponent(targetId)}`, "PATCH", changes);
                 } else if (action === "run") {
                     const target = (application.scan_targets || []).find(item => item.id === targetId);
                     const payload = target ? modelPayloadForTarget(row, targetId, target.type) : {};

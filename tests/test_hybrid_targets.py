@@ -295,75 +295,173 @@ def test_legacy_application_scan_targets_can_be_added_without_changing_its_id(
     assert stored["scan_targets"][0]["type"] == "url"
 
 
-def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
-    hybrid_client, monkeypatch
+def test_removing_last_legacy_target_does_not_resurrect_it(
+    hybrid_client,
 ):
-    from backend.model.application import Application
-    from backend.portfolio.scan_targets import record_target_result
-    from backend.storage.findings import save_findings
     from backend.storage.scans import load_application, save_application
 
-    from backend import route_hybrid
+    legacy = Application.create(
+        requested_url="https://legacy.example.test",
+        final_url="https://legacy.example.test",
+        name="Legacy website",
+    )
+    legacy.set_platform("Generic")
+    save_application(legacy.to_dict())
 
-    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
-    application_id = _create_hybrid(hybrid_client, "Shared Service")
-    targets = [
-        _add_target(hybrid_client, application_id, "url", "https://portal.example.test").get_json()["target"],
-        _add_target(hybrid_client, application_id, "repository", "Acme/Portal").get_json()["target"],
-    ]
-    child_ids = []
-    for index, target in enumerate(targets):
-        child = Application.create(
-            requested_url=f"scan://child-{index}",
-            final_url=f"scan://child-{index}",
-            name=f"Child scan {index}",
-        )
-        child.set_platform("Repository")
-        child_id = child.id
-        save_application(child.to_dict())
-        finding = {
-            "id": f"finding-{index}",
-            "rule_id": "REPO-VULN-001",
-            "severity": "high",
-            "title": "Affected requests component",
-            "location": "requirements.txt",
-            "platform": "Repository",
-            "evidence": {
-                "cve_id": "CVE-2026-1234",
-                "ecosystem": "pypi",
-                "package_name": "requests",
-            },
-        }
-        save_findings(child_id, [finding])
-        child_ids.append(child_id)
-        record_target_result(
-            target,
-            "completed",
-            application_id=child_id,
-            provenance={"target_id": target["id"]},
-        )
+    listed = hybrid_client.get(
+        f"/api/applications/{legacy.id}/targets",
+        headers=_api_headers(),
+    )
+    assert listed.status_code == 200
+    targets = listed.get_json()["targets"]
+    assert len(targets) == 1
+    target_id = targets[0]["id"]
+
+    removed = hybrid_client.delete(
+        f"/api/applications/{legacy.id}/targets/{target_id}",
+        headers=_api_headers(),
+    )
+    assert removed.status_code == 200
+    assert removed.get_json()["targets"] == []
+
+    reloaded = hybrid_client.get(
+        f"/api/applications/{legacy.id}/targets",
+        headers=_api_headers(),
+    )
+    assert reloaded.status_code == 200
+    assert reloaded.get_json()["targets"] == []
+    assert load_application(legacy.id)["scan_targets"] == []
+
+
+def _correlated_child_scan(index):
+    from backend.model.application import Application
+    from backend.storage.findings import save_findings
+    from backend.storage.scans import save_application
+
+    child = Application.create(
+        requested_url=f"scan://child-{index}",
+        final_url=f"scan://child-{index}",
+        name=f"Child scan {index}",
+    )
+    child.set_platform("Repository")
+    save_application(child.to_dict())
+    save_findings(child.id, [{
+        "id": f"finding-{index}",
+        "rule_id": "REPO-VULN-001",
+        "severity": "high",
+        "title": "Affected requests component",
+        "location": "requirements.txt",
+        "platform": "Repository",
+        "evidence": {
+            "cve_id": "CVE-2026-1234",
+            "ecosystem": "pypi",
+            "package_name": "requests",
+        },
+    }])
+    return child.id
+
+
+def _link_correlated_target(target, child_id):
+    from backend.portfolio.scan_targets import record_target_result
+
+    record_target_result(
+        target,
+        "completed",
+        application_id=child_id,
+        provenance={"target_id": target["id"]},
+    )
+
+
+def _new_correlation_targets(client, application_id):
+    url = _add_target(
+        client, application_id, "url", "https://portal.example.test"
+    ).get_json()["target"]
+    model = _add_target(
+        client, application_id, "outsystems", "CustomerPortal.json"
+    ).get_json()["target"]
+    return [url, model]
+
+
+def _link_correlation_children(targets):
+    child_ids = [_correlated_child_scan(0), _correlated_child_scan(1)]
+    _link_correlated_target(targets[0], child_ids[0])
+    _link_correlated_target(targets[1], child_ids[1])
+    return child_ids
+
+
+def _save_correlation_targets(application_id, targets):
+    from backend.storage.scans import load_application, save_application
 
     parent = load_application(application_id)
     parent["scan_targets"] = targets
     save_application(parent)
 
-    response = hybrid_client.get(
+
+def _assert_candidate_status(candidate):
+    assert candidate["status"] == "candidate_not_deduplicated"
+
+
+def _assert_candidate_target_types(members):
+    assert {item["target_type"] for item in members} == {"url", "outsystems"}
+
+
+def _assert_candidate_target_ids(members, targets):
+    assert {item["target_id"] for item in members} == {
+        item["id"] for item in targets
+    }
+
+
+def _assert_candidate_child_ids(members, child_ids):
+    assert {item["application_id"] for item in members} == set(child_ids)
+
+
+def _assert_child_findings_are_independent(child_ids):
+    from backend.storage.findings import load_findings
+
+    for child_id in child_ids:
+        assert len(load_findings(child_id)) == 1
+
+
+def _assert_correlation_candidate(payload, targets, child_ids):
+    assert payload["candidate_count"] == 1
+    assert payload["correlation_policy"].startswith("Exact advisory ID")
+    candidate = payload["candidates"][0]
+    members = candidate["members"]
+    _assert_candidate_status(candidate)
+    _assert_candidate_target_types(members)
+    _assert_candidate_target_ids(members, targets)
+    _assert_candidate_child_ids(members, child_ids)
+    _assert_child_findings_are_independent(child_ids)
+
+
+def _prepare_hybrid_correlation_case(client, monkeypatch):
+    from backend import route_hybrid
+
+    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
+    monkeypatch.setattr(route_hybrid, "assert_target_allowed", lambda _url: None)
+    application_id = _create_hybrid(client, "Shared Service")
+    targets = _new_correlation_targets(client, application_id)
+    child_ids = _link_correlation_children(targets)
+    _save_correlation_targets(application_id, targets)
+    return application_id, targets, child_ids
+
+
+def _fetch_hybrid_correlations(client, application_id):
+    return client.get(
         f"/api/applications/{application_id}/correlations",
         headers=_api_headers(),
     )
 
-    payload = response.get_json()
+
+def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
+    hybrid_client, monkeypatch
+):
+    application_id, targets, child_ids = _prepare_hybrid_correlation_case(
+        hybrid_client, monkeypatch
+    )
+    response = _fetch_hybrid_correlations(hybrid_client, application_id)
     assert response.status_code == 200
-    assert payload["candidate_count"] == 1
-    candidate = payload["candidates"][0]
-    assert candidate["status"] == "candidate_not_deduplicated"
-    assert {item["target_id"] for item in candidate["members"]} == {
-        item["id"] for item in targets
-    }
-    assert {item["application_id"] for item in candidate["members"]} == set(child_ids)
-    assert payload["correlation_policy"].startswith("Exact advisory ID")
-    assert len(load_findings(child_ids[0])) == 1
-    assert len(load_findings(child_ids[1])) == 1
+    _assert_correlation_candidate(response.get_json(), targets, child_ids)
 
 
 def test_hybrid_outsystems_model_target_scan_persists_platform_health(hybrid_client):

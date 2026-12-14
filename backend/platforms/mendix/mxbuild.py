@@ -208,4 +208,241 @@ def run_mxbuild(
     )
 
 
-__all__ = ["MxBuildResult", "run_mxbuild"]
+@dataclass(frozen=True)
+class MxBuildExportResult:
+    """Result of streaming one dump-mpr export to bounded temporary files."""
+
+    status: str
+    exit_code: int
+    diagnostic: str
+
+
+def _read_diagnostic_tail(filename: str | Path, max_lines: int) -> str:
+    path = Path(filename)
+    try:
+        with path.open("rb") as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            offset = max(0, size - 65536)
+            stream.seek(offset)
+            tail = stream.read(65536).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    lines = re.split(r"\r\n|\n|\\n", tail)
+    excerpt = " | ".join(
+        line.strip() for line in lines[-max_lines:] if line.strip()
+    )
+    return "".join(char if char.isprintable() else " " for char in excerpt)
+
+
+def _bounded_diagnostic_sections(
+    sections: list[tuple[str, str]],
+    max_chars: int,
+) -> str:
+    if not sections:
+        return "MxBuild produced no stdout or stderr output."
+    separator_budget = 3 * (len(sections) - 1)
+    section_budget = max(1, (max_chars - separator_budget) // len(sections))
+    formatted = []
+    for label, excerpt in sections:
+        prefix = f"{label}: "
+        excerpt_budget = max(0, section_budget - len(prefix))
+        suffix = excerpt[-excerpt_budget:] if excerpt_budget else ""
+        formatted.append(prefix[:section_budget] + suffix)
+    return " ; ".join(formatted)[:max_chars]
+
+
+def diagnostic_summary(
+    stderr_path: str | Path,
+    stdout_path: str | Path,
+    *,
+    max_chars: int = 2000,
+    max_lines: int = 20,
+) -> str:
+    """Produce a printable, bounded summary from the end of both output files."""
+    sections = [
+        (label, _read_diagnostic_tail(filename, max_lines))
+        for label, filename in (("stderr", stderr_path), ("stdout", stdout_path))
+    ]
+    return _bounded_diagnostic_sections(
+        [(label, excerpt) for label, excerpt in sections if excerpt],
+        max_chars,
+    )
+
+
+def _validate_export_request(command: Sequence[str], timeout_seconds: int) -> None:
+    if not command:
+        raise ValueError("MxBuild command must not be empty.")
+    if timeout_seconds <= 0:
+        raise ValueError("MxBuild timeout must be positive.")
+
+
+def _prepare_export_paths(
+    stdout_path: str | Path,
+    stderr_path: str | Path,
+) -> tuple[Path, Path]:
+    output = Path(stdout_path)
+    errors = Path(stderr_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    errors.parent.mkdir(parents=True, exist_ok=True)
+    return output, errors
+
+
+def _mxbuild_timeout_result(errors: Path, output: Path) -> MxBuildExportResult:
+    return MxBuildExportResult(
+        status="build_timeout",
+        exit_code=124,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def _mxbuild_unavailable_result(
+    error: OSError,
+    errors: Path,
+    output: Path,
+) -> MxBuildExportResult:
+    message = "".join(char if char.isprintable() else " " for char in str(error))
+    message = message[:500] or "MxBuild could not be started."
+    try:
+        errors.write_text(message, encoding="utf-8")
+    except OSError:
+        pass
+    return MxBuildExportResult(
+        status="tool_unavailable",
+        exit_code=127,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def _mxbuild_exit_result(
+    exit_code: int,
+    errors: Path,
+    output: Path,
+) -> MxBuildExportResult:
+    return MxBuildExportResult(
+        status="analysis_completed" if exit_code == 0 else "build_failed",
+        exit_code=exit_code,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def _execute_mxbuild_export(
+    command: Sequence[str],
+    output: Path,
+    errors: Path,
+    timeout_seconds: int,
+    runner,
+) -> MxBuildExportResult:
+    execute = runner or subprocess.run
+    try:
+        with output.open("wb") as stdout, errors.open("wb") as stderr:
+            completed = execute(
+                list(command),
+                stdout=stdout,
+                stderr=stderr,
+                timeout=timeout_seconds,
+                check=False,
+            )
+    except subprocess.TimeoutExpired:
+        return _mxbuild_timeout_result(errors, output)
+    except OSError as error:
+        return _mxbuild_unavailable_result(error, errors, output)
+    return _mxbuild_exit_result(int(completed.returncode), errors, output)
+
+
+def _validate_export_request(command: Sequence[str], timeout_seconds: int) -> list[str]:
+    """Validate and materialize the MxBuild argv without invoking a shell."""
+    if not command:
+        raise ValueError("MxBuild command must not be empty.")
+    if timeout_seconds <= 0:
+        raise ValueError("MxBuild timeout must be positive.")
+    return list(command)
+
+
+def _export_paths(
+    stdout_path: str | Path, stderr_path: str | Path
+) -> tuple[Path, Path]:
+    """Create parent directories for the streamed export and diagnostics."""
+    output = Path(stdout_path)
+    errors = Path(stderr_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    errors.parent.mkdir(parents=True, exist_ok=True)
+    return output, errors
+
+
+def _export_failure(
+    status: str, exit_code: int, errors: Path, output: Path
+) -> MxBuildExportResult:
+    """Return a bounded failure result using the captured diagnostic tails."""
+    return MxBuildExportResult(
+        status=status,
+        exit_code=exit_code,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def _record_unstartable_tool(errors: Path, error: OSError) -> None:
+    """Persist a sanitized, bounded message when MxBuild cannot be started."""
+    message = "".join(char if char.isprintable() else " " for char in str(error))
+    message = message[:500] or "MxBuild could not be started."
+    try:
+        errors.write_text(message, encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _execute_export(
+    command: list[str],
+    output: Path,
+    errors: Path,
+    timeout_seconds: int,
+    runner,
+) -> subprocess.CompletedProcess | MxBuildExportResult:
+    """Run MxBuild and stream stdout/stderr to the supplied files."""
+    execute = runner or subprocess.run
+    try:
+        with output.open("wb") as stdout, errors.open("wb") as stderr:
+            return execute(
+                command,
+                stdout=stdout,
+                stderr=stderr,
+                timeout=timeout_seconds,
+                check=False,
+            )
+    except subprocess.TimeoutExpired:
+        return _export_failure("build_timeout", 124, errors, output)
+    except OSError as error:
+        _record_unstartable_tool(errors, error)
+        return _export_failure("tool_unavailable", 127, errors, output)
+
+
+def _completed_export(
+    completed: subprocess.CompletedProcess, errors: Path, output: Path
+) -> MxBuildExportResult:
+    """Translate the child-process exit code into an explicit scan state."""
+    exit_code = int(completed.returncode)
+    status = "analysis_completed" if exit_code == 0 else "build_failed"
+    return MxBuildExportResult(
+        status=status,
+        exit_code=exit_code,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def run_mxbuild_export(
+    command: Sequence[str],
+    stdout_path: str | Path,
+    stderr_path: str | Path,
+    *,
+    timeout_seconds: int = 300,
+    runner=None,
+) -> MxBuildExportResult:
+    """Stream full dump-mpr JSON to disk while bounding execution time."""
+    argv = _validate_export_request(command, timeout_seconds)
+    output, errors = _export_paths(stdout_path, stderr_path)
+    result = _execute_export(argv, output, errors, timeout_seconds, runner)
+    if isinstance(result, MxBuildExportResult):
+        return result
+    return _completed_export(result, errors, output)
+
+__all__ = ["MxBuildResult", "run_mxbuild", "MxBuildExportResult", "diagnostic_summary", "run_mxbuild_export"]

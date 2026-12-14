@@ -13,13 +13,13 @@ A parent retains its stable application ID. Each completed target analysis creat
 
 ## Backwards compatibility
 
-Existing URL-only and repository-only application records do not need a destructive migration. The target hydration layer infers a legacy target from the existing requested URL or repository name, preserving the original parent ID and timestamps. Existing repository scan history and commit/ref metadata are retained in the target's legacy last-scan provenance. New target fields are additive and default to empty when older application records are loaded.
+Existing URL-only and repository-only application records do not need a destructive migration. The target hydration layer infers a legacy target from the existing requested URL or repository name, preserving the original parent ID and timestamps. Existing repository scan history and commit/ref metadata are retained in the target's legacy last-scan provenance. New target fields are additive and default to empty when older application records are loaded. An absent `scan_targets` field triggers legacy hydration; an explicitly stored empty list remains empty, so deleting the last legacy target is durable and it cannot be inferred back on the next read.
 
 When an additional target is added to a legacy application, its existing primary target is retained alongside the new target. The parent is then represented as Hybrid. Removing one target removes only that target link; its child scan remains an independent stored record. The application and other target histories are not deleted.
 
 ## Target state and orchestration
 
-Each target records enabled state, a schedule policy, last scan, failure information, GitHub Actions URL when relevant, and the last 20 scan-history entries. Application status is computed from enabled target states:
+Each target records enabled state, a schedule policy, last scan, failure information, GitHub Actions URL when relevant, and the last 20 scan-history entries. In the application target manager, users can edit the display label and supported schedule, pause/resume, remove a target link, or run an individual target. URL targets can switch between daily (protected SecGuard scheduler) and manual execution. Repository targets show their installed GitHub Actions daily schedule as workflow-managed and do not expose an ineffective schedule override; model-export targets are manual-only. The **Scan all enabled targets** action requires a valid JSON export for every enabled Mendix and OutSystems target before dispatching the combined request; it identifies the target with missing or malformed input instead of silently skipping it. Disabled targets are excluded from that combined request. Application status is computed from enabled target states:
 
 - Running if any enabled target is running.
 - Completed if all enabled targets completed.

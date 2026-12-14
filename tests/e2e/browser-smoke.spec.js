@@ -35,7 +35,7 @@ const finding = {
   evidence: { fixture: true },
 };
 
-async function mockApi(page, withFinding = false, portfolioSummary = null, openSourceOverview = null) {
+async function mockApi(page, withFinding = false, portfolioSummary = null, openSourceOverview = null, hybridTargetData = { targets: [], summary: {} }, lowCodeHealth = null) {
   const application = {
     id: "smoke-app",
     name: "Smoke Test Application",
@@ -55,6 +55,7 @@ async function mockApi(page, withFinding = false, portfolioSummary = null, openS
     },
     history: [],
   };
+  if (lowCodeHealth) application.health = { low_code: lowCodeHealth };
   const objectiveRecords = {
     records: [{
       id: "smoke-objective",
@@ -109,11 +110,46 @@ async function mockApi(page, withFinding = false, portfolioSummary = null, openS
     ["/api/applications/smoke-app/findings/smoke-finding", { finding, can_edit: false }],
   ];
   const byPath = new Map(responses);
+  let targetState = structuredClone(hybridTargetData);
   await page.route("**/api/**", async route => {
-    const url = new URL(route.request().url());
-    const payload = withFinding || url.pathname !== "/api/applications/smoke-app/findings"
-      ? byPath.get(url.pathname)
-      : { findings: [] };
+    const request = route.request();
+    const url = new URL(request.url());
+    const method = request.method();
+    let payload;
+
+    if (url.pathname === "/api/applications/smoke-app/targets" && method === "GET") {
+      payload = targetState;
+    } else if (url.pathname === "/api/applications/smoke-app/targets" && method === "POST") {
+      payload = { success: true, target: request.postDataJSON() };
+    } else if (url.pathname === "/api/applications/smoke-app/targets/scan" && method === "POST") {
+      payload = { success: true, results: [], summary: targetState.summary };
+    } else {
+      const targetPrefix = "/api/applications/smoke-app/targets/";
+      const targetParts = url.pathname.startsWith(targetPrefix)
+        ? url.pathname.slice(targetPrefix.length).split("/")
+        : [];
+      const targetId = targetParts.length === 1 ? decodeURIComponent(targetParts[0]) : "";
+      const isTargetScan = targetParts.length === 2 && targetParts[1] === "scan";
+      if (targetId && method === "PATCH") {
+        const changes = request.postDataJSON();
+        targetState.targets = targetState.targets.map(target =>
+          target.id === targetId ? { ...target, ...changes } : target
+        );
+        payload = { success: true, target: targetState.targets.find(target => target.id === targetId) };
+      } else if (targetId && method === "DELETE") {
+        targetState.targets = targetState.targets.filter(target => target.id !== targetId);
+        payload = { success: true };
+      } else if (isTargetScan && method === "POST") {
+        payload = { success: true, result: { status: "completed" } };
+      }
+
+    }
+
+    if (payload === undefined) {
+      payload = withFinding || url.pathname !== "/api/applications/smoke-app/findings"
+        ? byPath.get(url.pathname)
+        : { findings: [] };
+    }
     return route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -664,4 +700,168 @@ test("first scan shows workflow failure instead of waiting ten minutes for a mis
   await page.locator("#repositoryUrl").fill("https://github.com/owner/api");
   await page.getByRole("button", { name: "Add application" }).click();
   await expect(page.locator("#firstScanProgress")).toContainText("First scan failed: Upload scan report");
+});
+
+test("hybrid target manager edits labels and supported schedules, runs model targets and validates scan-all", async ({ page }) => {
+  const targets = [
+    { id: "target-url", type: "url", label: "Public website", source: "https://app.example.test", enabled: true, schedule: "manual", status: "pending", history: [] },
+    { id: "target-repo", type: "repository", label: "Application source", source: "owner/repo", enabled: true, schedule: "daily", status: "pending", history: [] },
+    { id: "target-mendix", type: "mendix", label: "Mendix model", source: "CustomerApp.mpr", enabled: true, schedule: "manual", status: "pending", history: [] },
+    { id: "target-outsystems", type: "outsystems", label: "OutSystems model", source: "CustomerPortal.json", enabled: true, schedule: "manual", status: "pending", history: [] },
+  ];
+  const targetData = {
+    targets,
+    summary: {
+      status: "pending",
+      target_count: 4,
+      enabled_targets: 4,
+      completed_targets: 0,
+      partial_targets: 0,
+      failed_targets: 0,
+    },
+  };
+
+  await mockApi(page, false, null, null, targetData);
+  await page.goto("/application.html?application=smoke-app");
+  await expect(page.getByRole("heading", { name: "Application scan targets" })).toBeVisible();
+  await expect(page.locator(".scan-target")).toHaveCount(4);
+  await expect(page.locator("#hybrid-targets")).toContainText("Public website");
+  await expect(page.locator("#hybrid-targets")).toContainText("Application source");
+  await expect(page.locator("#hybrid-targets")).toContainText("Mendix model");
+  await expect(page.locator("#hybrid-targets")).toContainText("OutSystems model");
+
+  const urlRow = page.locator('[data-target-row="target-url"]');
+  await urlRow.locator("details.target-edit > summary").click();
+  await urlRow.locator("[data-target-label]").fill("Production web application");
+  await urlRow.locator("[data-target-schedule]").selectOption("daily");
+  const labelScheduleRequest = page.waitForRequest(request =>
+    request.url().endsWith("/api/applications/smoke-app/targets/target-url") &&
+    request.method() === "PATCH"
+  );
+  await urlRow.getByRole("button", { name: "Save settings" }).click();
+  const labelSchedule = await labelScheduleRequest;
+  expect(labelSchedule.postDataJSON()).toEqual({
+    label: "Production web application",
+    schedule: "daily",
+  });
+  await expect(page.locator('[data-target-row="target-url"]')).toContainText("Production web application");
+  await expect(page.locator('[data-target-row="target-url"]')).toContainText("Daily");
+
+  const repositoryRow = page.locator('[data-target-row="target-repo"]');
+  await repositoryRow.locator("details.target-edit > summary").click();
+  await expect(repositoryRow.locator("[data-target-schedule]")).toBeDisabled();
+  await expect(repositoryRow.locator("[data-target-schedule]")).toHaveValue("daily");
+  await expect(repositoryRow).toContainText("Repository schedules are managed by the installed GitHub Actions workflow");
+
+  const mendixRow = page.locator('[data-target-row="target-mendix"]');
+  await mendixRow.locator("details.target-edit > summary").click();
+  await expect(mendixRow.locator("[data-target-schedule]")).toBeDisabled();
+  await expect(mendixRow.locator("[data-target-schedule]")).toHaveValue("manual");
+
+  const pauseRequest = page.waitForRequest(request =>
+    request.url().endsWith("/api/applications/smoke-app/targets/target-repo") &&
+    request.method() === "PATCH"
+  );
+  await page.locator('[data-target-row="target-repo"]').getByRole("button", { name: "Pause" }).click();
+  expect((await pauseRequest).postDataJSON()).toEqual({ enabled: false });
+  await expect(page.locator('[data-target-row="target-repo"]')).toContainText("Resume");
+
+  const resumeRequest = page.waitForRequest(request =>
+    request.url().endsWith("/api/applications/smoke-app/targets/target-repo") &&
+    request.method() === "PATCH"
+  );
+  await page.locator('[data-target-row="target-repo"]').getByRole("button", { name: "Resume" }).click();
+  expect((await resumeRequest).postDataJSON()).toEqual({ enabled: true });
+
+  const outsystemsRow = page.locator('[data-target-row="target-outsystems"]');
+  await outsystemsRow.locator("details.target-model-input > summary").click();
+  await outsystemsRow.locator("textarea[data-target-model]").fill(JSON.stringify({ modules: [{ name: "Core" }] }));
+  const modelScanRequest = page.waitForRequest(request =>
+    request.url().endsWith("/api/applications/smoke-app/targets/target-outsystems/scan") &&
+    request.method() === "POST"
+  );
+  await outsystemsRow.getByRole("button", { name: "Run scan" }).click();
+  const modelScan = await modelScanRequest;
+  expect(modelScan.postDataJSON()).toEqual({
+    name: "target-outsystems",
+    model: { modules: [{ name: "Core" }] },
+  });
+
+  const refreshedMendixRow = page.locator('[data-target-row="target-mendix"]');
+  await refreshedMendixRow.locator("details.target-model-input > summary").click();
+  await refreshedMendixRow.locator("textarea[data-target-model]").fill(JSON.stringify({ modules: [{ name: "Sales" }] }));
+  const refreshedOutsystemsForAll = page.locator('[data-target-row="target-outsystems"]');
+  await refreshedOutsystemsForAll.locator("details.target-model-input > summary").click();
+  await refreshedOutsystemsForAll.locator("textarea[data-target-model]").fill(JSON.stringify({ modules: [{ name: "Core" }] }));
+  const scanAllRequest = page.waitForRequest(request =>
+    request.url().endsWith("/api/applications/smoke-app/targets/scan") &&
+    request.method() === "POST"
+  );
+  await page.locator("#scanAllTargets").click();
+  const scanAll = await scanAllRequest;
+  expect(scanAll.postDataJSON().models).toEqual({
+    "target-mendix": {
+      name: "target-mendix",
+      model: { modules: [{ name: "Sales" }] },
+    },
+    "target-outsystems": {
+      name: "target-outsystems",
+      model: { modules: [{ name: "Core" }] },
+    },
+  });
+
+  const refreshedMendixForValidation = page.locator('[data-target-row="target-mendix"]');
+  await refreshedMendixForValidation.locator("details.target-model-input > summary").click();
+  await refreshedMendixForValidation.locator("textarea[data-target-model]").fill(JSON.stringify({ modules: [{ name: "Sales" }] }));
+  const refreshedOutsystemsRow = page.locator('[data-target-row="target-outsystems"]');
+  await refreshedOutsystemsRow.locator("details.target-model-input > summary").click();
+  await refreshedOutsystemsRow.locator("textarea[data-target-model]").fill("");
+  let blockedScanRequests = 0;
+  page.on("request", request => {
+    if (request.url().endsWith("/api/applications/smoke-app/targets/scan") && request.method() === "POST") {
+      blockedScanRequests += 1;
+    }
+  });
+  await page.locator("#scanAllTargets").click();
+  await expect(page.locator("#targetFeedback")).toContainText("OutSystems model export target target-outsystems");
+  await expect(page.locator("#targetFeedback")).toContainText("Paste the exported model JSON");
+  expect(blockedScanRequests).toBe(0);
+});
+
+test("low-code health is separate from generic security and shows per-project coverage limits", async ({ page }) => {
+  const lowCodeHealth = {
+    score_version: "low-code-health/1",
+    platform: "Mendix",
+    comparison_group: "mendix:10.24.1",
+    score: 72,
+    grade: "C",
+    status: "partial",
+    formula: "Weighted mean of model evidence.",
+    dimensions: {
+      model_security: { score: 80, status: "measured", evidence_count: 1 },
+      model_coverage: { score: 50, status: "partial", assessed_areas: 3, analysed_areas: 1 },
+      platform_compatibility: { score: null, status: "unavailable" },
+    },
+    projects: [
+      { path: "billing/Billing.mpr", health: { score: null, status: "unavailable", grade: null } },
+      { path: "orders/Orders.mpr", health: { score: 72, status: "partial", grade: "C" } },
+    ],
+    limitations: ["billing/Billing.mpr: model export is unavailable."],
+    comparison: { allowed: false, rule: "Complete measured evidence is required." },
+  };
+  await mockApi(page, false, null, null, { targets: [], summary: {} }, lowCodeHealth);
+  await page.goto("/application.html?application=smoke-app");
+
+  const health = page.locator(".low-code-health");
+  await expect(health.getByRole("heading", { name: "Low-code platform health" })).toBeVisible();
+  await expect(health).toContainText("72/100");
+  await expect(health).toContainText("This is a separate model-health measure, not the generic application security score.");
+  await expect(health).toContainText("Model security");
+  await expect(health).toContainText("Model coverage");
+  await expect(health).toContainText("Platform compatibility");
+  await expect(health).toContainText("Per-project Mendix health");
+  await expect(health).toContainText("billing/Billing.mpr");
+  await expect(health).toContainText("Not scored");
+  await expect(health).toContainText("unavailable");
+  await expect(health).toContainText("not comparable yet");
 });

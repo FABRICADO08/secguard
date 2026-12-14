@@ -91,3 +91,88 @@ def test_low_code_comparison_groups_separate_platform_versions():
     assert mendix["comparison_group"].startswith("mendix:")
     assert outsystems["comparison_group"].startswith("outsystems:")
     assert mendix["comparison_group"] != outsystems["comparison_group"]
+
+def test_low_code_health_penalties_clamp_scores_and_record_source_evidence():
+    findings = [
+        {"rule_id": "MXSEC-C", "severity": "critical", "location": "Sales.Import"},
+        {"rule_id": "MXSEC-H", "severity": "high", "location": "Sales.Export"},
+        {"rule_id": "MXSEC-M", "severity": "medium", "location": "Sales.List"},
+        {"rule_id": "MXSEC-L", "severity": "low", "location": "Sales.Page"},
+    ]
+    result = low_code_health(
+        "Mendix",
+        {
+            "studio_pro_version": "10.24.1",
+            "model_area_coverage": {"domain_model": {"status": "analysed"}},
+        },
+        findings,
+        {"studio_pro_version": "10.24.1", "build_status": "build_succeeded"},
+    )
+
+    security = result["dimensions"]["model_security"]
+    assert security["score"] == 29
+    assert security["evidence_count"] == 4
+    assert {item["rule_id"] for item in security["drivers"]} == {
+        "MXSEC-C", "MXSEC-H", "MXSEC-M", "MXSEC-L"
+    }
+    assert result["source_evidence"]["finding_count"] == 4
+    assert result["source_evidence"]["rule_ids"] == [
+        "MXSEC-C", "MXSEC-H", "MXSEC-L", "MXSEC-M"
+    ]
+    assert result["source_evidence"]["model_coverage_keys"] == ["domain_model"]
+
+
+def test_low_code_security_score_is_clamped_at_zero():
+    findings = [
+        {"rule_id": f"MXSEC-C-{index}", "severity": "critical", "location": "Sales.Import"}
+        for index in range(4)
+    ]
+    result = low_code_health("Mendix", {}, findings, {})
+
+    assert result["dimensions"]["model_security"]["score"] == 0
+    assert result["status"] == "partial"
+
+
+def test_outsystems_unsupported_export_version_is_not_comparable():
+    result = low_code_health(
+        "OutSystems",
+        {
+            "modules": [{"name": "Core"}],
+            "export_diagnostics": {
+                "status": "complete",
+                "format_version": "2.0",
+                "warnings": [],
+            },
+        },
+        [],
+    )
+
+    assert result["dimensions"]["model_coverage"]["status"] == "measured"
+    assert result["dimensions"]["platform_compatibility"]["score"] == 0
+    assert result["dimensions"]["platform_compatibility"]["status"] == "partial"
+    assert result["status"] == "partial"
+    assert result["comparison"]["allowed"] is False
+
+
+def test_measured_dimension_weights_are_renormalized_but_result_stays_partial():
+    from backend.platforms.health import _aggregate
+
+    result = _aggregate({
+        "model_security": {"score": 80, "status": "measured", "limitations": []},
+        "model_coverage": {"score": None, "status": "unavailable", "limitations": ["No coverage inventory."]},
+        "platform_compatibility": {"score": 100, "status": "measured", "limitations": []},
+    })
+
+    assert result["score"] == 86
+    assert result["status"] == "partial"
+    assert result["dimensions_unavailable_or_partial"] == ["model_coverage"]
+    assert result["limitations"] == ["model_coverage: No coverage inventory."]
+
+
+def test_low_code_grade_boundaries_are_stable():
+    from backend.platforms.health import _health_grade
+
+    assert [_health_grade(score) for score in (100, 90, 89, 80, 79, 70, 69, 60, 59, 0)] == [
+        "A", "A", "B", "B", "C", "C", "D", "D", "F", "F"
+    ]
+    assert _health_grade(None) is None

@@ -39,6 +39,9 @@ inputs:
   fail-on:
     description: Fail the job on findings at or above this severity (none, informational, low, medium, high, critical).
     default: "none"
+  skip-history:
+    description: "Disable bounded Git-history secret scanning for this run; working-tree secret scanning remains enabled."
+    default: "false"
   gate:
     description: On pull requests, also scan the base commit and fail when the change adds findings, lowers maintainability or newly misses an objective (true/false).
     default: "true"
@@ -158,17 +161,13 @@ runs:
           rm -f "$RUNNER_TEMP/secguard/mendix-export.out" "$RUNNER_TEMP/secguard/mendix-export.err"
           set +e
           python - "$RUNNER_TEMP/secguard/mendix-export.out" "$RUNNER_TEMP/secguard/mendix-export.err" "$tools/modeler/mx" dump-mpr "$project" <<'PY'
-        import subprocess
         import sys
-        
-        with open(sys.argv[1], "wb") as stdout, open(sys.argv[2], "wb") as stderr:
-            try:
-                result = subprocess.run(
-                    sys.argv[3:], stdout=stdout, stderr=stderr, timeout=300, check=False
-                )
-            except subprocess.TimeoutExpired:
-                sys.exit(124)
-        sys.exit(result.returncode)
+        from backend.platforms.mendix.mxbuild import run_mxbuild_export
+
+        result = run_mxbuild_export(
+            sys.argv[3:], sys.argv[1], sys.argv[2], timeout_seconds=300
+        )
+        sys.exit(result.exit_code)
         PY
           export_status=$?
           set -e
@@ -177,6 +176,9 @@ runs:
             if [ "$export_status" -eq 124 ] || [ "$export_status" -eq 137 ]; then
               state=build_timeout
               reason="MxBuild $export_version dump-mpr exceeded the 300 second time limit."
+            elif [ "$export_status" -eq 127 ]; then
+              state=tool_unavailable
+              reason="MxBuild $export_version could not be started."
             else
               state=build_failed
               reason="MxBuild $export_version dump-mpr exited with status $export_status."
@@ -184,17 +186,9 @@ runs:
             # Preserve a bounded, single-line MxBuild diagnostic in the JSON evidence.
             diagnostic_summary=$(python - "$RUNNER_TEMP/secguard/mendix-export.err" "$RUNNER_TEMP/secguard/mendix-export.out" <<'PY'
         import sys
-        from pathlib import Path
+        from backend.platforms.mendix.mxbuild import diagnostic_summary
 
-        sections = []
-        for label, name in (("stderr", sys.argv[1]), ("stdout", sys.argv[2])):
-            path = Path(name)
-            lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.exists() else []
-            text = " | ".join(line.strip() for line in lines[-20:] if line.strip())
-            text = "".join(ch if ch.isprintable() else " " for ch in text)
-            if text:
-                sections.append(f"{label}: {text}")
-        print(" ; ".join(sections)[:2000] or "MxBuild produced no stdout or stderr output.")
+        print(diagnostic_summary(sys.argv[1], sys.argv[2]))
         PY
             )
             reason="$reason Diagnostic: $diagnostic_summary"
@@ -221,12 +215,16 @@ runs:
         SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
         SECGUARD_MENDIX_DIAGNOSTICS: ${{ steps.mendix.outputs.diagnostics }}
         SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
+        SECGUARD_SKIP_HISTORY: ${{ inputs.skip-history }}
       run: |
         out="$RUNNER_TEMP/secguard"
         mkdir -p "$out"
         args=(scan . --output "$out/report.json" --sarif "$out/secguard.sarif"
               --cyclonedx "$out/sbom.cdx.json" --spdx "$out/sbom.spdx.json"
               --fail-on "$SECGUARD_FAIL_ON")
+        if [ "$SECGUARD_SKIP_HISTORY" = "true" ]; then
+          args+=(--no-history)
+        fi
         IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
         for excluded_path in "${excluded_paths[@]}"; do
           if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
@@ -286,6 +284,7 @@ runs:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
         GATE_BASELINE_POLICY: ${{ inputs.gate-baseline-policy }}
         SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
+        SECGUARD_SKIP_HISTORY: ${{ inputs.skip-history }}
       run: |
         tree="$RUNNER_TEMP/secguard-base"
         prefix="$(git rev-parse --show-prefix)"
@@ -298,6 +297,9 @@ runs:
         trap 'git worktree remove --force "$tree" >/dev/null 2>&1 || true' EXIT
         args=(scan "$tree/$prefix" --name "$GITHUB_REPOSITORY" --commit "$BASE_SHA"
               --output "$RUNNER_TEMP/secguard-base.json")
+        if [ "$SECGUARD_SKIP_HISTORY" = "true" ]; then
+          args+=(--no-history)
+        fi
         IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
         for excluded_path in "${excluded_paths[@]}"; do
           if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
