@@ -397,8 +397,10 @@ def test_pages_send_signed_out_users_to_the_sign_in_page(client, github):
 
     sign_in(client)
 
-    assert client.get("/applications.html").status_code == 200
-    assert client.get("/login.html").headers["Location"] == "/applications.html"
+    legacy = client.get("/applications.html", follow_redirects=False)
+    assert legacy.status_code == 301
+    assert legacy.headers["Location"] == "/dashboard.html#add-system"
+    assert client.get("/login.html").headers["Location"] == "/dashboard.html"
 
 
 def test_login_page_starts_oauth_and_preserves_safe_return_page(client, github):
@@ -415,7 +417,9 @@ def test_login_page_starts_oauth_and_preserves_safe_return_page(client, github):
 
 
 def test_pages_stay_open_without_github_sign_in(client):
-    assert client.get("/applications.html").status_code == 200
+    response = client.get("/applications.html", follow_redirects=True)
+    assert response.status_code == 200
+    assert response.request.path == "/dashboard.html"
     assert client.get("/login.html").status_code == 200
 
 
@@ -438,7 +442,7 @@ def test_sign_in_never_returns_to_another_site(client, github, target):
 
     callback = client.get(f"/auth/github/callback?code=abc&state={state}")
 
-    assert callback.headers["Location"] == "/applications.html"
+    assert callback.headers["Location"] == "/dashboard.html"
 
 
 def test_failed_sign_in_shows_the_sign_in_page(client, github):
