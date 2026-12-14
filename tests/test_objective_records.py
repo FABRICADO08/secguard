@@ -294,3 +294,25 @@ def test_objective_gate_repository_lookup_failure_returns_safe_json(client, tmp_
     assert response.status_code == 500
     assert response.get_json()["code"] == "objective_gate_repository_lookup_failed"
     assert "private storage detail" not in response.get_data(as_text=True)
+
+
+
+def test_unregistered_objective_gate_evaluation_failure_returns_safe_json(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+
+    def unavailable(records, payload):
+        raise RuntimeError("private gate evaluation detail")
+
+    monkeypatch.setattr(route_objectives, "latest_repository_scans", lambda: {})
+    monkeypatch.setattr(route_objectives, "gate_evaluation", unavailable)
+    now = datetime.now(timezone.utc)
+    payload = {
+        "repository": "ghost/api",
+        "head": {**_report(name="ghost/api"), "generated_at": now.isoformat()},
+        "base": {**_report(name="ghost/api"), "generated_at": now.isoformat()},
+        "generated_at": now.isoformat(),
+    }
+    response = client.post("/api/objective-gates/evaluate", json=payload, headers=headers)
+    assert response.status_code == 500
+    assert response.get_json()["code"] == "objective_gate_evaluation_failed"
+    assert "private gate evaluation detail" not in response.get_data(as_text=True)
