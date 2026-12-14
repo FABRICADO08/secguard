@@ -1,0 +1,57 @@
+# Production observability
+
+## Current behaviour
+
+SecGuard assigns a validated `X-Request-ID` to every HTTP request and returns it in the response. Structured request logs include method, route, status and duration; successful health checks are intentionally quiet. Production defaults to JSON logs on stderr, which Azure App Service can stream to Log Analytics.
+
+When `APPLICATIONINSIGHTS_CONNECTION_STRING` is configured and the optional `azure-monitor-opentelemetry` package is installed, SecGuard configures the Azure Monitor OpenTelemetry exporter at startup. Without a connection string, local development and CI do not contact Azure. If the exporter package is absent, startup continues with a warning.
+
+**Important limitation:** request access logs and Azure automatic request/dependency telemetry are not a substitute for scan/job business metrics. Scan outcome, scan-type duration, queue wait, backlog and worker retry metrics must be emitted by the scan/job lifecycle before dashboards or alerts can truthfully report them. Do not infer scan success from an HTTP 202 workflow-dispatch response.
+
+## Service indicators
+
+| Indicator | Definition | Required dimensions |
+| --- | --- | --- |
+| API availability | Successful non-health API requests / all non-health API requests | route template, status class |
+| API latency | Request duration distribution | route template |
+| Scan success | Completed scans / terminal scans | scan type, outcome |
+| Scan duration | Time from accepted scan to terminal state | scan type, outcome |
+| Queue wait | Time from enqueue to worker start | job type |
+| Queue backlog | Number of queued jobs | queue |
+| Integration reliability | Successful external calls / completed external calls | integration, outcome |
+
+Never use raw URLs, repository names, user identifiers, finding text, tokens, source code or request bodies as telemetry dimensions. Prefer bounded route templates and enumerated scan types/outcomes to avoid high-cardinality telemetry.
+
+## Alert policy baseline
+
+These are proposed starting thresholds, not claims that alerts are already provisioned. Tune them against a measured baseline and assign an on-call owner before enabling paging.
+
+| Signal | Initial trigger | Operator response |
+| --- | --- | --- |
+| API 5xx rate | > 5% for 5 minutes with at least 20 requests | Check App Service health, recent deployment, database readiness and dependency failures |
+| API p95 latency | > 2 seconds for 10 minutes | Inspect slow route/dependency traces and database saturation |
+| Scan failure rate | > 10% over 15 minutes with at least 10 terminal scans | Compare failure classes by scan type; inspect scanner and integration health |
+| Oldest queued job | > 5 minutes | Check worker availability, queue connectivity and concurrency limits |
+| Queue backlog | Continuously increasing for 10 minutes | Apply backpressure, inspect worker throughput and target-level limits |
+| Database readiness | readiness endpoint returns 503 for 2 minutes | Check Neon connectivity and connection limits; do not route traffic to an unready instance |
+
+## Health semantics
+
+- `GET /api/health` is a liveness check: it confirms that the web process responds.
+- `GET /api/health/ready` is a readiness check: it returns 503 when the configured storage backend is unavailable.
+- Neither endpoint should synchronously run deep external integration checks. Use separate, bounded diagnostics for GitHub, advisory providers and worker/queue dependencies.
+
+## Correlation and privacy
+
+Use the response `X-Request-ID` to find the corresponding request log. Background work must carry a generated job ID and originating request/correlation ID across enqueue, execution, retries and terminal state. Log identifiers and bounded status codes only; never log credentials, authorization headers, webhook URLs, raw scanner evidence or full request payloads.
+
+Application Insights sampling and retention are controlled in Azure Monitor. Review ingestion volume and retention monthly, keep diagnostic access least-privileged, and validate redaction with automated tests before adding new telemetry fields.
+
+## Rollout checklist
+
+- [ ] Add scan lifecycle counters and duration histograms for URL, model and repository scans.
+- [ ] Add queue enqueue/start/complete/fail/retry instrumentation and correlation propagation.
+- [ ] Verify telemetry redaction with sentinel secrets and personal-data fixtures.
+- [ ] Provision dashboards and alerts using the indicators above; record owners and response links.
+- [ ] Validate disabled, misconfigured and unavailable Application Insights behaviour in CI.
+- [ ] Run a production-like scan and confirm its telemetry can be correlated end to end.
