@@ -533,7 +533,16 @@ def _registered_repository_items(user, latest):
     }
     from backend.security import github_oidc
 
-    github_oidc.sync_registered_repositories(registered, eligible_for_oidc, user.login)
+    github_oidc.sync_registered_repositories(
+        registered,
+        eligible_for_oidc,
+        user.login,
+        {
+            key.lower(): str(repository.get("default_branch") or "main")
+            for key, repository in user.repositories.items()
+            if key.lower() in {item.lower() for item in registered}
+        },
+    )
     items = [
         {
             **repository,
@@ -665,7 +674,7 @@ def _register_repository_application_route(app):
         registered.add(full_name.lower())
         _save_managed_repositories(user, registered)
         from backend.security import github_oidc
-        github_oidc.trust_repository(repository["name"], user.login)
+        github_oidc.trust_repository(repository["name"], user.login, repository.get("default_branch") or "main")
 
         first_scan_started = _start_initial_repository_scan(user, repository, workflow)
         scan_actions_url = (
