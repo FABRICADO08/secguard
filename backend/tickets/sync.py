@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import Any
