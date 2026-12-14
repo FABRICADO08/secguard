@@ -88,7 +88,7 @@ def _scan_identity_rejection():
     reason = getattr(g, "github_oidc_rejection_reason", "")
     messages = {
         "repository_not_registered": "This exact GitHub repository is not registered as a trusted SecGuard application. Register it in SecGuard, then rerun the workflow on main.",
-        "workflow_not_main": "Only a workflow running from refs/heads/main can upload a report.",
+        "workflow_not_main": "Only a SecGuard workflow running from a branch can upload a report.",
         "workflow_event_not_allowed": "Only schedule, push and workflow_dispatch runs can upload reports.",
         "workflow_file_not_allowed": "The upload must come from .github/workflows/secguard.yml on main.",
         "oidc_audience_mismatch": "The GitHub OIDC audience was not accepted. Update the SecGuard workflow/action to the current version and rerun it.",
