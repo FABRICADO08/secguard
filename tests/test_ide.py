@@ -139,3 +139,8 @@ def test_lsp_stdio_server_publishes_diagnostics_and_exits_cleanly(monkeypatch, t
 def test_lsp_message_reader_rejects_oversized_or_malformed_headers():
     with pytest.raises(ValueError, match="Content-Length"):
         ide._read_message(BytesIO(b"Content-Type: application/json\r\n\r\n{}"))
+
+
+def test_file_uri_path_accepts_only_local_file_uris(tmp_path):
+    assert ide._file_uri_path(tmp_path.as_uri()) == tmp_path
+    assert ide._file_uri_path("https://example.test/repo") is None
