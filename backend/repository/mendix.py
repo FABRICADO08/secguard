@@ -174,8 +174,10 @@ def _read_export_diagnostics(path: Path | None) -> dict[str, dict[str, Any]]:
 
 
 def _export_only_projects(model: Path | None) -> list[str]:
-    if model is None or not model.is_dir():
+    if model is None:
         return []
+    if model.is_file():
+        return [model.name] if model.suffix.lower() == ".json" else []
     exports = sorted(model.rglob("*.mpr.json"))
     projects = [path.relative_to(model).as_posix()[:-5] for path in exports]
     if projects:
