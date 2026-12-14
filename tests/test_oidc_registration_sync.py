@@ -71,3 +71,30 @@ def test_repository_portfolio_backfills_oidc_trust_for_writable_repositories_on_
             "acme/non-main": "develop",
         },
     }
+
+
+def test_sync_registered_repositories_persists_default_branch_for_oidc_validation(monkeypatch):
+    saved = {}
+
+    monkeypatch.setattr(
+        github_oidc.portfolio_settings,
+        "load",
+        lambda document: saved.get(document, {}),
+    )
+    monkeypatch.setattr(
+        github_oidc.portfolio_settings,
+        "save",
+        lambda document, payload: saved.__setitem__(document, payload),
+    )
+
+    github_oidc.sync_registered_repositories(
+        {"Acme/Portal"},
+        {"acme/portal"},
+        "Owner",
+        {"Acme/Portal": "develop"},
+    )
+
+    assert saved[github_oidc.DEFAULT_BRANCHES_DOCUMENT] == {
+        "branches": {"acme/portal": "develop"}
+    }
+    assert github_oidc._default_branch("acme/portal") == "develop"
