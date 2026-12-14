@@ -150,18 +150,38 @@ def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
     return [label, str(action), str(verify)]
 
 
-def _platform_recommendations(application: dict[str, Any]) -> list[dict[str, Any]]:
-    security = application.get("security") or {}
-    recommendations = security.get("recommendations") or []
-    low_code = (application.get("health") or {}).get("low_code") or {}
-    prefix = "MXSEC-" if low_code.get("platform") == "Mendix" else "OSSEC-"
+def _platform_rule_prefix(application: dict[str, Any]) -> str:
+    health = application.get("health") or {}
+    low_code = health.get("low_code") or {}
+    return "MXSEC-" if low_code.get("platform") == "Mendix" else "OSSEC-"
+
+
+def _recommendation_matches_platform(item: Any, prefix: str) -> bool:
+    if not isinstance(item, dict):
+        return False
+    rule_id = str(item.get("rule_id") or "")
+    return rule_id.startswith(prefix)
+
+
+def _matching_platform_recommendations(
+    recommendations: Any, prefix: str
+) -> list[dict[str, Any]]:
     if not isinstance(recommendations, list):
         return []
-    return [
-        item for item in recommendations
-        if isinstance(item, dict)
-        and str(item.get("rule_id") or "").startswith(prefix)
-    ][:12]
+    matches = []
+    for item in recommendations:
+        if _recommendation_matches_platform(item, prefix):
+            matches.append(item)
+        if len(matches) == 12:
+            break
+    return matches
+
+
+def _platform_recommendations(application: dict[str, Any]) -> list[dict[str, Any]]:
+    security = application.get("security") or {}
+    recommendations = security.get("recommendations")
+    prefix = _platform_rule_prefix(application)
+    return _matching_platform_recommendations(recommendations, prefix)
 
 
 def _low_code_recommendations(document: Document, application: dict[str, Any]) -> None:
