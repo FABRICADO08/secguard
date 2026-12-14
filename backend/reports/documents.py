@@ -141,6 +141,9 @@ def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
     verification = item.get("verification_step") or {}
     action = item.get("action") or item.get("recommendation") or "Review the finding evidence."
     verify = verification.get("step") or "Re-run the platform model analysis."
+    expected = verification.get("expected_result")
+    if expected:
+        verify = f"{verify} Expected result: {expected}"
     rule_id = str(item.get("rule_id") or "")
     title = str(item.get("title") or "Platform recommendation")
     label = f"{rule_id}: {title}" if rule_id else title
