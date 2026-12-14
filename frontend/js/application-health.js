@@ -854,7 +854,7 @@ async function load() {
         period: false,
         applicationId,
         breadcrumbs: [
-            { text: "My Applications", href: "/applications.html" },
+            { text: "Portfolio", href: "/dashboard.html" },
             { text: "Application Health" },
         ],
     });
@@ -862,7 +862,7 @@ async function load() {
     if (!applicationId) {
         view.innerHTML = `
             <div class="card empty">
-                Pick an application from <a href="/applications.html">My Applications</a>.
+                Pick an application from <a href="/dashboard.html">Portfolio</a>.
             </div>
         `;
 
