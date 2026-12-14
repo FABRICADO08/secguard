@@ -272,3 +272,18 @@ def test_oidc_accepts_registered_workflow_run_after_deployment(monkeypatch):
 
     claims = github_oidc.verify_request(JWT, "https://secguard.example")
     assert claims["event_name"] == "workflow_run"
+
+
+def test_oidc_rejects_workflow_run_from_unapproved_workflow(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(
+        github_oidc.jwt,
+        "decode",
+        lambda *args, **kwargs: _claims(
+            event_name="workflow_run",
+            workflow_ref="Acme/Portal/.github/workflows/unapproved.yml@refs/heads/main",
+        ),
+    )
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: repository == "acme/portal")
+
+    assert github_oidc.verify_request(JWT, "https://secguard.example") is None
