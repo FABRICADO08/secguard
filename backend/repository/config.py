@@ -216,10 +216,12 @@ def validate_config(document: Any) -> dict[str, Any]:
     unknown = sorted(set(objectives) - OBJECTIVES)
     if unknown:
         raise RepositoryConfigError(f"{CONFIG_NAME}: unknown gate objective '{unknown[0]}'.")
-    clean_objectives = {}
+    clean_objectives = {"max_critical": 0}
     bounds = {"max_critical": (0, 10000, True), "max_high": (0, 10000, True),
               "min_maintainability": (0.5, 5.5, False), "min_health": (0, 100, False)}
     for key, value in objectives.items():
+        if value is None:
+            continue
         low, high, integer = bounds[key]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
             raise RepositoryConfigError(f"{CONFIG_NAME}: gate.objectives.{key} must be between {low} and {high}.")
