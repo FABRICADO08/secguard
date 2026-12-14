@@ -123,22 +123,25 @@ async function mockApi(page, withFinding = false, portfolioSummary = null, openS
     } else if (url.pathname === "/api/applications/smoke-app/targets/scan" && method === "POST") {
       payload = { success: true, results: [], summary: targetState.summary };
     } else {
-      const targetMatch = url.pathname.match(/^\\/api\\/applications\\/smoke-app\\/targets\\/([^/]+)$/);
-      const scanMatch = url.pathname.match(/^\\/api\\/applications\\/smoke-app\\/targets\\/([^/]+)\\/scan$/);
-      if (targetMatch && method === "PATCH") {
-        const targetId = decodeURIComponent(targetMatch[1]);
+      const targetPrefix = "/api/applications/smoke-app/targets/";
+      const targetParts = url.pathname.startsWith(targetPrefix)
+        ? url.pathname.slice(targetPrefix.length).split("/")
+        : [];
+      const targetId = targetParts.length === 1 ? decodeURIComponent(targetParts[0]) : "";
+      const isTargetScan = targetParts.length === 2 && targetParts[1] === "scan";
+      if (targetId && method === "PATCH") {
         const changes = request.postDataJSON();
         targetState.targets = targetState.targets.map(target =>
           target.id === targetId ? { ...target, ...changes } : target
         );
         payload = { success: true, target: targetState.targets.find(target => target.id === targetId) };
-      } else if (targetMatch && method === "DELETE") {
-        const targetId = decodeURIComponent(targetMatch[1]);
+      } else if (targetId && method === "DELETE") {
         targetState.targets = targetState.targets.filter(target => target.id !== targetId);
         payload = { success: true };
-      } else if (scanMatch && method === "POST") {
+      } else if (isTargetScan && method === "POST") {
         payload = { success: true, result: { status: "completed" } };
       }
+
     }
 
     if (payload === undefined) {
@@ -799,6 +802,9 @@ test("hybrid target manager edits labels and schedules, preserves manual model i
     },
   });
 
+  const refreshedMendixForValidation = page.locator('[data-target-row="target-mendix"]');
+  await refreshedMendixForValidation.locator("details.target-model-input > summary").click();
+  await refreshedMendixForValidation.locator("textarea[data-target-model]").fill(JSON.stringify({ modules: [{ name: "Sales" }] }));
   const refreshedOutsystemsRow = page.locator('[data-target-row="target-outsystems"]');
   await refreshedOutsystemsRow.locator("details.target-model-input > summary").click();
   await refreshedOutsystemsRow.locator("textarea[data-target-model]").fill("");
