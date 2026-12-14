@@ -28,6 +28,8 @@ def _repository_source(value: str) -> str:
     if source.startswith(("https://github.com/", "http://github.com/")):
         parts = [item for item in urlsplit(source).path.split("/") if item]
         source = "/".join(parts[:2])
+    if source.lower().endswith(".git"):
+        source = source[:-4]
     if not _REPOSITORY.fullmatch(source):
         raise ValueError("Repository targets must identify a GitHub owner/repository.")
     return source
