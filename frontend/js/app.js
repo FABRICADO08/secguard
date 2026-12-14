@@ -497,6 +497,7 @@ async function loadGithubScan() {
                 : me,
             data
         );
+        return data;
     } catch (error) {
         githubScan.innerHTML = "";
 
@@ -505,7 +506,64 @@ async function loadGithubScan() {
             error.message || "Could not load applications.",
             "error"
         );
+        return null;
     }
+}
+
+
+async function repositoryScanStatus(fullName) {
+    const [owner, name] = String(fullName).split("/");
+    const response = await apiFetch(
+        `/api/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/scan-status`
+    );
+    const data = await readJson(response);
+    if (!response.ok || !data.success) {
+        throw new Error(data.error || "Could not read scan progress.");
+    }
+    return data.run;
+}
+
+
+async function waitForRepositoryScan(fullName, previousRunId, dispatchTime, onProgress) {
+    const deadline = Date.now() + 15 * 60 * 1000;
+    let run = null;
+    while (Date.now() < deadline) {
+        run = await repositoryScanStatus(fullName);
+        const createdAt = Date.parse((run || {}).created_at || "");
+        const isNewDispatch = run
+            && run.event === "workflow_dispatch"
+            && run.id !== previousRunId
+            && (!Number.isFinite(createdAt) || createdAt >= dispatchTime - 120000);
+        if (isNewDispatch) {
+            break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 5000));
+    }
+    if (!run || run.id === previousRunId || run.event !== "workflow_dispatch") {
+        throw new Error("GitHub accepted the scan request, but no new workflow run appeared. Check the repository Actions page.");
+    }
+
+    const runId = run.id;
+    while (run.status !== "completed" && Date.now() < deadline) {
+        onProgress(run);
+        await new Promise(resolve => setTimeout(resolve, 10000));
+        run = await repositoryScanStatus(fullName);
+        if (!run || run.id !== runId) {
+            throw new Error("The scan run could not be tracked to completion. Open the repository Actions page.");
+        }
+    }
+    if (run.status !== "completed") {
+        throw new Error("The scan is still running after 15 minutes. Open the repository Actions page to inspect progress.");
+    }
+    if (run.conclusion !== "success") {
+        const failed = (run.failed_steps || []).join(", ");
+        throw new Error(
+            `GitHub scan finished with ${run.conclusion || "an unknown result"}.`
+            + (failed ? ` Failed steps: ${failed}.` : "")
+            + " The report was not confirmed as saved; inspect the Actions run."
+        );
+    }
+    return run;
 }
 
 
@@ -520,25 +578,69 @@ async function startRepositoryScan() {
     clearResults();
 
     setStatus(statusBox, `Starting a scan of ${label}...`);
+    let workflowUrl = "";
 
     try {
-        const result = await triggerRepositoryScan(select.value);
+        const fullName = select.value;
+        const [beforePortfolio, previousRun] = await Promise.all([
+            getJson("/api/repositories").catch(() => null),
+            repositoryScanStatus(fullName).catch(() => null),
+        ]);
+        const previousRepository = (beforePortfolio?.repositories || []).find(
+            item => String(item.name || "").toLowerCase() === fullName.toLowerCase()
+        );
+        const previousUpdatedAt = previousRepository?.latest_scan?.updated_at || "";
+        const previousRunId = previousRun?.id ?? null;
+        const dispatchTime = Date.now();
+        const result = await triggerRepositoryScan(fullName);
+        workflowUrl = result.actions_url || "";
+
+        setStatus(statusBox, `Scan started for ${label}. Waiting for GitHub Actions...`, "success");
+        const run = await waitForRepositoryScan(fullName, previousRunId, dispatchTime, current => {
+            setStatus(
+                statusBox,
+                `Scan running for ${label}: ${Number(current.progress_percent || 0)}% of workflow steps completed.`,
+                "success"
+            );
+        });
+        workflowUrl = run.html_url || workflowUrl;
+        const refreshed = await loadGithubScan();
+        const updatedRepository = (refreshed?.repositories || []).find(
+            item => String(item.name || "").toLowerCase() === fullName.toLowerCase()
+        );
+        const latestScan = updatedRepository?.latest_scan;
+        const previousTime = Date.parse(previousUpdatedAt || "");
+        const latestTime = Date.parse((latestScan || {}).updated_at || "");
+        const reportCommit = latestScan?.scan?.provenance?.commit || "";
+        const commitMismatch = Boolean(run.head_sha && reportCommit && run.head_sha !== reportCommit);
+        if (
+            !latestScan
+            || (Number.isFinite(previousTime) && (!Number.isFinite(latestTime) || latestTime <= previousTime))
+            || commitMismatch
+        ) {
+            throw new Error("The workflow completed, but SecGuard did not receive a newer report for this application. Check the report-upload step and GitHub OIDC trust.");
+        }
 
         statusBox.className = "notice notice--success";
-
         statusBox.innerHTML = `
-            Scan started for ${escapeHtml(label)}. Results appear under
-            My Applications when the workflow finishes.
-            <a href="${escapeHtml(result.actions_url)}" target="_blank" rel="noopener">
-                Follow it on GitHub
-            </a>
+            <strong>Scan completed and report received.</strong>
+            The latest findings and health data for ${escapeHtml(label)} have been refreshed in My Applications.
+            <a href="${escapeHtml(run.html_url || result.actions_url || "")}" target="_blank" rel="noopener">View workflow run</a>
         `;
     } catch (error) {
-        setStatus(
-            statusBox,
-            error.message || "Could not start the scan.",
-            "error"
-        );
+        if (workflowUrl) {
+            statusBox.className = "notice notice--error";
+            statusBox.innerHTML = `
+                ${escapeHtml(error.message || "The scan did not complete successfully.")}
+                <a href="${escapeHtml(workflowUrl)}" target="_blank" rel="noopener">Open GitHub Actions</a>
+            `;
+        } else {
+            setStatus(
+                statusBox,
+                error.message || "Could not start the scan.",
+                "error"
+            );
+        }
     } finally {
         button.disabled = false;
     }
