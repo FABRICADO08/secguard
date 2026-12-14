@@ -88,7 +88,8 @@ def test_hybrid_model_target_scan_persists_a_separate_child_record(hybrid_client
     assert result["application_id"]
     assert result["target_status"] in {"completed", "partial"}
 
-    from backend.storage.scans import load_application, load_findings
+    from backend.storage.scans import load_application
+    from backend.storage.findings import load_findings
 
     child = load_application(result["application_id"])
     parent = load_application(application_id)
