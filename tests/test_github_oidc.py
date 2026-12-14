@@ -259,3 +259,16 @@ def test_scan_guard_returns_specific_safe_oidc_rejection(monkeypatch):
         assert status == 401
         assert response.get_json()["code"] == "repository_not_registered"
         assert "not registered" in response.get_json()["error"]
+
+
+def test_oidc_accepts_registered_workflow_run_after_deployment(monkeypatch):
+    monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(
+        github_oidc.jwt,
+        "decode",
+        lambda *args, **kwargs: _claims(event_name="workflow_run"),
+    )
+    monkeypatch.setattr(github_oidc, "_trusted", lambda repository: repository == "acme/portal")
+
+    claims = github_oidc.verify_request(JWT, "https://secguard.example")
+    assert claims["event_name"] == "workflow_run"
