@@ -37,3 +37,18 @@ def test_cli_documents_supported_platforms_and_secure_upload():
     assert "OIDC" in document
     assert "Ctrl+C" in document
     assert "SHA256SUMS" in document
+
+
+
+def test_scan_progress_callback_reports_stages(tmp_path):
+    from backend.repository.scanner import scan_repository
+
+    (tmp_path / "app.py").write_text("def safe():\n    return True\n", encoding="utf-8")
+    events = []
+    scan_repository(tmp_path, {"name": "acme/progress"}, progress_callback=events.append)
+    assert events == [
+        "Preparing repository and dependency inventory.",
+        "Analysing dependencies, source security and Mendix models.",
+        "Assembling the scan report.",
+        "Scan complete.",
+    ]
