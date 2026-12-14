@@ -20,7 +20,7 @@ import requests
 
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository import __version__
-from backend.repository.config import RepositoryConfigError, load_config
+from backend.repository.config import RepositoryConfigError, load_config, validate_config
 from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
@@ -358,14 +358,21 @@ def command_mendix_projects(arguments: argparse.Namespace) -> int:
 
 
 def command_gate(arguments: argparse.Namespace) -> int:
+    head = json.loads(Path(arguments.report).read_text(encoding="utf-8"))
+    base = json.loads(Path(arguments.baseline).read_text(encoding="utf-8"))
     try:
-        config = load_config(Path(arguments.root))
+        if arguments.policy_source == "baseline":
+            baseline_policy = (base.get("configuration") or {}).get("gate")
+            if not isinstance(baseline_policy, dict):
+                raise RepositoryConfigError(
+                    "baseline report has no validated secguard.yml policy; cannot safely evaluate a pull request."
+                )
+            policy = validate_config({"gate": baseline_policy})["gate"]
+        else:
+            policy = load_config(Path(arguments.root))["gate"]
     except RepositoryConfigError as error:
         print(f"Repository configuration error: {error}", file=sys.stderr)
         return 2
-    head = json.loads(Path(arguments.report).read_text(encoding="utf-8"))
-    base = json.loads(Path(arguments.baseline).read_text(encoding="utf-8"))
-    policy = config["gate"]
     objectives = dict(policy["objectives"])
     for name in CATALOGUE:
         override = getattr(arguments, name)
@@ -398,6 +405,7 @@ def _add_gate_parser(commands: Any) -> None:
     gate_parser.add_argument("--report", default="secguard-report.json", help="Scan of the pull request.")
     gate_parser.add_argument("--baseline", required=True, help="Scan of the pull request's base commit.")
     gate_parser.add_argument("--root", default=".", help="Repository root containing secguard.yml.")
+    gate_parser.add_argument("--policy-source", choices=["working-tree", "baseline"], default="working-tree", help="Use current config for local evaluation or the target-branch config for a pull-request gate.")
     gate_parser.add_argument("--new-severity", default=None, choices=["none", *SEVERITY_RANK], help="Override secguard.yml gate.new_severity.")
     gate_parser.add_argument("--max-rating-drop", type=float, default=None, help="Override secguard.yml gate.max_rating_drop.")
     gate_parser.add_argument(
