@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://secguard.example/schemas/secguard.schema.json",
+  "$id": "https://github.com/FABRICADO08/secguard/blob/main/docs/schemas/secguard.schema.json",
   "title": "SecGuard repository configuration",
   "type": "object",
   "additionalProperties": false,
