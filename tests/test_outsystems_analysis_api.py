@@ -56,6 +56,8 @@ def test_json_body_model_is_analyzed(client, model_document):
     assert application["platform"] == "OutSystems"
     assert application["name"] == "portal.json"
     assert application["status"] == "analyzed"
+    assert application["health"]["low_code"]["score"] is not None
+    assert application["health"]["low_code"]["platform"] == application["platform"]
     assert payload["model_statistics"]["entities"] == 2
     assert payload["model_statistics"]["rest_methods"] == 2
     assert security["total_findings"] == len(security["findings"])
