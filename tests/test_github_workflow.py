@@ -35,6 +35,7 @@ def _assert_non_default_branch_uploads_are_server_gated():
     assert "github.event.repository.default_branch" in __import__("pathlib").Path("action.yml").read_text(encoding="utf-8")
     assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
+    assert "github.event.repository.default_branch" in __import__("pathlib").Path("action.yml").read_text(encoding="utf-8")
 
 
 def _assert_workflow_status_reports_all_required_capabilities():
@@ -46,6 +47,8 @@ def _assert_workflow_status_reports_all_required_capabilities():
     assert status["oidc_upload"] is True
     assert status["main_checkout"] is True
     assert status["push_main"] is True
+    assert status["push_default_branch"] is True
+    assert status["default_branch_checkout"] is True
     assert status["cancel_previous_runs"] is True
     assert status["submodules"] is True
     assert status["timeout_minutes"] == 60
@@ -66,6 +69,7 @@ def test_workflow_status_requires_dashboard_upload_and_main_checkout():
     status = _status(incomplete)
     assert status["oidc_upload"] is False
     assert status["main_checkout"] is False
+    assert status["default_branch_checkout"] is False
 
 
 def test_action_reference_migration_changes_only_generated_default_refs():
