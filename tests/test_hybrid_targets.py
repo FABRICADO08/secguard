@@ -359,17 +359,41 @@ def _save_correlation_targets(application_id, targets):
     save_application(parent)
 
 
-def _assert_correlation_members(candidate, targets, child_ids):
-    from backend.storage.findings import load_findings
-
-    members = candidate["members"]
+def _assert_candidate_status(candidate):
     assert candidate["status"] == "candidate_not_deduplicated"
+
+
+def _assert_candidate_target_types(members):
     assert {item["target_type"] for item in members} == {"url", "outsystems"}
+
+
+def _assert_candidate_target_ids(members, targets):
     assert {item["target_id"] for item in members} == {
         item["id"] for item in targets
     }
+
+
+def _assert_candidate_child_ids(members, child_ids):
     assert {item["application_id"] for item in members} == set(child_ids)
-    assert all(len(load_findings(child_id)) == 1 for child_id in child_ids)
+
+
+def _assert_child_findings_are_independent(child_ids):
+    from backend.storage.findings import load_findings
+
+    for child_id in child_ids:
+        assert len(load_findings(child_id)) == 1
+
+
+def _assert_correlation_candidate(payload, targets, child_ids):
+    assert payload["candidate_count"] == 1
+    assert payload["correlation_policy"].startswith("Exact advisory ID")
+    candidate = payload["candidates"][0]
+    members = candidate["members"]
+    _assert_candidate_status(candidate)
+    _assert_candidate_target_types(members)
+    _assert_candidate_target_ids(members, targets)
+    _assert_candidate_child_ids(members, child_ids)
+    _assert_child_findings_are_independent(child_ids)
 
 
 def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
@@ -382,17 +406,12 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
     targets = _new_correlation_targets(hybrid_client, application_id)
     child_ids = _link_correlation_children(targets)
     _save_correlation_targets(application_id, targets)
-
     response = hybrid_client.get(
         f"/api/applications/{application_id}/correlations",
         headers=_api_headers(),
     )
-    payload = response.get_json()
-
     assert response.status_code == 200
-    assert payload["candidate_count"] == 1
-    assert payload["correlation_policy"].startswith("Exact advisory ID")
-    _assert_correlation_members(payload["candidates"][0], targets, child_ids)
+    _assert_correlation_candidate(response.get_json(), targets, child_ids)
 
 
 def test_hybrid_outsystems_model_target_scan_persists_platform_health(hybrid_client):
