@@ -18,6 +18,62 @@ const OBJECTIVE_FIELDS = [
 ];
 
 
+async function monitorFirstScan(repositoryName, previousUpdatedAt, requestedAt) {
+    const [owner, name] = repositoryName.split("/");
+    const statusUrl = `/api/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/scan-status`;
+    let completedWithoutReport = 0;
+
+    for (let attempt = 0; attempt < 40; attempt += 1) {
+        await new Promise(resolve => window.setTimeout(resolve, 15000));
+        try {
+            const status = await getJson(statusUrl);
+            const run = status.run;
+            const progress = document.getElementById("firstScanProgress");
+            if (!run || !run.created_at || Date.parse(run.created_at) < requestedAt - 60000) {
+                if (progress) progress.textContent = `Waiting for GitHub Actions to create the run… (${attempt + 1}/40)`;
+                continue;
+            }
+
+            if (run.status === "completed" && run.conclusion !== "success") {
+                const failed = (run.failed_steps || []).join("; ") || run.conclusion || "Workflow failed";
+                if (progress) progress.textContent = `First scan failed: ${failed}. Open the workflow link above for details.`;
+                return "failed";
+            }
+
+            if (run.status === "completed" && run.conclusion === "success") {
+                const latest = await getJson("/api/repositories");
+                const current = latest.repositories.find(
+                    item => item.name.toLowerCase() === repositoryName.toLowerCase()
+                )?.latest_scan;
+                if (current?.updated_at && current.updated_at !== previousUpdatedAt) {
+                    return "received";
+                }
+                completedWithoutReport += 1;
+                if (completedWithoutReport >= 2) {
+                    if (progress) {
+                        progress.textContent = (
+                            "GitHub Actions succeeded, but SecGuard did not receive a new report. "
+                            + "Check the report upload step and repository OIDC registration."
+                        );
+                    }
+                    return "missing_report";
+                }
+            } else if (progress) {
+                progress.textContent = `First scan ${run.status}: ${run.completed_steps}/${run.total_steps} steps (${run.progress_percent}%).`;
+            }
+        } catch {
+            // Temporary API/network failures should not erase the workflow status.
+        }
+    }
+
+    const progress = document.getElementById("firstScanProgress");
+    if (progress) {
+        progress.textContent = "No new report arrived after 10 minutes. Open the workflow link above and inspect the upload/authentication step.";
+    }
+    return "timeout";
+}
+
+
 function objectiveValue(value) {
     return value === null || value === undefined ? "" : String(value);
 }
@@ -721,6 +777,7 @@ function render(data, settings) {
         button.disabled = true;
         notice.innerHTML = "";
         try {
+            const requestedAt = Date.now();
             const result = await registerRepository(input.value.trim());
             notice.innerHTML = registrationNoticeHtml(result);
             input.value = "";
@@ -732,25 +789,13 @@ function render(data, settings) {
             const refreshedNotice = document.getElementById("addRepositoryNotice");
             if (refreshedNotice) refreshedNotice.innerHTML = notice.innerHTML;
             if (result.first_scan_started) {
-                for (let attempt = 0; attempt < 40; attempt += 1) {
-                    await new Promise(resolve => window.setTimeout(resolve, 15000));
-                    try {
-                        const latest = await getJson("/api/repositories");
-                        const current = latest.repositories.find(
-                            item => item.name.toLowerCase() === result.repository.toLowerCase()
-                        )?.latest_scan;
-                        if (current?.updated_at && current.updated_at !== previousScanTime) {
-                            window.location.reload();
-                            return;
-                        }
-                    } catch {
-                        // Keep monitoring while GitHub Actions publishes the first report.
-                    }
-                    const progress = document.getElementById("firstScanProgress");
-                    if (progress) progress.textContent = `First scan is still running… (${attempt + 1}/40)`;
+                const outcome = await monitorFirstScan(
+                    result.repository, previousScanTime, requestedAt
+                );
+                if (outcome === "received") {
+                    window.location.reload();
+                    return;
                 }
-                const progress = document.getElementById("firstScanProgress");
-                if (progress) progress.textContent = "The first report has not arrived yet. Check the workflow run for details.";
             }
         } catch (error) {
             notice.innerHTML = `<div class="notice notice--error">${escapeHtml(error.message)}</div>`;
