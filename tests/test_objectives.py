@@ -3,7 +3,7 @@ import json
 import pytest
 
 from backend.config import settings
-from backend.portfolio.objectives import clean, evaluate, gate, new_findings
+from backend.portfolio.objectives import clean, evaluate, gate, gate_markdown, new_findings
 from backend.repository.__main__ import main
 from tests import test_github_auth as auth_tests
 
@@ -180,3 +180,16 @@ def test_license_policy_gate_does_not_fail_on_unchanged_baseline_violations():
     result = gate(head, base, {}, severity="none", fail_on_license_violations=True)
     assert result["passed"] is True
     assert result["license_policy"]["new_violations"] == 0
+
+
+
+def test_gate_summary_links_new_findings_to_the_scanned_commit():
+    item = finding(location="src/app.py:27")
+    result = gate(report([item]), report(), {})
+    document = {
+        "repository": {"name": "acme/service"},
+        "scan": {"provenance": {"commit": "a" * 40}},
+    }
+    summary = gate_markdown(result, document)
+    assert f"https://github.com/acme/service/blob/{'a' * 40}/src/app.py#L27" in summary
+    assert "| Details |" in summary
