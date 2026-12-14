@@ -211,7 +211,7 @@ def test_gate_classifies_new_existing_resolved_suppressed_and_accepted_risk():
     assert len(result["new_findings"]) == 1
     summary = gate_markdown(result, {"repository": {"name": "acme/service"},
                                      "scan": {"provenance": {"commit": "a" * 40}}})
-    assert "new 1, existing 1, resolved 1, suppressed 1, accepted-risk 1" in summary
+    assert "new 1, regressed 0, existing 1, resolved 1, suppressed 1, accepted-risk 1" in summary
 
 
 
