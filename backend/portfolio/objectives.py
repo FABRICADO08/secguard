@@ -320,6 +320,26 @@ def gate(
             "enforced": fail_on_license_violations,
         },
         "maintainability": {"base": before, "head": after},
+        "policy": {
+            "new_severity": severity,
+            "max_rating_drop": max_rating_drop,
+            "objectives": {key: objectives[key] for key in sorted(objectives)},
+            "fail_on_license_violations": bool(fail_on_license_violations),
+        },
+        "head": _report_audit_metadata(head),
+        "baseline": _report_audit_metadata(base),
+    }
+
+
+def _report_audit_metadata(report: dict[str, Any]) -> dict[str, str]:
+    name, commit = _repository_commit(report)
+    scan = report.get("scan")
+    scan = scan if isinstance(scan, dict) else {}
+    return {
+        "repository": name,
+        "commit": commit,
+        "scan_status": str(scan.get("status") or "unknown"),
+        "coverage_status": str(scan.get("coverage_status") or "unknown"),
     }
 
 
@@ -397,6 +417,23 @@ def _gate_findings_section(result: dict[str, Any], report: dict[str, Any]) -> li
 
 def _gate_metadata_section(result: dict[str, Any]) -> list[str]:
     lines = []
+    baseline = result.get("baseline", {})
+    head = result.get("head", {})
+    if baseline.get("repository") and baseline.get("commit"):
+        lines.append(f"Baseline: {baseline['repository']}@{baseline['commit'][:12]}")
+    if head.get("repository") and head.get("commit"):
+        lines.append(f"Head: {head['repository']}@{head['commit'][:12]}")
+    policy = result.get("policy", {})
+    if policy:
+        severity = policy.get("new_severity", "high")
+        rating_drop = policy.get("max_rating_drop", 0.2)
+        objectives = policy.get("objectives", {})
+        objective_text = ", ".join(f"{key}={value:g}" for key, value in sorted(objectives.items()) if value is not None)
+        details = f"new severity >= {severity}; max rating drop {rating_drop:g} stars"
+        if objective_text:
+            details += f"; objectives: {objective_text}"
+        details += f"; licence violations {'enforced' if policy.get('fail_on_license_violations') else 'not enforced'}"
+        lines.append(f"Policy: {details}")
     license_policy = result.get("license_policy", {})
     if license_policy.get("enforced"):
         lines.extend(["", f"Licence policy: {license_policy['new_violations']} new violation(s) (enforced)."])
