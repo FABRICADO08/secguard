@@ -96,8 +96,8 @@ def _status(content: str) -> dict:
         and "FABRICADO08/secguard@" in content
         and "server-url:" in content
     )
-    main_checkout = bool(re.search(r"(?m)^\s*ref:\s*main\s*$", content))
-    push_main = bool(re.search(r"(?ms)^  push:\s*\n    branches:\s*\[main\]\s*$", content))
+    main_checkout = "ref: ${{ github.ref }}" in content
+    push_main = bool(re.search(r"(?m)^  push:\\s*$", content))
     cancel_previous_runs = bool(
         re.search(r"(?m)^\s*cancel-in-progress:\s*true\s*$", content)
     )
@@ -113,6 +113,8 @@ def _status(content: str) -> dict:
         "oidc_upload": oidc_upload,
         "main_checkout": main_checkout,
         "push_main": push_main,
+        "default_branch_checkout": main_checkout,
+        "push_default_branch": push_main,
         "default_branch_checkout": main_checkout,
         "push_default_branch": push_main,
         "cancel_previous_runs": cancel_previous_runs,
