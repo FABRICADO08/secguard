@@ -406,6 +406,37 @@ def _objective_gate_failure(stage: str, error: Exception, status: int = 500):
     }), status
 
 
+def _objective_gate_payload(
+    payload: dict, repository: str, registered: dict | None, head: dict, base: dict
+) -> dict:
+    return {
+        **payload,
+        "repository": repository,
+        "application_id": str((registered or {}).get("id") or ""),
+        "application_key": _system_key(registered) if registered else "",
+        "head": head,
+        "base": base,
+    }
+
+
+def _unregistered_objective_gate_result(gate_payload: dict):
+    try:
+        result = gate_evaluation([], gate_payload)
+    except Exception as error:
+        return None, ("evaluation", error)
+    if result.get("code") == "no_applicable_objectives":
+        result = {
+            "passed": False,
+            "code": "repository_not_registered",
+            "reason": (
+                "No completed SecGuard scan is registered for this repository. "
+                "Register the repository and complete a scan before evaluating objectives."
+            ),
+            "results": [],
+        }
+    return result, None
+
+
 def _objective_gate_data(payload: dict):
     repository = str(payload.get("repository") or "").strip().lower()
     head, base = payload.get("head"), payload.get("base")
@@ -415,39 +446,15 @@ def _objective_gate_data(payload: dict):
         registered = latest_repository_scans().get(repository)
     except Exception as error:
         return None, None, ("repository_lookup", error)
-    gate_payload = {
-        **payload,
-        "repository": repository,
-        "application_id": str((registered or {}).get("id") or ""),
-        "application_key": _system_key(registered) if registered else "",
-        "head": head,
-        "base": base,
-    }
+    gate_payload = _objective_gate_payload(payload, repository, registered, head, base)
     if registered is None:
-        # Validate the report identity and freshness before returning the explicit
-        # missing-registration decision. An unknown repository must never pass
-        # merely because no system objective can be associated with it.
-        try:
-            result = gate_evaluation([], gate_payload)
-        except Exception as error:
-            return None, None, ("evaluation", error)
-        if result.get("code") == "no_applicable_objectives":
-            result = {
-                "passed": False,
-                "code": "repository_not_registered",
-                "reason": (
-                    "No completed SecGuard scan is registered for this repository. "
-                    "Register the repository and complete a scan before evaluating objectives."
-                ),
-                "results": [],
-            }
-        return repository, result, None
+        result, failure = _unregistered_objective_gate_result(gate_payload)
+        return (None, None, failure) if failure else (repository, result, None)
     try:
         result = gate_evaluation(record_store.load(), gate_payload)
     except Exception as error:
         return None, None, ("evaluation", error)
     return repository, result, None
-
 
 def _register_objective_gate_routes(app):
     @app.post("/api/objective-gates/evaluate")
