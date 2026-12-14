@@ -72,7 +72,7 @@ def _validate_manifest(ecosystem: str, text: str) -> str:
         for section in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
             if section in document and not isinstance(document[section], dict):
                 raise FixError("validation_failed")
-        return "package.json JSON syntax and dependency sections passed"
+        return "package.json JSON syntax, dependency sections and same-package constraints passed"
     if ecosystem == "PyPI":
         pending = ""
         for raw in text.splitlines():
