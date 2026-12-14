@@ -210,6 +210,42 @@ def _objective_gate_problems(objectives, head_summary, base_summary) -> list[str
     ]
 
 
+def _finding_classification(
+    head: dict[str, Any], base: dict[str, Any], severity: str
+) -> dict[str, int]:
+    if severity == "none":
+        head_items: list[dict[str, Any]] = []
+        base_items: list[dict[str, Any]] = []
+    else:
+        threshold = SEVERITY_RANK[severity]
+        skip_mendix = not (base.get("mendix") or {}).get("analyzed")
+        head_items = _gated(head.get("findings") or [], threshold, skip_mendix)
+        base_items = _gated(base.get("findings") or [], threshold, skip_mendix)
+    remaining = Counter(_identity(item) for item in base_items)
+    new_count = existing_count = 0
+    for item in head_items:
+        key = _identity(item)
+        if remaining[key]:
+            remaining[key] -= 1
+            existing_count += 1
+        else:
+            new_count += 1
+    resolved_count = sum(remaining.values())
+    supply_chain = head.get("supply_chain") if isinstance(head.get("supply_chain"), dict) else {}
+    suppressed = supply_chain.get("suppressed_findings") or []
+    accepted_risk = sum(
+        str((item.get("triage") or {}).get("status") or item.get("status") or "") == "accepted_risk"
+        for item in head_items if isinstance(item, dict)
+    )
+    return {
+        "new": new_count,
+        "existing": existing_count,
+        "resolved": resolved_count,
+        "suppressed": len(suppressed) if isinstance(suppressed, list) else 0,
+        "accepted_risk": accepted_risk,
+    }
+
+
 def gate(
     head: dict[str, Any],
     base: dict[str, Any],
@@ -233,6 +269,7 @@ def gate(
         "passed": not problems,
         "problems": problems,
         "new_findings": added,
+        "finding_classification": _finding_classification(head, base, severity),
         "license_policy": {
             "violations": license_violations,
             "new_violations": new_license_violations,
@@ -269,6 +306,23 @@ def gate_markdown(result: dict[str, Any], report: dict[str, Any] | None = None) 
     lines = ["## SecGuard pull-request gate", ""]
     lines.append("Passed: this change does not make the application worse." if result["passed"] else "Failed:")
     lines.extend(f"- {problem}" for problem in result["problems"])
+    classification = result.get("finding_classification") or {}
+    if classification:
+        lines += [
+            "",
+            "Finding classification: "
+            + ", ".join(
+                f"{label} {classification.get(key, 0)}"
+                for key, label in (
+                    ("new", "new"),
+                    ("existing", "existing"),
+                    ("resolved", "resolved"),
+                    ("suppressed", "suppressed"),
+                    ("accepted_risk", "accepted-risk"),
+                )
+            )
+            + ".",
+        ]
     if result["new_findings"]:
         lines += ["", "| Severity | Rule | Finding | Location | Details |", "| --- | --- | --- | --- | --- |"]
         for finding in result["new_findings"][:50]:
