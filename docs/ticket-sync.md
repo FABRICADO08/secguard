@@ -12,7 +12,7 @@ SecGuard supports GitHub Issues, Jira and Azure DevOps work items through provid
 
 ## Retry and dead-letter policy
 
-Transient provider failures are recorded on the ticket as a sanitized sync status. SecGuard retries on later sync opportunities with exponential delays of 30 seconds, 2 minutes, 8 minutes, 30 minutes and 2 hours. After five failed attempts the ticket is marked dead-lettered and automatic retries stop. The UI shows the attempt count, next retry time or dead-letter status.
+Transient provider failures are recorded on the ticket as a sanitized sync status. SecGuard retries on later sync opportunities with exponential delays of 30 seconds, 2 minutes, 8 minutes and 30 minutes. After five failed attempts the ticket is marked dead-lettered and automatic retries stop. The UI shows the attempt count, next retry time or dead-letter status.
 
 The manual **Sync now** action and administrator-wide sync bypass the backoff and dead-letter stop, clear the prior error state, and attempt synchronization again. A successful provider read or write clears the stored sync error. The stored error contains an operation and generic provider-failure code, not raw provider response bodies or credentials.
 
