@@ -22,6 +22,7 @@ from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository import __version__
 from backend.repository.ide import serve as serve_ide
 from backend.repository.ide import serve as serve_lsp
+from backend.repository.config import RepositoryConfigError, load_config, validate_config
 from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
@@ -192,6 +193,9 @@ def _execute_scan(root: Path, arguments: argparse.Namespace, options, recorder) 
     except RepositoryScanLimitError as error:
         print(f"Repository scan failed: {error}", file=sys.stderr)
         return 2
+    except RepositoryConfigError as error:
+        print(f"Repository configuration error: {error}", file=sys.stderr)
+        return 2
     except KeyboardInterrupt:
         print("SecGuard scan cancelled; no report was uploaded.", file=sys.stderr)
         return 130
@@ -343,17 +347,25 @@ def _review_coordinates(
     return number, commit
 
 
+def command_ide(arguments: argparse.Namespace) -> int:
+    return serve_ide(Path(arguments.path).resolve())
+
+
 def command_lsp(arguments: argparse.Namespace) -> int:
     """Run the experimental local-only Language Server Protocol adapter."""
     return serve_lsp(Path(arguments.root))
 
 
-def command_ide(arguments: argparse.Namespace) -> int:
-    return serve_ide(Path(arguments.path).resolve())
 
 
 def command_mendix_projects(arguments: argparse.Namespace) -> int:
-    for project in find_projects(Path(arguments.path).resolve()):
+    root = Path(arguments.path).resolve()
+    try:
+        config = load_config(root)
+    except RepositoryConfigError as error:
+        print(f"Repository configuration error: {error}", file=sys.stderr)
+        return 2
+    for project in find_projects(root, config["scan"]["exclude_paths"]):
         print(project)
     return 0
 
@@ -361,12 +373,33 @@ def command_mendix_projects(arguments: argparse.Namespace) -> int:
 def command_gate(arguments: argparse.Namespace) -> int:
     head = json.loads(Path(arguments.report).read_text(encoding="utf-8"))
     base = json.loads(Path(arguments.baseline).read_text(encoding="utf-8"))
-    objectives = {name: getattr(arguments, name) for name in CATALOGUE}
-    enforce_licenses = arguments.fail_on_license_violations or os.environ.get("SECGUARD_FAIL_ON_LICENSE_VIOLATIONS", "").lower() == "true"
-    result = gate(
-        head, base, objectives, arguments.new_severity,
-        arguments.max_rating_drop, enforce_licenses,
-    )
+    try:
+        if arguments.policy_source == "baseline":
+            baseline_policy = (base.get("configuration") or {}).get("gate")
+            if not isinstance(baseline_policy, dict):
+                raise RepositoryConfigError(
+                    "baseline report has no validated secguard.yml policy; cannot safely evaluate a pull request."
+                )
+            policy = validate_config({"gate": baseline_policy})["gate"]
+        else:
+            policy = load_config(Path(arguments.root))["gate"]
+    except RepositoryConfigError as error:
+        print(f"Repository configuration error: {error}", file=sys.stderr)
+        return 2
+    objectives = dict(policy["objectives"])
+    for name in CATALOGUE:
+        override = getattr(arguments, name)
+        if override is not None:
+            objectives[name] = override
+    severity = arguments.new_severity or policy["new_severity"]
+    rating_drop = arguments.max_rating_drop
+    if rating_drop is None:
+        rating_drop = policy["max_rating_drop"]
+    enforce_licenses = arguments.fail_on_license_violations
+    if enforce_licenses is None:
+        enforce_licenses = policy["fail_on_license_violations"]
+    enforce_licenses = enforce_licenses or os.environ.get("SECGUARD_FAIL_ON_LICENSE_VIOLATIONS", "").lower() == "true"
+    result = gate(head, base, objectives, severity, rating_drop, enforce_licenses)
     text = gate_markdown(result, head)
     print(text)
     summary = arguments.summary or os.environ.get("GITHUB_STEP_SUMMARY", "")
@@ -384,12 +417,15 @@ def _add_gate_parser(commands: Any) -> None:
     gate_parser = commands.add_parser("gate", help="Fail when a pull request makes the application worse than its base.")
     gate_parser.add_argument("--report", default="secguard-report.json", help="Scan of the pull request.")
     gate_parser.add_argument("--baseline", required=True, help="Scan of the pull request's base commit.")
-    gate_parser.add_argument("--new-severity", default="high", choices=["none", *SEVERITY_RANK], help="Fail on new findings at or above this severity.")
-    gate_parser.add_argument("--max-rating-drop", type=float, default=0.2, help="Largest allowed maintainability drop, in stars.")
+    gate_parser.add_argument("--root", default=".", help="Repository root containing secguard.yml.")
+    gate_parser.add_argument("--policy-source", choices=["working-tree", "baseline"], default="working-tree", help="Use current config for local evaluation or the target-branch config for a pull-request gate.")
+    gate_parser.add_argument("--new-severity", default=None, choices=["none", *SEVERITY_RANK], help="Override secguard.yml gate.new_severity.")
+    gate_parser.add_argument("--max-rating-drop", type=float, default=None, help="Override secguard.yml gate.max_rating_drop.")
     gate_parser.add_argument(
         "--fail-on-license-violations",
-        action="store_true",
-        help="Fail when the report contains any dependency licence policy violations.",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Override secguard.yml gate.fail_on_license_violations.",
     )
     for name in CATALOGUE:
         gate_parser.add_argument(f"--{name.replace('_', '-')}", dest=name, type=_optional_number, default=None, help=f"Objective: {CATALOGUE[name][0].lower()}.")
@@ -413,14 +449,8 @@ def _add_scan_parser(commands: Any) -> None:
     scan.add_argument("--offline-max-age-days", type=int, default=30, help="Maximum bundle age before coverage is marked stale (default: 30).")
     scan.add_argument("--export-offline-bundle", default="", help="Record successful online registry/advisory responses into a checksum-verified bundle for transfer to an air-gapped environment.")
     scan.add_argument("--offline-source", default="OSV and package registries", help="Provenance label for a refreshed offline bundle.")
-    scan.add_argument(
-        "--exclude-path", action="append", default=[],
-        help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.",
-    )
-    scan.add_argument(
-        "--test-path-pattern", action="append", default=[],
-        help="Exclude matching repository-relative glob paths from complexity hotspots; repeat as needed.",
-    )
+    scan.add_argument("--exclude-path", action="append", default=[], help="Exclude repository-relative directories from inventory; repeat as needed.")
+    scan.add_argument("--test-path-pattern", action="append", default=[], help="Exclude matching repository-relative paths from complexity hotspots; repeat as needed.")
     history = scan.add_mutually_exclusive_group()
     history.add_argument("--history", action="store_true", help="Opt in to bounded git-history secret scanning.")
     history.add_argument("--no-history", action="store_true", help="Disable git-history secret scanning.")
