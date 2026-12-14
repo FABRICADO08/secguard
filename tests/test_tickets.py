@@ -1,5 +1,4 @@
 import hashlib
-import hashlib
 import hmac
 import json
 
@@ -184,7 +183,7 @@ def test_tracker_failure_does_not_lose_the_workflow_change(client, tracker):
 
     tracker.fail = False
     application = scans.load_application("scan-1")
-    assert sync.sync_application(application, [FINDING])["updated"] == 1
+    assert sync.sync_application(application, [FINDING], force=True)["updated"] == 1
     assert tracker.issues[1]["state_reason"] == "not_planned"
     assert record()["ticket"]["state"] == "wont_fix"
 
@@ -563,3 +562,31 @@ def test_ticket_sync_moves_to_dead_letter_and_manual_retry_can_reopen_it(client,
     assert ticket["sync_error"]["dead_letter"] is True
     assert sync._retry_allowed(ticket) is False
     assert sync._retry_allowed(ticket, force=True) is True
+
+
+def test_webhook_echo_of_secguard_update_does_not_create_a_sync_loop(client, tracker):
+    store("scan-1", [FINDING])
+    client.post("/api/applications/scan-1/findings/scan-1-f1/ticket")
+    response = client.put(
+        "/api/applications/scan-1/findings/scan-1-f1/workflow",
+        json={"status": "false_positive", "reason": "Reviewed and accepted."},
+    )
+    assert response.status_code == 200
+    assert record()["ticket"]["state"] == providers.WONT_FIX
+    calls_before_webhook = len(tracker.calls)
+    history_before_webhook = list(record().get("history", []))
+
+    issue = {
+        **tracker.issues[1],
+        "state": "closed",
+        "state_reason": "not_planned",
+        "updated_at": "2026-10-01T01:00:00Z",
+    }
+    assert sync.apply_github_event({
+        "issue": issue,
+        "repository": {"full_name": "acme/api"},
+    }, "secguard-echo-1") is True
+
+    assert len(tracker.calls) == calls_before_webhook
+    assert record().get("history", []) == history_before_webhook
+    assert record()["ticket"]["last_webhook_delivery_id"] == "secguard-echo-1"
