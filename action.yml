@@ -208,8 +208,8 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         SECGUARD_API_TOKEN: ${{ inputs.api-token }}
-        # Only trusted main-branch events are allowed to upload; PR scans stay isolated.
-        SECGUARD_SERVER: ${{ !(github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && inputs.server-url || '' }}
+        # Upload only from the repository's default branch; PR and non-default branch scans stay isolated.
+        SECGUARD_SERVER: ${{ !(github.event_name == 'pull_request' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) && inputs.server-url || '' }}
         SECGUARD_FAIL_ON: ${{ inputs.fail-on }}
         SECGUARD_APPLICATION_NAME: ${{ inputs.application-name }}
         SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
@@ -400,7 +400,7 @@ runs:
         PY
 
     - name: Notify SecGuard of scan failure
-      if: ${{ failure() && steps.scan.outputs.status != '0' && steps.scan.outputs.scan_status != 'completed' && steps.scan.outputs.scan_status != 'partial' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.server-url != '' }}
+      if: ${{ failure() && steps.scan.outputs.status != '0' && steps.scan.outputs.scan_status != 'completed' && steps.scan.outputs.scan_status != 'partial' && github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && inputs.server-url != '' }}
       shell: bash
       env:
         SECGUARD_SERVER: ${{ inputs.server-url }}
