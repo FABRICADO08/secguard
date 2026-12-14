@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from backend.repository.config import RepositoryConfigError, load_config, validate_config
+from backend.repository.config import RepositoryConfigError, load_config
 from backend.repository import scanner
 
 
@@ -64,9 +64,9 @@ def test_missing_config_uses_documented_defaults(tmp_path):
         ("scan:\n  exclude_paths:\n    - ../secrets\n", "cannot contain '..'"),
         ("gate:\n  new_severity: extreme\n", "new_severity"),
         ("gate:\n  max_rating_drop: 9\n", "max_rating_drop"),
-        ("owners:\n  src/**: ''\n", "non-empty string"),
+        ("owners:\n  \"src/**\": ''\n", "non-empty string"),
         ("gate:\n  objectives:\n    surprise: 1\n", "unknown gate objective"),
-        ("scan:\n  exclude_paths:\n    - vendor\n    - vendor\n", "duplicate key"),
+        ("version: 1\nversion: 1\n", "duplicate key"),
     ],
 )
 def test_invalid_configuration_has_actionable_errors(tmp_path, document, message):
@@ -95,6 +95,8 @@ owners:
             captured["options"] = options
 
         def run(self, repository):
+            captured["exclude_paths"] = self.exclude_paths
+            captured["test_path_patterns"] = self.test_path_patterns
             return {
                 "findings": [
                     {"location": "src/api.py:12"},
@@ -115,21 +117,8 @@ owners:
     assert "owner" not in report["findings"][1]
     assert report["configuration"] == {"file": "secguard.yml", "version": 1}
     assert report["findings"]
-    assert scanner_config_paths(captured) == (
-        ("vendor", "local-cache"),
-        ("tests/**", "specs/**"),
-    )
-
-
-def scanner_config_paths(captured):
-    # The fake scanner receives the normalized options through RepositoryScanner.
-    from backend.repository.config import load_config
-
-    config = load_config(captured["root"])
-    return (
-        tuple(dict.fromkeys((*config["scan"]["exclude_paths"], "local-cache"))),
-        tuple(dict.fromkeys((*config["scan"]["test_path_patterns"], "specs/**"))),
-    )
+    assert captured["exclude_paths"] == ("vendor", "local-cache")
+    assert captured["test_path_patterns"] == ("tests/**", "specs/**")
 
 
 def test_gate_command_uses_repository_policy(tmp_path, capsys):
