@@ -86,9 +86,10 @@ def test_mxbuild_start_failure_is_not_reported_as_success(tmp_path):
         runner=missing,
     )
 
-    assert result.status == "build_failed"
+    assert result.status == "tool_unavailable"
     assert result.exit_code == 127
     assert "unavailable" in result.diagnostic
+    assert "unavailable" in (tmp_path / "export.err").read_text(encoding="utf-8")
 
 
 def test_diagnostic_summary_is_single_line_printable_and_bounded(tmp_path):
