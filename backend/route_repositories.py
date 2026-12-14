@@ -529,7 +529,6 @@ def _registered_repository_items(user, latest):
         if (
             (repository := user.repositories.get(key.lower())) is not None
             and repository.get("can_trigger")
-            and str(repository.get("default_branch") or "").lower() == "main"
         )
     }
     from backend.security import github_oidc
