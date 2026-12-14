@@ -46,7 +46,7 @@ function emptyOpenSource() {
                 <h2>Make your open source risks visible.</h2>
                 <p>Analyze a system to discover its dependencies, known vulnerabilities, and licence risks.</p>
                 <div class="portfolio-welcome__actions">
-                    <a class="button" href="/applications.html">Add a system</a>
+                    <a class="button" href="/dashboard.html#add-system">Add a system</a>
                     <a class="button button--ghost" href="/index.html">Run a scan</a>
                 </div>
             </section>
