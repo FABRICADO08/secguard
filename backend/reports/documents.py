@@ -194,6 +194,11 @@ def _low_code_recommendations(document: Document, application: dict[str, Any]) -
         [_low_code_recommendation_row(item) for item in items],
         [0.23, 0.39, 0.38],
     )
+    for item in items:
+        verification = item.get("verification_step") or {}
+        expected = str(verification.get("expected_result") or "").strip()
+        if expected:
+            document.paragraph(f"Expected result: {expected}", 9)
 
 
 def _objectives(document: Document, application: dict[str, Any], objectives: dict[str, Any]) -> None:
