@@ -198,7 +198,7 @@ async function load() {
         const response = await apiFetch("/api/admin/access-control");
         const data = await response.json();
         if (response.status === 403) {
-            view.innerHTML = `<section class="card empty"><h1>Administrator access required</h1><p>${escapeHtml(data.error || "Your account cannot manage access.")}</p><a class="button" href="/applications.html">Return to applications</a></section>`;
+            view.innerHTML = `<section class="card empty"><h1>Administrator access required</h1><p>${escapeHtml(data.error || "Your account cannot manage access.")}</p><a class="button" href="/dashboard.html">Return to Portfolio</a></section>`;
             return;
         }
         if (!response.ok) throw new Error(data.error || "Could not load access settings.");
