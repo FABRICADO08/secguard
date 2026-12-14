@@ -128,7 +128,7 @@ def add_security_headers(response):
 def redirect_paused_access_management():
     """Role management is paused and does not gate the rest of SecGuard."""
     if request.path == "/access-control.html":
-        return redirect("/applications.html")
+        return redirect("/dashboard.html")
     return None
 
 
