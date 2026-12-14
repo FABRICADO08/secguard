@@ -241,3 +241,45 @@ def target_summary(targets: list[dict[str, Any]]) -> dict[str, Any]:
         "failed_targets": sum(item in {"failed", "unsupported"} for item in statuses),
         "running_targets": sum(item == "running" for item in statuses),
     }
+
+
+
+def link_repository_scan(
+    repository: str,
+    application_id: str,
+    provenance: dict[str, Any] | None = None,
+) -> int:
+    """Attach a repository scan to matching hybrid-app targets without merging findings."""
+    from backend.storage.scans import list_applications, save_application
+
+    key = str(repository or "").strip().lower()
+    if not key:
+        return 0
+    linked = 0
+    for parent in list_applications():
+        if str(parent.get("platform") or "").lower() != "hybrid":
+            continue
+        targets = hydrate_targets(parent)
+        changed = False
+        for target in targets:
+            if (
+                target.get("type") != "repository"
+                or str(target.get("source") or "").lower() != key
+            ):
+                continue
+            record_target_result(
+                target,
+                "completed",
+                application_id=application_id,
+                provenance=provenance or {"repository": repository},
+            )
+            changed = True
+            linked += 1
+        if changed:
+            summary = target_summary(targets)
+            parent["scan_targets"] = targets
+            parent["status"] = summary["status"]
+            parent["target_summary"] = summary
+            parent["updated_at"] = _now()
+            save_application(parent)
+    return linked
