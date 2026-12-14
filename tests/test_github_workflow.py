@@ -41,21 +41,29 @@ def _assert_non_default_branch_uploads_are_server_gated():
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
 
 
-def _assert_workflow_status_reports_all_required_capabilities():
-    from backend.security.github_workflow import _status
-
-    status = _status(WORKFLOW_TEMPLATE)
+def _assert_workflow_trigger_status(status):
     assert status["daily_schedule"] is True
     assert status["manual_dispatch"] is True
-    assert status["oidc_upload"] is True
-    assert status["main_checkout"] is True
-    assert status["push_main"] is True
     assert status["push_default_branch"] is True
     assert status["default_branch_checkout"] is True
+
+
+def _assert_workflow_security_status(status):
+    assert status["oidc_upload"] is True
     assert status["cancel_previous_runs"] is True
     assert status["submodules"] is True
     assert status["timeout_minutes"] == 60
     assert status["immutable_actions"] is True
+
+
+def _assert_workflow_status_reports_all_required_capabilities():
+    from backend.security.github_workflow import _status
+
+    status = _status(WORKFLOW_TEMPLATE)
+    _assert_workflow_trigger_status(status)
+    _assert_workflow_security_status(status)
+    assert status["main_checkout"] is True
+    assert status["push_main"] is True
 
 
 def test_installed_workflow_scans_main_on_schedule_manual_and_push():

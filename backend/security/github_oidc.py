@@ -52,6 +52,23 @@ def _sync_repository_trust(
     return changed
 
 
+def _sync_default_branches(registered: set[str], default_branches: dict[str, str]) -> None:
+    branch_data = dict(portfolio_settings.load(DEFAULT_BRANCHES_DOCUMENT).get("branches") or {})
+    normalized = {
+        str(key).strip().lower(): str(value).strip()
+        for key, value in default_branches.items()
+        if str(key).strip() and str(value).strip()
+    }
+    changed = False
+    for key in registered:
+        value = normalized.get(key)
+        if value and branch_data.get(key) != value:
+            branch_data[key] = value
+            changed = True
+    if changed:
+        portfolio_settings.save(DEFAULT_BRANCHES_DOCUMENT, {"branches": branch_data})
+
+
 def sync_registered_repositories(
     registered: set[str],
     eligible: set[str],
@@ -61,27 +78,14 @@ def sync_registered_repositories(
     """Backfill OIDC trust for a user's existing registrations and revoke stale access."""
     if not user:
         return
-    data = portfolio_settings.load(DOCUMENT)
-    repositories = dict(data.get("repositories") or {})
     registered_names = _normalized_repositories(registered)
     eligible_names = _normalized_repositories(eligible)
+    data = portfolio_settings.load(DOCUMENT)
+    repositories = dict(data.get("repositories") or {})
     if _sync_repository_trust(repositories, registered_names, eligible_names, user.lower()):
         portfolio_settings.save(DOCUMENT, {"repositories": repositories})
     if default_branches is not None:
-        branch_data = dict(portfolio_settings.load(DEFAULT_BRANCHES_DOCUMENT).get("branches") or {})
-        changed = False
-        normalized_branches = {
-            str(key).strip().lower(): str(value).strip()
-            for key, value in default_branches.items()
-            if str(key).strip() and str(value).strip()
-        }
-        for key in registered_names:
-            value = normalized_branches.get(key)
-            if value and branch_data.get(key) != value:
-                branch_data[key] = value
-                changed = True
-        if changed:
-            portfolio_settings.save(DEFAULT_BRANCHES_DOCUMENT, {"branches": branch_data})
+        _sync_default_branches(registered_names, default_branches)
 
 
 def trust_repository(repository: str, user: str, default_branch: str = "main") -> None:
