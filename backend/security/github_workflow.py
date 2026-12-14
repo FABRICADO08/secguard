@@ -46,7 +46,7 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
           submodules: recursive
-      - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
+      - uses: FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           # Override SECGUARD_URL only when using a different SecGuard deployment.
@@ -69,8 +69,6 @@ def _pin_default_action_references(content: str) -> str:
         rf"\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
         content,
     )
-    content = content.replace("  push:\n    branches: [main]", "  push:")
-    content = content.replace("          ref: main", "          ref: ${{ github.ref }}")
     content = content.replace("  push:\n    branches: [main]", "  push:")
     content = content.replace("          ref: main", "          ref: ${{ github.ref }}")
     return re.sub(
