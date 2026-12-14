@@ -13,11 +13,19 @@ EXPORT_SUFFIX = ".json"
 PLATFORM_MODULE = "System"
 
 
-def find_projects(root: Path) -> list[str]:
+def find_projects(root: Path, exclude_paths: tuple[str, ...] = ()) -> list[str]:
     return sorted(
         path.relative_to(root).as_posix()
         for path in root.rglob("*.mpr")
-        if path.is_file() and not SKIPPED_DIRECTORIES.intersection(path.relative_to(root).parts)
+        if (
+            path.is_file()
+            and not SKIPPED_DIRECTORIES.intersection(path.relative_to(root).parts)
+            and not any(
+                path.relative_to(root).as_posix() == excluded
+                or path.relative_to(root).as_posix().startswith(excluded.rstrip("/") + "/")
+                for excluded in exclude_paths
+            )
+        )
     )
 
 
@@ -169,10 +177,11 @@ def _read_export_diagnostics(path: Path | None) -> dict[str, dict[str, Any]]:
 
 def analyse_mendix(
     root: Path, model: Path | None, diagnostics: Path | None = None,
+    exclude_paths: tuple[str, ...] = (),
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Per-project Mendix summary for the report plus findings located at each project file."""
 
-    projects = find_projects(root)
+    projects = find_projects(root, exclude_paths)
 
     if not projects and model is not None and model.is_file():
         projects = [model.name]
