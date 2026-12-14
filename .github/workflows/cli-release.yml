@@ -1,0 +1,60 @@
+name: SecGuard CLI release
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Verify tag matches package version
+        env:
+          TAG: \${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import tomllib
+          from pathlib import Path
+
+          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
+          expected = f"cli-v{version}"
+          if os.environ["TAG"] != expected:
+              raise SystemExit(f"Tag {os.environ['TAG']} does not match package version {expected}.")
+          PY
+
+      - name: Build wheel
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir dist
+          python -m pip install --no-deps dist/*.whl
+          secguard --version
+          secguard --help >/dev/null
+
+      - name: Build source archive and checksums
+        env:
+          TAG: \${{ github.ref_name }}
+        run: |
+          git archive --format=tar.gz --prefix="secguard-cli-\${TAG}/" HEAD > "dist/secguard-cli-\${TAG}.tar.gz"
+          cd dist
+          sha256sum *.whl *.tar.gz > SHA256SUMS
+
+      - name: Publish immutable release artifacts
+        env:
+          GH_TOKEN: \${{ github.token }}
+          TAG: \${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --verify-tag --generate-notes
