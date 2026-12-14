@@ -110,6 +110,24 @@ Work is tracked as GitHub issues, grouped by phase and modelled on a Sigrid-styl
 
 The interface redesign starts with an approved mock-up ([#210](https://github.com/FABRICADO08/secguard/issues/210)); the other Phase 5 UI issues depend on it.
 
+### Phase 4 delivery status — active development
+
+Phase 4 is being delivered through [PR #420](https://github.com/FABRICADO08/secguard/pull/420). The PR is not considered complete until its required checks pass, the review findings are resolved, and the acceptance criteria on each linked issue have been verified. The issue states remain the source of truth; do not interpret code being present in the PR as an issue being complete.
+
+| Issue | Delivery scope currently represented in the PR | Remaining proof before closure |
+| --- | --- | --- |
+| [#115 Mendix platform integration](https://github.com/FABRICADO08/secguard/issues/115) | Native `.mpr` detection, read-only Studio Pro version discovery, MxBuild export, normalized model findings, project provenance and explicit partial/failure diagnostics. | Real-project compatibility, model-element rule evidence, failure fixtures, and review of the documented Cloud/Private Platform feasibility boundary. |
+| [#116 OutSystems platform integration](https://github.com/FABRICADO08/secguard/issues/116) | Versioned normalized JSON export analysis, module-level diagnostics, model evidence, actionable findings and documented LifeTime API feasibility. | Complete valid/partial/malformed fixtures, rule-evidence verification, onboarding/UI checks, and confirmation that unsupported native `.oml` inputs cannot appear clean. |
+| [#117 Hybrid applications](https://github.com/FABRICADO08/secguard/issues/117) | One application can hold independent URL, GitHub repository, Mendix and OutSystems targets. Target history, child scan references, per-target status, manual one/all-target scans and correlation candidates are exposed without merging stored findings. | End-to-end mixed-target tests, legacy-record compatibility, schedule/partial-failure verification, and browser/API regression checks. |
+| [#118 Low-code health](https://github.com/FABRICADO08/secguard/issues/118) | Separate evidence-based model security, coverage and platform-compatibility dimensions; unavailable/partial states, comparison groups, limitations and PDF/UI presentation. | Score boundary/calibration tests for both platforms, source-evidence verification, and confirmation that incomplete scans cannot produce a measured/comparable result. |
+| [#145 Mendix GitHub Action](https://github.com/FABRICADO08/secguard/issues/145) | Composite Action detects every supported MPR, selects MxBuild, applies bounded export execution, retains diagnostics and passes exports through the normal upload/SARIF pipeline. | Real repository matrix, supported runner behaviour, failure/timeout fixtures and successful report-ingestion verification. |
+
+Mendix model analysis supports Studio Pro **10.0.0 and later**. For supported versions where the matching MxBuild export command is unavailable, the Action uses the documented compatibility exporter for older 10.x projects. Missing tooling, unreadable versions, failed exports and incomplete coverage must remain visible as partial/not-analysed outcomes, never as a clean model scan. OutSystems support in this phase is the documented JSON export contract; native `.oml` parsing and a live LifeTime connector are not claimed as implemented.
+
+Hybrid repository targets are triggered through their registered GitHub workflow and report back asynchronously. The protected scheduled-target endpoint runs daily URL targets; repository schedules remain owned by the registered repository workflows. Model-export targets are manual. Correlation groups are advisory candidates based on an exact advisory/component identity; findings retain their own target and scan records and are never suppressed or severity-merged.
+
+Implementation notes and boundaries: [Mendix Phase 4](docs/platforms/mendix-phase4.md), [OutSystems Phase 4](docs/platforms/outsystems-phase4.md), and [low-code health scoring](docs/platforms/low-code-health.md).
+
 ## API
 
 | Endpoint | Description |
@@ -118,6 +136,13 @@ The interface redesign starts with an approved mock-up ([#210](https://github.co
 | `POST /api/discover` | Discover, analyze and store an authorized application. Authenticated, rate limited. |
 | `POST /api/mendix/analyze` | Analyze a Mendix model export. Authenticated, rate limited. |
 | `POST /api/outsystems/analyze` | Analyze an OutSystems application export. Authenticated, rate limited. |
+| `POST /api/hybrid-applications` | Create a parent application for independent URL, GitHub repository and low-code model scan targets. |
+| `GET/POST /api/applications/<id>/targets` | List or add a URL, repository, Mendix or OutSystems scan target. |
+| `PATCH/DELETE /api/applications/<id>/targets/<target_id>` | Pause/resume, rename, change supported schedule, or remove a target without deleting its child scan history. |
+| `POST /api/applications/<id>/targets/<target_id>/scan` | Run one enabled target; repository runs dispatch the registered workflow and model runs accept the exported JSON document. |
+| `POST /api/applications/<id>/targets/scan` | Run every enabled target and retain partial success and per-target failures independently. |
+| `GET /api/applications/<id>/correlations` | Return cross-target advisory correlation candidates without merging or suppressing findings. |
+| `POST /api/scan-targets/scheduled` | Run enabled daily URL targets using the protected scheduler token; repository schedules remain in GitHub Actions. |
 | `DELETE /api/applications/<id>` | Delete a stored application and its findings. Authenticated. |
 | `GET /api/repositories` | Registered repository portfolio, latest scan summaries and aggregated security, open-source, maintainability and overall health with measurement status. |
 | `GET /api/applications` | Stored applications with their risk summary. |
@@ -345,6 +370,12 @@ Every scan (GitHub upload, URL scan or Mendix/OutSystems model) syncs in the bac
 Signed-in GitHub users define teams under **Settings > Teams and business units** (`PUT /api/teams`): a name, an optional business unit, the applications the team owns and its GitHub members. **My Applications** then shows a rollup per team and business unit, a filter for both, the team next to each application, and a **Portfolio PDF** for the selected team or business unit (`GET /api/reports/portfolio.pdf?team=<team id>` or `?unit=<business unit>`).
 
 Team members can read the team's applications even without access to the GitHub repository. That access is read-only: running a scan, renaming and changing finding status still need write access on GitHub. Only administrators see team members.
+
+### Phase 4 platform details
+
+- [Mendix project detection, MxBuild and GitHub Action](docs/platforms/mendix-phase4.md)
+- [OutSystems export contract, diagnostics and LifeTime feasibility](docs/platforms/outsystems-phase4.md)
+- [Low-code model health dimensions, scoring and comparability](docs/platforms/low-code-health.md)
 
 ### Mendix applications on GitHub
 
