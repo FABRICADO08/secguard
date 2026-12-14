@@ -235,6 +235,7 @@ def _link_hybrid_target_for_repository_scan(application):
             "repository": str(repository.get("name") or ""),
             "commit": str(scan.get("commit") or ""),
             "ref": str(scan.get("ref") or ""),
+            "scan_status": "partial" if str(application.status or "").lower() == "partial" else "completed",
         },
     )
 
