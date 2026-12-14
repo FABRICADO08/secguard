@@ -222,7 +222,7 @@ test("objective editing and retirement submit audited lifecycle actions", async 
   await page.goto("/applications.html");
 
   const edit = page.locator('[data-objective-update="smoke-objective"]');
-  await edit.locator("summary").first().click();
+  await page.locator("details.objective-record-edit > summary").first().click();
   await edit.locator('[name="name"]').fill("Maintain healthy application");
   await edit.locator('[name="owner"]').fill("Platform Security");
   await edit.locator('[name="due_date"]').fill("2027-02-28");
