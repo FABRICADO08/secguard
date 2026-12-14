@@ -250,14 +250,22 @@ def remote_update(record: dict[str, Any], state: str, by: str) -> dict[str, str]
     return None
 
 
-def apply_remote(system: str, key: str, record: dict[str, Any], state: str, provider: Provider) -> bool:
-    """Record a state read from the tracker; True when the finding's workflow changed."""
+def apply_remote(
+    system: str,
+    key: str,
+    record: dict[str, Any],
+    state: str,
+    provider: Provider,
+    ticket_updates: dict[str, str] | None = None,
+) -> bool:
+    """Record tracker state and webhook metadata; True when the workflow changed."""
     ticket = record.get("ticket") or {}
     if state == ticket.get("state"):
+        _store_state(system, key, state, ticket_updates=ticket_updates)
         return False
     by = actor(provider, str(ticket.get("id")))
     update = remote_update(record, state, by)
-    _store_state(system, key, state, update, by)
+    _store_state(system, key, state, update, by, ticket_updates=ticket_updates)
     return update is not None
 
 
