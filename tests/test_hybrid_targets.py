@@ -300,7 +300,7 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
 ):
     from backend.model.application import Application
     from backend.portfolio.scan_targets import record_target_result
-    from backend.storage.findings import save_findings
+    from backend.storage.findings import load_findings, save_findings
     from backend.storage.scans import load_application, save_application
 
     from backend import route_hybrid
@@ -309,7 +309,7 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
     application_id = _create_hybrid(hybrid_client, "Shared Service")
     targets = [
         _add_target(hybrid_client, application_id, "url", "https://portal.example.test").get_json()["target"],
-        _add_target(hybrid_client, application_id, "repository", "Acme/Portal").get_json()["target"],
+        _add_target(hybrid_client, application_id, "url", "https://api.example.test").get_json()["target"],
     ]
     child_ids = []
     for index, target in enumerate(targets):
