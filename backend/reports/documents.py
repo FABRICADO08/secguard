@@ -159,7 +159,6 @@ def _low_code_health(document: Document, application: dict[str, Any]) -> None:
 
 
 def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
-def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
     verification = item.get("verification_step") or {}
     action = item.get("action") or item.get("recommendation") or "Review the finding evidence."
     verify = verification.get("step") or "Re-run the platform model analysis."
