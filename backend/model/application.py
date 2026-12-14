@@ -56,6 +56,11 @@ class Application:
         default_factory=dict
     )
 
+    # Additive fields preserve legacy application IDs and scan records.
+    health: dict[str, Any] = field(default_factory=dict)
+    scan_targets: list[dict[str, Any]] = field(default_factory=list)
+    target_context: dict[str, Any] = field(default_factory=dict)
+
     @classmethod
     def create(
         cls,
@@ -155,4 +160,7 @@ class Application:
                 "repository",
                 {},
             ),
+            health=data.get("health", {}),
+            scan_targets=data.get("scan_targets", []),
+            target_context=data.get("target_context", {}),
         )
