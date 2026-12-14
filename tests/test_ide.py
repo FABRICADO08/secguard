@@ -113,7 +113,7 @@ def test_lsp_stdio_initializes_scans_offline_and_publishes_diagnostics(tmp_path,
     diagnostic = next(message for message in messages if message.get("method") == "textDocument/publishDiagnostics")
     assert diagnostic["params"]["diagnostics"][0]["code"] == "REPO-SEC-001"
     status = next(message for message in messages if message.get("method") == "window/showMessage")
-    assert "trusted target-branch baseline" in status["params"]["message"]
+    assert "trusted baseline" in status["params"]["message"]
     assert calls == [(tmp_path.resolve(), {"name": tmp_path.name, "provider": "local"}, True)]
 
 
