@@ -485,7 +485,7 @@ def test_digest_groups_by_team_and_links_to_application_records(client, tmp_path
         and "Open: https://secguard.example/application-health.html" in line
         for line in message.lines
     )
-    assert message.link == "https://secguard.example/applications.html"
+    assert message.link == "https://secguard.example/dashboard.html"
 
 
 def test_executive_portfolio_report_paginates_for_large_portfolios():
