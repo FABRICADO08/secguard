@@ -47,3 +47,13 @@ def test_valid_pair_passes(tmp_path):
     head.write_text(json.dumps(report("a" * 40)), encoding="utf-8")
     base.write_text(json.dumps(report("b" * 40)), encoding="utf-8")
     assert main(["--head", str(head), "--base", str(base), "--head-commit", "a" * 40, "--base-commit", "b" * 40]) == 0
+
+
+
+def test_missing_baseline_can_only_be_skipped_with_explicit_warn_policy(tmp_path):
+    head = tmp_path / "head.json"
+    head.write_text(json.dumps(report()), encoding="utf-8")
+    common = ["--head", str(head), "--base", str(tmp_path / "missing.json"),
+              "--head-commit", "a" * 40, "--base-commit", "b" * 40]
+    assert main(common) == 1
+    assert main([*common, "--policy", "warn"]) == 2
