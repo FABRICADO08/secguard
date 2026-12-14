@@ -15,8 +15,8 @@ Transitive dependencies, ranges SecGuard cannot safely rewrite, GitLab, Poetry, 
 
 ## Validation performed before PR creation
 
-- Every edited npm manifest is parsed as JSON and its dependency sections are checked to be objects.
-- Every edited Python requirements file is parsed with the Python packaging requirement parser. Pip options, includes, URLs and hash lines are not rewritten.
+- Every edited npm manifest is parsed as JSON, dependency sections are checked to be objects, and duplicate package declarations across dependency sections are checked for compatible exact/caret/tilde ranges.
+- Every edited Python requirements file is parsed with the Python packaging requirement parser, and same-package constraints in that file are checked against the proposed fixed version. Pip options, external includes/constraint files, URLs and hash lines are not rewritten or recursively expanded; review referenced files manually.
 - Any syntax-validation failure aborts before a branch is created.
 
 ## Checks intentionally left to repository CI
