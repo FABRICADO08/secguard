@@ -242,3 +242,48 @@ def test_severity_escalation_is_a_regression_even_when_finding_identity_is_uncha
     assert result["new_findings"] == [after]
     assert result["finding_classification"]["regressed"] == 1
     assert result["finding_classification"]["new"] == 0
+
+
+def test_gate_records_evaluated_policy_and_exact_baseline_provenance():
+    head = report([finding()], counts={"high": 1})
+    base = report([], counts={})
+    head["repository"] = {"name": "acme/portal"}
+    base["repository"] = {"name": "acme/portal"}
+    head["scan"] = {"status": "completed", "coverage_status": "complete", "provenance": {"commit": "b" * 40}}
+    base["scan"] = {"status": "completed", "coverage_status": "complete", "provenance": {"commit": "a" * 40}}
+
+    result = gate(
+        head,
+        base,
+        {"max_critical": 0},
+        severity="high",
+        max_rating_drop=0.3,
+        fail_on_license_violations=True,
+    )
+    summary = gate_markdown(result, head)
+
+    assert result["baseline"] == {
+        "repository": "acme/portal",
+        "commit": "a" * 40,
+        "scan_status": "completed",
+        "coverage_status": "complete",
+    }
+    assert result["head"]["commit"] == "b" * 40
+    assert result["policy"] == {
+        "new_severity": "high",
+        "max_rating_drop": 0.3,
+        "objectives": {"max_critical": 0},
+        "fail_on_license_violations": True,
+    }
+    assert "Baseline: acme/portal@aaaaaaaaaaaa" in summary
+    assert "Head: acme/portal@bbbbbbbbbbbb" in summary
+    assert "Policy: new severity >= high; max rating drop 0.3 stars" in summary
+    assert gate(head, base, {"max_critical": 0}, "high", 0.3, True) == result
+
+
+def test_gate_summary_records_policy_even_when_no_findings_trigger():
+    head = report([], counts={})
+    base = report([], counts={})
+    result = gate(head, base, {}, severity="critical", max_rating_drop=0.1)
+    summary = gate_markdown(result, head)
+    assert "Policy: new severity >= critical; max rating drop 0.1 stars" in summary
