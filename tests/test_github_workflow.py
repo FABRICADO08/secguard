@@ -158,3 +158,26 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in updated_content
     assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated_content
     assert "keep this repository-specific comment" in updated_content
+
+
+def test_existing_generated_workflow_migrates_main_only_checkout_and_push_filters():
+    from backend.security.github_workflow import _pin_default_action_references
+
+    legacy = """name: SecGuard
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  scan:
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
+"""
+    migrated = _pin_default_action_references(legacy)
+
+    assert "branches: [main]" not in migrated
+    assert "ref: ${{ github.ref }}" in migrated
+    assert "FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981" not in migrated
