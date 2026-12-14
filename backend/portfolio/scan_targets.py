@@ -12,6 +12,15 @@ from backend.security.url_redaction import redact_url
 TARGET_TYPES = frozenset({"url", "repository", "mendix", "outsystems"})
 SCHEDULES = frozenset({"manual", "daily"})
 _REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_LEGACY_STATUSES = {
+    "analyzed": "completed",
+    "analysis_completed": "completed",
+    "partial": "partial",
+    "certificate_rejected": "partial",
+    "failed": "failed",
+    "unsupported": "failed",
+    "invalid_export": "failed",
+}
 
 
 def _now() -> str:
@@ -38,17 +47,33 @@ def _repository_source(value: str) -> str:
 def _url_source(value: str) -> str:
     source = str(value or "").strip()
     parts = urlsplit(source)
-    if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.password:
+    valid = parts.scheme in {"http", "https"} and bool(parts.hostname)
+    has_credentials = parts.username is not None or parts.password is not None
+    if not valid or has_credentials:
         raise ValueError("URL targets must be public HTTP or HTTPS URLs without embedded credentials.")
     return redact_url(source)
 
 
 def _model_source(value: str, target_type: str) -> str:
     source = str(value or "").strip().replace("\\", "/").rsplit("/", 1)[-1]
-    source = "".join(char for char in source if char.isprintable() and char not in "<>\"'&")
-    if not source:
-        source = f"{target_type}-model"
-    return source[:128]
+    safe = "".join(char for char in source if char.isprintable() and char not in "<>\"'&")
+    return (safe or f"{target_type}-model")[:128]
+
+
+def _canonical_source(kind: str, source: str) -> str:
+    handlers = {
+        "url": _url_source,
+        "repository": _repository_source,
+        "mendix": _model_source,
+        "outsystems": _model_source,
+    }
+    handler = handlers[kind]
+    return handler(source, kind) if kind in {"mendix", "outsystems"} else handler(source)
+
+
+def _target_label(kind: str, canonical: str, label: str) -> str:
+    default = canonical if kind in {"url", "repository"} else f"{kind.title()} · {canonical}"
+    return str(label or default).strip()[:120] or default
 
 
 def create_target(
@@ -60,28 +85,43 @@ def create_target(
     kind = str(target_type or "").strip().lower()
     if kind not in TARGET_TYPES:
         raise ValueError("Target type must be url, repository, mendix or outsystems.")
-    canonical = (
-        _url_source(source) if kind == "url"
-        else _repository_source(source) if kind == "repository"
-        else _model_source(source, kind)
-    )
-    default_label = (
-        canonical if kind in {"url", "repository"}
-        else f"{kind.title()} · {canonical}"
-    )
+    canonical = _canonical_source(kind, source)
+    now = _now()
     return {
         "id": _target_id(kind, canonical),
         "type": kind,
-        "label": str(label or default_label).strip()[:120] or default_label,
+        "label": _target_label(kind, canonical, label),
         "source": canonical,
         "enabled": True,
         "schedule": "daily" if kind in {"url", "repository"} else "manual",
         "status": "pending",
-        "created_at": _now(),
-        "updated_at": _now(),
+        "created_at": now,
+        "updated_at": now,
         "last_scan": None,
         "history": [],
     }
+
+
+def _legacy_status(application: dict[str, Any]) -> str:
+    return _LEGACY_STATUSES.get(str(application.get("status") or ""), "pending")
+
+
+def _legacy_target_record(target: dict[str, Any], application: dict[str, Any]) -> dict[str, Any]:
+    created = str(application.get("created_at") or target["created_at"])
+    updated = str(application.get("updated_at") or target["updated_at"])
+    status = _legacy_status(application)
+    target.update({
+        "status": status,
+        "created_at": created,
+        "updated_at": updated,
+        "last_scan": {
+            "application_id": str(application.get("id") or ""),
+            "status": status,
+            "completed_at": updated,
+            "provenance": _legacy_provenance(application),
+        },
+    })
+    return target
 
 
 def _legacy_target(
@@ -93,22 +133,7 @@ def _legacy_target(
         target = create_target(kind, source, str(application.get("name") or ""))
     except ValueError:
         return None
-    status = str(application.get("status") or "pending")
-    target["status"] = (
-        "completed" if status in {"analyzed", "analysis_completed"}
-        else "partial" if status in {"partial", "certificate_rejected"}
-        else "failed" if status in {"failed", "unsupported", "invalid_export"}
-        else "pending"
-    )
-    target["created_at"] = str(application.get("created_at") or target["created_at"])
-    target["updated_at"] = str(application.get("updated_at") or target["updated_at"])
-    target["last_scan"] = {
-        "application_id": str(application.get("id") or ""),
-        "status": target["status"],
-        "completed_at": str(application.get("updated_at") or ""),
-        "provenance": _legacy_provenance(application),
-    }
-    return target
+    return _legacy_target_record(target, application)
 
 
 def _legacy_provenance(application: dict[str, Any]) -> dict[str, Any]:
@@ -118,69 +143,100 @@ def _legacy_provenance(application: dict[str, Any]) -> dict[str, Any]:
     report_repository = report_repository if isinstance(report_repository, dict) else {}
     scan = repository.get("scan")
     scan = scan if isinstance(scan, dict) else {}
+    model = application.get("model")
+    model = model if isinstance(model, dict) else {}
     return {
         "repository": str(report_repository.get("name") or ""),
         "commit": str(scan.get("commit") or ""),
         "ref": str(scan.get("ref") or ""),
-        "model_version": str((application.get("model") or {}).get("studio_pro_version") or ""),
+        "model_version": str(model.get("studio_pro_version") or ""),
     }
+
+
+def _stored_targets(application: dict[str, Any]) -> list[dict[str, Any]] | None:
+    current = application.get("scan_targets")
+    if not isinstance(current, list) or not current:
+        return None
+    return [item for item in current if isinstance(item, dict)]
+
+
+def _legacy_repository_target(application: dict[str, Any]) -> list[dict[str, Any]]:
+    repository = application.get("repository")
+    repository = repository if isinstance(repository, dict) else {}
+    detail = repository.get("repository")
+    detail = detail if isinstance(detail, dict) else {}
+    name = str(detail.get("name") or "")
+    is_repository = str(application.get("platform") or "").lower() == "repository"
+    if not name or not is_repository and not name:
+        return []
+    target = _legacy_target("repository", name, application)
+    return [target] if target else []
+
+
+def _legacy_request_target(application: dict[str, Any]) -> list[dict[str, Any]]:
+    requested = str(application.get("requested_url") or "")
+    lowered = requested.lower()
+    kind = ""
+    source = requested
+    if lowered.startswith(("http://", "https://")):
+        kind = "url"
+    elif "://" in lowered:
+        scheme = lowered.split("://", 1)[0]
+        kind = {"mendix-model": "mendix", "outsystems-model": "outsystems"}.get(scheme, "")
+        source = requested.split("://", 1)[1]
+    if not kind:
+        return []
+    target = _legacy_target(kind, source, application)
+    return [target] if target else []
 
 
 def hydrate_targets(application: dict[str, Any]) -> list[dict[str, Any]]:
     """Return stored targets, or infer a legacy target without changing its ID/history."""
-    current = application.get("scan_targets")
-    if isinstance(current, list) and current:
-        return [item for item in current if isinstance(item, dict)]
-    inferred = []
-    repository = application.get("repository")
-    repository = repository if isinstance(repository, dict) else {}
-    repository_data = repository.get("repository")
-    repository_data = repository_data if isinstance(repository_data, dict) else {}
-    repository_name = str(repository_data.get("name") or "")
-    if str(application.get("platform") or "").lower() == "repository" or repository_name:
-        if repository_name:
-            target = _legacy_target("repository", repository_name, application)
-            if target:
-                inferred.append(target)
-    requested = str(application.get("requested_url") or "")
-    lowered = requested.lower()
-    if lowered.startswith(("http://", "https://")):
-        target = _legacy_target("url", requested, application)
-        if target:
-            inferred.append(target)
-    elif lowered.startswith("mendix-model://"):
-        target = _legacy_target("mendix", requested.split("://", 1)[1], application)
-        if target:
-            inferred.append(target)
-    elif lowered.startswith("outsystems-model://"):
-        target = _legacy_target("outsystems", requested.split("://", 1)[1], application)
-        if target:
-            inferred.append(target)
+    stored = _stored_targets(application)
+    if stored is not None:
+        return stored
+    inferred = _legacy_repository_target(application) + _legacy_request_target(application)
     application["scan_targets"] = inferred
     return inferred
 
 
+def _set_enabled(target: dict[str, Any], value: Any) -> None:
+    if not isinstance(value, bool):
+        raise ValueError("enabled must be true or false.")
+    target["enabled"] = value
+
+
+def _set_label(target: dict[str, Any], value: Any) -> None:
+    label = str(value or "").strip()
+    if not label or len(label) > 120:
+        raise ValueError("Target label must contain 1 to 120 characters.")
+    target["label"] = label
+
+
+def _set_schedule(target: dict[str, Any], value: Any) -> None:
+    schedule = str(value or "").strip().lower()
+    if schedule not in SCHEDULES:
+        raise ValueError("schedule must be manual or daily.")
+    scheduled_types = {"url", "repository"}
+    if schedule == "daily" and target.get("type") not in scheduled_types:
+        raise ValueError("Daily scheduling is supported only for URL and GitHub repository targets.")
+    target["schedule"] = schedule
+
+
+def _refresh_target_status(target: dict[str, Any]) -> None:
+    if not target.get("enabled", True):
+        target["status"] = "paused"
+    elif target.get("status") == "paused":
+        target["status"] = "pending"
+
+
 def update_target(target: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
     """Apply a narrow allow-list of mutable target settings."""
-    if "enabled" in changes:
-        if not isinstance(changes["enabled"], bool):
-            raise ValueError("enabled must be true or false.")
-        target["enabled"] = changes["enabled"]
-    if "label" in changes:
-        label = str(changes["label"] or "").strip()
-        if not label or len(label) > 120:
-            raise ValueError("Target label must contain 1 to 120 characters.")
-        target["label"] = label
-    if "schedule" in changes:
-        schedule = str(changes["schedule"] or "").strip().lower()
-        if schedule not in SCHEDULES:
-            raise ValueError("schedule must be manual or daily.")
-        if schedule == "daily" and target.get("type") not in {"url", "repository"}:
-            raise ValueError("Daily scheduling is supported only for URL and GitHub repository targets.")
-        target["schedule"] = schedule
-    target["status"] = "paused" if not target.get("enabled", True) else (
-        "pending" if target.get("status") == "paused" else target.get("status", "pending")
-    )
+    handlers = {"enabled": _set_enabled, "label": _set_label, "schedule": _set_schedule}
+    for key, handler in handlers.items():
+        if key in changes:
+            handler(target, changes[key])
+    _refresh_target_status(target)
     target["updated_at"] = _now()
     return target
 
@@ -216,36 +272,73 @@ def record_target_result(
     return result
 
 
+def _summary_status(targets: list[dict[str, Any]], statuses: list[str]) -> str:
+    if not targets:
+        return "pending"
+    if not statuses:
+        return "paused"
+    if "running" in statuses:
+        return "running"
+    unique = set(statuses)
+    if unique == {"completed"}:
+        return "completed"
+    if unique.issubset({"failed", "unsupported"}):
+        return "failed"
+    if unique.intersection({"partial", "failed", "unsupported"}):
+        return "partial"
+    return "pending"
+
+
+def _summary_counts(statuses: list[str]) -> dict[str, int]:
+    return {
+        "completed_targets": statuses.count("completed"),
+        "partial_targets": statuses.count("partial"),
+        "failed_targets": sum(item in {"failed", "unsupported"} for item in statuses),
+        "running_targets": statuses.count("running"),
+    }
+
+
 def target_summary(targets: list[dict[str, Any]]) -> dict[str, Any]:
     """Calculate application-level status while retaining each target's independent state."""
     enabled = [target for target in targets if target.get("enabled", True)]
     statuses = [str(target.get("status") or "pending") for target in enabled]
-    if not targets:
-        status = "pending"
-    elif not statuses:
-        status = "paused"
-    elif "running" in statuses:
-        status = "running"
-    elif all(item == "completed" for item in statuses):
-        status = "completed"
-    elif all(item in {"failed", "unsupported"} for item in statuses):
-        status = "failed"
-    elif any(item in {"partial", "failed", "unsupported"} for item in statuses):
-        status = "partial"
-    elif all(item == "paused" for item in statuses):
-        status = "paused"
-    else:
-        status = "pending"
     return {
-        "status": status,
+        "status": _summary_status(targets, statuses),
         "target_count": len(targets),
         "enabled_targets": len(enabled),
-        "completed_targets": sum(item == "completed" for item in statuses),
-        "partial_targets": sum(item == "partial" for item in statuses),
-        "failed_targets": sum(item in {"failed", "unsupported"} for item in statuses),
-        "running_targets": sum(item == "running" for item in statuses),
+        **_summary_counts(statuses),
     }
 
+
+def _repository_target_matches(target: dict[str, Any], repository_key: str) -> bool:
+    return (
+        target.get("type") == "repository"
+        and str(target.get("source") or "").lower() == repository_key
+    )
+
+
+def _update_parent_repository_targets(
+    parent: dict[str, Any],
+    repository_key: str,
+    application_id: str,
+    provenance: dict[str, Any],
+) -> int:
+    targets = hydrate_targets(parent)
+    matching = [item for item in targets if _repository_target_matches(item, repository_key)]
+    for target in matching:
+        record_target_result(
+            target,
+            "completed",
+            application_id=application_id,
+            provenance=provenance,
+        )
+    if matching:
+        summary = target_summary(targets)
+        parent["scan_targets"] = targets
+        parent["status"] = summary["status"]
+        parent["target_summary"] = summary
+        parent["updated_at"] = _now()
+    return len(matching)
 
 
 def link_repository_scan(
@@ -259,32 +352,14 @@ def link_repository_scan(
     key = str(repository or "").strip().lower()
     if not key:
         return 0
+    details = provenance or {"repository": repository}
     linked = 0
     for summary in list_applications():
         if str(summary.get("platform") or "").lower() != "hybrid":
             continue
         parent = load_application(str(summary.get("id") or ""))
-        targets = hydrate_targets(parent)
-        changed = False
-        for target in targets:
-            if (
-                target.get("type") != "repository"
-                or str(target.get("source") or "").lower() != key
-            ):
-                continue
-            record_target_result(
-                target,
-                "completed",
-                application_id=application_id,
-                provenance=provenance or {"repository": repository},
-            )
-            changed = True
-            linked += 1
-        if changed:
-            summary = target_summary(targets)
-            parent["scan_targets"] = targets
-            parent["status"] = summary["status"]
-            parent["target_summary"] = summary
-            parent["updated_at"] = _now()
+        count = _update_parent_repository_targets(parent, key, application_id, details)
+        if count:
             save_application(parent)
+            linked += count
     return linked
