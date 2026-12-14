@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from backend.security.github_workflow import (
     CHECKOUT_ACTION_SHA,
+    PREVIOUS_SECGUARD_ACTION_SHAS,
     SECGUARD_ACTION_SHA,
     WORKFLOW_TEMPLATE,
     _pin_default_action_references,
