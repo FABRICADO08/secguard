@@ -1,0 +1,18 @@
+version: 1
+scan:
+  exclude_paths:
+    - vendor
+    - generated
+    - node_modules
+  test_path_patterns:
+    - tests/**
+owners:
+  "src/**": Platform Engineering
+  "infra/**": Cloud Operations
+gate:
+  new_severity: high
+  max_rating_drop: 0.2
+  fail_on_license_violations: false
+  objectives:
+    max_critical: 0
+    max_high: 5
