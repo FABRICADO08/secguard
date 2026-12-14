@@ -183,18 +183,32 @@ def _application_status(
     return "partial" if scan_status == "partial" or incomplete_mendix else "analyzed"
 
 
-def application_from_report(report: Any) -> tuple[Application, list[dict[str, Any]]]:
-    """Validate a scanner report and convert it to a stored application."""
+def application_from_report(
+    report: Any,
+    existing: dict[str, Any] | None = None,
+) -> tuple[Application, list[dict[str, Any]]]:
+    """Validate a scanner report and update the stable application for its repository."""
     repository, name, findings, quality = _validated_report(report)
     mendix = _clean_mendix(report.get("mendix"))
     _check_mendix_findings(findings, mendix)
     scan_status = _validated_scan_status(report)
     provider = "github" if repository.get("provider") == "github" else "repository"
-    application = Application.create(
-        requested_url=f"{provider}://{name}",
-        final_url=str(repository.get("url") or f"{provider}://{name}"),
-        name=_application_label(repository, name),
-    )
+    requested_url = f"{provider}://{name}"
+    final_url = str(repository.get("url") or requested_url)
+    label = _application_label(repository, name)
+    if existing:
+        application = Application.from_dict(existing)
+        if not repository.get("application_name") and not application_names.name_for(name):
+            label = application.name or label
+        application.name = label
+        application.requested_url = requested_url
+        application.final_url = final_url
+    else:
+        application = Application.create(
+            requested_url=requested_url,
+            final_url=final_url,
+            name=label,
+        )
     application.platform = PLATFORM
     application.status = _application_status(scan_status, mendix)
     application.security = _application_security(findings)
