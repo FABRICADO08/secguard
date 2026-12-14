@@ -15,6 +15,11 @@ on:
       - "docs/cli.md"
       - ".github/workflows/cli-platform-smoke.yml"
 
+concurrency:
+  # Keep the newest validation for each PR; cancel obsolete commits from the same PR.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
