@@ -940,6 +940,28 @@ paths:
             application/pdf:
               schema: { type: string, format: binary }
         "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/evidence.zip:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: Download an application-scoped integrity-verifiable evidence package
+      parameters:
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: ZIP containing evidence.json and a SHA-256 manifest.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/reports/portfolio.pdf:
     get:
       summary: Download the portfolio security report as PDF
