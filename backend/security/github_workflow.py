@@ -68,6 +68,8 @@ def _pin_default_action_references(content: str) -> str:
         rf"\1FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
         content,
     )
+    content = content.replace("  push:\\n    branches: [main]", "  push:")
+    content = content.replace("          ref: main", "          ref: ${{ github.ref }}")
     return re.sub(
         r"(?m)^(\s*server-url:\s*)\$\{\{\s*vars\.SECGUARD_URL\s*\}\}\s*$",
         r"\1${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}",
@@ -111,6 +113,8 @@ def _status(content: str) -> dict:
         "oidc_upload": oidc_upload,
         "main_checkout": main_checkout,
         "push_main": push_main,
+        "default_branch_checkout": main_checkout,
+        "push_default_branch": push_main,
         "cancel_previous_runs": cancel_previous_runs,
         "submodules": "submodules: recursive" in content,
         "timeout_minutes": 60 if re.search(r"(?m)^\s*timeout-minutes:\s*60\s*$", content) else 0,
