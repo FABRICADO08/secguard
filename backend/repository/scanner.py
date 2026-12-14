@@ -871,9 +871,15 @@ def _scan_coverage(
         "limitations": limitations,
     }
 
-def _configure_scanner(scanner, options: dict[str, Any], config: dict[str, Any]) -> None:
+def _configure_scanner(root: Path, options: dict[str, Any], config: dict[str, Any]):
+    secret_history = options.pop("secret_history", None)
+    progress_callback = options.pop("progress_callback", None)
+    diagnostics = options.pop("mendix_diagnostics", None)
+    offline_snapshot = options.pop("offline_snapshot", None)
+    offline_mode = options.pop("offline_mode", False)
     exclude_paths = (*config["scan"]["exclude_paths"], *options.pop("exclude_paths", ()))
     test_patterns = (*config["scan"]["test_path_patterns"], *options.pop("test_path_patterns", ()))
+    scanner = RepositoryScanner(root, **options)
     scanner.exclude_paths = tuple(
         str(path).strip("/").replace("\\", "/")
         for path in dict.fromkeys(exclude_paths) if str(path).strip("/")
@@ -882,13 +888,12 @@ def _configure_scanner(scanner, options: dict[str, Any], config: dict[str, Any])
         str(pattern).replace("\\", "/").lstrip("/")
         for pattern in dict.fromkeys(test_patterns) if str(pattern).strip()
     )
-    scanner.secret_history = options.pop("secret_history", None)
-    scanner.progress_callback = options.pop("progress_callback", None)
-    diagnostics = options.pop("mendix_diagnostics", None)
+    scanner.secret_history = secret_history
+    scanner.progress_callback = progress_callback
     scanner.mendix_diagnostics = Path(diagnostics) if diagnostics else None
-    scanner.offline_snapshot = options.pop("offline_snapshot", None)
-    scanner.offline_mode = bool(options.pop("offline_mode", False))
-
+    scanner.offline_snapshot = offline_snapshot
+    scanner.offline_mode = bool(offline_mode)
+    return scanner
 
 def _apply_config_owners(report: dict[str, Any], owners: dict[str, str]) -> None:
     for finding in report.get("findings", []):
@@ -911,8 +916,7 @@ def _config_report(root: Path, config: dict[str, Any]) -> dict[str, Any]:
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     root = Path(root).resolve()
     config = load_config(root)
-    scanner = RepositoryScanner(root, **options)
-    _configure_scanner(scanner, options, config)
+    scanner = _configure_scanner(root, options, config)
     report = scanner.run(repository)
     _apply_config_owners(report, config["owners"])
     report["configuration"] = _config_report(root, config)
