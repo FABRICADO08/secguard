@@ -16,3 +16,11 @@ Open `/phase5-ux-preview.html` in a running SecGuard deployment. The Portfolio a
 ## Approval gate
 
 Issue #210 requires product-owner approval or requested changes before implementation of the Portfolio and System Summary redesign. Do not merge implementation work for #211 and #212 until that approval is recorded. This preview is a decision artifact, not a claim that the redesign is complete.
+
+## Product-owner decisions requested
+
+1. Confirm Portfolio as the single landing page replacing the separate Overview and My Applications destinations.
+2. Confirm the four System Summary domains and their order.
+3. Confirm one overall health score with a separate trend and objectives status, rather than multiple competing scores.
+4. Confirm that Add system remains a Portfolio-level action.
+5. Request any terminology, metric-card or navigation changes before the implementation issues proceed.
