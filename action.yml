@@ -278,12 +278,15 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GATE_BASELINE_POLICY: ${{ inputs.gate-baseline-policy }}
         SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
       run: |
         tree="$RUNNER_TEMP/secguard-base"
         prefix="$(git rev-parse --show-prefix)"
         if ! git worktree add --detach "$tree" "$BASE_SHA" >/dev/null 2>&1; then
-          echo "::error::SecGuard gate cannot establish a baseline: base commit $BASE_SHA is unavailable. Use actions/checkout with fetch-depth: 0."
+          echo "::warning::SecGuard gate cannot establish baseline commit $BASE_SHA."
+          if [ "$GATE_BASELINE_POLICY" = "warn" ]; then exit 0; fi
+          echo "::error::Set actions/checkout with fetch-depth: 0 or explicitly choose gate-baseline-policy=warn."
           exit 1
         fi
         trap 'git worktree remove --force "$tree" >/dev/null 2>&1 || true' EXIT
@@ -293,7 +296,15 @@ runs:
         for excluded_path in "${excluded_paths[@]}"; do
           if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
         done
+        set +e
         python -m backend.repository "${args[@]}"
+        baseline_status=$?
+        set -e
+        if [ "$baseline_status" -ne 0 ]; then
+          echo "::warning::SecGuard base scan failed with status $baseline_status."
+          if [ "$GATE_BASELINE_POLICY" = "warn" ]; then exit 0; fi
+          exit "$baseline_status"
+        fi
         echo "report=$RUNNER_TEMP/secguard-base.json" >> "$GITHUB_OUTPUT"
 
     - name: Pull-request gate
