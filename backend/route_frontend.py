@@ -40,6 +40,11 @@ def register_routes(app, frontend):
             return gate
         return send_from_directory(frontend, "index.html")
 
+    @app.get("/applications.html")
+    def legacy_applications():
+        """Send the retired portfolio overview to the single Portfolio page."""
+        return redirect("/dashboard.html#add-system", code=301)
+
     @app.get("/<path:path>")
     def frontend_files(path):
         """Serve a static frontend file or return a not-found response."""
