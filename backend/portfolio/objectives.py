@@ -233,25 +233,6 @@ def _objective_gate_problems(objectives, head_summary, base_summary) -> list[str
     ]
 
 
-def _eligible_findings(report: dict[str, Any], severity: str, skip_mendix: bool) -> list[dict[str, Any]]:
-    if severity == "none":
-        return []
-    return _gated(report.get("findings") or [], SEVERITY_RANK[severity], skip_mendix)
-
-
-def _matched_finding_counts(head_items: list[dict[str, Any]], base_items: list[dict[str, Any]]) -> tuple[int, int, int]:
-    remaining = Counter(_identity(item) for item in base_items)
-    new_count = existing_count = 0
-    for item in head_items:
-        key = _identity(item)
-        if remaining[key]:
-            remaining[key] -= 1
-            existing_count += 1
-        else:
-            new_count += 1
-    return new_count, existing_count, sum(remaining.values())
-
-
 def _suppressed_count(report: dict[str, Any]) -> int:
     supply_chain = report.get("supply_chain")
     if not isinstance(supply_chain, dict):
@@ -273,16 +254,18 @@ def _accepted_risk_count(findings: list[dict[str, Any]]) -> int:
 def _finding_classification(
     head: dict[str, Any], base: dict[str, Any], severity: str
 ) -> dict[str, int]:
-    skip_mendix = not (base.get("mendix") or {}).get("analyzed")
-    head_items = _eligible_findings(head, severity, skip_mendix)
-    base_items = _eligible_findings(base, severity, skip_mendix)
-    new_count, existing_count, resolved_count = _matched_finding_counts(head_items, base_items)
+    if severity == "none":
+        added, regressed, existing, resolved = [], [], 0, 0
+    else:
+        added, regressed, existing, resolved = _compare_finding_sets(head, base, severity)
+    active = added + regressed
     return {
-        "new": new_count,
-        "existing": existing_count,
-        "resolved": resolved_count,
+        "new": len(added),
+        "regressed": len(regressed),
+        "existing": existing,
+        "resolved": resolved,
         "suppressed": _suppressed_count(head),
-        "accepted_risk": _accepted_risk_count(head_items),
+        "accepted_risk": _accepted_risk_count(active),
     }
 
 
@@ -352,6 +335,7 @@ def _finding_detail_url(report: dict[str, Any], finding: dict[str, Any]) -> str:
 def _classification_line(classification: dict[str, int]) -> str:
     labels = (
         ("new", "new"),
+        ("regressed", "regressed"),
         ("existing", "existing"),
         ("resolved", "resolved"),
         ("suppressed", "suppressed"),
