@@ -16,7 +16,7 @@ inputs:
     description: Name of the application in SecGuard (for example "Customer Portal"). Defaults to the repository name.
     default: ""
   exclude-paths:
-    description: Comma-separated repository-relative directories excluded from dependency inventory and unsupported-manifest coverage.
+    description: Additional comma-separated repository-relative directories excluded from dependency, source-security, maintainability, manifest and Mendix-project scans.
     default: ""
   server-url:
     description: SecGuard server URL. When set, the report is uploaded there.
@@ -46,19 +46,19 @@ inputs:
     description: Behaviour when a complete, commit-matched PR baseline cannot be established (fail or warn). Warn explicitly skips the comparison.
     default: "fail"
   gate-new-severity:
-    description: Pull-request gate - fail on new findings at or above this severity (none, informational, low, medium, high, critical).
-    default: "high"
+    description: Override secguard.yml gate.new_severity for pull requests.
+    default: ""
   gate-max-rating-drop:
-    description: Pull-request gate - largest allowed maintainability drop, in stars.
-    default: "0.2"
+    description: Override secguard.yml gate.max_rating_drop for pull requests.
+    default: ""
   gate-fail-on-license-violations:
-    description: Fail the pull-request gate when the change introduces a new dependency licence policy violation.
-    default: "false"
+    description: Override secguard.yml gate.fail_on_license_violations (true or false).
+    default: ""
   objective-max-critical:
-    description: Objective - critical findings at most. Empty switches it off.
-    default: "0"
+    description: Override secguard.yml gate.objectives.max_critical.
+    default: ""
   objective-max-high:
-    description: Objective - high findings at most. Empty switches it off.
+    description: Override secguard.yml gate.objectives.max_high.
     default: ""
   objective-min-maintainability:
     description: Objective - maintainability rating at least, in stars (0.5-5.5). Empty switches it off.
@@ -208,8 +208,8 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         SECGUARD_API_TOKEN: ${{ inputs.api-token }}
-        # Upload only from the repository's default branch; PR and non-default branch scans stay isolated.
-        SECGUARD_SERVER: ${{ github.event_name != 'pull_request' && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && inputs.server-url || '' }}
+        # Only trusted main-branch events are allowed to upload; PR scans stay isolated.
+        SECGUARD_SERVER: ${{ !(github.event_name == 'pull_request' || github.ref != 'refs/heads/main') && inputs.server-url || '' }}
         SECGUARD_FAIL_ON: ${{ inputs.fail-on }}
         SECGUARD_APPLICATION_NAME: ${{ inputs.application-name }}
         SECGUARD_MENDIX_MODEL: ${{ steps.mendix.outputs.model }}
@@ -310,6 +310,7 @@ runs:
     - name: Pull-request gate
       if: ${{ always() && steps.scan.outputs.status == '0' && github.event_name == 'pull_request' && inputs.gate == 'true' }}
       shell: bash
+      working-directory: ${{ inputs.path }}
       env:
         PYTHONPATH: ${{ github.action_path }}
         BASELINE: ${{ steps.base.outputs.report }}
@@ -333,12 +334,17 @@ runs:
           exit 0
         fi
         if [ "$validation_status" -ne 0 ]; then exit "$validation_status"; fi
-        args=(gate --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE"
-              --new-severity "$GATE_NEW_SEVERITY" --max-rating-drop "$GATE_MAX_RATING_DROP"
-              --max-critical "$OBJECTIVE_MAX_CRITICAL" --max-high "$OBJECTIVE_MAX_HIGH"
-              --min-maintainability "$OBJECTIVE_MIN_MAINTAINABILITY" --min-health "$OBJECTIVE_MIN_HEALTH")
+        args=(gate --root . --policy-source baseline --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE")
+        if [ -n "$GATE_NEW_SEVERITY" ]; then args+=(--new-severity "$GATE_NEW_SEVERITY"); fi
+        if [ -n "$GATE_MAX_RATING_DROP" ]; then args+=(--max-rating-drop "$GATE_MAX_RATING_DROP"); fi
+        if [ -n "$OBJECTIVE_MAX_CRITICAL" ]; then args+=(--max-critical "$OBJECTIVE_MAX_CRITICAL"); fi
+        if [ -n "$OBJECTIVE_MAX_HIGH" ]; then args+=(--max-high "$OBJECTIVE_MAX_HIGH"); fi
+        if [ -n "$OBJECTIVE_MIN_MAINTAINABILITY" ]; then args+=(--min-maintainability "$OBJECTIVE_MIN_MAINTAINABILITY"); fi
+        if [ -n "$OBJECTIVE_MIN_HEALTH" ]; then args+=(--min-health "$OBJECTIVE_MIN_HEALTH"); fi
         if [ "$GATE_FAIL_ON_LICENSE_VIOLATIONS" = "true" ]; then
           args+=(--fail-on-license-violations)
+        elif [ "$GATE_FAIL_ON_LICENSE_VIOLATIONS" = "false" ]; then
+          args+=(--no-fail-on-license-violations)
         fi
         python -m backend.repository "${args[@]}"
 
@@ -400,7 +406,7 @@ runs:
         PY
 
     - name: Notify SecGuard of scan failure
-      if: ${{ failure() && steps.scan.outputs.status != '0' && steps.scan.outputs.scan_status != 'completed' && steps.scan.outputs.scan_status != 'partial' && github.event_name != 'pull_request' && (github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) && inputs.server-url != '' }}
+      if: ${{ failure() && steps.scan.outputs.status != '0' && steps.scan.outputs.scan_status != 'completed' && steps.scan.outputs.scan_status != 'partial' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && inputs.server-url != '' }}
       shell: bash
       env:
         SECGUARD_SERVER: ${{ inputs.server-url }}
