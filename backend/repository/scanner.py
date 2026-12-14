@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import re
+import fnmatch
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from backend.repository import licenses as licensing
+from backend.repository.config import load_config
 from backend.repository.code_security import analyse_code_security
 from backend.repository.findings import (
     CONFIRMED,
@@ -351,19 +353,19 @@ class RepositoryScanner(SupplyChainScannerMixin):
         return repository, category, records, findings, advisories, advisory_status, manifest_limitations
 
     def _analyse_repository(self, findings):
-        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics)
+        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics, self.exclude_paths)
         findings.extend(mendix_findings)
         history_status: dict[str, Any] = {}
         source_coverage: dict[str, Any] = {}
         findings.extend(
             code_security_finding(issue)
             for issue in analyse_code_security(
-                self.root, self.secret_history, history_status, source_coverage
+                self.root, self.secret_history, history_status, source_coverage, self.exclude_paths
             )
         )
         self.git_history_coverage = history_status
         self.source_security_coverage = source_coverage
-        quality = analyse_quality(self.root, self.test_path_patterns)
+        quality = analyse_quality(self.root, self.test_path_patterns, self.exclude_paths)
         quality_findings = [quality_finding(issue) for issue in quality.issues]
         findings.sort(key=lambda item: -int(item["risk"]["score"]))
         quality_findings.sort(key=lambda item: -int(item["risk"]["score"]))
@@ -878,6 +880,9 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     exclude_paths = options.pop("exclude_paths", ())
     test_path_patterns = options.pop("test_path_patterns", ())
     root = Path(root).resolve()
+    config = load_config(root)
+    exclude_paths = tuple(dict.fromkeys((*config["scan"]["exclude_paths"], *exclude_paths)))
+    test_path_patterns = tuple(dict.fromkeys((*config["scan"]["test_path_patterns"], *test_path_patterns)))
     scanner = RepositoryScanner(root, **options)
     scanner.progress_callback = progress_callback
     scanner.exclude_paths = tuple(
@@ -892,4 +897,17 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     scanner.mendix_diagnostics = Path(mendix_diagnostics) if mendix_diagnostics else None
     scanner.offline_snapshot = offline_snapshot
     scanner.offline_mode = bool(offline_mode)
-    return scanner.run(repository)
+    report = scanner.run(repository)
+    for finding in report.get("findings", []):
+        location = str(finding.get("location") or "")
+        path = location.rsplit(":", 1)[0] if location.rsplit(":", 1)[-1].isdigit() else location
+        for pattern, owner in config["owners"].items():
+            if fnmatch.fnmatchcase(path, pattern):
+                finding["owner"] = owner
+                break
+    report["configuration"] = {
+        "file": "secguard.yml" if (root / "secguard.yml").is_file() else None,
+        "version": config["version"],
+        "gate": config["gate"],
+    }
+    return report
