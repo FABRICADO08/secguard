@@ -302,7 +302,7 @@ function renderShell(options) {
 
                 </header>
 
-                <main class="content" id="view"></main>
+                <main class="content" id="view" tabindex="-1"></main>
 
             </div>
 

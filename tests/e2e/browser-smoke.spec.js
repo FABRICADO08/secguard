@@ -172,6 +172,10 @@ for (const [path] of pages) {
       });
       await mockApi(page);
       const response = await page.goto(path, { waitUntil: "networkidle" });
+      await page.keyboard.press("Tab");
+      await expect(page.locator(".skip-link")).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect(page.locator("#view")).toBeFocused();
       expect(response?.status()).toBe(200);
       await expect(page.locator("body")).not.toBeEmpty();
       await expect(page.locator(".app")).toBeVisible();
@@ -864,4 +868,21 @@ test("low-code health is separate from generic security and shows per-project co
   await expect(health).toContainText("Not scored");
   await expect(health).toContainText("unavailable");
   await expect(health).toContainText("not comparable yet");
+});
+
+
+test("mobile navigation opens, traps focus, and returns focus on Escape", async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await mockApi(page);
+  await page.goto("/dashboard.html", { waitUntil: "networkidle" });
+  const toggle = page.getByRole("button", { name: "Open navigation" });
+  await toggle.focus();
+  await page.keyboard.press("Enter");
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#navDrawer a").first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle).toBeFocused();
+  await context.close();
 });
