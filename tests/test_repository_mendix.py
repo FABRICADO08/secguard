@@ -266,3 +266,39 @@ def test_mendix_model_area_gaps_are_reported_as_partial_repository_coverage(tmp_
     _assert_mendix_partial_coverage(project)
     _assert_mendix_area_statuses(project["model_area_coverage"])
     _assert_repository_mendix_coverage(report)
+
+
+def test_export_only_repository_accepts_single_dump_mpr_json(tmp_path):
+    export = tmp_path / "dump-mpr.json"
+    shutil.copy(FIXTURE, export)
+    report = scan_repository(tmp_path, mendix_model=export)
+
+    assert report["mendix"]["analyzed"] is True
+    assert report["mendix"]["projects"][0]["path"] == "dump-mpr.json"
+    assert report["scan"]["status"] == "completed"
+    assert [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
+
+
+def test_export_only_repository_accepts_paired_mpr_json_files(tmp_path):
+    exports = tmp_path / "exports"
+    (exports / "Customer").mkdir(parents=True)
+    shutil.copy(FIXTURE, exports / "Customer" / "Customer.mpr.json")
+    report = scan_repository(tmp_path, mendix_model=exports)
+
+    assert report["mendix"]["analyzed"] is True
+    assert [item["path"] for item in report["mendix"]["projects"]] == [
+        "Customer/Customer.mpr"
+    ]
+    assert report["scan"]["status"] == "completed"
+    assert [item for item in report["findings"] if item["rule_id"].startswith("MXSEC-")]
+
+
+def test_unpaired_export_only_json_is_reported_as_partial_when_invalid(tmp_path):
+    exports = tmp_path / "exports"
+    exports.mkdir()
+    (exports / "dump-mpr.json").write_text("not json", encoding="utf-8")
+    report = scan_repository(tmp_path, mendix_model=exports)
+
+    assert report["mendix"]["analyzed"] is False
+    assert report["mendix"]["projects"][0]["status"] == "invalid_export"
+    assert report["scan"]["status"] == "partial"
