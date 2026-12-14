@@ -302,3 +302,35 @@ def test_unpaired_export_only_json_is_reported_as_partial_when_invalid(tmp_path)
     assert report["mendix"]["analyzed"] is False
     assert report["mendix"]["projects"][0]["status"] == "invalid_export"
     assert report["scan"]["status"] == "partial"
+
+
+def test_repository_mendix_scan_exposes_separate_low_code_health(tmp_path):
+    root = _mendix_repository(tmp_path / "repo")
+    export = tmp_path / "model.json"
+    shutil.copy(FIXTURE, export)
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=export)
+
+    health = report["mendix"]["projects"][0]["health"]
+    assert health["platform"] == "Mendix"
+    assert health["score"] is not None
+    assert health["dimensions"]["model_security"]["evidence_count"] > 0
+    assert "low-code-health/1" == health["score_version"]
+
+
+def test_repository_mendix_health_is_not_measured_when_mxbuild_failed(tmp_path):
+    root = _mendix_repository(tmp_path / "repo")
+    diagnostics = tmp_path / "diagnostics.jsonl"
+    diagnostics.write_text(
+        json.dumps({
+            "path": "App.mpr",
+            "status": "build_failed",
+            "version": "10.24.1",
+            "reason": "MxBuild returned exit code 1.",
+            "exit_code": 1,
+        }) + "\\n",
+        encoding="utf-8",
+    )
+    report = scan_repository(root, mendix_diagnostics=diagnostics)
+
+    assert report["scan"]["status"] == "partial"
+    assert report["mendix"]["projects"][0]["health"] == {}
