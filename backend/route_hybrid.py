@@ -397,6 +397,7 @@ def _create_hybrid_record(name):
     application.set_platform("Hybrid")
     application.status = "pending"
     application.scan_targets = []
+    application.scan_targets_initialized = True
     save_application(application.to_dict())
     save_findings(application.id, [])
     return application
