@@ -20,6 +20,7 @@ import requests
 
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository import __version__
+from backend.repository.ide import serve as serve_ide
 from backend.repository.ide import serve as serve_lsp
 from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
 from backend.repository.mendix import find_projects
@@ -347,6 +348,10 @@ def command_lsp(arguments: argparse.Namespace) -> int:
     return serve_lsp(Path(arguments.root))
 
 
+def command_ide(arguments: argparse.Namespace) -> int:
+    return serve_ide(Path(arguments.path).resolve())
+
+
 def command_mendix_projects(arguments: argparse.Namespace) -> int:
     for project in find_projects(Path(arguments.path).resolve()):
         print(project)
@@ -429,6 +434,10 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--no-progress", action="store_true", help="Disable scan progress messages on stderr.")
     scan.add_argument("--fail-on", default="none", choices=["none", *SEVERITY_RANK])
     scan.set_defaults(handler=command_scan)
+
+    ide = commands.add_parser("ide", help="Run the experimental SecGuard Language Server Protocol adapter over stdio.")
+    ide.add_argument("path", nargs="?", default=".", help="Workspace root to scan locally.")
+    ide.set_defaults(handler=command_ide)
 
     projects = commands.add_parser("mendix-projects", help="List the Mendix projects (.mpr) the scan analyses.")
     projects.add_argument("path", nargs="?", default=".")
