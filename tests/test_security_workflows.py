@@ -86,6 +86,21 @@ def test_secguard_pr_self_scan_skips_only_bounded_git_history():
     assert "scheduled/main scans retain history coverage." in workflow
 
 
+def test_expensive_pr_validation_workflows_cancel_superseded_commits():
+    names = (
+        "ci.yml",
+        "dependency-locks.yml",
+        "cli-platform-smoke.yml",
+        "mendix-real-repository-compatibility.yml",
+        "restore-drill.yml",
+    )
+    for name in names:
+        workflow = (WORKFLOWS / name).read_text(encoding="utf-8")
+        assert "concurrency:" in workflow, name
+        assert "github.event.pull_request.number || github.ref" in workflow, name
+        assert "cancel-in-progress: true" in workflow, name
+
+
 def test_security_docs_cover_secret_rotation_and_response():
     secrets = (ROOT / "docs" / "security" / "secrets-management.md").read_text(encoding="utf-8")
     response = (ROOT / "docs" / "security" / "response.md").read_text(encoding="utf-8")
