@@ -19,7 +19,7 @@ When an additional target is added to a legacy application, its existing primary
 
 ## Target state and orchestration
 
-Each target records enabled state, a schedule policy, last scan, failure information, GitHub Actions URL when relevant, and the last 20 scan-history entries. Application status is computed from enabled target states:
+Each target records enabled state, a schedule policy, last scan, failure information, GitHub Actions URL when relevant, and the last 20 scan-history entries. In the application target manager, users can edit the display label and supported schedule, pause/resume, remove a target link, or run an individual target. Daily scheduling is offered only for URL and repository targets; model-export targets are manual-only. The **Scan all enabled targets** action requires a valid JSON export for every enabled Mendix and OutSystems target before dispatching the combined request; it identifies the target with missing or malformed input instead of silently skipping it. Disabled targets are excluded from that combined request. Application status is computed from enabled target states:
 
 - Running if any enabled target is running.
 - Completed if all enabled targets completed.
