@@ -27,7 +27,9 @@ def test_package_metadata_installs_console_entrypoint():
     assert metadata["project"]["version"] == __version__
     assert metadata["project"]["requires-python"] == ">=3.10"
     assert metadata["project"]["scripts"]["secguard"] == "backend.repository.__main__:main"
-    assert all("==" in dependency for dependency in metadata["project"]["dependencies"])
+    assert metadata["project"]["dynamic"] == ["dependencies"]
+    requirements = Path("requirements.in").read_text(encoding="utf-8").splitlines()
+    assert requirements and all("==" in dependency for dependency in requirements if dependency.strip())
 
 
 def test_cli_documents_supported_platforms_and_secure_upload():
