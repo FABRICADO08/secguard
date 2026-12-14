@@ -27,18 +27,18 @@ def _finding(finding_id, *, cve="CVE-2026-1234", ecosystem="pypi", package="requ
     }
 
 
-def test_same_advisory_and_component_on_distinct_targets_becomes_candidate_only():
+def _same_advisory_distinct_target_candidate():
     first = _finding("finding-1")
     second = _finding("finding-2")
     original = deepcopy([first, second])
-
     candidates = correlate_target_findings([
         (_target("url-1", "url"), "scan-1", [first]),
         (_target("repo-1", "repository"), "scan-2", [second]),
     ])
+    return first, second, original, candidates
 
-    assert len(candidates) == 1
-    candidate = candidates[0]
+
+def _assert_advisory_candidate_keeps_independent_provenance(candidate):
     assert candidate["status"] == "candidate_not_deduplicated"
     assert candidate["kind"] == "same_advisory_same_component"
     assert candidate["target_count"] == 2
@@ -50,6 +50,13 @@ def test_same_advisory_and_component_on_distinct_targets_becomes_candidate_only(
         "scan-1", "scan-2"
     }
     assert candidate["policy"].startswith("Related evidence only")
+
+
+def test_same_advisory_and_component_on_distinct_targets_becomes_candidate_only():
+    first, second, original, candidates = _same_advisory_distinct_target_candidate()
+
+    assert len(candidates) == 1
+    _assert_advisory_candidate_keeps_independent_provenance(candidates[0])
     assert [first, second] == original
 
 
