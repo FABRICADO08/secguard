@@ -293,3 +293,74 @@ def test_legacy_application_scan_targets_can_be_added_without_changing_its_id(
     assert stored["id"] == legacy.id
     assert len(stored["scan_targets"]) == 2
     assert stored["scan_targets"][0]["type"] == "url"
+
+
+def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
+    hybrid_client, monkeypatch
+):
+    from backend.model.application import Application
+    from backend.portfolio.scan_targets import record_target_result
+    from backend.storage.findings import save_findings
+    from backend.storage.scans import load_application, save_application
+
+    from backend import route_hybrid
+
+    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
+    application_id = _create_hybrid(hybrid_client, "Shared Service")
+    targets = [
+        _add_target(hybrid_client, application_id, "url", "https://portal.example.test").get_json()["target"],
+        _add_target(hybrid_client, application_id, "repository", "Acme/Portal").get_json()["target"],
+    ]
+    child_ids = []
+    for index, target in enumerate(targets):
+        child = Application.create(
+            requested_url=f"scan://child-{index}",
+            final_url=f"scan://child-{index}",
+            name=f"Child scan {index}",
+        )
+        child.set_platform("Repository")
+        child_id = child.id
+        save_application(child.to_dict())
+        finding = {
+            "id": f"finding-{index}",
+            "rule_id": "REPO-VULN-001",
+            "severity": "high",
+            "title": "Affected requests component",
+            "location": "requirements.txt",
+            "platform": "Repository",
+            "evidence": {
+                "cve_id": "CVE-2026-1234",
+                "ecosystem": "pypi",
+                "package_name": "requests",
+            },
+        }
+        save_findings(child_id, [finding])
+        child_ids.append(child_id)
+        record_target_result(
+            target,
+            "completed",
+            application_id=child_id,
+            provenance={"target_id": target["id"]},
+        )
+
+    parent = load_application(application_id)
+    parent["scan_targets"] = targets
+    save_application(parent)
+
+    response = hybrid_client.get(
+        f"/api/applications/{application_id}/correlations",
+        headers=_api_headers(),
+    )
+
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["candidate_count"] == 1
+    candidate = payload["candidates"][0]
+    assert candidate["status"] == "candidate_not_deduplicated"
+    assert {item["target_id"] for item in candidate["members"]} == {
+        item["id"] for item in targets
+    }
+    assert {item["application_id"] for item in candidate["members"]} == set(child_ids)
+    assert payload["correlation_policy"].startswith("Exact advisory ID")
+    assert len(load_findings(child_ids[0])) == 1
+    assert len(load_findings(child_ids[1])) == 1
