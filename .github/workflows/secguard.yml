@@ -59,11 +59,9 @@ jobs:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           server-url: ${{ vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net' }}
           api-token: ${{ secrets.SECGUARD_API_TOKEN }}
-          # Enable after the matching objective-gate API has been deployed to production.
-          # The main deployment is currently blocked by the system-summary regression fixed in this PR.
-          # The current production Easy Auth configuration still intercepts this API route.
-          # The deployment workflow adds the exclusion; validate it after that deployment.
-          # Production currently returns HTTP 500 for this route; the post-deploy smoke test validates it.
+          # Same-repository PRs use the production objective-gate API.
+          # Bootstrap/fix PRs are explicitly excluded until their API changes
+          # have reached production and passed the deployment smoke test.
           objective-gate: ${{ github.event.pull_request.head.ref != 'fix/github-oidc-audience-and-diagnostics' && github.event.pull_request.head.ref != 'fix/scan-ingest-500-diagnostics' && github.event.pull_request.head.ref != 'phase2/objective-governance' && github.event.pull_request.head.ref != 'phase2/team-ownership-rollups' && github.event.pull_request.head.ref != 'fix/objective-gate-requires-registered-scan' }}
           # Use a separately scoped fine-grained token for GitHub SARIF and PR review APIs.
           github-token: ${{ secrets.SECGUARD_REPORTING_TOKEN || github.token }}
