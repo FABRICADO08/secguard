@@ -891,6 +891,8 @@ test("mobile navigation opens, traps focus, and returns focus on Escape", async 
 test("Phase 5 UX preview switches between Portfolio and System Summary domains", async ({ page }) => {
   await page.goto("/phase5-ux-preview.html", { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { name: "Portfolio", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Objectives/ }).click();
+  await expect(page.locator("#objectivesSection")).toBeFocused();
   await page.getByRole("button", { name: "Customer Portal" }).click();
   await expect(page.getByRole("heading", { name: "Customer Portal", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Customer Portal", exact: true })).toBeFocused();
