@@ -30,6 +30,15 @@ jobs:
       - name: Install dependencies
         run: pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 
+      - name: Build and smoke-test the packaged CLI
+        run: |
+          python -m pip wheel . --no-deps --wheel-dir "$RUNNER_TEMP/secguard-cli-dist"
+          python -m pip install --no-deps "$RUNNER_TEMP"/secguard-cli-dist/*.whl
+          secguard --version
+          secguard --help >/dev/null
+          secguard scan tests/fixtures/repositories/python-api --offline --output "$RUNNER_TEMP/secguard-cli-report.json"
+          test -s "$RUNNER_TEMP/secguard-cli-report.json"
+
       - name: Ruff lint
         run: python -m ruff check --select E4,E7,E9,F --ignore E402 backend tests
 
