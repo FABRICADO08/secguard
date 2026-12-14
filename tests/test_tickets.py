@@ -470,3 +470,95 @@ def test_webhook_ignores_non_issue_events(client, monkeypatch):
     )
 
     assert response.get_json() == {"success": True, "applied": False}
+
+
+def _signed_github_event(client, monkeypatch, payload, delivery_id):
+    monkeypatch.setattr(settings, "TICKET_WEBHOOK_SECRET", "hook-secret")
+    body = json.dumps(payload).encode()
+    signature = "sha256=" + hmac.new(b"hook-secret", body, hashlib.sha256).hexdigest()
+    return client.post(
+        "/api/tickets/github/webhook",
+        data=body,
+        headers={
+            "X-GitHub-Event": "issues",
+            "X-GitHub-Delivery": delivery_id,
+            "X-Hub-Signature-256": signature,
+            "Content-Type": "application/json",
+        },
+    )
+
+
+def test_github_webhook_delivery_is_idempotent_and_ignores_out_of_order_events(client, tracker, monkeypatch):
+    store("scan-1", [FINDING])
+    client.post("/api/applications/scan-1/findings/scan-1-f1/ticket")
+    closed = {
+        "action": "closed",
+        "issue": {
+            "number": 1,
+            "state": "closed",
+            "state_reason": "not_planned",
+            "updated_at": "2026-10-01T12:00:00Z",
+        },
+        "repository": {"full_name": "acme/api"},
+    }
+    first = _signed_github_event(client, monkeypatch, closed, "delivery-1")
+    assert first.get_json()["applied"] is True
+    history = record().get("history", [])
+    assert record()["status"] == "accepted_risk"
+
+    duplicate = _signed_github_event(client, monkeypatch, closed, "delivery-1")
+    assert duplicate.get_json()["applied"] is True
+    assert record().get("history", []) == history
+
+    reopened = {
+        "action": "reopened",
+        "issue": {
+            "number": 1,
+            "state": "open",
+            "updated_at": "2026-10-02T12:00:00Z",
+        },
+        "repository": {"full_name": "acme/api"},
+    }
+    assert _signed_github_event(client, monkeypatch, reopened, "delivery-2").get_json()["applied"] is True
+    assert record()["status"] == "open"
+
+    stale = {**closed, "issue": {**closed["issue"], "updated_at": "2026-10-01T13:00:00Z"}}
+    assert _signed_github_event(client, monkeypatch, stale, "delivery-3").get_json()["applied"] is True
+    assert record()["status"] == "open"
+    assert record()["ticket"]["last_webhook_delivery_id"] == "delivery-2"
+
+
+def test_ticket_sync_backoff_and_manual_resync_recover(client, tracker):
+    application = store("scan-1", [FINDING])
+    client.post("/api/applications/scan-1/findings/scan-1-f1/ticket")
+    tracker.fail = True
+
+    failed = sync.sync_application(application, [FINDING])
+    assert failed["errors"] == 1
+    failure = record()["ticket"]["sync_error"]
+    assert failure["attempts"] == 1
+    assert failure["dead_letter"] is False
+    calls = len(tracker.calls)
+
+    skipped = sync.sync_application(application, [FINDING])
+    assert skipped["errors"] == 0
+    assert len(tracker.calls) == calls
+
+    tracker.fail = False
+    recovered = sync.sync_application(application, [FINDING], force=True)
+    assert recovered["errors"] == 0
+    assert "sync_error" not in record()["ticket"]
+
+
+def test_ticket_sync_moves_to_dead_letter_and_manual_retry_can_reopen_it(client, tracker):
+    store("scan-1", [FINDING])
+    client.post("/api/applications/scan-1/findings/scan-1-f1/ticket")
+
+    for _ in range(sync.MAX_RETRIES):
+        dead_lettered = sync._record_sync_failure(SYSTEM, KEY, "pull")
+
+    ticket = record()["ticket"]
+    assert dead_lettered is True
+    assert ticket["sync_error"]["dead_letter"] is True
+    assert sync._retry_allowed(ticket) is False
+    assert sync._retry_allowed(ticket, force=True) is True
