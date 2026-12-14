@@ -19,6 +19,7 @@ from typing import Any
 import requests
 
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
+from backend.repository import __version__
 from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
@@ -175,6 +176,10 @@ def _repository_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
     _configure_secret_history(arguments, options)
     options["exclude_paths"] = tuple(arguments.exclude_path)
     options["test_path_patterns"] = tuple(arguments.test_path_pattern)
+    if not arguments.no_progress:
+        options["progress_callback"] = lambda message: print(
+            f"SecGuard: {message}", file=sys.stderr, flush=True
+        )
     return options
 
 
@@ -185,6 +190,9 @@ def _execute_scan(root: Path, arguments: argparse.Namespace, options, recorder) 
     except RepositoryScanLimitError as error:
         print(f"Repository scan failed: {error}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("SecGuard scan cancelled; no report was uploaded.", file=sys.stderr)
+        return 130
     if recorder is not None:
         recorder.write(arguments.export_offline_bundle, arguments.offline_source)
         print(f"Offline metadata bundle written to {arguments.export_offline_bundle}.")
@@ -379,7 +387,8 @@ def _add_gate_parser(commands: Any) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m backend.repository")
+    parser = argparse.ArgumentParser(prog="secguard")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     scan = commands.add_parser("scan", help="Scan a checked-out repository.")
@@ -411,6 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--github-token-env", default="GITHUB_TOKEN", help="Env var with a token for upstream repository activity.")
     scan.add_argument("--upload", default="", help="SecGuard server URL to upload the report to.")
     scan.add_argument("--mendix-model", default="", help="Mendix dump-mpr JSON export, or a directory of <project>.mpr.json exports; defaults to $SECGUARD_MENDIX_MODEL.")
+    scan.add_argument("--no-progress", action="store_true", help="Disable scan progress messages on stderr.")
     scan.add_argument("--fail-on", default="none", choices=["none", *SEVERITY_RANK])
     scan.set_defaults(handler=command_scan)
 
