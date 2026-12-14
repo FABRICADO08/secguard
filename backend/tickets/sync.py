@@ -25,8 +25,8 @@ from backend.tickets.providers import (
 )
 
 RESERVATION = timedelta(minutes=5)
-RETRY_DELAYS = (30, 120, 480, 1800, 7200)
-MAX_RETRIES = len(RETRY_DELAYS)
+RETRY_DELAYS = (30, 120, 480, 1800)
+MAX_RETRIES = 5
 
 
 class TicketPending(TicketError):
