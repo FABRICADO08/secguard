@@ -262,20 +262,6 @@ jobs:
           resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
           az webapp config appsettings set --name "$APP_NAME" --resource-group "$resource_group" --settings "SECGUARD_BUILD_SHA=$BUILD_SHA" --output none
 
-      - name: Restart production App Service workers after deployment
-        shell: bash
-        env:
-          APP_NAME: SecGuard
-        run: |
-          set -euo pipefail
-          resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
-          if [ -z "$resource_group" ] || [ "$resource_group" = "None" ]; then
-            echo "::error::Could not resolve the production App Service resource group."
-            exit 1
-          fi
-          az webapp restart --name "$APP_NAME" --resource-group "$resource_group"
-          echo "Restarted all production App Service workers after deploying commit $GITHUB_SHA."
-
       - name: Verify production health and Postgres readiness
         shell: bash
         env:
