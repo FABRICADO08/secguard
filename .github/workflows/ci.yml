@@ -36,7 +36,7 @@ jobs:
           python -m pip install --no-deps "$RUNNER_TEMP"/secguard-cli-dist/*.whl
           secguard --version
           secguard --help >/dev/null
-          secguard scan tests/fixtures/repositories/python-api --offline --output "$RUNNER_TEMP/secguard-cli-report.json"
+          secguard scan tests/fixtures/repositories/offline-python --offline --output "$RUNNER_TEMP/secguard-cli-report.json"
           test -s "$RUNNER_TEMP/secguard-cli-report.json"
 
       - name: Ruff lint
