@@ -245,23 +245,69 @@ def diagnostic_summary(
     return " ; ".join(sections)[:max_chars] or "MxBuild produced no stdout or stderr output."
 
 
-def run_mxbuild_export(
-    command: Sequence[str],
-    stdout_path: str | Path,
-    stderr_path: str | Path,
-    *,
-    timeout_seconds: int = 300,
-    runner=None,
-) -> MxBuildExportResult:
-    """Stream full dump-mpr JSON to disk while bounding execution time."""
+def _validate_export_request(command: Sequence[str], timeout_seconds: int) -> None:
     if not command:
         raise ValueError("MxBuild command must not be empty.")
     if timeout_seconds <= 0:
         raise ValueError("MxBuild timeout must be positive.")
+
+
+def _prepare_export_paths(
+    stdout_path: str | Path,
+    stderr_path: str | Path,
+) -> tuple[Path, Path]:
     output = Path(stdout_path)
     errors = Path(stderr_path)
     output.parent.mkdir(parents=True, exist_ok=True)
     errors.parent.mkdir(parents=True, exist_ok=True)
+    return output, errors
+
+
+def _mxbuild_timeout_result(errors: Path, output: Path) -> MxBuildExportResult:
+    return MxBuildExportResult(
+        status="build_timeout",
+        exit_code=124,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def _mxbuild_unavailable_result(
+    error: OSError,
+    errors: Path,
+    output: Path,
+) -> MxBuildExportResult:
+    message = "".join(char if char.isprintable() else " " for char in str(error))
+    message = message[:500] or "MxBuild could not be started."
+    try:
+        errors.write_text(message, encoding="utf-8")
+    except OSError:
+        pass
+    return MxBuildExportResult(
+        status="tool_unavailable",
+        exit_code=127,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def _mxbuild_exit_result(
+    exit_code: int,
+    errors: Path,
+    output: Path,
+) -> MxBuildExportResult:
+    return MxBuildExportResult(
+        status="analysis_completed" if exit_code == 0 else "build_failed",
+        exit_code=exit_code,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+def _execute_mxbuild_export(
+    command: Sequence[str],
+    output: Path,
+    errors: Path,
+    timeout_seconds: int,
+    runner,
+) -> MxBuildExportResult:
     execute = runner or subprocess.run
     try:
         with output.open("wb") as stdout, errors.open("wb") as stderr:
@@ -273,28 +319,25 @@ def run_mxbuild_export(
                 check=False,
             )
     except subprocess.TimeoutExpired:
-        return MxBuildExportResult(
-            status="build_timeout",
-            exit_code=124,
-            diagnostic=diagnostic_summary(errors, output),
-        )
+        return _mxbuild_timeout_result(errors, output)
     except OSError as error:
-        message = "".join(char if char.isprintable() else " " for char in str(error))
-        message = message[:500] or "MxBuild could not be started."
-        try:
-            errors.write_text(message, encoding="utf-8")
-        except OSError:
-            pass
-        return MxBuildExportResult(
-            status="tool_unavailable",
-            exit_code=127,
-            diagnostic=diagnostic_summary(errors, output),
-        )
-    exit_code = int(completed.returncode)
-    return MxBuildExportResult(
-        status="analysis_completed" if exit_code == 0 else "build_failed",
-        exit_code=exit_code,
-        diagnostic=diagnostic_summary(errors, output),
+        return _mxbuild_unavailable_result(error, errors, output)
+    return _mxbuild_exit_result(int(completed.returncode), errors, output)
+
+
+def run_mxbuild_export(
+    command: Sequence[str],
+    stdout_path: str | Path,
+    stderr_path: str | Path,
+    *,
+    timeout_seconds: int = 300,
+    runner=None,
+) -> MxBuildExportResult:
+    """Stream full dump-mpr JSON to disk while bounding execution time."""
+    _validate_export_request(command, timeout_seconds)
+    output, errors = _prepare_export_paths(stdout_path, stderr_path)
+    return _execute_mxbuild_export(
+        command, output, errors, timeout_seconds, runner
     )
 
 
