@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/FABRICADO08/secguard/blob/main/docs/schemas/editor-findings.v1.schema.json",
+  "title": "SecGuard editor findings v1",
+  "type": "object",
+  "required": ["schema_version", "findings", "objective_status"],
+  "properties": {
+    "schema_version": { "const": "1.0" },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["uri", "diagnostics"],
+        "properties": {
+          "uri": { "type": "string", "format": "uri" },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["range", "severity", "code", "source", "message", "data"],
+              "properties": {
+                "range": {
+                  "type": "object",
+                  "required": ["start", "end"],
+                  "properties": {
+                    "start": { "$ref": "#/$defs/position" },
+                    "end": { "$ref": "#/$defs/position" }
+                  }
+                },
+                "severity": { "type": "integer", "minimum": 1, "maximum": 4 },
+                "code": { "type": "string" },
+                "source": { "type": "string" },
+                "message": { "type": "string" },
+                "codeDescription": {
+                  "type": "object",
+                  "properties": { "href": { "type": "string", "format": "uri" } }
+                },
+                "data": {
+                  "type": "object",
+                  "required": ["interface_version", "finding_id", "severity", "owner", "remediation_url"],
+                  "properties": {
+                    "interface_version": { "const": "1.0" },
+                    "finding_id": { "type": "string" },
+                    "severity": { "type": "string" },
+                    "owner": { "type": "string" },
+                    "remediation_url": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "objective_status": {
+      "type": "object",
+      "required": ["status", "message", "gate_policy"],
+      "properties": {
+        "status": { "const": "baseline_required" },
+        "message": { "type": "string" },
+        "maintainability_rating": { "type": ["number", "null"] },
+        "health_score": { "type": ["number", "null"] },
+        "gate_policy": { "type": "object" }
+      }
+    }
+  },
+  "$defs": {
+    "position": {
+      "type": "object",
+      "required": ["line", "character"],
+      "properties": {
+        "line": { "type": "integer", "minimum": 0 },
+        "character": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
