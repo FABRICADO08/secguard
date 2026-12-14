@@ -276,6 +276,7 @@ jobs:
         env:
           APP_NAME: SecGuard
           SECGUARD_API_TOKEN: ${{ secrets.SECGUARD_API_TOKEN }}
+          OIDC_AUDIENCE: api://secguard
         run: |
           set -Eeuo pipefail
           resource_group="$(az webapp list --query "[?name=='${APP_NAME}'].resourceGroup | [0]" -o tsv)"
@@ -284,19 +285,28 @@ jobs:
           import json
           import os
           from urllib.error import HTTPError
+          from urllib.parse import urlencode
           from urllib.request import Request, urlopen
           import sys
 
           base = sys.argv[1].rstrip("/")
-          api_token = os.environ.get("SECGUARD_API_TOKEN", "")
-          if not api_token:
-              raise SystemExit("SECGUARD_API_TOKEN is not available to the deployment smoke test.")
+          request_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
+          request_token = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "")
+          if not request_url or not request_token:
+              raise SystemExit("GitHub Actions OIDC token request is unavailable; verify id-token: write permission.")
+          separator = "&" if "?" in request_url else "?"
+          token_request = Request(
+              request_url + separator + urlencode({"audience": os.environ["OIDC_AUDIENCE"]}),
+              headers={"Authorization": f"Bearer {request_token}"},
+          )
+          with urlopen(token_request, timeout=20) as response:
+              oidc_token = json.load(response)["value"]
 
-          def post(path):
+          def post(path, token):
               request = Request(
                   base + path,
                   data=b"{}",
-                  headers={"Authorization": f"Bearer {api_token}", "Content-Type": "application/json"},
+                  headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                   method="POST",
               )
               try:
@@ -305,21 +315,48 @@ jobs:
               except HTTPError as error:
                   return error.code, error.headers, error.read()
 
-          def require_json_validation_response(label, path):
-              status, headers, body = post(path)
+          def json_response(label, path, token):
+              status, headers, body = post(path, token)
               content_type = headers.get("Content-Type", "")
               try:
                   payload = json.loads(body.decode("utf-8"))
               except (UnicodeDecodeError, json.JSONDecodeError):
                   payload = {}
-              if status != 400 or "application/json" not in content_type.lower():
-                  code = payload.get("code") or payload.get("reason") or "non-json-or-unexpected-response"
+              if "application/json" not in content_type.lower():
                   raise SystemExit(
-                      f"{label} smoke test failed: HTTP {status}, content-type={content_type or 'missing'}, code={code}. "
-                      "Check Flask authorization and App Service Easy Auth exclusions."
+                      f"{label} smoke test failed: expected JSON, got HTTP {status}, "
+                      f"content-type={content_type or 'missing'}."
+                  )
+              return status, payload
+
+          # The deployment workflow is deliberately not an approved scanner.
+          # Confirm Flask rejects it rather than weakening the secguard.yml allow-list.
+          status, payload = json_response(
+              "Unapproved deployment-workflow scan identity",
+              "/api/repository/scans",
+              oidc_token,
+          )
+          rejection = payload.get("code") or payload.get("reason")
+          if status != 401 or rejection != "workflow_file_not_allowed":
+              raise SystemExit(
+                  "Scan-ingestion authorization smoke test failed: expected HTTP 401 "
+                  f"workflow_file_not_allowed, received HTTP {status} code={rejection or 'missing'}."
+              )
+          print("Scan-ingestion correctly rejected the unapproved deployment workflow identity.")
+
+          api_token = os.environ.get("SECGUARD_API_TOKEN", "")
+          if not api_token:
+              raise SystemExit("SECGUARD_API_TOKEN is not available to the deployment smoke test.")
+          for label, path in (
+              ("API-token scan-ingestion", "/api/repository/scans"),
+              ("API-token objective-gate", "/api/objective-gates/evaluate"),
+          ):
+              status, payload = json_response(label, path, api_token)
+              if status != 400:
+                  code = payload.get("code") or payload.get("reason") or "missing"
+                  raise SystemExit(
+                      f"{label} validation smoke test failed: expected HTTP 400 JSON, "
+                      f"received HTTP {status} code={code}."
                   )
               print(f"{label} route reached Flask and returned its expected JSON validation response.")
-
-          require_json_validation_response("API-token scan-ingestion", "/api/repository/scans")
-          require_json_validation_response("API-token objective-gate", "/api/objective-gates/evaluate")
           PY
