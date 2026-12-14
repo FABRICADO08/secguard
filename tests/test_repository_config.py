@@ -60,7 +60,7 @@ def test_missing_config_uses_documented_defaults(tmp_path):
     [
         ("version: 2\n", "version"),
         ("unknown: true\n", "unknown top-level key"),
-        ("scan:\n  unknown_path: [x]\n", "unknown scan setting"),
+        ("scan:\n  unknown_path: true\n", "unknown scan setting"),
         ("scan:\n  exclude_paths: ../secrets\n", "must be a list"),
         ("scan:\n  exclude_paths:\n    - ../secrets\n", "cannot contain '..'"),
         ("gate:\n  new_severity: extreme\n", "new_severity"),
@@ -155,7 +155,7 @@ def test_gate_command_uses_repository_policy(tmp_path, capsys):
     ])
 
     assert result == 0
-    assert "PASS" in capsys.readouterr().out
+    assert "Passed:" in capsys.readouterr().out
 
 
 def test_malformed_config_is_reported_before_scan(tmp_path, capsys):
