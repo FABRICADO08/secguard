@@ -34,7 +34,7 @@ gate:
 
 ## Settings
 
-- `scan.exclude_paths`: repository-relative directories excluded from dependency inventory and unsupported-manifest coverage.
+- `scan.exclude_paths`: repository-relative directory paths excluded from dependency, source-security, maintainability and unsupported-manifest inventory. Use directory paths rather than globs.
 - `scan.test_path_patterns`: repository-relative glob patterns excluded from maintainability hotspot calculations.
 - `owners`: path glob to a short owner/team label. Matching findings receive an `owner` field in the report; the first matching mapping entry wins.
 - `gate.new_severity`: minimum severity for new-finding failures (`none`, `informational`, `low`, `medium`, `high`, or `critical`).
