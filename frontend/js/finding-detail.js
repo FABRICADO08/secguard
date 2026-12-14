@@ -89,6 +89,12 @@ function ticketMarkup(ticket, canEdit) {
     if (ticket) {
         const name = `${TICKET_LABELS[ticket.provider] || "Ticket"} ${ticket.id}`;
         const link = safeLink(ticket.url);
+        const syncError = ticket.sync_error || null;
+        const syncMessage = !syncError
+            ? ""
+            : syncError.dead_letter
+                ? `Sync paused after ${syncError.attempts} failed attempts. Use Sync now to retry.`
+                : `Sync retry scheduled (attempt ${syncError.attempts}/5; next retry ${syncError.next_retry_at || "soon}).`;
         return `
             <p class="ticket-line">
                 Ticket: ${link
@@ -98,6 +104,7 @@ function ticketMarkup(ticket, canEdit) {
                 ${canEdit && ticketSettings?.configured
                     ? '<button class="button button--ghost" id="syncTicket" type="button">Sync now</button>'
                     : ""}
+                ${syncMessage ? `<span class="muted" role="status">${escapeHtml(syncMessage)}</span>` : ""}
                 <span id="ticketMessage" role="status"></span>
             </p>`;
     }
