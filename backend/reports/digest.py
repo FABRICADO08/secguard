@@ -10,7 +10,7 @@ from backend.notifications.channels import Message
 from backend.portfolio.applications import application_name
 from backend.portfolio.objectives import evaluate, new_findings
 from backend.security import github_auth
-from backend.storage import objectives as objective_store
+from backend.storage import objectives as objective_store, teams as team_store
 from backend.storage.scans import list_applications, load_application
 
 DAYS = 7
@@ -33,6 +33,22 @@ def _scans_by_repository() -> dict[str, list[dict[str, Any]]]:
     return scans
 
 
+def _teams_by_repository() -> dict[str, list[dict[str, str]]]:
+    """Return ownership metadata only; never expand the digest with other systems."""
+    result: dict[str, list[dict[str, str]]] = {}
+    for team in team_store.load():
+        details = {
+            "name": str(team.get("name") or "Unnamed team"),
+            "business_unit": str(team.get("business_unit") or ""),
+            "owner": str(team.get("owner") or ""),
+        }
+        for repository in team.get("applications") or []:
+            key = str(repository or "").strip().lower()
+            if key:
+                result.setdefault(key, []).append(details)
+    return result
+
+
 def _count(findings: list[dict[str, Any]] | None, severity: str) -> int | None:
     return None if findings is None else sum(finding.get("severity") == severity for finding in findings)
 
@@ -49,17 +65,27 @@ def _added_since(history: list[dict[str, Any]], cutoff: str) -> list[dict[str, A
 
 
 def digest_rows(now: datetime | None = None, days: int = DAYS) -> list[dict[str, Any]]:
-    """Per application: latest scan, objective status and findings new in the requested period."""
+    """Per application: latest scan, objective status, ownership and findings new in the period."""
     cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).isoformat()
     objectives = objective_store.load()
+    ownership = _teams_by_repository()
     rows = []
     for key, history in sorted(_scans_by_repository().items()):
+        latest = history[-1]
         added = _added_since(history, cutoff)
+        application_id = str(latest.get("id") or "")
+        link = (
+            f"{settings.PUBLIC_URL.rstrip('/')}/application-health.html?application={application_id}"
+            if settings.PUBLIC_URL and application_id else ""
+        )
         rows.append(
             {
-                "name": application_name(key, history[-1]),
-                "latest": history[-1],
-                "objectives": evaluate(objectives, history[-1]),
+                "name": application_name(key, latest),
+                "latest": latest,
+                "application_id": application_id,
+                "link": link,
+                "teams": ownership.get(key, []),
+                "objectives": evaluate(objectives, latest),
                 "new_critical": _count(added, "critical"),
                 "new_high": _count(added, "high"),
             }
@@ -86,7 +112,25 @@ def _application_line(row: dict[str, Any], period_label: str = "week") -> str:
     rating = f"{float(stars):.1f} stars" if stars is not None else "no rating"
     status = {True: "objectives met", False: "objectives missed", None: "objectives not measured"}[row["objectives"]["met"]]
     new = "" if row["new_critical"] is None else f", +{row['new_critical']} critical / +{row['new_high']} high this {period_label}"
-    return f"- {row['name']}: {health}, {rating}, {counts.get('critical', 0)} critical, {counts.get('high', 0)} high, {status}{new}"
+    deep_link = f" · Open: {row['link']}" if row.get("link") else ""
+    return f"- {row['name']}: {health}, {rating}, {counts.get('critical', 0)} critical, {counts.get('high', 0)} high, {status}{new}{deep_link}"
+
+
+def _digest_groups(rows: list[dict[str, Any]]) -> list[tuple[str, list[dict[str, Any]]]]:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        memberships = row.get("teams") or []
+        if not memberships:
+            groups.setdefault("Unassigned", []).append(row)
+            continue
+        for team in memberships:
+            parts = [str(team.get("name") or "Unnamed team")]
+            if team.get("business_unit"):
+                parts.append(str(team["business_unit"]))
+            if team.get("owner"):
+                parts.append(f"owner {team['owner']}")
+            groups.setdefault(" · ".join(parts), []).append(row)
+    return sorted(groups.items(), key=lambda item: item[0].casefold())
 
 
 def digest_message(rows: list[dict[str, Any]], period_label: str = "week") -> Message:
@@ -97,6 +141,11 @@ def digest_message(rows: list[dict[str, Any]], period_label: str = "week") -> Me
         f"Open: {_open(rows, 'critical')} critical, {_open(rows, 'high')} high · new this {period_label}: {new_critical} critical, {new_high} high",
         "",
     ]
-    lines += [_application_line(row, period_label) for row in rows] or ["No applications have been scanned yet."]
-    link = f"{settings.PUBLIC_URL}/applications.html" if settings.PUBLIC_URL else ""
+    for group, applications in _digest_groups(rows):
+        lines.append(f"{group} ({len(applications)} systems)")
+        lines.extend(_application_line(row, period_label) for row in applications)
+        lines.append("")
+    if not rows:
+        lines.append("No applications have been scanned yet.")
+    link = f"{settings.PUBLIC_URL.rstrip('/')}/applications.html" if settings.PUBLIC_URL else ""
     return Message(title="SecGuard daily digest" if period_label == "day" else "SecGuard weekly digest", lines=lines, link=link)
