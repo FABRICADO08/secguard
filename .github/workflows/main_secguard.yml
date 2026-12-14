@@ -315,24 +315,49 @@ jobs:
               except HTTPError as error:
                   return error.code, error.headers, error.read()
 
-          def require_json_validation_response(label, path, token):
+          def json_response(label, path, token):
               status, headers, body = post(path, token)
               content_type = headers.get("Content-Type", "")
               try:
                   payload = json.loads(body.decode("utf-8"))
               except (UnicodeDecodeError, json.JSONDecodeError):
                   payload = {}
-              if status != 400 or "application/json" not in content_type.lower():
-                  code = payload.get("code") or payload.get("reason") or "non-json-or-unexpected-response"
+              if "application/json" not in content_type.lower():
                   raise SystemExit(
-                      f"{label} smoke test failed: HTTP {status}, content-type={content_type or 'missing'}, code={code}. "
-                      "Check Flask authorization, App Service Easy Auth exclusions and repository trust."
+                      f"{label} smoke test failed: expected JSON, got HTTP {status}, "
+                      f"content-type={content_type or 'missing'}."
                   )
-              print(f"{label} route reached Flask and returned its expected JSON validation response.")
+              return status, payload
 
-          require_json_validation_response("OIDC scan-ingestion", "/api/repository/scans", oidc_token)
+          # This workflow is intentionally not an approved scanner identity. Verify
+          # Flask rejects its OIDC token; never add the deployment workflow to the
+          # scanner allow-list merely to make this smoke test pass.
+          status, payload = json_response(
+              "Unapproved deployment-workflow scan identity",
+              "/api/repository/scans",
+              oidc_token,
+          )
+          rejection = payload.get("code") or payload.get("reason")
+          if status != 401 or rejection != "workflow_file_not_allowed":
+              raise SystemExit(
+                  "Scan-ingestion authorization smoke test failed: expected HTTP 401 "
+                  f"workflow_file_not_allowed, received HTTP {status} code={rejection or 'missing'}."
+              )
+          print("Scan-ingestion correctly rejected the unapproved deployment workflow identity.")
+
           api_token = os.environ.get("SECGUARD_API_TOKEN", "")
           if not api_token:
               raise SystemExit("SECGUARD_API_TOKEN is not available to the deployment smoke test.")
-          require_json_validation_response("API-token objective-gate", "/api/objective-gates/evaluate", api_token)
+          status, payload = json_response(
+              "API-token objective-gate",
+              "/api/objective-gates/evaluate",
+              api_token,
+          )
+          if status != 400:
+              code = payload.get("code") or payload.get("reason") or "missing"
+              raise SystemExit(
+                  "Objective-gate validation smoke test failed: expected HTTP 400 JSON, "
+                  f"received HTTP {status} code={code}."
+              )
+          print("Objective-gate route reached Flask and returned its expected JSON validation response.")
           PY
