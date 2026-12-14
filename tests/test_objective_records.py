@@ -204,6 +204,32 @@ def test_objective_record_api_update_keeps_audit_history(client, tmp_path, monke
     assert updated["history"][-1]["action"] == "updated"
 
 
+def test_partial_system_objective_update_preserves_stable_system_identity(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+    application_id = next(
+        item["id"] for item in client.get("/api/repositories", headers=headers).get_json()["repositories"]
+    )
+    created = client.post(
+        "/api/objective-records",
+        json=_record("system", application_id),
+        headers=headers,
+    )
+    assert created.status_code == 201
+    record = next(item for item in created.get_json()["records"] if item["scope"] == "system")
+
+    response = client.patch(
+        f"/api/objective-records/{record['id']}",
+        json={"target": 1, "owner": "platform-security"},
+        headers=headers,
+    )
+    assert response.status_code == 200
+    updated = next(item for item in response.get_json()["records"] if item["id"] == record["id"])
+    assert updated["system_key"] == "repository:acme/api"
+    assert updated["application_id"] == application_id
+    assert updated["target"] == 1
+    assert updated["owner"] == "platform-security"
+
+
 def test_objective_record_api_retire_keeps_audit_history(client, tmp_path, monkeypatch):
     headers = _api_headers(client, tmp_path, monkeypatch)
     record = _create_api_record(client, headers)
