@@ -365,6 +365,14 @@ def _gate_header(result: dict[str, Any]) -> list[str]:
     return lines
 
 
+def _finding_row(finding: dict[str, Any], report: dict[str, Any]) -> str:
+    keys = ("severity", "rule_id", "title", "location")
+    cells = {key: str(finding.get(key) or "").replace("|", "\\|").replace("\n", " ") for key in keys}
+    url = _finding_detail_url(report, finding)
+    details = f"[View]({url})" if url else "Unavailable"
+    return "| {severity} | {rule_id} | {title} | `{location}` | {details} |".format(**cells, details=details)
+
+
 def _gate_findings_section(result: dict[str, Any], report: dict[str, Any]) -> list[str]:
     if not result["new_findings"]:
         return []
