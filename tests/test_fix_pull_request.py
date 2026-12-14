@@ -5,6 +5,7 @@ import pytest
 
 from backend import app as app_module
 from backend.repository.scanner import scan_repository
+from backend.repository.fix_pull_request import FixError, _preflight_manifest, _validate_manifest
 from backend.repository.upgrades import apply_upgrades, plan_upgrades
 
 
@@ -164,6 +165,9 @@ def test_a_pull_request_upgrades_every_manifest(client, stored, monkeypatch):
 
     assert response.status_code == 201, response.get_json()
     assert response.get_json()["url"] == "https://github.com/acme/api/pull/7"
+    assert len(response.get_json()["validations"]) == 2
+    assert response.get_json()["protected_branch_modified"] is False
+    assert response.get_json()["lockfiles_updated"] == []
     _assert_pull_request(github)
 
 
@@ -174,7 +178,12 @@ def _assert_pull_request(github):
     }
     pull = next(kwargs["json"] for method, path, kwargs in github.calls if path.endswith("/pulls"))
     assert pull["base"] == "main" and pull["head"].startswith("secguard/upgrade-vulnerable-")
-    assert "npm install" in pull["body"] and "GHSA-test" in pull["body"]
+    assert "GHSA-test" in pull["body"]
+    assert "Preflight validation" in pull["body"]
+    assert "requirements syntax and same-package constraints passed" in pull["body"]
+    assert "package.json JSON syntax, dependency sections and same-package constraints passed" in pull["body"]
+    assert "Lockfile generation was skipped" in pull["body"]
+    assert "Within current major" in pull["body"]
 
 
 def test_an_existing_fix_branch_is_reported(client, stored, monkeypatch):
@@ -239,3 +248,71 @@ def test_write_access_and_sign_in_are_required(client, stored, monkeypatch):
 
     _sign_in(monkeypatch, can_trigger=False)
     assert client.post(url).status_code == 403
+
+
+def test_manifest_preflight_rejects_invalid_npm_json():
+    with pytest.raises(FixError, match="validation_failed"):
+        _validate_manifest("npm", '{"dependencies": ["not-a-map"]}')
+
+
+def test_manifest_preflight_rejects_invalid_python_requirement():
+    with pytest.raises(FixError, match="validation_failed"):
+        _validate_manifest("PyPI", "django==not a version")
+
+
+def test_manifest_preflight_accepts_requirements_options_and_hashes():
+    value = "django==1.2.9 " + chr(92) + "\n    --hash=sha256:abc123\n-r shared.txt\n"
+    assert _validate_manifest("PyPI", value) == "requirements syntax passed"
+
+
+def test_invalid_manifest_preflight_creates_no_branch(client, stored, monkeypatch):
+    _sign_in(monkeypatch)
+    github = _GitHub({
+        "requirements.txt": "django==1.2.0\nthis is not a requirement\n",
+        "web/package.json": '{"dependencies": {}}',
+    })
+    monkeypatch.setattr(app_module.github_auth, "_api", github)
+
+    response = client.post(f"/api/applications/{stored}/fix-pull-request")
+
+    assert response.status_code == 422
+    assert "syntax validation" in response.get_json()["error"]
+    assert [method for method, _, _ in github.calls] == ["GET", "GET"]
+
+
+def test_conflicting_python_constraints_are_rejected_before_pr_creation():
+    [upgrade] = plan_upgrades({"dependencies": [_dependency("django", "==1.2.0")]})
+    with pytest.raises(FixError, match="conflict"):
+        _preflight_manifest("PyPI", "django==1.2.9\ndjango==2.0.0\n", [upgrade])
+
+
+def test_conflicting_python_constraints_create_no_branch(client, stored, monkeypatch):
+    _sign_in(monkeypatch)
+    github = _GitHub({
+        "requirements.txt": "django==1.2.0\ndjango==2.0.0\n",
+        "web/package.json": "{}",
+    })
+    monkeypatch.setattr(app_module.github_auth, "_api", github)
+
+    response = client.post(f"/api/applications/{stored}/fix-pull-request")
+
+    assert response.status_code == 409
+    assert "conflicting constraints" in response.get_json()["error"]
+    assert [method for method, _, _ in github.calls] == ["GET", "GET"]
+
+
+def test_npm_caret_constraint_conflicts_are_rejected():
+    [upgrade] = plan_upgrades({
+        "dependencies": [
+            _dependency(
+                "demo",
+                "^0.0.5",
+                ecosystem="npm",
+                manifest="package.json",
+                remediation={"target": "0.0.9", "breaking": False, "resolves_all": True},
+            )
+        ]
+    })
+    manifest = '{"dependencies": {"demo": "^0.0.9"}, "devDependencies": {"demo": "^0.0.5"}}'
+    with pytest.raises(FixError, match="conflict"):
+        _preflight_manifest("npm", manifest, [upgrade])
