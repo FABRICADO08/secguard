@@ -101,6 +101,19 @@ def test_expensive_pr_validation_workflows_cancel_superseded_commits():
         assert "cancel-in-progress: true" in workflow, name
 
 
+def test_ci_cancels_only_older_runs_for_the_same_pull_request():
+    ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
+    cleanup = (ROOT / "scripts" / "cancel_stale_pr_runs.py").read_text(encoding="utf-8")
+
+    assert "cancel-stale-pr-runs:" in ci
+    assert "actions: write" in ci
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in ci
+    assert "PR_NUMBER" in ci and "PR_HEAD_SHA" in ci
+    assert "_belongs_to_pull_request" in cleanup
+    assert "_uses_current_head" in cleanup
+    assert 'ACTIVE_STATES = {"queued", "in_progress", "waiting", "requested", "pending"}' in cleanup
+
+
 def test_security_docs_cover_secret_rotation_and_response():
     secrets = (ROOT / "docs" / "security" / "secrets-management.md").read_text(encoding="utf-8")
     response = (ROOT / "docs" / "security" / "response.md").read_text(encoding="utf-8")
@@ -135,6 +148,7 @@ def _job_permissions(source: str, job: str, filename: str) -> dict[str, str]:
 def test_each_workflow_job_has_explicit_minimal_permissions():
     expected = {
         "ci.yml": {
+            "cancel-stale-pr-runs": {"actions": "write", "contents": "read"},
             "test": {"contents": "read"},
             "dependency-audit": {"contents": "read"},
             "secret-scan": {"contents": "read"},
