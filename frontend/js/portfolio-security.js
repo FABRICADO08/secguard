@@ -41,7 +41,7 @@ function emptySecurity() {
                 <h2>See where your security risks stand.</h2>
                 <p>Once a system has been analyzed, this view will show your findings trends and severity breakdown.</p>
                 <div class="portfolio-welcome__actions">
-                    <a class="button" href="/applications.html">Add a system</a>
+                    <a class="button" href="/dashboard.html#add-system">Add a system</a>
                     <a class="button button--ghost" href="/index.html">Run a scan</a>
                 </div>
             </section>
