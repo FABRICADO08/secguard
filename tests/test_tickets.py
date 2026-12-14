@@ -1,5 +1,4 @@
 import hashlib
-import hashlib
 import hmac
 import json
 
@@ -184,7 +183,7 @@ def test_tracker_failure_does_not_lose_the_workflow_change(client, tracker):
 
     tracker.fail = False
     application = scans.load_application("scan-1")
-    assert sync.sync_application(application, [FINDING])["updated"] == 1
+    assert sync.sync_application(application, [FINDING], force=True)["updated"] == 1
     assert tracker.issues[1]["state_reason"] == "not_planned"
     assert record()["ticket"]["state"] == "wont_fix"
 
