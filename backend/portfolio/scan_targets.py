@@ -326,11 +326,17 @@ def _update_parent_repository_targets(
     targets = hydrate_targets(parent)
     matching = [item for item in targets if _repository_target_matches(item, repository_key)]
     for target in matching:
+        target_provenance = {
+            **provenance,
+            "target_id": target["id"],
+            "target_type": "repository",
+            "source": target["source"],
+        }
         record_target_result(
             target,
-            "completed",
+            "partial" if provenance.get("scan_status") == "partial" else "completed",
             application_id=application_id,
-            provenance=provenance,
+            provenance=target_provenance,
         )
     if matching:
         summary = target_summary(targets)
