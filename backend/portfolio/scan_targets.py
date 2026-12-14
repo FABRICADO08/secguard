@@ -193,12 +193,15 @@ def _legacy_request_target(application: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def hydrate_targets(application: dict[str, Any]) -> list[dict[str, Any]]:
-    """Return stored targets, or infer a legacy target without changing its ID/history."""
+    """Hydrate legacy targets once while preserving intentional empty collections."""
     stored = _stored_targets(application)
-    if stored is not None:
+    initialized = application.get("scan_targets_initialized") is True
+    if stored is not None and (initialized or stored):
+        application["scan_targets_initialized"] = True
         return stored
     inferred = _legacy_repository_target(application) + _legacy_request_target(application)
     application["scan_targets"] = inferred
+    application["scan_targets_initialized"] = True
     return inferred
 
 
