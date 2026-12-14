@@ -798,9 +798,14 @@ test("hybrid target manager edits labels and schedules, preserves manual model i
   const refreshedOutsystemsRow = page.locator('[data-target-row="target-outsystems"]');
   await refreshedOutsystemsRow.locator("details.target-model-input > summary").click();
   await refreshedOutsystemsRow.locator("textarea[data-target-model]").fill("");
-  const previousScanCount = await page.evaluate(() => window.__targetScanRequests || 0);
+  let blockedScanRequests = 0;
+  page.on("request", request => {
+    if (request.url().endsWith("/api/applications/smoke-app/targets/scan") && request.method() === "POST") {
+      blockedScanRequests += 1;
+    }
+  });
   await page.locator("#scanAllTargets").click();
   await expect(page.locator("#targetFeedback")).toContainText("OutSystems model export target target-outsystems");
   await expect(page.locator("#targetFeedback")).toContainText("Paste the exported model JSON");
-  expect(await page.evaluate(() => window.__targetScanRequests || 0)).toBe(previousScanCount);
+  expect(blockedScanRequests).toBe(0);
 });
