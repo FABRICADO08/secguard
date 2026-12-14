@@ -95,6 +95,92 @@ def _application_label(repository: dict[str, Any], name: str) -> str:
     return application_names.name_for(name) or label or name.rsplit("/", 1)[-1]
 
 
+
+def _clean_health_dimension(raw: Any) -> dict[str, Any] | None:
+    allowed_statuses = {"measured", "partial", "unavailable"}
+    if not isinstance(raw, dict):
+        return None
+    score = raw.get("score")
+    valid_score = score is None or type(score) is int and 0 <= score <= 100
+    status = str(raw.get("status") or "")
+    if not valid_score or status not in allowed_statuses:
+        return None
+    return {
+        "score": score,
+        "status": status,
+        "formula": str(raw.get("formula") or "")[:500],
+        "limitations": [
+            str(item)[:300] for item in raw.get("limitations") or []
+            if isinstance(item, str)
+        ][:30],
+    }
+
+
+def _clean_project_health(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict) or raw.get("platform") != "Mendix":
+        return None
+    status = str(raw.get("status") or "")
+    if status not in {"measured", "partial", "unavailable"}:
+        return None
+    dimensions = {}
+    for name in ("model_security", "model_coverage", "platform_compatibility"):
+        clean = _clean_health_dimension((raw.get("dimensions") or {}).get(name))
+        if clean:
+            dimensions[name] = clean
+    comparison = raw.get("comparison")
+    comparison = comparison if isinstance(comparison, dict) else {}
+    evidence = raw.get("source_evidence")
+    evidence = evidence if isinstance(evidence, dict) else {}
+    return {
+        "score_version": str(raw.get("score_version") or "low-code-health/1")[:40],
+        "platform": "Mendix",
+        "comparison_group": str(raw.get("comparison_group") or "mendix:version-unverified")[:120],
+        "score": raw.get("score") if type(raw.get("score")) is int and 0 <= raw["score"] <= 100 else None,
+        "status": status,
+        "grade": str(raw.get("grade") or "")[:2] or None,
+        "formula": str(raw.get("formula") or "")[:500],
+        "dimensions": dimensions,
+        "limitations": [str(item)[:300] for item in raw.get("limitations") or [] if isinstance(item, str)][:50],
+        "comparison": {
+            "allowed": comparison.get("allowed") is True,
+            "rule": str(comparison.get("rule") or "")[:300],
+        },
+        "source_evidence": {
+            "finding_count": evidence.get("finding_count") if type(evidence.get("finding_count")) is int else 0,
+            "rule_ids": [str(item)[:80] for item in evidence.get("rule_ids") or [] if isinstance(item, str)][:100],
+            "model_coverage_keys": [str(item)[:120] for item in evidence.get("model_coverage_keys") or [] if isinstance(item, str)][:100],
+            "export_diagnostics": evidence.get("export_diagnostics") if isinstance(evidence.get("export_diagnostics"), dict) else {},
+        },
+    }
+
+
+def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]:
+    projects = [
+        {"path": item["path"], "health": item["health"]}
+        for item in (mendix or {}).get("projects", [])
+        if item.get("analyzed") and isinstance(item.get("health"), dict)
+    ]
+    if not projects:
+        return {}
+    if len(projects) == 1:
+        return {**projects[0]["health"], "project": projects[0]["path"]}
+    return {
+        "score_version": "low-code-health/1",
+        "platform": "Mendix",
+        "comparison_group": "mendix:multiple-projects",
+        "score": None,
+        "status": "partial",
+        "grade": None,
+        "formula": "No cross-project aggregate is calculated. Review each Mendix model project's score independently.",
+        "dimensions": {},
+        "limitations": ["This repository contains multiple Mendix model projects; scores are retained per project and are not averaged."],
+        "comparison": {
+            "allowed": False,
+            "rule": "Compare each project only with measured Mendix scans from the same comparison group.",
+        },
+        "projects": projects,
+    }
+
 def _clean_mendix_project(entry: Any) -> dict[str, Any]:
     if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
         raise InvalidReportError("Every Mendix project must be an object with a path.")
@@ -105,6 +191,9 @@ def _clean_mendix_project(entry: Any) -> dict[str, Any]:
         clean["reason"] = entry["reason"][:500]
 
     clean.update({key: entry[key] for key in ("modules", "entities", "findings") if type(entry.get(key)) is int})
+    health = _clean_project_health(entry.get("health"))
+    if health:
+        clean["health"] = health
 
     return clean
 
@@ -249,4 +338,7 @@ def application_from_report(
     current_repository["scan_history"] = _scan_history(existing)
     current_repository["scan_id"] = str(uuid4())
     application.repository = current_repository
+    application.health = {
+        "low_code": _repository_low_code_health(mendix)
+    } if mendix else {}
     return application, findings
