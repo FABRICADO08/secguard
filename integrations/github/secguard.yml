@@ -34,7 +34,7 @@ jobs:
           # Full history, so secrets removed from the code but still in git are found.
           fetch-depth: 0
 
-      - uses: FABRICADO08/secguard@3ef44855538b130372740af43e49ec2362041aaa
+      - uses: FABRICADO08/secguard@4d584f52f2f75bd2b59212284f78ebdd1063550c
         with:
           # Registered repositories use GitHub OIDC; no API-token secret is required.
           # Override SECGUARD_URL when using a different SecGuard deployment.
