@@ -53,6 +53,7 @@ def test_missing_config_uses_documented_defaults(tmp_path):
     assert config["scan"] == {"exclude_paths": (), "test_path_patterns": ()}
     assert config["owners"] == {}
     assert config["gate"]["new_severity"] == "high"
+    assert config["gate"]["objectives"] == {"max_critical": 0}
 
 
 @pytest.mark.parametrize(
