@@ -81,7 +81,12 @@ def test_secguard_pr_self_scan_skips_only_bounded_git_history():
     assert "skip-history:" in action
     assert 'default: "false"' in action
     assert "SECGUARD_SKIP_HISTORY" in action
-    assert "args+=(--no-history)" in action
+    assert action.count("args+=(--no-history)") == 2
+    base_scan = action.split("name: Scan the pull request's base", 1)[1].split(
+        "name: Pull-request gate", 1
+    )[0]
+    assert "SECGUARD_SKIP_HISTORY: ${{ inputs.skip-history }}" in base_scan
+    assert 'if [ "$SECGUARD_SKIP_HISTORY" = "true" ]; then' in base_scan
     assert "skip-history: ${{ github.event_name == 'pull_request' }}" in workflow
     assert "scheduled/main scans retain history coverage." in workflow
 
