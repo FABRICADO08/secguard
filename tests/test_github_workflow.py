@@ -15,7 +15,8 @@ from backend.security.github_workflow import (
 def _assert_scheduled_manual_and_default_branch_push_triggers():
     assert 'cron: "0 6 * * *"' in WORKFLOW_TEMPLATE
     assert "workflow_dispatch:" in WORKFLOW_TEMPLATE
-    assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
+    assert "push:\n" in WORKFLOW_TEMPLATE
+    assert "branches: [main]" not in WORKFLOW_TEMPLATE
     assert "cancel-in-progress: true" in WORKFLOW_TEMPLATE
 
 
@@ -33,7 +34,8 @@ def _assert_non_default_branch_uploads_are_server_gated():
     assert "GITHUB_REF=" not in WORKFLOW_TEMPLATE
     assert "pull_request:" not in WORKFLOW_TEMPLATE
     assert "github.event.repository.default_branch" in __import__("pathlib").Path("action.yml").read_text(encoding="utf-8")
-    assert "push:\n    branches: [main]" in WORKFLOW_TEMPLATE
+    assert "push:\n" in WORKFLOW_TEMPLATE
+    assert "branches: [main]" not in WORKFLOW_TEMPLATE
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
     assert "github.event.repository.default_branch" in __import__("pathlib").Path("action.yml").read_text(encoding="utf-8")
 
