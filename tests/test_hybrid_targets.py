@@ -400,6 +400,7 @@ def _prepare_hybrid_correlation_case(client, monkeypatch):
     from backend import route_hybrid
 
     monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
+    monkeypatch.setattr(route_hybrid, "assert_target_allowed", lambda _url: None)
     application_id = _create_hybrid(client, "Shared Service")
     targets = _new_correlation_targets(client, application_id)
     child_ids = _link_correlation_children(targets)
