@@ -116,16 +116,19 @@ def _preflight_manifest(ecosystem: str, text: str, upgrades: list[Upgrade]) -> s
                 spec = (document.get(section) or {}).get(upgrade.name)
                 if not isinstance(spec, str):
                     continue
-                prefix = spec[:1] if spec[:1] in {"^", "~"} else ""
+                prefix = spec[:1] if spec[:1] in {"^", "~", "="} else ""
                 raw_version = spec[1:] if prefix else spec
                 try:
                     current, target = Version(raw_version), Version(upgrade.target)
                 except InvalidVersion as error:
                     raise FixError("validation_failed") from error
                 if prefix == "^":
-                    compatible = target.major == current.major if current.major else (
-                        target.major == 0 and target.minor == current.minor
-                    )
+                    if current.major:
+                        compatible = target.major == current.major
+                    elif current.minor:
+                        compatible = target.major == 0 and target.minor == current.minor
+                    else:
+                        compatible = target.major == 0 and target.minor == 0 and target.micro == current.micro
                 elif prefix == "~":
                     compatible = target.major == current.major and target.minor == current.minor
                 else:
