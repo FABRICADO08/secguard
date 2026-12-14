@@ -13,7 +13,7 @@ PREVIOUS_SECGUARD_ACTION_SHAS = (
     "063bb704ee2ad683f3a19f6393e470501fb598c7",
     "c017a832413f08279bc8c019003b25b67393985b",
 )
-SECGUARD_ACTION_SHA = "4d584f52f2f75bd2b59212284f78ebdd1063550c"
+SECGUARD_ACTION_SHA = "42b41922c77c4652be47528f30f0d805bb9c7777"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
