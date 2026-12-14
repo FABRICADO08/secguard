@@ -147,14 +147,22 @@ def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
     return [label, str(action), str(verify)]
 
 
-def _low_code_recommendations(document: Document, application: dict[str, Any]) -> None:
-    recommendations = (application.get("security") or {}).get("recommendations") or []
-    platform = (application.get("health") or {}).get("low_code") or {}
-    prefix = "MXSEC-" if platform.get("platform") == "Mendix" else "OSSEC-"
-    items = [
+def _platform_recommendations(application: dict[str, Any]) -> list[dict[str, Any]]:
+    security = application.get("security") or {}
+    recommendations = security.get("recommendations") or []
+    low_code = (application.get("health") or {}).get("low_code") or {}
+    prefix = "MXSEC-" if low_code.get("platform") == "Mendix" else "OSSEC-"
+    if not isinstance(recommendations, list):
+        return []
+    return [
         item for item in recommendations
-        if str(item.get("rule_id") or "").startswith(prefix)
+        if isinstance(item, dict)
+        and str(item.get("rule_id") or "").startswith(prefix)
     ][:12]
+
+
+def _low_code_recommendations(document: Document, application: dict[str, Any]) -> None:
+    items = _platform_recommendations(application)
     if not items:
         return
     document.heading("Platform remediation and verification")
