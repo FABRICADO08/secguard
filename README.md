@@ -110,9 +110,9 @@ Work is tracked as GitHub issues, grouped by phase and modelled on a Sigrid-styl
 
 The interface redesign starts with an approved mock-up ([#210](https://github.com/FABRICADO08/secguard/issues/210)); the other Phase 5 UI issues depend on it.
 
-### Phase 4 delivery status — active development
+### Phase 4 delivery status — implementation merged; acceptance verification in progress
 
-Phase 4 is being delivered through [PR #420](https://github.com/FABRICADO08/secguard/pull/420). The PR is not considered complete until its required checks pass, the review findings are resolved, and the acceptance criteria on each linked issue have been verified. The issue states remain the source of truth; do not interpret code being present in the PR as an issue being complete.
+The Phase 4 implementation was merged into `main` through [PR #420](https://github.com/FABRICADO08/secguard/pull/420) on 14 December 2026 (merge commit `7aa168789da6d8b8f2839aa47cd19c4326b3782d`). The merge did not close the five delivery issues: their acceptance criteria still require successful CI, real-project compatibility and end-to-end evidence. A follow-up PR is addressing the failures found by the post-merge checks. The issue states remain the source of truth; code being present in `main` does not by itself mean an issue is complete.
 
 | Issue | Delivery scope currently represented in the PR | Remaining proof before closure |
 | --- | --- | --- |
@@ -134,11 +134,11 @@ The current Phase 4 work also includes these delivery guardrails:
 - Mendix repository reports retain project-level low-code health evidence. A single analysed project can expose its measured/partial score; multiple projects are shown individually rather than being combined into an unsupported average. Incomplete projects keep the repository health status partial or unavailable.
 - Hybrid correlation is an **investigation aid**, not deduplication. The correlations endpoint groups only exact advisory ID, ecosystem and package-name matches across different targets. Every original finding, child scan, severity and target provenance remains independent.
 - The composite GitHub Action fails explicitly if Mendix project detection itself fails. A genuinely empty detection result remains empty, so ordinary repositories without MPR files continue to scan normally.
-- The action's `skip-history` input is opt-in and defaults to `false`. SecGuard's own pull-request self-scan sets it to `true` because this repository exceeds the 1,000-commit history-scan ceiling; working-tree secret scanning remains enabled. Scheduled and main-branch self-scans retain the configured history scan.
-- Repository report ingestion bounds and validates the low-code health fields before persistence; malformed optional health metadata cannot turn an otherwise valid scan upload into an unhandled ingestion error. Hybrid model scan failures use a shared redacted response shape, and a regression test verifies that private filesystem paths and exception details never reach the API caller.
+- The action's `skip-history` input is opt-in and defaults to `false`. SecGuard's own pull-request self-scan sets it to `true` because this repository exceeds the 1,000-commit history-scan ceiling; working-tree secret scanning remains enabled. Scheduled and main-branch self-scans retain the configured history scan. The global 1,000-commit/120-second history limit is unchanged; only the repository's PR delta self-scan disables the history pass.
+- Repository report ingestion bounds and validates the low-code health fields before persistence; malformed optional health metadata cannot turn an otherwise valid scan upload into an unhandled ingestion error. Hybrid model scan failures use a shared redacted response shape, and a regression test verifies that private filesystem paths and exception details never reach the API caller. The ingestion path also retains low-code evidence counts and project-level summaries, and PDF remediation rows show their platform rule IDs.
 - The OutSystems connector boundary remains explicit: the supported scan input is the documented normalized JSON export. Native OML parsing and a live LifeTime connector are not included or represented as completed.
 
-The existing Phase 4 PR remains in validation. Do not close the linked issues or merge the PR solely because these features are present: the required CI, CodeQL, real Mendix compatibility, dependency-lock and restore-drill checks must complete successfully, and outstanding review findings must be resolved first.
+The Phase 4 implementation is in `main`, but the linked issues remain open until the failing CI tests are corrected and the required CI, CodeQL, real Mendix compatibility, dependency-lock and restore-drill checks pass. Do not mark a platform issue complete solely because its code has merged.
 
 ## API
 
