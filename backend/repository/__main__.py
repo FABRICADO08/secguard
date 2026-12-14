@@ -12,6 +12,7 @@ import argparse
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +56,17 @@ def _oidc_token(audience: str) -> str:
     return str(response.json().get("value") or "")
 
 
+def _transient_upload_response(response) -> bool:
+    """Retry gateway/startup failures, but never retry structured application errors."""
+    status = int(response.status_code)
+    if status in {429, 502, 503, 504}:
+        return True
+    if status != 500:
+        return False
+    headers = getattr(response, "headers", {}) or {}
+    return not getattr(response, "text", "") and not headers.get("Content-Type")
+
+
 def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any]:
     server = server.rstrip("/")
     # Prefer short-lived, repository-scoped GitHub identity whenever available.
@@ -66,29 +78,40 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
     if not bearer:
         raise SystemExit("No GitHub OIDC token or SECGUARD_API_TOKEN available for upload.")
 
-    response = requests.post(
-        f"{server}/api/repository/scans",
-        json=report,
-        headers={"Authorization": f"Bearer {bearer}"},
-        timeout=120,
-    )
-
-    if response.status_code == 401 and oidc_bearer:
-        raise SystemExit(
-            "Upload failed with HTTP 401: SecGuard rejected the GitHub Actions identity. "
-            "Register this exact repository in the SecGuard app, verify that its default "
-            "branch is main and that .github/workflows/secguard.yml exists on main, then "
-            "rerun the scan. The report was generated locally but was not saved to SecGuard. "
-            f"Server response: {response.text[:500]}"
-        )
-    if response.status_code >= 400:
+    url = f"{server}/api/repository/scans"
+    headers = {"Authorization": f"Bearer {bearer}"}
+    retry_delays = (5, 10, 20, 30, 30, 30)
+    for attempt in range(len(retry_delays) + 1):
+        response = requests.post(url, json=report, headers=headers, timeout=120)
+        if response.status_code == 401 and oidc_bearer:
+            raise SystemExit(
+                "Upload failed with HTTP 401: SecGuard rejected the GitHub Actions identity. "
+                "Register this exact repository in the SecGuard app, verify that its default "
+                "branch is main and that .github/workflows/secguard.yml exists on main, then "
+                "rerun the scan. The report was generated locally but was not saved to SecGuard. "
+                f"Server response: {response.text[:500]}"
+            )
+        if response.status_code < 400:
+            return response.json()
+        if _transient_upload_response(response) and attempt < len(retry_delays):
+            delay = retry_delays[attempt]
+            print(
+                f"SecGuard upload temporarily unavailable (HTTP {response.status_code}); "
+                f"retrying in {delay}s (attempt {attempt + 1}/{len(retry_delays) + 1}).",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
+            continue
         detail = response.text[:500] or (
             f"empty response body; content-type={response.headers.get('Content-Type', '')}; "
             f"final-url={response.url}"
         )
-        raise SystemExit(f"Upload failed with HTTP {response.status_code}: {detail}")
+        raise SystemExit(
+            f"Upload failed with HTTP {response.status_code} after {attempt + 1} attempt(s): {detail}"
+        )
 
-    return response.json()
+    raise SystemExit("Upload failed after the configured transient-error retries.")
 
 
 def _configure_secret_history(arguments: argparse.Namespace, options: dict[str, Any]) -> None:
