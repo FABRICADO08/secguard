@@ -23,6 +23,7 @@ from backend.platforms.outsystems.service import (
     MalformedOutSystemsExportError,
     analyze_model as analyze_outsystems_model,
 )
+from backend.portfolio.correlation import correlate_target_findings
 from backend.portfolio.scan_targets import (
     create_target,
     hydrate_targets,
@@ -36,7 +37,7 @@ from backend.security import github_auth, github_oidc
 from backend.security.auth import SCAN, require_api_token, request_is_authorized
 from backend.security.rate_limit import rate_limited
 from backend.security.targets import assert_target_allowed
-from backend.storage.findings import save_findings
+from backend.storage.findings import load_findings, save_findings
 from backend.storage.scans import (
     application_exists,
     list_applications,
@@ -585,6 +586,36 @@ def _scan_all_targets(parent, payload, compatibility):
         result = _run_target(parent, target, model_payloads.get(target["id"]), compatibility)
         results.append(_store_result(parent, target, result))
     return results
+
+
+
+    @app.get("/api/applications/<application_id>/correlations")
+    def list_application_correlations(application_id):
+        if not _authorized():
+            return _unauthorized()
+        parent = _application(application_id)
+        if parent is None:
+            return _parent_error(application_id)
+        records = []
+        for target in hydrate_targets(parent):
+            last_scan = target.get("last_scan")
+            last_scan = last_scan if isinstance(last_scan, dict) else {}
+            child_id = str(last_scan.get("application_id") or "")
+            if not child_id:
+                continue
+            child = _application(child_id)
+            if child is None:
+                continue
+            findings = load_findings(child_id)
+            records.append((target, child_id, findings))
+        candidates = correlate_target_findings(records)
+        return jsonify({
+            "success": True,
+            "application_id": application_id,
+            "correlation_policy": "Exact advisory ID + ecosystem + package name across distinct scan targets; evidence is never merged or suppressed.",
+            "candidate_count": len(candidates),
+            "candidates": candidates,
+        })
 
 
 def _register_scheduled_scans(app, compatibility):
