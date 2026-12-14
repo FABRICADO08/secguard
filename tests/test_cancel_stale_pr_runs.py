@@ -1,5 +1,7 @@
 """Tests for the narrowly-scoped stale pull-request workflow cleanup."""
 
+from urllib.parse import parse_qs, urlsplit
+
 from scripts.cancel_stale_pr_runs import cancel_stale_pr_runs
 
 
@@ -78,7 +80,7 @@ def test_paginates_until_all_workflow_runs_are_examined():
         pages.append(url)
         if method == "POST":
             return {"status": 202}
-        if "page=1" in url:
+        if parse_qs(urlsplit(url).query).get("page") == ["1"]:
             return {"workflow_runs": [_run(i, 999, "unrelated") for i in range(100)]}
         return {"workflow_runs": [_run(301, 421, "older")]}
 
