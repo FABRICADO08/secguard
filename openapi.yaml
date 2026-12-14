@@ -1058,6 +1058,144 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "400": { $ref: "#/components/responses/Error" }
 
+  /api/hybrid-applications:
+    post:
+      summary: Create a hybrid application container for URL, repository and low-code model targets
+      description: Existing single-target application records remain unchanged and can acquire targets independently.
+      security:
+        - apiKey: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/targets:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: List independent targets, their scan histories and aggregate application status
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      summary: Attach a URL, registered GitHub repository, Mendix or OutSystems target
+      security:
+        - apiKey: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, source]
+              properties:
+                type: { type: string, enum: [url, repository, mendix, outsystems] }
+                source: { type: string }
+                label: { type: string, maxLength: 120 }
+      responses:
+        "201": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/targets/{target_id}:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+      - name: target_id
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      summary: Change target label, enabled state or supported schedule
+      description: Daily scheduling is available for URL and registered GitHub repository targets. Model export targets are manual.
+      security:
+        - apiKey: []
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                label: { type: string, minLength: 1, maxLength: 120 }
+                enabled: { type: boolean }
+                schedule: { type: string, enum: [manual, daily] }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      summary: Remove one target without deleting its application or other target histories
+      security:
+        - apiKey: []
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/targets/{target_id}/scan:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+      - name: target_id
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      summary: Run one target independently
+      description: Mendix and OutSystems targets accept an exported model JSON object in the model property. Repository workflow results link back asynchronously.
+      security:
+        - apiKey: []
+        - cookieAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ModelRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/targets/scan:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    post:
+      summary: Run all enabled targets while retaining independent scan records
+      description: The models map may contain exported model JSON payloads keyed by target ID. URL and repository targets run through their existing authenticated workflows.
+      security:
+        - apiKey: []
+        - cookieAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                models:
+                  type: object
+                  additionalProperties: { $ref: "#/components/schemas/ModelRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/scan-targets/scheduled:
+    post:
+      summary: Run enabled daily URL targets for hybrid applications
+      description: Repository targets are scheduled by their registered GitHub Actions workflows; model export targets remain manual.
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+
 components:
   securitySchemes:
     apiKey:
