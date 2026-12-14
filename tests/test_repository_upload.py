@@ -210,10 +210,60 @@ def test_scan_ingest_failure_identifies_safe_persistence_stage(monkeypatch):
     monkeypatch.setattr(
         route_repositories,
         "application_from_report",
-        lambda payload: (Application(), []),
+        lambda payload, existing=None: (Application(), []),
     )
     route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
     response = app.test_client().post("/api/repository/scans", json={"schema": "test"})
     assert response.status_code == 500
     assert response.json["code"] == "scan_ingest_persist_application_failed"
     assert "private database detail" not in response.get_data(as_text=True)
+
+
+def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
+    app = Flask(__name__)
+    records = {}
+    monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
+    monkeypatch.setattr(route_repositories, "apply_current_policy", lambda application: None)
+    monkeypatch.setattr(route_repositories.github_auth, "repository_name", lambda application: application["repository"]["name"])
+    monkeypatch.setattr(route_repositories.alerts, "enabled", lambda: False)
+    monkeypatch.setattr(route_repositories.notification_service, "observe_application_scan", lambda *args: None)
+    monkeypatch.setattr(route_repositories.ticket_sync, "sync_in_background", lambda *args: None)
+    monkeypatch.setattr(route_repositories, "save_application", lambda application: records.__setitem__(application["id"], application))
+    monkeypatch.setattr(route_repositories, "save_findings", lambda *args: None)
+    monkeypatch.setattr(
+        route_repositories,
+        "_previous_application",
+        lambda key: next(
+            (record for record in records.values() if record["repository"]["repository"]["name"].lower() == key),
+            None,
+        ),
+    )
+    route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
+
+    report = {
+        "schema": "secguard.repository-report.v1",
+        "repository": {"name": "acme/api", "provider": "github", "url": "https://github.com/acme/api"},
+        "scan": {"status": "completed"},
+        "findings": [],
+        "quality": {"findings": []},
+        "generated_at": "2026-12-14T08:00:00Z",
+        "statistics": {"files_scanned": 3},
+    }
+    first = app.test_client().post("/api/repository/scans", json=report)
+    assert first.status_code == 201
+    application_id = first.json["application_id"]
+    created_at = records[application_id]["created_at"]
+
+    updated = {
+        **report,
+        "generated_at": "2026-12-14T09:00:00Z",
+        "statistics": {"files_scanned": 5},
+    }
+    second = app.test_client().post("/api/repository/scans", json=updated)
+
+    assert second.status_code == 201
+    assert second.json["application_id"] == application_id
+    assert len(records) == 1
+    assert records[application_id]["created_at"] == created_at
+    assert records[application_id]["repository"]["generated_at"] == "2026-12-14T09:00:00Z"
+    assert records[application_id]["repository"]["statistics"]["files_scanned"] == 5
