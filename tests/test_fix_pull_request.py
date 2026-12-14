@@ -171,20 +171,29 @@ def test_a_pull_request_upgrades_every_manifest(client, stored, monkeypatch):
     _assert_pull_request(github)
 
 
-def _assert_pull_request(github):
+def _assert_committed_manifests(github):
     assert github.committed() == {
         "requirements.txt": "django==1.2.9\n",
         "web/package.json": '{\n  "dependencies": {\n    "lodash": "^1.2.9"\n  }\n}\n',
     }
-    pull = next(kwargs["json"] for method, path, kwargs in github.calls if path.endswith("/pulls"))
-    assert pull["base"] == "main" and pull["head"].startswith("secguard/upgrade-vulnerable-")
-    assert "GHSA-test" in pull["body"]
-    assert "Preflight validation" in pull["body"]
-    assert "requirements syntax and same-package constraints passed" in pull["body"]
-    assert "package.json JSON syntax, dependency sections and same-package constraints passed" in pull["body"]
-    assert "Lockfile generation was skipped" in pull["body"]
-    assert "Within current major" in pull["body"]
 
+
+def _assert_remediation_pull_body(github):
+    pull = next(kwargs["json"] for method, path, kwargs in github.calls if path.endswith("/pulls"))
+    body = pull["body"]
+    assert pull["base"] == "main"
+    assert pull["head"].startswith("secguard/upgrade-vulnerable-")
+    assert "GHSA-test" in body
+    assert "Preflight validation" in body
+    assert "requirements syntax" in body
+    assert "package.json JSON syntax" in body
+    assert "Lockfile generation was skipped" in body
+    assert "Within current major" in body
+
+
+def _assert_pull_request(github):
+    _assert_committed_manifests(github)
+    _assert_remediation_pull_body(github)
 
 def test_an_existing_fix_branch_is_reported(client, stored, monkeypatch):
     _sign_in(monkeypatch)

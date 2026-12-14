@@ -13,6 +13,7 @@ import base64
 import json
 from dataclasses import dataclass
 from urllib.parse import quote
+from typing import Any
 
 from packaging.requirements import InvalidRequirement, Requirement
 from packaging.version import InvalidVersion, Version
@@ -61,107 +62,113 @@ def _call(fix: FixRequest, method: str, path: str, missing_ok: bool = False, **k
     return response.json() if response.content else {}
 
 
+def _validate_npm_manifest(text: str) -> dict[str, Any]:
+    try:
+        document = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise FixError("validation_failed") from error
+    if not isinstance(document, dict):
+        raise FixError("validation_failed")
+    sections = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+    if any(section in document and not isinstance(document[section], dict) for section in sections):
+        raise FixError("validation_failed")
+    return document
+
+
+def _parse_requirement(value: str) -> Requirement:
+    try:
+        return Requirement(value)
+    except InvalidRequirement as error:
+        raise FixError("validation_failed") from error
+
+
+def _requirements(text: str) -> list[Requirement]:
+    requirements = []
+    pending = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("--hash="):
+            if pending:
+                requirements.append(_parse_requirement(pending.strip()))
+                pending = ""
+            continue
+        if line.startswith(("-", "http://", "https://", "git+", "file:")):
+            continue
+        line = line.split(" #", 1)[0].strip()
+        if not line:
+            continue
+        if line.endswith("\\"):
+            pending += line[:-1] + " "
+            continue
+        requirements.append(_parse_requirement(pending + line))
+        pending = ""
+    if pending:
+        raise FixError("validation_failed")
+    return requirements
+
+
 def _validate_manifest(ecosystem: str, text: str) -> str:
     if ecosystem == "npm":
-        try:
-            document = json.loads(text)
-        except json.JSONDecodeError as error:
-            raise FixError("validation_failed") from error
-        if not isinstance(document, dict):
-            raise FixError("validation_failed")
-        for section in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
-            if section in document and not isinstance(document[section], dict):
-                raise FixError("validation_failed")
-        return "package.json JSON syntax, dependency sections and same-package constraints passed"
+        _validate_npm_manifest(text)
+        return "package.json JSON syntax and dependency sections passed"
     if ecosystem == "PyPI":
-        pending = ""
-        for raw in text.splitlines():
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("--hash="):
-                if pending:
-                    try:
-                        Requirement(pending.strip())
-                    except InvalidRequirement as error:
-                        raise FixError("validation_failed") from error
-                    pending = ""
-                continue
-            if line.startswith(("-", "http://", "https://", "git+", "file:")):
-                continue
-            line = line.split(" #", 1)[0].strip()
-            if not line:
-                continue
-            if line.endswith("\\"):
-                pending += line[:-1] + " "
-                continue
-            try:
-                Requirement(pending + line)
-            except InvalidRequirement as error:
-                raise FixError("validation_failed") from error
-            pending = ""
-        if pending:
-            raise FixError("validation_failed")
+        _requirements(text)
         return "requirements syntax passed"
     raise FixError("validation_failed")
+
+
+def _npm_range_allows(spec: str, target_version: str) -> bool:
+    prefix = spec[:1] if spec[:1] in {"^", "~", "="} else ""
+    raw_version = spec[1:] if prefix else spec
+    try:
+        current = Version(raw_version)
+        target = Version(target_version)
+    except InvalidVersion as error:
+        raise FixError("validation_failed") from error
+    if prefix == "^":
+        if current.major:
+            return target.major == current.major
+        if current.minor:
+            return target.major == 0 and target.minor == current.minor
+        return target.major == 0 and target.minor == 0 and target.micro == current.micro
+    if prefix == "~":
+        return target.major == current.major and target.minor == current.minor
+    return target == current
+
+
+def _preflight_npm(text: str, upgrades: list[Upgrade]) -> None:
+    document = _validate_npm_manifest(text)
+    sections = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
+    for upgrade in upgrades:
+        for section in sections:
+            spec = (document.get(section) or {}).get(upgrade.name)
+            if isinstance(spec, str) and not _npm_range_allows(spec, upgrade.target):
+                raise FixError("conflict")
+
+
+def _preflight_python(text: str, upgrades: list[Upgrade]) -> None:
+    requirements = _requirements(text)
+    for upgrade in upgrades:
+        package = normalize_package("PyPI", upgrade.name)
+        try:
+            target = Version(upgrade.target)
+        except InvalidVersion as error:
+            raise FixError("validation_failed") from error
+        for requirement in requirements:
+            same_package = normalize_package("PyPI", requirement.name) == package
+            if same_package and requirement.specifier and target not in requirement.specifier:
+                raise FixError("conflict")
 
 
 def _preflight_manifest(ecosystem: str, text: str, upgrades: list[Upgrade]) -> str:
     check = _validate_manifest(ecosystem, text)
     if ecosystem == "npm":
-        document = json.loads(text)
-        sections = ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies")
-        for upgrade in upgrades:
-            for section in sections:
-                spec = (document.get(section) or {}).get(upgrade.name)
-                if not isinstance(spec, str):
-                    continue
-                prefix = spec[:1] if spec[:1] in {"^", "~", "="} else ""
-                raw_version = spec[1:] if prefix else spec
-                try:
-                    current, target = Version(raw_version), Version(upgrade.target)
-                except InvalidVersion as error:
-                    raise FixError("validation_failed") from error
-                if prefix == "^":
-                    if current.major:
-                        compatible = target.major == current.major
-                    elif current.minor:
-                        compatible = target.major == 0 and target.minor == current.minor
-                    else:
-                        compatible = target.major == 0 and target.minor == 0 and target.micro == current.micro
-                elif prefix == "~":
-                    compatible = target.major == current.major and target.minor == current.minor
-                else:
-                    compatible = target == current
-                if not compatible:
-                    raise FixError("conflict")
-        return check
-    if ecosystem != "PyPI":
-        return check
-    requirements = []
-    for raw in text.splitlines():
-        line = raw.strip()
-        if not line or line.startswith(("#", "-")):
-            continue
-        line = line.split(" #", 1)[0].strip().rstrip("\\").strip()
-        if not line or line.startswith(("http://", "https://", "git+", "file:")) or "--hash=" in line:
-            continue
-        try:
-            requirements.append(Requirement(line))
-        except InvalidRequirement as error:
-            raise FixError("validation_failed") from error
-    try:
-        for upgrade in upgrades:
-            package = normalize_package("PyPI", upgrade.name)
-            target = Version(upgrade.target)
-            for requirement in requirements:
-                if normalize_package("PyPI", requirement.name) == package and requirement.specifier:
-                    if target not in requirement.specifier:
-                        raise FixError("conflict")
-    except InvalidVersion as error:
-        raise FixError("validation_failed") from error
-    return "requirements syntax and same-package constraints passed"
-
+        _preflight_npm(text, upgrades)
+    elif ecosystem == "PyPI":
+        _preflight_python(text, upgrades)
+    return check
 
 def _edits(fix: FixRequest, upgrades: list[Upgrade]) -> list[tuple[str, str, str, list[Upgrade]]]:
     by_manifest: dict[str, list[Upgrade]] = {}
