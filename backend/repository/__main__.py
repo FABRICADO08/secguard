@@ -19,6 +19,7 @@ from typing import Any
 import requests
 
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
+from backend.repository import __version__
 from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
@@ -379,7 +380,8 @@ def _add_gate_parser(commands: Any) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m backend.repository")
+    parser = argparse.ArgumentParser(prog="secguard")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     commands = parser.add_subparsers(dest="command", required=True)
 
     scan = commands.add_parser("scan", help="Scan a checked-out repository.")
