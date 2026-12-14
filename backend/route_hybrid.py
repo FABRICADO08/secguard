@@ -423,7 +423,7 @@ def _append_target(parent, target):
     return {"target": target, "targets": targets, "summary": summary}, None
 
 
-def _run_scheduled_url_targets(compatibility):
+def _run_scheduled_targets(compatibility):
     results = []
     for summary in list_applications():
         if str(summary.get("platform") or "").lower() != "hybrid":
@@ -431,25 +431,25 @@ def _run_scheduled_url_targets(compatibility):
         parent = _application(str(summary.get("id") or ""))
         if parent is None:
             continue
-        results.extend(_run_parent_scheduled_urls(parent, compatibility))
+        results.extend(_run_parent_scheduled_targets(parent, compatibility))
     return results
 
 
-def _run_parent_scheduled_urls(parent, compatibility):
+def _run_parent_scheduled_targets(parent, compatibility):
     results = []
     for target in list(hydrate_targets(parent)):
-        if not _target_is_scheduled_url(target):
+        if not _target_is_scheduled(target):
             continue
         result = _run_target(parent, target, {}, compatibility)
         results.append(_store_result(parent, target, result))
     return results
 
 
-def _target_is_scheduled_url(target):
+def _target_is_scheduled(target):
     return (
         target.get("enabled", True)
         and target.get("schedule") == "daily"
-        and target.get("type") == "url"
+        and target.get("type") in {"url", "repository"}
     )
 
 
@@ -591,8 +591,8 @@ def _register_scheduled_scans(app, compatibility):
     @app.post("/api/scan-targets/scheduled")
     @require_api_token
     @rate_limited
-    def run_scheduled_url_targets():
-        results = _run_scheduled_url_targets(compatibility)
+    def run_scheduled_targets():
+        results = _run_scheduled_targets(compatibility)
         return jsonify({
             "success": all(item["target_status"] not in {"failed", "unsupported"} for item in results),
             "scheduled": len(results),
