@@ -164,12 +164,15 @@ def _path_pattern(value: Any, name: str) -> str:
     return pattern.lstrip("./")
 
 
-def _string_list(value: Any, name: str) -> tuple[str, ...]:
+def _string_list(value: Any, name: str, allow_glob: bool = False) -> tuple[str, ...]:
     if value is None:
         return ()
     if not isinstance(value, list):
         raise RepositoryConfigError(f"{CONFIG_NAME}: '{name}' must be a list of paths.")
-    return tuple(_path_pattern(item, name) for item in value)
+    paths = tuple(_path_pattern(item, name) for item in value)
+    if not allow_glob and any(any(char in path for char in "*?[") for path in paths):
+        raise RepositoryConfigError(f"{CONFIG_NAME}: '{name}' entries must be directory paths, not glob patterns.")
+    return paths
 
 
 def validate_config(document: Any) -> dict[str, Any]:
@@ -222,7 +225,7 @@ def validate_config(document: Any) -> dict[str, Any]:
         "version": 1,
         "scan": {
             "exclude_paths": _string_list(scan.get("exclude_paths", []), "scan.exclude_paths"),
-            "test_path_patterns": _string_list(scan.get("test_path_patterns", []), "scan.test_path_patterns"),
+            "test_path_patterns": _string_list(scan.get("test_path_patterns", []), "scan.test_path_patterns", allow_glob=True),
         },
         "owners": clean_owners,
         "gate": {"new_severity": severity, "max_rating_drop": float(rating_drop),
