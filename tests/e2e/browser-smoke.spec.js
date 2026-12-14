@@ -898,8 +898,17 @@ test("Phase 5 UX preview switches between Portfolio and System Summary domains",
   await expect(page.getByRole("heading", { name: "Customer Portal", exact: true })).toBeFocused();
   await page.getByRole("tab", { name: "Architecture" }).click();
   await expect(page.getByRole("tabpanel").getByText("Architecture health")).toBeVisible();
+  await expect(page).toHaveURL(/#architecture$/);
   await page.getByRole("tab", { name: "Open source" }).click();
   await expect(page.getByRole("tabpanel").getByText("Open source health")).toBeVisible();
   await page.getByRole("button", { name: "← Portfolio" }).click();
   await expect(page.getByRole("heading", { name: "Portfolio", exact: true })).toBeFocused();
+});
+
+
+test("Phase 5 System Summary domain can be opened directly by URL", async ({ page }) => {
+  await page.goto("/phase5-ux-preview.html#open-source", { waitUntil: "networkidle" });
+  await expect(page.getByRole("heading", { name: "Customer Portal", exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Open source" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tabpanel").getByText("Open source health")).toBeVisible();
 });
