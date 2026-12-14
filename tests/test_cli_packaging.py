@@ -61,7 +61,6 @@ def test_cli_progress_can_be_disabled(monkeypatch, tmp_path):
     captured = {}
 
     monkeypatch.setattr(cli, "_configure_scan_options", lambda arguments, token: ({}, None))
-    monkeypatch.setattr(cli, "_repository_scan_options", lambda arguments: {})
     monkeypatch.setattr(
         cli,
         "_execute_scan",
