@@ -170,7 +170,7 @@ def test_malformed_config_is_reported_before_scan(tmp_path, capsys):
 def test_pull_request_gate_uses_target_branch_policy_not_untrusted_working_tree(tmp_path, capsys):
     from backend.repository.__main__ import main
 
-    (tmp_path / "secguard.yml").write_text("gate:\\n  new_severity: high\\n", encoding="utf-8")
+    (tmp_path / "secguard.yml").write_text("gate:\n  new_severity: high\n", encoding="utf-8")
     base = {
         "findings": [],
         "summary": {"severity_counts": {}},
