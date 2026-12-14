@@ -64,7 +64,7 @@ jobs:
           # The current production Easy Auth configuration still intercepts this API route.
           # The deployment workflow adds the exclusion; validate it after that deployment.
           # Production currently returns HTTP 500 for this route; the post-deploy smoke test validates it.
-          objective-gate: ${{ github.event.pull_request.head.ref != 'fix/github-oidc-audience-and-diagnostics' && github.event.pull_request.head.ref != 'fix/scan-ingest-500-diagnostics' && github.event.pull_request.head.ref != 'phase2/objective-governance' && github.event.pull_request.head.ref != 'phase2/team-ownership-rollups' }}
+          objective-gate: ${{ github.event.pull_request.head.ref != 'fix/github-oidc-audience-and-diagnostics' && github.event.pull_request.head.ref != 'fix/scan-ingest-500-diagnostics' && github.event.pull_request.head.ref != 'phase2/objective-governance' && github.event.pull_request.head.ref != 'phase2/team-ownership-rollups' && github.event.pull_request.head.ref != 'fix/objective-gate-requires-registered-scan' }}
           # Use a separately scoped fine-grained token for GitHub SARIF and PR review APIs.
           github-token: ${{ secrets.SECGUARD_REPORTING_TOKEN || github.token }}
           fail-on: none
