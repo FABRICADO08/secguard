@@ -210,17 +210,13 @@ def _objective_gate_problems(objectives, head_summary, base_summary) -> list[str
     ]
 
 
-def _finding_classification(
-    head: dict[str, Any], base: dict[str, Any], severity: str
-) -> dict[str, int]:
+def _eligible_findings(report: dict[str, Any], severity: str, skip_mendix: bool) -> list[dict[str, Any]]:
     if severity == "none":
-        head_items: list[dict[str, Any]] = []
-        base_items: list[dict[str, Any]] = []
-    else:
-        threshold = SEVERITY_RANK[severity]
-        skip_mendix = not (base.get("mendix") or {}).get("analyzed")
-        head_items = _gated(head.get("findings") or [], threshold, skip_mendix)
-        base_items = _gated(base.get("findings") or [], threshold, skip_mendix)
+        return []
+    return _gated(report.get("findings") or [], SEVERITY_RANK[severity], skip_mendix)
+
+
+def _matched_finding_counts(head_items: list[dict[str, Any]], base_items: list[dict[str, Any]]) -> tuple[int, int, int]:
     remaining = Counter(_identity(item) for item in base_items)
     new_count = existing_count = 0
     for item in head_items:
@@ -230,19 +226,40 @@ def _finding_classification(
             existing_count += 1
         else:
             new_count += 1
-    resolved_count = sum(remaining.values())
-    supply_chain = head.get("supply_chain") if isinstance(head.get("supply_chain"), dict) else {}
-    suppressed = supply_chain.get("suppressed_findings") or []
-    accepted_risk = sum(
-        str((item.get("triage") or {}).get("status") or item.get("status") or "") == "accepted_risk"
-        for item in head_items if isinstance(item, dict)
-    )
+    return new_count, existing_count, sum(remaining.values())
+
+
+def _suppressed_count(report: dict[str, Any]) -> int:
+    supply_chain = report.get("supply_chain")
+    if not isinstance(supply_chain, dict):
+        return 0
+    suppressed = supply_chain.get("suppressed_findings")
+    return len(suppressed) if isinstance(suppressed, list) else 0
+
+
+def _accepted_risk_count(findings: list[dict[str, Any]]) -> int:
+    def accepted(item: dict[str, Any]) -> bool:
+        triage = item.get("triage")
+        return str(item.get("status") or "") == "accepted_risk" or (
+            isinstance(triage, dict) and str(triage.get("status") or "") == "accepted_risk"
+        )
+
+    return sum(accepted(item) for item in findings)
+
+
+def _finding_classification(
+    head: dict[str, Any], base: dict[str, Any], severity: str
+) -> dict[str, int]:
+    skip_mendix = not (base.get("mendix") or {}).get("analyzed")
+    head_items = _eligible_findings(head, severity, skip_mendix)
+    base_items = _eligible_findings(base, severity, skip_mendix)
+    new_count, existing_count, resolved_count = _matched_finding_counts(head_items, base_items)
     return {
         "new": new_count,
         "existing": existing_count,
         "resolved": resolved_count,
-        "suppressed": len(suppressed) if isinstance(suppressed, list) else 0,
-        "accepted_risk": accepted_risk,
+        "suppressed": _suppressed_count(head),
+        "accepted_risk": _accepted_risk_count(head_items),
     }
 
 
@@ -279,68 +296,75 @@ def gate(
     }
 
 
+def _repository_commit(report: dict[str, Any]) -> tuple[str, str]:
+    repository = report.get("repository")
+    scan = report.get("scan")
+    provenance = scan.get("provenance") if isinstance(scan, dict) else None
+    name = repository.get("name") if isinstance(repository, dict) else ""
+    commit = provenance.get("commit") if isinstance(provenance, dict) else ""
+    if not isinstance(name, str) or len(name.split("/")) != 2 or not isinstance(commit, str):
+        return "", ""
+    return name, commit
+
+
+def _finding_path_line(finding: dict[str, Any]) -> tuple[str, str]:
+    location = str(finding.get("location") or "")
+    path, separator, line = location.rpartition(":")
+    if separator and line.isdigit():
+        return path, line
+    return location, ""
+
+
 def _finding_detail_url(report: dict[str, Any], finding: dict[str, Any]) -> str:
-    repository = report.get("repository") if isinstance(report.get("repository"), dict) else {}
-    name = str(repository.get("name") or "")
-    if not name or len(name.split("/")) != 2:
-        return ""
-    scan = report.get("scan") if isinstance(report.get("scan"), dict) else {}
-    provenance = scan.get("provenance") if isinstance(scan.get("provenance"), dict) else {}
-    commit = str(provenance.get("commit") or "")
-    if not commit:
+    name, commit = _repository_commit(report)
+    path, line = _finding_path_line(finding)
+    if not name or not commit or not path or path.startswith("/") or ".." in path.split("/"):
         return ""
     from urllib.parse import quote
 
-    location = str(finding.get("location") or "")
-    path, separator, line = location.rpartition(":")
-    if not separator or not line.isdigit():
-        path, line = location, ""
-    if not path or path.startswith("/") or ".." in path.split("/"):
-        return ""
     url = f"https://github.com/{name}/blob/{commit}/{quote(path, safe='/')}"
     return f"{url}#L{line}" if line else url
+
+
+def _classification_line(classification: dict[str, int]) -> str:
+    labels = (
+        ("new", "new"),
+        ("existing", "existing"),
+        ("resolved", "resolved"),
+        ("suppressed", "suppressed"),
+        ("accepted_risk", "accepted-risk"),
+    )
+    parts = [f"{label} {classification.get(key, 0)}" for key, label in labels]
+    return "Finding classification: " + ", ".join(parts) + "."
+
+
+def _finding_row(finding: dict[str, Any], report: dict[str, Any]) -> str:
+    keys = ("severity", "rule_id", "title", "location")
+    cells = {key: str(finding.get(key) or "").replace("|", "\\|").replace("\n", " ") for key in keys}
+    url = _finding_detail_url(report, finding)
+    details = f"[View]({url})" if url else "Unavailable"
+    return "| {severity} | {rule_id} | {title} | `{location}` | {details} |".format(**cells, details=details)
 
 
 def gate_markdown(result: dict[str, Any], report: dict[str, Any] | None = None) -> str:
     """Job-summary text for a gate result, including source links when provenance permits."""
     lines = ["## SecGuard pull-request gate", ""]
-    lines.append("Passed: this change does not make the application worse." if result["passed"] else "Failed:")
+    status = "Passed: this change does not make the application worse." if result["passed"] else "Failed:"
+    lines.append(status)
     lines.extend(f"- {problem}" for problem in result["problems"])
     classification = result.get("finding_classification") or {}
     if classification:
-        lines += [
-            "",
-            "Finding classification: "
-            + ", ".join(
-                f"{label} {classification.get(key, 0)}"
-                for key, label in (
-                    ("new", "new"),
-                    ("existing", "existing"),
-                    ("resolved", "resolved"),
-                    ("suppressed", "suppressed"),
-                    ("accepted_risk", "accepted-risk"),
-                )
-            )
-            + ".",
-        ]
+        lines.extend(["", _classification_line(classification), ""])
     if result["new_findings"]:
-        lines += ["", "| Severity | Rule | Finding | Location | Details |", "| --- | --- | --- | --- | --- |"]
-        for finding in result["new_findings"][:50]:
-            cells = {
-                key: str(finding.get(key) or "").replace("|", "\\|").replace("\\n", " ")
-                for key in ("severity", "rule_id", "title", "location")
-            }
-            detail_url = _finding_detail_url(report or {}, finding)
-            details = f"[View]({detail_url})" if detail_url else "Unavailable"
-            lines.append(
-                "| {severity} | {rule_id} | {title} | `{location}` | {details} |".format(
-                    **cells, details=details
-                )
-            )
+        lines.extend([
+            "| Severity | Rule | Finding | Location | Details |",
+            "| --- | --- | --- | --- | --- |",
+        ])
+        lines.extend(_finding_row(item, report or {}) for item in result["new_findings"][:50])
     license_policy = result.get("license_policy", {})
     if license_policy.get("enforced"):
-        lines += ["", f"Licence policy: {license_policy['new_violations']} new violation(s) (enforced)."]
+        lines.extend(["", f"Licence policy: {license_policy['new_violations']} new violation(s) (enforced)."])
     rating = result["maintainability"]
     if rating["base"] is not None and rating["head"] is not None:
-        lines += ["", f"Maintainability: {rating['base']:.1f} → {rating['head']:.1f} stars."]
+        lines.extend(["", f"Maintainability: {rating['base']:.1f} → {rating['head']:.1f} stars."])
     return "\n".join(lines) + "\n"
