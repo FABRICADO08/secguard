@@ -172,6 +172,16 @@ def test_objective_gate_rejects_missing_metric_evidence():
     assert "missing" in result["results"][0]["problems"][0]
 
 
+def test_signed_in_github_user_can_manage_objective_records(client, github, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "client")
+    auth_tests.ingest(client, tmp_path, "acme/api")
+    auth_tests.sign_in(client)
+    response = client.post("/api/objective-records", json=_record())
+    assert response.status_code == 201
+    record = next(item for item in response.get_json()["records"] if item["name"] == "Zero critical findings")
+    assert record["history"][0]["actor"].startswith("github:")
+
+
 def test_objective_record_api_create_and_audit(client, tmp_path, monkeypatch):
     headers = _api_headers(client, tmp_path, monkeypatch)
     record = _create_api_record(client, headers)
