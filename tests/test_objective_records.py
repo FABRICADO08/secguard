@@ -11,6 +11,8 @@ from backend.portfolio.objective_records import (
 )
 from tests import test_github_auth as auth_tests
 
+github = auth_tests.github
+
 
 def _record(scope="portfolio", application_id=""):
     return {
