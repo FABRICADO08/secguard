@@ -515,11 +515,11 @@ def _load_osv_record(
         return records[identifier]
     key = advisory_cache.cache_key("osv-record", identifier)
     if cache_enabled:
-        cached = advisory_cache.get(key)
+        cached = _cache_get(key, source_status)
         if cached:
             source_status["cache_hits"] += 1
             record = dict(cached["data"])
-            record["_secguard_fetched_at"] = cached["fetched_at"]
+            record["_secguard_fetched_at"] = record.get("_secguard_fetched_at") or cached["fetched_at"]
             _update_latest_modified(record, source_status)
             records[identifier] = record
             return record
