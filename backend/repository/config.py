@@ -115,9 +115,17 @@ def _parse_yaml(text: str) -> dict[str, Any]:
                 if text_value.startswith("- "):
                     raise _error(number, "do not mix mapping keys and list items.")
                 key, separator, raw_value = text_value.partition(":")
-                key = key.strip()
-                if not separator or not _KEY.fullmatch(key):
+                raw_key = key.strip()
+                if not separator:
                     raise _error(number, "expected a mapping key followed by ':'.")
+                if raw_key.startswith(('"', "'")):
+                    key = _scalar(raw_key, number)
+                else:
+                    key = raw_key
+                    if not _KEY.fullmatch(key):
+                        raise _error(number, "mapping keys must use letters, numbers, '_' or '-'.")
+                if not isinstance(key, str) or not key:
+                    raise _error(number, "mapping keys must be non-empty strings.")
                 if key in result:
                     raise _error(number, f"duplicate key '{key}'.")
                 raw_value = raw_value.strip()
