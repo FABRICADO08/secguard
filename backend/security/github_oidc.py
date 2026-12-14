@@ -105,6 +105,11 @@ def _trusted(repository: str) -> bool:
     return bool((data.get("repositories") or {}).get(repository.lower()))
 
 
+def repository_is_trusted(repository: str) -> bool:
+    """Whether the repository is registered for trusted scan-result uploads."""
+    return _trusted(str(repository or "").strip())
+
+
 def _default_branch(repository: str) -> str:
     data = portfolio_settings.load(DEFAULT_BRANCHES_DOCUMENT)
     return str((data.get("branches") or {}).get(repository.lower()) or "main")
