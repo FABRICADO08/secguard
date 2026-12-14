@@ -5,7 +5,7 @@ import pytest
 
 from backend import app as app_module
 from backend.repository.scanner import scan_repository
-from backend.repository.fix_pull_request import FixError, _validate_manifest
+from backend.repository.fix_pull_request import FixError, _preflight_manifest, _validate_manifest
 from backend.repository.upgrades import apply_upgrades, plan_upgrades
 
 
@@ -180,7 +180,7 @@ def _assert_pull_request(github):
     assert pull["base"] == "main" and pull["head"].startswith("secguard/upgrade-vulnerable-")
     assert "GHSA-test" in pull["body"]
     assert "Preflight validation" in pull["body"]
-    assert "requirements syntax passed" in pull["body"]
+    assert "requirements syntax and same-package constraints passed" in pull["body"]
     assert "package.json JSON syntax" in pull["body"]
     assert "Lockfile generation was skipped" in pull["body"]
     assert "Within current major" in pull["body"]
@@ -277,4 +277,25 @@ def test_invalid_manifest_preflight_creates_no_branch(client, stored, monkeypatc
 
     assert response.status_code == 422
     assert "syntax validation" in response.get_json()["error"]
+    assert [method for method, _, _ in github.calls] == ["GET", "GET"]
+
+
+def test_conflicting_python_constraints_are_rejected_before_pr_creation():
+    [upgrade] = plan_upgrades({"dependencies": [_dependency("django", "==1.2.0")]})
+    with pytest.raises(FixError, match="conflict"):
+        _preflight_manifest("PyPI", "django==1.2.9\ndjango==2.0.0\n", [upgrade])
+
+
+def test_conflicting_python_constraints_create_no_branch(client, stored, monkeypatch):
+    _sign_in(monkeypatch)
+    github = _GitHub({
+        "requirements.txt": "django==1.2.0\ndjango==2.0.0\n",
+        "web/package.json": "{}",
+    })
+    monkeypatch.setattr(app_module.github_auth, "_api", github)
+
+    response = client.post(f"/api/applications/{stored}/fix-pull-request")
+
+    assert response.status_code == 409
+    assert "conflicting constraints" in response.get_json()["error"]
     assert [method for method, _, _ in github.calls] == ["GET", "GET"]
