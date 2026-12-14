@@ -55,47 +55,42 @@ def _location(root: Path, value: str) -> tuple[str, dict[str, dict[str, int]]] |
     }
 
 
-def to_editor_payload(report: dict[str, Any], root: Path) -> dict[str, Any]:
-    """Serialize scan results to the stable editor-findings.v1 contract."""
-    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for finding in report.get("findings", []):
-        if not isinstance(finding, dict):
-            continue
-        located = _location(root, str(finding.get("location") or ""))
-        if located is None:
-            continue
-        uri, source_range = located
-        severity = str(finding.get("severity") or "informational").lower()
-        remediation = str(
-            finding.get("remediation_url")
-            or finding.get("reference_url")
-            or finding.get("url")
-            or ""
-        )
-        parts = [
-            str(finding.get("title") or finding.get("rule_id") or "Security finding"),
-            str(finding.get("description") or "").strip(),
-            str(finding.get("recommendation") or "").strip(),
-        ]
-        message = "\n\n".join(part for part in parts if part)
-        diagnostic: dict[str, Any] = {
-            "range": source_range,
-            "severity": LSP_SEVERITY.get(severity, 3),
-            "code": str(finding.get("rule_id") or "SECGUARD"),
-            "source": SOURCE,
-            "message": message,
-            "data": {
-                "interface_version": INTERFACE_VERSION,
-                "finding_id": str(finding.get("id") or finding.get("fingerprint") or ""),
-                "severity": severity,
-                "owner": str(finding.get("owner") or ""),
-                "remediation_url": remediation,
-            },
-        }
-        if remediation.startswith(("https://", "http://")):
-            diagnostic["codeDescription"] = {"href": remediation}
-        grouped[uri].append(diagnostic)
+def _finding_diagnostic(finding: dict[str, Any], root: Path) -> tuple[str, dict[str, Any]] | None:
+    located = _location(root, str(finding.get("location") or ""))
+    if located is None:
+        return None
+    uri, source_range = located
+    severity = str(finding.get("severity") or "informational").lower()
+    remediation = str(
+        finding.get("remediation_url")
+        or finding.get("reference_url")
+        or finding.get("url")
+        or ""
+    )
+    title = str(finding.get("title") or finding.get("rule_id") or "Security finding")
+    description = str(finding.get("description") or "").strip()
+    recommendation = str(finding.get("recommendation") or "").strip()
+    message = "\\n\\n".join(part for part in (title, description, recommendation) if part)
+    diagnostic: dict[str, Any] = {
+        "range": source_range,
+        "severity": LSP_SEVERITY.get(severity, 3),
+        "code": str(finding.get("rule_id") or "SECGUARD"),
+        "source": SOURCE,
+        "message": message,
+        "data": {
+            "interface_version": INTERFACE_VERSION,
+            "finding_id": str(finding.get("id") or finding.get("fingerprint") or ""),
+            "severity": severity,
+            "owner": str(finding.get("owner") or ""),
+            "remediation_url": remediation,
+        },
+    }
+    if remediation.startswith(("https://", "http://")):
+        diagnostic["codeDescription"] = {"href": remediation}
+    return uri, diagnostic
 
+
+def _objective_status(report: dict[str, Any]) -> dict[str, Any]:
     configuration = report.get("configuration") or {}
     gate_policy = configuration.get("gate") or {
         "new_severity": "high",
@@ -106,22 +101,33 @@ def to_editor_payload(report: dict[str, Any], root: Path) -> dict[str, Any]:
     maintainability = report.get("maintainability") or {}
     health = report.get("health") or {}
     overall_health = health.get("overall") if isinstance(health, dict) else {}
-    objective_status = {
+    return {
         "status": "baseline_required",
         "message": "Local diagnostics show scan metrics and configured thresholds. Pull-request pass/fail requires a trusted target-branch baseline in CI.",
         "maintainability_rating": maintainability.get("rating") if isinstance(maintainability, dict) else None,
         "health_score": overall_health.get("score") if isinstance(overall_health, dict) else None,
         "gate_policy": gate_policy,
     }
+
+
+def to_editor_payload(report: dict[str, Any], root: Path) -> dict[str, Any]:
+    """Serialize scan results to the stable editor-findings.v1 contract."""
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for finding in report.get("findings", []):
+        if not isinstance(finding, dict):
+            continue
+        diagnostic = _finding_diagnostic(finding, root)
+        if diagnostic is not None:
+            uri, item = diagnostic
+            grouped[uri].append(item)
     return {
         "schema_version": INTERFACE_VERSION,
         "findings": [
             {"uri": uri, "diagnostics": diagnostics}
             for uri, diagnostics in sorted(grouped.items())
         ],
-        "objective_status": objective_status,
+        "objective_status": _objective_status(report),
     }
-
 
 def _read_message(stream: BinaryIO) -> dict[str, Any] | None:
     headers: dict[str, str] = {}
@@ -183,6 +189,95 @@ def _notification(stream: BinaryIO, method: str, params: dict[str, Any]) -> None
     _write_message(stream, {"jsonrpc": "2.0", "method": method, "params": params})
 
 
+def _scan_and_publish(
+    workspace: Path,
+    outgoing: BinaryIO,
+    previous_uris: set[str],
+) -> set[str]:
+    try:
+        report = scan_repository(
+            workspace,
+            {"name": workspace.name or "local-workspace", "provider": "local"},
+            offline_mode=True,
+        )
+        payload = to_editor_payload(report, workspace)
+        current = {item["uri"]: item["diagnostics"] for item in payload["findings"]}
+        for uri in sorted(previous_uris | set(current)):
+            _notification(outgoing, "textDocument/publishDiagnostics", {
+                "uri": uri,
+                "diagnostics": current.get(uri, []),
+            })
+        objective = payload["objective_status"]
+        count = sum(len(items) for items in current.values())
+        _notification(outgoing, "window/showMessage", {
+            "type": 3,
+            "message": (
+                f"SecGuard (experimental): {count} diagnostics across {len(current)} files. "
+                f"Policy threshold: {objective['gate_policy']['new_severity']}. "
+                "Pull-request pass/fail is evaluated by CI against a trusted baseline."
+            ),
+        })
+        return set(current)
+    except Exception as error:
+        _notification(outgoing, "window/showMessage", {
+            "type": 1,
+            "message": f"SecGuard local scan failed: {type(error).__name__}. Check the SecGuard output channel.",
+        })
+        print(f"SecGuard LSP scan failed: {type(error).__name__}", file=sys.stderr)
+        return previous_uris
+
+
+def _handle_initialize(message: dict[str, Any], workspace: Path, outgoing: BinaryIO) -> Path:
+    params = message.get("params") or {}
+    workspace = _workspace_root(params, workspace)
+    _write_message(outgoing, {
+        "jsonrpc": "2.0",
+        "id": message.get("id"),
+        "result": {
+            "capabilities": {
+                "textDocumentSync": {"openClose": True, "change": 0, "save": {"includeText": False}},
+                "workspace": {"workspaceFolders": {"supported": True, "changeNotifications": False}},
+            },
+            "serverInfo": {"name": "SecGuard LSP (experimental)", "version": INTERFACE_VERSION},
+        },
+    })
+    return workspace
+
+
+def _handle_shutdown(message: dict[str, Any], outgoing: BinaryIO) -> bool:
+    _write_message(outgoing, {"jsonrpc": "2.0", "id": message.get("id"), "result": None})
+    return True
+
+
+def _handle_unknown_request(message: dict[str, Any], outgoing: BinaryIO) -> None:
+    _write_message(outgoing, {
+        "jsonrpc": "2.0",
+        "id": message.get("id"),
+        "error": {"code": -32601, "message": f"Method not supported: {message.get('method', '')}"},
+    })
+
+
+def _dispatch_lsp_message(
+    message: dict[str, Any],
+    workspace: Path,
+    previous_uris: set[str],
+    outgoing: BinaryIO,
+    shutdown: bool,
+) -> tuple[Path, set[str], bool, int | None]:
+    method = str(message.get("method") or "")
+    if method == "initialize":
+        return _handle_initialize(message, workspace, outgoing), previous_uris, shutdown, None
+    if method in ("initialized", "textDocument/didSave", "workspace/didChangeWatchedFiles"):
+        return workspace, _scan_and_publish(workspace, outgoing, previous_uris), shutdown, None
+    if method == "shutdown":
+        return workspace, previous_uris, _handle_shutdown(message, outgoing), None
+    if method == "exit":
+        return workspace, previous_uris, shutdown, 0 if shutdown else 1
+    if message.get("id") is not None:
+        _handle_unknown_request(message, outgoing)
+    return workspace, previous_uris, shutdown, None
+
+
 def serve(root: Path, input_stream: BinaryIO | None = None, output_stream: BinaryIO | None = None) -> int:
     """Serve a deliberately small push-diagnostics LSP over stdio."""
     incoming = input_stream or sys.stdin.buffer
@@ -190,73 +285,12 @@ def serve(root: Path, input_stream: BinaryIO | None = None, output_stream: Binar
     workspace = Path(root).resolve()
     previous_uris: set[str] = set()
     shutdown = False
-
-    def scan_and_publish() -> None:
-        nonlocal previous_uris
-        try:
-            report = scan_repository(
-                workspace,
-                {"name": workspace.name or "local-workspace", "provider": "local"},
-                offline_mode=True,
-            )
-            payload = to_editor_payload(report, workspace)
-            current = {item["uri"]: item["diagnostics"] for item in payload["findings"]}
-            for uri in sorted(previous_uris | set(current)):
-                _notification(outgoing, "textDocument/publishDiagnostics", {
-                    "uri": uri,
-                    "diagnostics": current.get(uri, []),
-                })
-            previous_uris = set(current)
-            objective = payload["objective_status"]
-            count = sum(len(items) for items in current.values())
-            _notification(outgoing, "window/showMessage", {
-                "type": 3,
-                "message": (
-                    f"SecGuard (experimental): {count} diagnostics across {len(current)} files. "
-                    f"Policy threshold: {objective['gate_policy']['new_severity']}. "
-                    "Pull-request pass/fail is evaluated by CI against a trusted baseline."
-                ),
-            })
-        except Exception as error:
-            _notification(outgoing, "window/showMessage", {
-                "type": 1,
-                "message": f"SecGuard local scan failed: {type(error).__name__}. Check the SecGuard output channel.",
-            })
-            print(f"SecGuard LSP scan failed: {type(error).__name__}", file=sys.stderr)
-
     while True:
         message = _read_message(incoming)
         if message is None:
-            break
-        method = str(message.get("method") or "")
-        message_id = message.get("id")
-        params = message.get("params") or {}
-        if method == "initialize":
-            workspace = _workspace_root(params, workspace)
-            _write_message(outgoing, {
-                "jsonrpc": "2.0",
-                "id": message_id,
-                "result": {
-                    "capabilities": {
-                        "textDocumentSync": {"openClose": True, "change": 0, "save": {"includeText": False}},
-                        "workspace": {"workspaceFolders": {"supported": True, "changeNotifications": False}},
-                    },
-                    "serverInfo": {"name": "SecGuard LSP (experimental)", "version": INTERFACE_VERSION},
-                },
-            })
-        elif method == "initialized":
-            scan_and_publish()
-        elif method in ("textDocument/didSave", "workspace/didChangeWatchedFiles"):
-            scan_and_publish()
-        elif method == "shutdown":
-            shutdown = True
-            _write_message(outgoing, {"jsonrpc": "2.0", "id": message_id, "result": None})
-        elif method == "exit":
-            return 0 if shutdown else 1
-        elif message_id is not None:
-            _write_message(outgoing, {
-                "jsonrpc": "2.0",
-                "id": message_id,
-                "error": {"code": -32601, "message": f"Method not supported: {method}"},
-            })
-    return 0
+            return 0
+        workspace, previous_uris, shutdown, exit_code = _dispatch_lsp_message(
+            message, workspace, previous_uris, outgoing, shutdown
+        )
+        if exit_code is not None:
+            return exit_code
