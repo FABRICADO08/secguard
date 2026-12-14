@@ -326,3 +326,11 @@ def test_unregistered_objective_gate_evaluation_failure_returns_safe_json(client
     assert response.status_code == 500
     assert response.get_json()["code"] == "objective_gate_evaluation_failed"
     assert "private gate evaluation detail" not in response.get_data(as_text=True)
+
+
+def test_objective_gate_api_rejects_missing_head_and_base_as_json_400(client, tmp_path, monkeypatch):
+    headers = _api_headers(client, tmp_path, monkeypatch)
+    response = client.post("/api/objective-gates/evaluate", json={}, headers=headers)
+    assert response.status_code == 400
+    assert response.is_json
+    assert response.get_json()["error"] == "Head and base reports must be JSON objects."
