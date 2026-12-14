@@ -353,7 +353,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         return repository, category, records, findings, advisories, advisory_status, manifest_limitations
 
     def _analyse_repository(self, findings):
-        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics)
+        mendix, mendix_findings = analyse_mendix(self.root, self.mendix_model, self.mendix_diagnostics, self.exclude_paths)
         findings.extend(mendix_findings)
         history_status: dict[str, Any] = {}
         source_coverage: dict[str, Any] = {}
