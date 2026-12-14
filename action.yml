@@ -42,6 +42,9 @@ inputs:
   gate:
     description: On pull requests, also scan the base commit and fail when the change adds findings, lowers maintainability or newly misses an objective (true/false).
     default: "true"
+  gate-baseline-policy:
+    description: Behaviour when a complete, commit-matched PR baseline cannot be established (fail or warn). Warn explicitly skips the comparison.
+    default: "fail"
   gate-new-severity:
     description: Pull-request gate - fail on new findings at or above this severity (none, informational, low, medium, high, critical).
     default: "high"
@@ -301,6 +304,7 @@ runs:
         BASELINE: ${{ steps.base.outputs.report }}
         HEAD_SHA: ${{ github.sha }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GATE_BASELINE_POLICY: ${{ inputs.gate-baseline-policy }}
         GATE_NEW_SEVERITY: ${{ inputs.gate-new-severity }}
         GATE_MAX_RATING_DROP: ${{ inputs.gate-max-rating-drop }}
         GATE_FAIL_ON_LICENSE_VIOLATIONS: ${{ inputs.gate-fail-on-license-violations }}
@@ -309,7 +313,15 @@ runs:
         OBJECTIVE_MIN_MAINTAINABILITY: ${{ inputs.objective-min-maintainability }}
         OBJECTIVE_MIN_HEALTH: ${{ inputs.objective-min-health }}
       run: |
-        python "$GITHUB_ACTION_PATH/scripts/validate_gate_reports.py" --head "$RUNNER_TEMP/secguard/report.json" --base "$BASELINE" --head-commit "$HEAD_SHA" --base-commit "$BASE_SHA"
+        set +e
+        python "$GITHUB_ACTION_PATH/scripts/validate_gate_reports.py" --head "$RUNNER_TEMP/secguard/report.json" --base "$BASELINE" --head-commit "$HEAD_SHA" --base-commit "$BASE_SHA" --policy "$GATE_BASELINE_POLICY"
+        validation_status=$?
+        set -e
+        if [ "$validation_status" -eq 2 ] && [ "$GATE_BASELINE_POLICY" = "warn" ]; then
+          echo "SecGuard PR comparison skipped by explicit gate-baseline-policy=warn."
+          exit 0
+        fi
+        if [ "$validation_status" -ne 0 ]; then exit "$validation_status"; fi
         args=(gate --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE"
               --new-severity "$GATE_NEW_SEVERITY" --max-rating-drop "$GATE_MAX_RATING_DROP"
               --max-critical "$OBJECTIVE_MAX_CRITICAL" --max-high "$OBJECTIVE_MAX_HIGH"
