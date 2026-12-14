@@ -224,7 +224,7 @@ def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
     records = {}
     monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
     monkeypatch.setattr(route_repositories, "apply_current_policy", lambda application: None)
-    monkeypatch.setattr(route_repositories.github_auth, "repository_name", lambda application: application["repository"]["name"])
+    monkeypatch.setattr(route_repositories.github_auth, "repository_name", lambda application: application["repository"]["repository"]["name"])
     monkeypatch.setattr(route_repositories.alerts, "enabled", lambda: False)
     monkeypatch.setattr(route_repositories.notification_service, "observe_application_scan", lambda *args: None)
     monkeypatch.setattr(route_repositories.ticket_sync, "sync_in_background", lambda *args: None)
@@ -241,7 +241,7 @@ def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
     route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
 
     report = {
-        "schema": "secguard.repository-report.v1",
+        "schema": "secguard.repository-report/1",
         "repository": {"name": "acme/api", "provider": "github", "url": "https://github.com/acme/api"},
         "scan": {"status": "completed"},
         "findings": [],
