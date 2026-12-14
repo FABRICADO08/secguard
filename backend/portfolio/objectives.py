@@ -133,24 +133,47 @@ def _gated(findings: list[dict[str, Any]], threshold: int, skip_mendix: bool) ->
     ]
 
 
+def _compare_finding_sets(
+    head: dict[str, Any], base: dict[str, Any], severity: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int]:
+    threshold = SEVERITY_RANK[severity]
+    skip_mendix = not (base.get("mendix") or {}).get("analyzed")
+    base_items = _gated(base.get("findings") or [], threshold, skip_mendix)
+    head_items = _gated(head.get("findings") or [], threshold, skip_mendix)
+    remaining = Counter(_identity(item) for item in base_items)
+    unmatched_base: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    for item in base_items:
+        unmatched_base.setdefault(_identity(item), []).append(item)
+    added: list[dict[str, Any]] = []
+    regressed: list[dict[str, Any]] = []
+    existing = 0
+    for item in head_items:
+        key = _identity(item)
+        if remaining[key]:
+            candidates = unmatched_base.get(key, [])
+            previous = candidates.pop(0) if candidates else None
+            remaining[key] -= 1
+            if previous and SEVERITY_RANK.get(str(item.get("severity") or ""), 0) > SEVERITY_RANK.get(
+                str(previous.get("severity") or ""), 0
+            ):
+                regressed.append(item)
+            else:
+                existing += 1
+        else:
+            added.append(item)
+    return added, regressed, existing, sum(remaining.values())
+
+
 def new_findings(
     head: dict[str, Any],
     base: dict[str, Any],
     severity: str = "high",
 ) -> list[dict[str, Any]]:
-    """Findings at or above ``severity`` the pull request adds to its base branch."""
-    threshold = SEVERITY_RANK[severity]
-    # Model findings are only comparable when the base scan analysed every Mendix project.
-    skip_mendix = not (base.get("mendix") or {}).get("analyzed")
-    remaining = Counter(_identity(finding) for finding in _gated(base.get("findings") or [], threshold, skip_mendix))
-    added = []
-    for finding in _gated(head.get("findings") or [], threshold, skip_mendix):
-        key = _identity(finding)
-        if remaining[key]:
-            remaining[key] -= 1
-        else:
-            added.append(finding)
-    return added
+    """Find new findings and existing findings whose severity has increased."""
+    if severity == "none":
+        return []
+    added, regressed, _, _ = _compare_finding_sets(head, base, severity)
+    return added + regressed
 
 
 def _license_violation_keys(report: dict[str, Any]) -> set[tuple[str, str, str, str]]:
