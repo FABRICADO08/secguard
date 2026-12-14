@@ -84,7 +84,12 @@ def _analyse_project(
     diagnostic: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     diagnostic = diagnostic or {}
-    entry: dict[str, Any] = {"path": project, "analyzed": False, "status": "analysis_partial"}
+    entry: dict[str, Any] = {
+        "path": project,
+        "analyzed": False,
+        "status": "analysis_partial",
+        "health": {},
+    }
     if diagnostic:
         entry["mxbuild"] = diagnostic
     if export is None:
