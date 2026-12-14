@@ -1,0 +1,39 @@
+import tomllib
+from pathlib import Path
+
+import pytest
+
+from backend.repository import __version__
+from backend.repository.__main__ import main
+
+
+def test_cli_exposes_version_and_help(capsys):
+    with pytest.raises(SystemExit) as version:
+        main(["--version"])
+    assert version.value.code == 0
+    assert __version__ in capsys.readouterr().out
+
+    with pytest.raises(SystemExit) as help_result:
+        main(["--help"])
+    assert help_result.value.code == 0
+    output = capsys.readouterr().out
+    assert "scan" in output
+    assert "gate" in output
+
+
+def test_package_metadata_installs_console_entrypoint():
+    metadata = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+    assert metadata["project"]["name"] == "secguard-cli"
+    assert metadata["project"]["version"] == __version__
+    assert metadata["project"]["requires-python"] == ">=3.10"
+    assert metadata["project"]["scripts"]["secguard"] == "backend.repository.__main__:main"
+    assert all("==" in dependency for dependency in metadata["project"]["dependencies"])
+
+
+def test_cli_documents_supported_platforms_and_secure_upload():
+    document = Path("docs/cli.md").read_text(encoding="utf-8")
+    assert "Linux, macOS and Windows" in document
+    assert "SECGUARD_API_TOKEN" in document
+    assert "OIDC" in document
+    assert "Ctrl+C" in document
+    assert "SHA256SUMS" in document
