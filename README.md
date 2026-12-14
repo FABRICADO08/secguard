@@ -107,8 +107,9 @@ Work is tracked as GitHub issues, grouped by phase and modelled on a Sigrid-styl
 | 4 | Mendix and OutSystems as first-class platforms | [#115](https://github.com/FABRICADO08/secguard/issues/115)–[#118](https://github.com/FABRICADO08/secguard/issues/118), [#145](https://github.com/FABRICADO08/secguard/issues/145) |
 | 5 | Scale, enterprise and interface redesign | [#119](https://github.com/FABRICADO08/secguard/issues/119)–[#124](https://github.com/FABRICADO08/secguard/issues/124), [#210](https://github.com/FABRICADO08/secguard/issues/210)–[#213](https://github.com/FABRICADO08/secguard/issues/213) |
 
-The Portfolio home is the single portfolio overview: it owns the ranked system list, portfolio rating and trend, objective status, and add-system workflow. The former `/applications.html` URL redirects to `/dashboard.html#add-system`. Repository administration, objective editing and team administration remain available at `/manage-systems.html`; they no longer create a second portfolio overview.
 | 6 | Architecture, benchmarking, AI assist and public API | [#125](https://github.com/FABRICADO08/secguard/issues/125), [#126](https://github.com/FABRICADO08/secguard/issues/126), [#129](https://github.com/FABRICADO08/secguard/issues/129)–[#132](https://github.com/FABRICADO08/secguard/issues/132), [#214](https://github.com/FABRICADO08/secguard/issues/214) |
+
+The Portfolio home is the single portfolio overview: it owns the ranked system list, portfolio rating and trend, objective status, and add-system workflow. The former `/applications.html` URL redirects to `/dashboard.html#add-system`. Repository administration, objective editing and team administration remain available at `/manage-systems.html`; they no longer create a second portfolio overview.
 
 The interface redesign starts with an approved mock-up ([#210](https://github.com/FABRICADO08/secguard/issues/210)); the other Phase 5 UI issues depend on it.
 
