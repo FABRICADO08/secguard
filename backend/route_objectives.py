@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 import re
 from statistics import fmean
 
@@ -27,6 +28,8 @@ from backend.storage import (
 )
 from backend.storage.scans import list_applications
 from backend.route_audit import actor as audit_actor
+
+log = logging.getLogger(__name__)
 
 MAX_RECORDS = 500
 
@@ -390,19 +393,29 @@ def _register_objective_record_routes(app):
 
 
 
-def _register_objective_gate_routes(app):
-    @app.post("/api/objective-gates/evaluate")
-    def evaluate_objective_gate():
-        if not request_is_authorized(SCAN):
-            return jsonify({"success": False, "error": "A scan-scoped API key or deployment credential is required."}), 401
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
-            return jsonify({"success": False, "error": "Send a JSON object containing repository, head, base and generated_at."}), 400
-        repository = str(payload.get("repository") or "").strip().lower()
+def _objective_gate_failure(stage: str, error: Exception, status: int = 500):
+    log.error(
+        "SecGuard objective gate failed: stage=%s exception_type=%s",
+        stage,
+        type(error).__name__,
+    )
+    return jsonify({
+        "success": False,
+        "code": f"objective_gate_{stage}_failed",
+        "error": "Objective gate evaluation is temporarily unavailable. Retry after the SecGuard service recovers.",
+    }), status
+
+
+def _objective_gate_data(payload: dict):
+    repository = str(payload.get("repository") or "").strip().lower()
+    head, base = payload.get("head"), payload.get("base")
+    if not isinstance(head, dict) or not isinstance(base, dict):
+        return None, None, (None, None)
+    try:
         registered = latest_repository_scans().get(repository)
-        head, base = payload.get("head"), payload.get("base")
-        if not isinstance(head, dict) or not isinstance(base, dict):
-            return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
+    except Exception as error:
+        return None, None, ("repository_lookup", error)
+    try:
         result = gate_evaluation(
             record_store.load(),
             {
@@ -414,6 +427,29 @@ def _register_objective_gate_routes(app):
                 "base": base,
             },
         )
+    except Exception as error:
+        return None, None, ("evaluation", error)
+    return repository, result, None
+
+
+def _register_objective_gate_routes(app):
+    @app.post("/api/objective-gates/evaluate")
+    def evaluate_objective_gate():
+        try:
+            authorized = request_is_authorized(SCAN)
+        except Exception as error:
+            return _objective_gate_failure("authorization", error, 503)
+        if not authorized:
+            return jsonify({"success": False, "error": "A scan-scoped API key or deployment credential is required."}), 401
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"success": False, "error": "Send a JSON object containing repository, head, base and generated_at."}), 400
+        repository, result, failure = _objective_gate_data(payload)
+        if failure:
+            stage, error = failure
+            return _objective_gate_failure(stage, error)
+        if result is None:
+            return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
         g.audit_target = f"repository:{repository}"
         g.audit_metadata = {"after": {"status": result.get("code", "unknown")}}
         return jsonify({"success": True, **result}), 200 if result["passed"] else 409

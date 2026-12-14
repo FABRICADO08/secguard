@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
@@ -13,6 +14,8 @@ from backend.security import api_keys, github_oidc
 SCAN = "scan"
 
 ADMIN = "admin"
+
+log = logging.getLogger(__name__)
 
 LOOPBACK_ADDRESSES = frozenset({"127.0.0.1", "::1", "localhost"})
 
@@ -103,7 +106,22 @@ def _guard(view: Callable[..., Any], scope: str) -> Callable[..., Any]:
     @wraps(view)
     def wrapper(*args: Any, **kwargs: Any):
 
-        if not request_is_authorized(scope):
+        try:
+            authorized = request_is_authorized(scope)
+        except Exception as error:
+            if scope == SCAN:
+                log.error(
+                    "SecGuard scan authorization check failed: exception_type=%s",
+                    type(error).__name__,
+                )
+                return jsonify({
+                    "success": False,
+                    "code": "scan_authorization_unavailable",
+                    "error": "Scan authorization is temporarily unavailable. Retry after the SecGuard service recovers.",
+                }), 503
+            raise
+
+        if not authorized:
             token = _presented_token()
             if scope == SCAN and token and not token.startswith(api_keys.PREFIX):
                 return _scan_identity_rejection()
