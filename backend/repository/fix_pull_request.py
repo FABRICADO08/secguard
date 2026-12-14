@@ -73,7 +73,17 @@ def _validate_manifest(ecosystem: str, text: str) -> str:
         pending = ""
         for raw in text.splitlines():
             line = raw.strip()
-            if not line or line.startswith("#") or line.startswith("-"):
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("--hash="):
+                if pending:
+                    try:
+                        Requirement(pending.strip())
+                    except InvalidRequirement as error:
+                        raise FixError("validation_failed") from error
+                    pending = ""
+                continue
+            if line.startswith(("-", "http://", "https://", "git+", "file:")):
                 continue
             line = line.split(" #", 1)[0].strip()
             if not line:
@@ -169,8 +179,6 @@ def open_fix_pull_request(fix: FixRequest, upgrades: list[Upgrade]) -> dict:
     edits = _edits(fix, upgrades)
     if not edits:
         raise FixError("stale")
-    head = _call(fix, "GET", f"/git/ref/heads/{quote(fix.base)}")
-    _call(fix, "POST", "/git/refs", json={"ref": f"refs/heads/{fix.branch}", "sha": head["object"]["sha"]})
     applied = [upgrade for _, _, _, items in edits for upgrade in items]
     validations = [
         {
@@ -180,6 +188,8 @@ def open_fix_pull_request(fix: FixRequest, upgrades: list[Upgrade]) -> dict:
         }
         for manifest, _, text, items in edits
     ]
+    head = _call(fix, "GET", f"/git/ref/heads/{quote(fix.base)}")
+    _call(fix, "POST", "/git/refs", json={"ref": f"refs/heads/{fix.branch}", "sha": head["object"]["sha"]})
     try:
         _commit(fix, edits)
         pull = _call(fix, "POST", "/pulls", json={
