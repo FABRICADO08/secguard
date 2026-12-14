@@ -431,11 +431,7 @@ def _add_gate_parser(commands: Any) -> None:
     gate_parser.set_defaults(handler=command_gate)
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="secguard")
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True)
-
+def _add_scan_command(commands: Any) -> None:
     scan = commands.add_parser("scan", help="Scan a checked-out repository.")
     scan.add_argument("path", nargs="?", default=".")
     scan.add_argument("--name", default="", help="owner/repo; defaults to $GITHUB_REPOSITORY.")
@@ -451,14 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--offline-max-age-days", type=int, default=30, help="Maximum bundle age before coverage is marked stale (default: 30).")
     scan.add_argument("--export-offline-bundle", default="", help="Record successful online registry/advisory responses into a checksum-verified bundle for transfer to an air-gapped environment.")
     scan.add_argument("--offline-source", default="OSV and package registries", help="Provenance label for a refreshed offline bundle.")
-    scan.add_argument(
-        "--exclude-path", action="append", default=[],
-        help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.",
-    )
-    scan.add_argument(
-        "--test-path-pattern", action="append", default=[],
-        help="Exclude matching repository-relative glob paths from complexity hotspots; repeat as needed.",
-    )
+    scan.add_argument("--exclude-path", action="append", default=[], help="Exclude a repository-relative directory from dependency inventory and unsupported-manifest coverage; repeat as needed.")
+    scan.add_argument("--test-path-pattern", action="append", default=[], help="Exclude matching repository-relative glob paths from complexity hotspots; repeat as needed.")
     history = scan.add_mutually_exclusive_group()
     history.add_argument("--history", action="store_true", help="Opt in to bounded git-history secret scanning.")
     history.add_argument("--no-history", action="store_true", help="Disable git-history secret scanning.")
@@ -469,18 +459,23 @@ def main(argv: list[str] | None = None) -> int:
     scan.add_argument("--fail-on", default="none", choices=["none", *SEVERITY_RANK])
     scan.set_defaults(handler=command_scan)
 
+
+def _add_ide_commands(commands: Any) -> None:
     ide = commands.add_parser("ide", help="Run the experimental SecGuard Language Server Protocol adapter over stdio.")
     ide.add_argument("path", nargs="?", default=".", help="Workspace root to scan locally.")
     ide.set_defaults(handler=command_ide)
-
     lsp = commands.add_parser("lsp", help="Run the experimental local LSP server over stdio.")
     lsp.add_argument("--root", default=".", help="Local repository root to scan.")
     lsp.set_defaults(handler=command_lsp)
 
+
+def _add_mendix_projects_command(commands: Any) -> None:
     projects = commands.add_parser("mendix-projects", help="List the Mendix projects (.mpr) the scan analyses.")
     projects.add_argument("path", nargs="?", default=".")
     projects.set_defaults(handler=command_mendix_projects)
 
+
+def _add_review_command(commands: Any) -> None:
     review = commands.add_parser("review", help="Post inline pull-request review comments.")
     review.add_argument("--report", default="secguard-report.json")
     review.add_argument("--root", default=".")
@@ -491,12 +486,22 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--min-severity", default="low", choices=list(SEVERITY_RANK))
     review.set_defaults(handler=command_review)
 
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="secguard")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    commands = parser.add_subparsers(dest="command", required=True)
+    _add_scan_command(commands)
+    _add_ide_commands(commands)
+    _add_mendix_projects_command(commands)
+    _add_review_command(commands)
     _add_gate_parser(commands)
+    return parser
 
-    arguments = parser.parse_args(argv)
 
+def main(argv: list[str] | None = None) -> int:
+    arguments = _build_parser().parse_args(argv)
     return arguments.handler(arguments)
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
