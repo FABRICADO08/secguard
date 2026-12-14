@@ -147,5 +147,5 @@ def digest_message(rows: list[dict[str, Any]], period_label: str = "week") -> Me
         lines.append("")
     if not rows:
         lines.append("No applications have been scanned yet.")
-    link = f"{settings.PUBLIC_URL.rstrip('/')}/applications.html" if settings.PUBLIC_URL else ""
+    link = f"{settings.PUBLIC_URL.rstrip('/')}/dashboard.html" if settings.PUBLIC_URL else ""
     return Message(title="SecGuard daily digest" if period_label == "day" else "SecGuard weekly digest", lines=lines, link=link)
