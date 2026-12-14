@@ -1,0 +1,277 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from backend.config import settings
+from backend.model.application import Application
+from backend.portfolio.scan_targets import link_repository_scan
+
+
+def _api_headers(token="admin-token"):
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def hybrid_client(client, monkeypatch):
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_SECRET", "")
+    monkeypatch.setattr(settings, "API_TOKEN", "admin-token")
+    return client
+
+
+def _create_hybrid(client, name="Customer Platform"):
+    response = client.post(
+        "/api/hybrid-applications",
+        json={"name": name},
+        headers=_api_headers(),
+    )
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["application"]["id"]
+
+
+def _add_target(client, application_id, target_type, source):
+    return client.post(
+        f"/api/applications/{application_id}/targets",
+        json={"type": target_type, "source": source},
+        headers=_api_headers(),
+    )
+
+
+def test_create_hybrid_application_and_manage_url_targets(hybrid_client, monkeypatch):
+    from backend import route_hybrid
+
+    monkeypatch.setattr(route_hybrid, "assert_target_allowed", lambda _url: None)
+    application_id = _create_hybrid(hybrid_client)
+
+    added = _add_target(hybrid_client, application_id, "url", "https://portal.example.test")
+    assert added.status_code == 201, added.get_json()
+    target = added.get_json()["target"]
+    assert target["schedule"] == "daily"
+
+    paused = hybrid_client.patch(
+        f"/api/applications/{application_id}/targets/{target['id']}",
+        json={"enabled": False, "label": "Portal production"},
+        headers=_api_headers(),
+    )
+    assert paused.status_code == 200
+    assert paused.get_json()["target"]["enabled"] is False
+    assert paused.get_json()["summary"]["status"] == "paused"
+
+    removed = hybrid_client.delete(
+        f"/api/applications/{application_id}/targets/{target['id']}",
+        headers=_api_headers(),
+    )
+    assert removed.status_code == 200
+    assert removed.get_json()["targets"] == []
+    assert removed.get_json()["summary"]["status"] == "pending"
+
+
+def test_hybrid_model_target_scan_persists_a_separate_child_record(hybrid_client):
+    model_path = Path(__file__).resolve().parent / "fixtures" / "mendix_model.json"
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    application_id = _create_hybrid(hybrid_client)
+
+    added = _add_target(hybrid_client, application_id, "mendix", "CustomerApp.mpr")
+    assert added.status_code == 201, added.get_json()
+    target = added.get_json()["target"]
+    assert target["schedule"] == "manual"
+
+    scanned = hybrid_client.post(
+        f"/api/applications/{application_id}/targets/{target['id']}/scan",
+        json={"name": "CustomerApp.mpr.json", "model": model},
+        headers=_api_headers(),
+    )
+    assert scanned.status_code == 200, scanned.get_json()
+    result = scanned.get_json()["result"]
+    assert result["application_id"]
+    assert result["target_status"] in {"completed", "partial"}
+
+    from backend.storage.scans import load_application, load_findings
+
+    child = load_application(result["application_id"])
+    parent = load_application(application_id)
+    assert child["platform"] == "Mendix"
+    assert child["target_context"]["parent_application_id"] == application_id
+    assert child["target_context"]["target_id"] == target["id"]
+    assert child["health"]["low_code"]["platform"] == "Mendix"
+    assert load_findings(result["application_id"]) == child["security"]["findings"]
+    stored_target = next(item for item in parent["scan_targets"] if item["id"] == target["id"])
+    assert stored_target["last_scan"]["application_id"] == result["application_id"]
+    assert stored_target["history"]
+
+
+def test_scan_all_keeps_successful_targets_when_another_target_fails(
+    hybrid_client, monkeypatch
+):
+    from backend import route_hybrid
+
+    monkeypatch.setattr(route_hybrid, "assert_target_allowed", lambda _url: None)
+    monkeypatch.setattr(
+        route_hybrid,
+        "_run_url_target",
+        lambda _parent, target, _compatibility: {
+            "status": "completed",
+            "application_id": "url-child-1",
+            "provenance": {"url": target["source"]},
+        },
+    )
+    application_id = _create_hybrid(hybrid_client)
+    url = _add_target(hybrid_client, application_id, "url", "https://portal.example.test").get_json()["target"]
+    model = _add_target(hybrid_client, application_id, "mendix", "CustomerApp.mpr").get_json()["target"]
+
+    response = hybrid_client.post(
+        f"/api/applications/{application_id}/targets/scan",
+        json={"models": {}},
+        headers=_api_headers(),
+    )
+
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["success"] is False
+    results = {item["target_id"]: item for item in payload["results"]}
+    assert results[url["id"]]["target_status"] == "completed"
+    assert results[url["id"]]["application_id"] == "url-child-1"
+    assert results[model["id"]]["target_status"] == "failed"
+    assert payload["summary"]["status"] == "partial"
+
+
+def test_repository_target_requires_existing_registration_and_dispatches_trusted_workflow(
+    hybrid_client, monkeypatch
+):
+    from backend import route_hybrid
+
+    user = SimpleNamespace(
+        login="ane",
+        repositories={
+            "acme/portal": {
+                "name": "Acme/Portal",
+                "can_trigger": True,
+                "html_url": "https://github.com/Acme/Portal",
+                "default_branch": "main",
+            }
+        },
+    )
+    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: user)
+    monkeypatch.setattr(route_hybrid.github_oidc, "repository_is_trusted", lambda _name: True)
+
+    class Response:
+        status_code = 204
+
+    monkeypatch.setattr(route_hybrid.github_auth, "dispatch_workflow", lambda *_args: Response())
+    application_id = _create_hybrid(hybrid_client)
+    added = _add_target(hybrid_client, application_id, "repository", "https://github.com/Acme/Portal.git")
+    assert added.status_code == 201, added.get_json()
+    target = added.get_json()["target"]
+
+    response = hybrid_client.post(
+        f"/api/applications/{application_id}/targets/{target['id']}/scan",
+        json={},
+        headers=_api_headers(),
+    )
+
+    assert response.status_code == 200
+    result = response.get_json()["result"]
+    assert result["target_status"] == "running"
+    assert result["actions_url"].endswith("/actions/workflows/secguard.yml")
+
+
+def test_repository_upload_is_linked_back_to_hybrid_target_without_merging_findings(
+    hybrid_client, monkeypatch
+):
+    from backend import route_hybrid
+    from backend.storage.scans import load_application, save_application
+
+    user = SimpleNamespace(
+        login="ane",
+        repositories={"acme/portal": {"name": "Acme/Portal", "can_trigger": True}},
+    )
+    monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: user)
+    monkeypatch.setattr(route_hybrid.github_oidc, "repository_is_trusted", lambda _name: True)
+    application_id = _create_hybrid(hybrid_client)
+    added = _add_target(hybrid_client, application_id, "repository", "Acme/Portal")
+    target = added.get_json()["target"]
+
+    child = Application.create(
+        requested_url="repository://Acme/Portal",
+        final_url="repository://Acme/Portal",
+        name="Portal",
+    )
+    child.set_platform("Repository")
+    child.repository = {
+        "repository": {"name": "Acme/Portal"},
+        "scan": {"commit": "abc123", "ref": "main"},
+    }
+    child.security = {"findings": [{"id": "repo-finding-1"}]}
+    save_application(child.to_dict())
+
+    linked = link_repository_scan(
+        "Acme/Portal",
+        child.id,
+        {"repository": "Acme/Portal", "commit": "abc123", "ref": "main"},
+    )
+
+    assert linked == 1
+    parent = load_application(application_id)
+    stored = next(item for item in parent["scan_targets"] if item["id"] == target["id"])
+    assert stored["status"] == "completed"
+    assert stored["last_scan"]["application_id"] == child.id
+    assert stored["last_scan"]["provenance"]["commit"] == "abc123"
+    assert load_application(child.id)["security"]["findings"] == [{"id": "repo-finding-1"}]
+
+
+def test_daily_schedule_only_runs_enabled_url_targets_and_requires_admin_token(
+    hybrid_client, monkeypatch
+):
+    from backend import route_hybrid
+
+    monkeypatch.setattr(route_hybrid, "assert_target_allowed", lambda _url: None)
+    calls = []
+    monkeypatch.setattr(
+        route_hybrid,
+        "_run_url_target",
+        lambda _parent, target, _compatibility: (
+            calls.append(target["id"])
+            or {"status": "completed", "application_id": "scheduled-child"}
+        ),
+    )
+    application_id = _create_hybrid(hybrid_client)
+    target = _add_target(hybrid_client, application_id, "url", "https://daily.example.test").get_json()["target"]
+    paused = _add_target(hybrid_client, application_id, "mendix", "CustomerApp.mpr").get_json()["target"]
+    hybrid_client.patch(
+        f"/api/applications/{application_id}/targets/{paused['id']}",
+        json={"enabled": False},
+        headers=_api_headers(),
+    )
+
+    denied = hybrid_client.post("/api/scan-targets/scheduled", headers={"Authorization": "Bearer wrong"})
+    assert denied.status_code == 401
+
+    run = hybrid_client.post("/api/scan-targets/scheduled", headers=_api_headers())
+    assert run.status_code == 200, run.get_json()
+    assert calls == [target["id"]]
+    assert run.get_json()["scheduled"] == 1
+
+
+def test_legacy_application_scan_targets_can_be_added_without_changing_its_id(
+    hybrid_client, monkeypatch
+):
+    from backend import route_hybrid
+    from backend.storage.scans import load_application, save_application
+
+    monkeypatch.setattr(route_hybrid, "assert_target_allowed", lambda _url: None)
+    legacy = Application.create(
+        requested_url="https://legacy.example.test",
+        final_url="https://legacy.example.test",
+        name="Legacy website",
+    )
+    legacy.set_platform("Generic")
+    save_application(legacy.to_dict())
+
+    added = _add_target(hybrid_client, legacy.id, "url", "https://other.example.test")
+    assert added.status_code == 201, added.get_json()
+    stored = load_application(legacy.id)
+    assert stored["id"] == legacy.id
+    assert len(stored["scan_targets"]) == 2
+    assert stored["scan_targets"][0]["type"] == "url"
