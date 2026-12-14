@@ -6,7 +6,7 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from backend.repository import licenses as licensing
 from backend.repository.code_security import analyse_code_security
@@ -209,6 +209,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         github_fetch: Fetcher | None = None,
         today: datetime | None = None,
         mendix_model: Path | None = None,
+        progress_callback: Callable[[str], None] | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.exclude_paths: tuple[str, ...] = ()
@@ -217,6 +218,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         self.git_history_coverage: dict[str, Any] = {}
         self.source_security_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
+        self.progress_callback = progress_callback
         self.mendix_diagnostics: Path | None = None
         self.offline_snapshot = None
         self.offline_mode = False
@@ -456,10 +458,19 @@ class RepositoryScanner(SupplyChainScannerMixin):
             report["mendix"] = mendix
         return report
 
+    def _progress(self, message: str) -> None:
+        if self.progress_callback is not None:
+            self.progress_callback(message)
+
     def run(self, repository: dict[str, Any] | None = None) -> dict[str, Any]:
+        self._progress("Preparing repository and dependency inventory.")
         prepared = self._prepare_repository(repository)
+        self._progress("Analysing dependencies, source security and Mendix models.")
         analysis = self._analyse_repository(prepared[3])
-        return self._build_report(prepared, analysis)
+        self._progress("Assembling the scan report.")
+        report = self._build_report(prepared, analysis)
+        self._progress("Scan complete.")
+        return report
 
     def _statistics(
         self,
@@ -861,13 +872,14 @@ def _scan_coverage(
 
 def scan_repository(root: Path, repository: dict[str, Any] | None = None, **options: Any) -> dict[str, Any]:
     secret_history = options.pop("secret_history", None)
+    progress_callback = options.pop("progress_callback", None)
     mendix_diagnostics = options.pop("mendix_diagnostics", None)
     offline_snapshot = options.pop("offline_snapshot", None)
     offline_mode = options.pop("offline_mode", False)
     exclude_paths = options.pop("exclude_paths", ())
     test_path_patterns = options.pop("test_path_patterns", ())
     root = Path(root).resolve()
-    scanner = RepositoryScanner(root, **options)
+    scanner = RepositoryScanner(root, progress_callback=progress_callback, **options)
     scanner.exclude_paths = tuple(
         str(path).strip("/").replace("\\", "/")
         for path in exclude_paths if str(path).strip("/")
