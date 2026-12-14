@@ -42,7 +42,7 @@ gate:
 - `gate.fail_on_license_violations`: opt in to failing on newly introduced dependency licence violations.
 - `gate.objectives`: optional `max_critical`, `max_high`, `min_maintainability`, and `min_health` targets.
 
-Command-line options override the matching gate settings. Use `secguard gate --root . --report head.json --baseline base.json` to evaluate the repository's policy.
+Command-line options override the matching gate settings. Use `secguard gate --root . --report head.json --baseline base.json` for a local evaluation. The GitHub Action evaluates pull requests with the target branch's validated policy (`--policy-source baseline`), so a pull request cannot weaken its own gate by editing `secguard.yml`; policy changes take effect after merge.
 
 ## Validation and safety
 
