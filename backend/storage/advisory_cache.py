@@ -6,7 +6,6 @@ import hashlib
 import json
 import threading
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 from backend.storage import db, scans

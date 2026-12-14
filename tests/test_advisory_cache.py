@@ -62,13 +62,17 @@ def test_cache_failure_does_not_turn_an_osv_scan_into_a_false_clean_result(monke
     monkeypatch.setattr(advisory_cache, "prune", lambda: (_ for _ in ()).throw(OSError("cache unavailable")))
 
     dependency = Dependency(name="jinja2", ecosystem=PYPI, version="2.10", manifest="requirements.txt")
-    post = lambda _url, payload: {"results": [{"vulns": [{"id": "GHSA-jinja"}]} for _ in payload["queries"]]}
-    fetch = lambda _url: {
-        "id": "GHSA-jinja",
-        "summary": "A test advisory",
-        "affected": [{"package": {"name": "jinja2", "ecosystem": "PyPI"},
-                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.10.1"}]}]}],
-    }
+
+    def post(_url, payload):
+        return {"results": [{"vulns": [{"id": "GHSA-jinja"}]} for _ in payload["queries"]]}
+
+    def fetch(_url):
+        return {
+            "id": "GHSA-jinja",
+            "summary": "A test advisory",
+            "affected": [{"package": {"name": "jinja2", "ecosystem": "PyPI"},
+                          "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.10.1"}]}]}],
+        }
     status = {}
     found, _ = vulnerabilities.find_vulnerabilities(
         [dependency], post=post, fetch=fetch, source_status=status, cache_enabled=True
