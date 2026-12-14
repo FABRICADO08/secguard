@@ -99,3 +99,37 @@ def test_refuses_to_cancel_runs_without_scoped_identifiers():
 
     with pytest.raises(ValueError):
         cancel_stale_pr_runs("", 421, "current-sha", "test-token")
+
+
+def test_skips_cleanup_when_actions_api_denies_run_listing():
+    calls = []
+
+    def request_json(method, url, token):
+        calls.append(method)
+        return {"workflow_runs": [], "status": 403, "_cleanup_skipped": True}
+
+    cancelled = cancel_stale_pr_runs(
+        "FABRICADO08/secguard", 424, "current-sha", "test-token",
+        request_json=request_json,
+    )
+
+    assert cancelled == []
+    assert calls == ["GET"]
+
+
+def test_does_not_report_a_run_cancelled_when_api_rejects_cancel_request():
+    calls = []
+
+    def request_json(method, url, token):
+        calls.append(method)
+        if method == "GET":
+            return {"workflow_runs": [_run(501, 424, "old-sha")]}
+        return {"status": 403, "_cleanup_skipped": True}
+
+    cancelled = cancel_stale_pr_runs(
+        "FABRICADO08/secguard", 424, "current-sha", "test-token",
+        request_json=request_json,
+    )
+
+    assert cancelled == []
+    assert calls == ["GET", "POST"]
