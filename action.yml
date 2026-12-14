@@ -176,6 +176,9 @@ runs:
             if [ "$export_status" -eq 124 ] || [ "$export_status" -eq 137 ]; then
               state=build_timeout
               reason="MxBuild $export_version dump-mpr exceeded the 300 second time limit."
+            elif [ "$export_status" -eq 127 ]; then
+              state=tool_unavailable
+              reason="MxBuild $export_version could not be started."
             else
               state=build_failed
               reason="MxBuild $export_version dump-mpr exited with status $export_status."
