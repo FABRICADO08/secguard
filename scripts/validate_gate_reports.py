@@ -33,9 +33,19 @@ def _scan_status_problem(scan: dict[str, Any], label: str) -> str:
 
 def _coverage_problems(scan: dict[str, Any], label: str) -> list[str]:
     coverage = scan.get("coverage")
+    if not isinstance(coverage, dict):
+        return [f"{label} scan coverage metrics are missing."]
     problems = []
-    if not isinstance(coverage, dict) or coverage.get("status") != "completed":
-        problems.append(f"{label} scan coverage is missing or incomplete.")
+    for key, description in (
+        ("unresolved_dependencies", "unresolved dependencies"),
+        ("mendix_projects_incomplete", "incomplete Mendix projects"),
+        ("unsupported_manifests", "unsupported dependency manifests"),
+    ):
+        value = coverage.get(key)
+        if not isinstance(value, int) or value != 0:
+            problems.append(f"{label} scan coverage has missing or non-zero {description}.")
+    if coverage.get("advisory_coverage_complete") is not True:
+        problems.append(f"{label} scan advisory coverage is incomplete.")
     limitations = scan.get("limitations")
     if limitations:
         count = len(limitations) if isinstance(limitations, list) else 1
