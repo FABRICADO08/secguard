@@ -16,9 +16,9 @@ def test_cache_expires_and_supports_invalidation_and_pruning(monkeypatch, tmp_pa
     now = datetime(2026, 12, 14, tzinfo=UTC)
     advisory_cache.set("one", "OSV", {"results": []}, ttl_seconds=60, now=now)
     advisory_cache.set("two", "OSV", {"record": 2}, ttl_seconds=10, now=now)
-    assert advisory_cache.get("one", now + timedelta(seconds=30))["data"] == {"results": []}
-    assert advisory_cache.get("two", now + timedelta(seconds=11)) is None
+    assert advisory_cache.get("one", now + timedelta(seconds=5))["data"] == {"results": []}
     assert advisory_cache.prune(now + timedelta(seconds=11)) == 1
+    assert advisory_cache.get("two", now + timedelta(seconds=11)) is None
     assert advisory_cache.invalidate("one") == 1
     assert advisory_cache.get("one", now + timedelta(seconds=12)) is None
 

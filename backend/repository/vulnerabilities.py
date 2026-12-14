@@ -478,6 +478,13 @@ def _query_vulnerability_ids(
         _store_batch_ids(chunk, results, identifiers, source_status)
     return identifiers
 
+def _update_latest_modified(record: dict[str, Any], source_status: dict[str, Any]) -> None:
+    modified = str(record.get("modified") or record.get("published") or "")
+    latest = str(source_status.get("latest_record_modified_at") or "")
+    if modified > latest:
+        source_status["latest_record_modified_at"] = modified
+
+
 def _load_osv_record(
     identifier: str,
     records: dict[str, dict[str, Any]],
@@ -494,6 +501,7 @@ def _load_osv_record(
             source_status["cache_hits"] += 1
             record = dict(cached["data"])
             record["_secguard_fetched_at"] = cached["fetched_at"]
+            _update_latest_modified(record, source_status)
             records[identifier] = record
             return record
         source_status["cache_misses"] += 1
@@ -511,10 +519,7 @@ def _load_osv_record(
         advisory_cache.set(key, "OSV", record, ttl_seconds=86400)
     records[identifier] = record
     source_status["fetched_records"] += 1
-    modified = str(record.get("modified") or record.get("published") or "")
-    latest = str(source_status.get("latest_record_modified_at") or "")
-    if modified > latest:
-        source_status["latest_record_modified_at"] = modified
+    _update_latest_modified(record, source_status)
     return record
 
 
