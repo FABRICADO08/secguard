@@ -105,11 +105,12 @@ def _jwt_failure_code(error: Exception) -> str:
 
 def _claims_rejection_reason(claims: dict[str, Any]) -> str:
     repository = str(claims.get("repository") or "").lower()
-    expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@refs/heads/main"
+    ref = str(claims.get("ref") or "")
+    expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@{ref}"
     checks = {
         "oidc_repository_missing": not repository,
         "repository_not_registered": bool(repository) and not _trusted(repository),
-        "workflow_not_main": claims.get("ref") != "refs/heads/main",
+        "workflow_not_main": not ref.startswith("refs/heads/"),
         "workflow_event_not_allowed": claims.get("event_name") not in {"schedule", "workflow_dispatch", "push", "workflow_run"},
         "workflow_file_not_allowed": claims.get("workflow_ref") != expected_workflow,
     }
@@ -139,7 +140,7 @@ def verify_request(token: str, audience: str) -> dict[str, Any] | None:
     return claims
 
 def request_claims() -> dict[str, Any] | None:
-    """Return verified claims for a trusted main-branch SecGuard workflow request."""
+    """Return verified claims for a registered repository's SecGuard workflow on a branch."""
     header = request.headers.get("Authorization", "")
     if not header.lower().startswith("bearer "):
         return None
