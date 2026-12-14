@@ -76,6 +76,7 @@ To require SecGuard on pull requests, install the separate [SecGuard PR workflow
 ## Documentation
 
 - [GitHub branch protection and required SecGuard checks](docs/integrations/github/branch-protection.md) explains the PR workflow, required check name, least-privilege permissions, fork behaviour and check diagnostics.
+- [SecGuard CLI](docs/cli.md) documents local scanning, baseline gates, secure upload, installation and release verification.
 
 - [Architecture and scan data flow](docs/architecture.md)
 - [Live rule catalogue and rule-authoring guidance](docs/rule-catalogue.md)
