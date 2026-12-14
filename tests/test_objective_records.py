@@ -229,8 +229,8 @@ def test_objective_gate_api_requires_authorization_and_returns_machine_decision(
     now = datetime.now(timezone.utc)
     payload = {
         "repository": "acme/api",
-        "head": _report(critical=1),
-        "base": _report(critical=0),
+        "head": {**_report(critical=1), "generated_at": now.isoformat()},
+        "base": {**_report(critical=0), "generated_at": now.isoformat()},
         "generated_at": now.isoformat(),
     }
     response = client.post("/api/objective-gates/evaluate", json=payload, headers=headers)
