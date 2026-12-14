@@ -59,6 +59,7 @@ class Application:
     # Additive fields preserve legacy application IDs and scan records.
     health: dict[str, Any] = field(default_factory=dict)
     scan_targets: list[dict[str, Any]] = field(default_factory=list)
+    scan_targets_initialized: bool = False
     target_context: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -162,5 +163,8 @@ class Application:
             ),
             health=data.get("health", {}),
             scan_targets=data.get("scan_targets", []),
+            scan_targets_initialized=data.get(
+                "scan_targets_initialized", bool(data.get("scan_targets"))
+            ),
             target_context=data.get("target_context", {}),
         )
