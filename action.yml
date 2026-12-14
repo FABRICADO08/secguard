@@ -101,7 +101,11 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         SECGUARD_MENDIX_VERSION: ${{ inputs.mendix-version }}
       run: |
-        mapfile -t projects < <(python -m backend.repository mendix-projects .)
+        if ! project_list="$(python -m backend.repository mendix-projects .)"; then
+          echo "::error::Mendix project detection failed; refusing to treat the repository as having no Mendix projects."
+          exit 1
+        fi
+        mapfile -t projects <<< "$project_list"
         exports="$RUNNER_TEMP/secguard/mendix"
         diagnostics="$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl"
         mkdir -p "$exports"
