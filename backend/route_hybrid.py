@@ -330,10 +330,10 @@ def _run_target(parent, target, payload, compatibility):
 def _run_model_target(parent, target, payload):
     try:
         return _model_result(parent, target, payload)
-    except (ValueError, TypeError, KeyError, MalformedOutSystemsExportError) as error:
+    except (ValueError, TypeError, KeyError, MalformedOutSystemsExportError):
         return {
             "status": "failed",
-            "error": str(error)[:500] or "The model export could not be analysed.",
+            "error": "The model export is invalid or incomplete and could not be analysed.",
             "provenance": {"target_type": target.get("type"), "source": target.get("source")},
         }
     except Exception:
