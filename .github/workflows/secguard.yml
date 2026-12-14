@@ -71,7 +71,7 @@ jobs:
           # they are not part of SecGuard's own dependency inventory.
           exclude-paths: tests/fixtures/repositories
           # This repository exceeds the action's 1,000-commit history-scan ceiling.
-          # PR head and base comparisons skip only history; working-tree detection remains. Scheduled/main scans retain history coverage.
+          # PR head and base comparisons skip only history; working-tree detection remains; scheduled/main scans retain history coverage.
           skip-history: ${{ github.event_name == 'pull_request' }}
 
       # Trigger the deployment's protected scheduler for URL targets.
