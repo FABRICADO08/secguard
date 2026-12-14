@@ -54,7 +54,9 @@ Every finding must include its platform rule ID, severity, model-element locatio
 
 **Private Mendix Platform:** The official API is available only on Private Mendix Platform instances and supports PAT authentication with per-API scopes. A future connector is feasible only when the customer supplies the instance base URL, a dedicated service identity/PAT, and the minimum read scopes for required project metadata. It must not assume the Mendix Cloud API hostname or attempt to reach private networks from SecGuard's hosted service. A self-hosted SecGuard runner or customer-hosted agent is the safer network boundary for private installations.
 
-**Mendix on Kubernetes / self-managed deployments:** Deployment targets differ from Mendix Cloud. A Cloud-only API is not a general deployment metadata API for Kubernetes or customer-managed infrastructure. Prefer repository MPR exports or a customer-controlled runner. A dedicated Kubernetes connector would need a separately reviewed API contract and customer-provided endpoint; it is not implemented in this phase.
+**Mendix on Kubernetes:** This is not covered by the Mendix Cloud Deploy API. Mendix publishes a separate Deploy API for connected Kubernetes clusters. Its documented metadata reads include app manifests, but the documented scope for getting app manifests is `mx:deployment:write` plus `mx:app:metadata:read`; environment reads use `mx:deployment:read`. That permission combination is materially broader than a conventional read-only token, so SecGuard must not request it by default. A future connector would need a customer-owned connected-cluster endpoint, a dedicated PAT, an explicit permission review, customer-side network execution, and narrowly defined metadata fields. The API processes resource changes asynchronously and only supports connected clusters. This connector is not implemented in this phase.
+
+**Other self-managed deployments:** Do not assume the Mendix Cloud API applies. Prefer repository MPR exports or a customer-controlled runner until the deployment type and its supported API contract are confirmed. A hosted SecGuard service must not attempt to reach customer-private networks directly.
 
 No cloud connector is enabled by default in Phase 4. The tested integration path in this phase is source-repository scanning plus MxBuild export. Platform API access remains a separately permissioned, opt-in capability.
 
@@ -64,4 +66,5 @@ No cloud connector is enabled by default in Phase 4. The tested integration path
 - https://docs.mendix.com/apidocs-mxsdk/apidocs/deploy-api-2/
 - https://docs.mendix.com/apidocs-mxsdk/apidocs/deploy-api-4/
 - https://docs.mendix.com/apidocs-mxsdk/apidocs/private-platform/
+- https://docs.mendix.com/apidocs-mxsdk/apidocs/private-cloud-deploy-api/
 - https://docs.mendix.com/deployment/
