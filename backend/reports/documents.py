@@ -79,6 +79,63 @@ def _health(document: Document, application: dict[str, Any]) -> None:
     document.tiles([(severity.capitalize(), str(counts.get(severity, 0))) for severity in _SEVERITIES])
 
 
+
+def _low_code_health(document: Document, application: dict[str, Any]) -> None:
+    health = (application.get("health") or {}).get("low_code")
+    if not isinstance(health, dict):
+        return
+    score = health.get("score")
+    score_label = "-" if score is None else f"{score}/100"
+    document.heading("Low-code model health")
+    document.paragraph(
+        f"{health.get('platform') or 'Low-code'} · "
+        f"{str(health.get('status') or 'unavailable').title()} · "
+        f"Grade {health.get('grade') or '-'}",
+        10,
+    )
+    document.tiles([
+        ("Model health score", score_label),
+        ("Evidence status", str(health.get("status") or "unavailable").title()),
+    ])
+    project = health.get("project")
+    if project:
+        document.paragraph(f"Model project: {project}", 9)
+    projects = health.get("projects") or []
+    if projects:
+        document.table(
+            ["Mendix project", "Score", "Status", "Grade"],
+            [
+                [
+                    str(item.get("path") or "Mendix project"),
+                    "-" if (item.get("health") or {}).get("score") is None
+                    else f"{(item.get('health') or {}).get('score')}/100",
+                    str((item.get("health") or {}).get("status") or "unavailable").title(),
+                    str((item.get("health") or {}).get("grade") or "-"),
+                ]
+                for item in projects[:50]
+            ],
+            [0.46, 0.16, 0.22, 0.16],
+        )
+    dimensions = health.get("dimensions") or {}
+    if dimensions:
+        document.table(
+            ["Dimension", "Score", "Status"],
+            [
+                [
+                    name.replace("_", " ").title(),
+                    "-" if value.get("score") is None else f"{value.get('score')}/100",
+                    str(value.get("status") or "unavailable").title(),
+                ]
+                for name, value in dimensions.items()
+                if isinstance(value, dict)
+            ],
+            [0.5, 0.22, 0.28],
+        )
+    limitations = health.get("limitations") or []
+    if limitations:
+        document.paragraph("Coverage limitations: " + "; ".join(str(item) for item in limitations[:5]), 9)
+
+
 def _objectives(document: Document, application: dict[str, Any], objectives: dict[str, Any]) -> None:
     status = evaluate(objectives, scan_summary(application))
     document.heading("Objectives")
@@ -138,6 +195,7 @@ def application_report(name: str, application: dict[str, Any], objectives: dict[
     document = Document(f"{name} - SecGuard application report")
     _header(document, name, application)
     _health(document, application)
+    _low_code_health(document, application)
     _objectives(document, application, objectives)
     _open_source(document, application)
     _findings(document, application)
