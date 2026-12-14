@@ -47,6 +47,43 @@ def _uses_current_head(run: dict[str, Any], pull_number: int, head_sha: str) -> 
     )
 
 
+def _cancel_one_stale_run(
+    run: dict[str, Any],
+    pull_number: int,
+    head_sha: str,
+    root: str,
+    token: str,
+    request_json: Callable[[str, str, str], dict[str, Any]],
+) -> int | None:
+    if not _belongs_to_pull_request(run, pull_number):
+        return None
+    if _uses_current_head(run, pull_number, head_sha):
+        return None
+    if run.get("status") not in ACTIVE_STATES:
+        return None
+    run_id = int(run["id"])
+    request_json("POST", f"{root}/{run_id}/cancel", token)
+    return run_id
+
+
+def _cancel_stale_runs_on_page(
+    runs: list[dict[str, Any]],
+    pull_number: int,
+    head_sha: str,
+    root: str,
+    token: str,
+    request_json: Callable[[str, str, str], dict[str, Any]],
+) -> list[int]:
+    cancelled = []
+    for run in runs:
+        run_id = _cancel_one_stale_run(
+            run, pull_number, head_sha, root, token, request_json
+        )
+        if run_id is not None:
+            cancelled.append(run_id)
+    return cancelled
+
+
 def cancel_stale_pr_runs(
     repository: str,
     pull_number: int,
@@ -68,16 +105,11 @@ def cancel_stale_pr_runs(
         url = f"{root}?per_page=100&page={page}"
         payload = request_json("GET", url, token)
         runs = payload.get("workflow_runs") or []
-        for run in runs:
-            if not _belongs_to_pull_request(run, pull_number):
-                continue
-            if _uses_current_head(run, pull_number, head_sha):
-                continue
-            if run.get("status") not in ACTIVE_STATES:
-                continue
-            run_id = int(run["id"])
-            request_json("POST", f"{root}/{run_id}/cancel", token)
-            cancelled.append(run_id)
+        cancelled.extend(
+            _cancel_stale_runs_on_page(
+                runs, pull_number, head_sha, root, token, request_json
+            )
+        )
         if len(runs) < 100:
             break
     return cancelled
