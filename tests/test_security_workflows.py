@@ -74,6 +74,18 @@ def test_dependabot_updates_python_and_github_actions_weekly():
     assert config.count("interval: weekly") == 2
 
 
+def test_secguard_pr_self_scan_skips_only_bounded_git_history():
+    action = (ROOT / "action.yml").read_text(encoding="utf-8")
+    workflow = (WORKFLOWS / "secguard.yml").read_text(encoding="utf-8")
+
+    assert "skip-history:" in action
+    assert 'default: "false"' in action
+    assert "SECGUARD_SKIP_HISTORY" in action
+    assert "args+=(--no-history)" in action
+    assert "skip-history: ${{ github.event_name == 'pull_request' }}" in workflow
+    assert "scheduled/main scans retain history coverage." in workflow
+
+
 def test_security_docs_cover_secret_rotation_and_response():
     secrets = (ROOT / "docs" / "security" / "secrets-management.md").read_text(encoding="utf-8")
     response = (ROOT / "docs" / "security" / "response.md").read_text(encoding="utf-8")
