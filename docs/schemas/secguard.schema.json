@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://secguard.example/schemas/secguard.schema.json",
+  "title": "SecGuard repository configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "scan": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "exclude_paths": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "test_path_patterns": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "owners": {
+      "type": "object",
+      "propertyNames": { "type": "string", "minLength": 1 },
+      "additionalProperties": { "type": "string", "minLength": 1, "maxLength": 120 }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "new_severity": { "enum": ["none", "informational", "low", "medium", "high", "critical"] },
+        "max_rating_drop": { "type": "number", "minimum": 0, "maximum": 5 },
+        "fail_on_license_violations": { "type": "boolean" },
+        "objectives": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "max_critical": { "type": "integer", "minimum": 0, "maximum": 10000 },
+            "max_high": { "type": "integer", "minimum": 0, "maximum": 10000 },
+            "min_maintainability": { "type": "number", "minimum": 0.5, "maximum": 5.5 },
+            "min_health": { "type": "number", "minimum": 0, "maximum": 100 }
+          }
+        }
+      }
+    }
+  }
+}
