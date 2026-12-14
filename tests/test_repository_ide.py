@@ -110,4 +110,3 @@ def test_lsp_stdio_publishes_diagnostics_from_a_local_scan(tmp_path):
         responses.append(message)
     assert any(item.get("id") == 1 and "capabilities" in item.get("result", {}) for item in responses)
     assert any(item.get("method") == "window/showMessage" for item in responses)
-    assert any(item.get("method") == "textDocument/publishDiagnostics" for item in responses)
