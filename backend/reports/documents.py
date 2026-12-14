@@ -80,10 +80,7 @@ def _health(document: Document, application: dict[str, Any]) -> None:
 
 
 
-def _low_code_health(document: Document, application: dict[str, Any]) -> None:
-    health = (application.get("health") or {}).get("low_code")
-    if not isinstance(health, dict):
-        return
+def _low_code_health_heading(document: Document, health: dict[str, Any]) -> None:
     score = health.get("score")
     score_label = "-" if score is None else f"{score}/100"
     document.heading("Low-code model health")
@@ -97,46 +94,71 @@ def _low_code_health(document: Document, application: dict[str, Any]) -> None:
         ("Model health score", score_label),
         ("Evidence status", str(health.get("status") or "unavailable").title()),
     ])
+
+
+def _low_code_project_health(document: Document, projects: Any) -> None:
+    if not isinstance(projects, list) or not projects:
+        return
+    rows = []
+    for item in projects[:50]:
+        item_health = item.get("health") or {}
+        score = item_health.get("score")
+        rows.append([
+            str(item.get("path") or "Mendix project"),
+            "-" if score is None else f"{score}/100",
+            str(item_health.get("status") or "unavailable").title(),
+            str(item_health.get("grade") or "-"),
+        ])
+    document.table(
+        ["Mendix project", "Score", "Status", "Grade"],
+        rows,
+        [0.46, 0.16, 0.22, 0.16],
+    )
+
+
+def _low_code_dimension_health(document: Document, dimensions: Any) -> None:
+    if not isinstance(dimensions, dict) or not dimensions:
+        return
+    rows = [
+        [
+            name.replace("_", " ").title(),
+            "-" if value.get("score") is None else f"{value.get('score')}/100",
+            str(value.get("status") or "unavailable").title(),
+        ]
+        for name, value in dimensions.items()
+        if isinstance(value, dict)
+    ]
+    if rows:
+        document.table(
+            ["Dimension", "Score", "Status"],
+            rows,
+            [0.5, 0.22, 0.28],
+        )
+
+
+def _low_code_health_limitations(document: Document, limitations: Any) -> None:
+    if not isinstance(limitations, list) or not limitations:
+        return
+    document.paragraph(
+        "Coverage limitations: " + "; ".join(str(item) for item in limitations[:5]),
+        9,
+    )
+
+
+def _low_code_health(document: Document, application: dict[str, Any]) -> None:
+    health = (application.get("health") or {}).get("low_code")
+    if not isinstance(health, dict):
+        return
+    _low_code_health_heading(document, health)
     project = health.get("project")
     if project:
         document.paragraph(f"Model project: {project}", 9)
-    projects = health.get("projects") or []
-    if projects:
-        document.table(
-            ["Mendix project", "Score", "Status", "Grade"],
-            [
-                [
-                    str(item.get("path") or "Mendix project"),
-                    "-" if (item.get("health") or {}).get("score") is None
-                    else f"{(item.get('health') or {}).get('score')}/100",
-                    str((item.get("health") or {}).get("status") or "unavailable").title(),
-                    str((item.get("health") or {}).get("grade") or "-"),
-                ]
-                for item in projects[:50]
-            ],
-            [0.46, 0.16, 0.22, 0.16],
-        )
-    dimensions = health.get("dimensions") or {}
-    if dimensions:
-        document.table(
-            ["Dimension", "Score", "Status"],
-            [
-                [
-                    name.replace("_", " ").title(),
-                    "-" if value.get("score") is None else f"{value.get('score')}/100",
-                    str(value.get("status") or "unavailable").title(),
-                ]
-                for name, value in dimensions.items()
-                if isinstance(value, dict)
-            ],
-            [0.5, 0.22, 0.28],
-        )
-    limitations = health.get("limitations") or []
-    if limitations:
-        document.paragraph("Coverage limitations: " + "; ".join(str(item) for item in limitations[:5]), 9)
+    _low_code_project_health(document, health.get("projects"))
+    _low_code_dimension_health(document, health.get("dimensions"))
+    _low_code_health_limitations(document, health.get("limitations"))
 
 
-
+def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
 def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
     verification = item.get("verification_step") or {}
     action = item.get("action") or item.get("recommendation") or "Review the finding evidence."
