@@ -181,7 +181,7 @@ def _assert_pull_request(github):
     assert "GHSA-test" in pull["body"]
     assert "Preflight validation" in pull["body"]
     assert "requirements syntax and same-package constraints passed" in pull["body"]
-    assert "package.json JSON syntax" in pull["body"]
+    assert "package.json JSON syntax, dependency sections and same-package constraints passed" in pull["body"]
     assert "Lockfile generation was skipped" in pull["body"]
     assert "Within current major" in pull["body"]
 
@@ -299,3 +299,20 @@ def test_conflicting_python_constraints_create_no_branch(client, stored, monkeyp
     assert response.status_code == 409
     assert "conflicting constraints" in response.get_json()["error"]
     assert [method for method, _, _ in github.calls] == ["GET", "GET"]
+
+
+def test_npm_caret_constraint_conflicts_are_rejected():
+    [upgrade] = plan_upgrades({
+        "dependencies": [
+            _dependency(
+                "demo",
+                "^0.0.5",
+                ecosystem="npm",
+                manifest="package.json",
+                remediation={"target": "0.0.9", "breaking": False, "resolves_all": True},
+            )
+        ]
+    })
+    manifest = '{"dependencies": {"demo": "^0.0.9"}, "devDependencies": {"demo": "^0.0.5"}}'
+    with pytest.raises(FixError, match="conflict"):
+        _preflight_manifest("npm", manifest, [upgrade])
