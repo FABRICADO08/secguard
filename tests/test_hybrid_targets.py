@@ -295,6 +295,44 @@ def test_legacy_application_scan_targets_can_be_added_without_changing_its_id(
     assert stored["scan_targets"][0]["type"] == "url"
 
 
+def test_removing_last_legacy_target_does_not_resurrect_it(
+    hybrid_client,
+):
+    from backend.storage.scans import load_application, save_application
+
+    legacy = Application.create(
+        requested_url="https://legacy.example.test",
+        final_url="https://legacy.example.test",
+        name="Legacy website",
+    )
+    legacy.set_platform("Generic")
+    save_application(legacy.to_dict())
+
+    listed = hybrid_client.get(
+        f"/api/applications/{legacy.id}/targets",
+        headers=_api_headers(),
+    )
+    assert listed.status_code == 200
+    targets = listed.get_json()["targets"]
+    assert len(targets) == 1
+    target_id = targets[0]["id"]
+
+    removed = hybrid_client.delete(
+        f"/api/applications/{legacy.id}/targets/{target_id}",
+        headers=_api_headers(),
+    )
+    assert removed.status_code == 200
+    assert removed.get_json()["targets"] == []
+
+    reloaded = hybrid_client.get(
+        f"/api/applications/{legacy.id}/targets",
+        headers=_api_headers(),
+    )
+    assert reloaded.status_code == 200
+    assert reloaded.get_json()["targets"] == []
+    assert load_application(legacy.id)["scan_targets"] == []
+
+
 def _correlated_child_scan(index):
     from backend.model.application import Application
     from backend.storage.findings import save_findings
