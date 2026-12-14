@@ -65,6 +65,7 @@ def test_oidc_accepts_registered_non_main_default_branch(monkeypatch):
 
 def test_oidc_rejects_workflow_ref_branch_mismatch(monkeypatch):
     monkeypatch.setattr(github_oidc, "_jwk_client", lambda: _JwkClient())
+    monkeypatch.setattr(github_oidc, "_default_branch", lambda repository: "master")
     claims = _claims(ref="refs/heads/master", workflow_ref="Acme/Portal/.github/workflows/secguard.yml@refs/heads/main")
     monkeypatch.setattr(github_oidc.jwt, "decode", lambda *args, **kwargs: claims)
     monkeypatch.setattr(github_oidc, "_trusted", lambda repository: True)
