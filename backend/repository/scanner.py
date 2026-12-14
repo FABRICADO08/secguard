@@ -908,5 +908,6 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     report["configuration"] = {
         "file": "secguard.yml" if (root / "secguard.yml").is_file() else None,
         "version": config["version"],
+        "gate": config["gate"],
     }
     return report
