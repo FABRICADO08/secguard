@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base", required=True, type=Path)
     parser.add_argument("--head-commit", required=True)
     parser.add_argument("--base-commit", required=True)
+    parser.add_argument("--policy", choices=("fail", "warn"), default="fail")
     args = parser.parse_args(argv)
 
     try:
@@ -67,9 +68,13 @@ def main(argv: list[str] | None = None) -> int:
         problems = [str(error)]
 
     if problems:
-        print("SecGuard PR gate cannot compare incomplete or stale evidence:", file=sys.stderr)
+        stream = sys.stderr if args.policy == "fail" else sys.stdout
+        print("SecGuard PR gate cannot compare incomplete or stale evidence:", file=stream)
         for problem in problems:
-            print(f"- {problem}", file=sys.stderr)
+            print(f"- {problem}", file=stream)
+        if args.policy == "warn":
+            print("::warning::Baseline policy is warn; the comparison was explicitly skipped.")
+            return 2
         return 1
 
     print("SecGuard PR gate evidence verified: complete scans match both PR commits.")
