@@ -776,8 +776,12 @@ test("hybrid target manager edits labels and schedules, preserves manual model i
     model: { modules: [{ name: "Core" }] },
   });
 
-  const mendixEditor = mendixRow.locator("textarea[data-target-model]");
-  await mendixEditor.fill(JSON.stringify({ modules: [{ name: "Sales" }] }));
+  const refreshedMendixRow = page.locator('[data-target-row="target-mendix"]');
+  await refreshedMendixRow.locator("details.target-model-input > summary").click();
+  await refreshedMendixRow.locator("textarea[data-target-model]").fill(JSON.stringify({ modules: [{ name: "Sales" }] }));
+  const refreshedOutsystemsForAll = page.locator('[data-target-row="target-outsystems"]');
+  await refreshedOutsystemsForAll.locator("details.target-model-input > summary").click();
+  await refreshedOutsystemsForAll.locator("textarea[data-target-model]").fill(JSON.stringify({ modules: [{ name: "Core" }] }));
   const scanAllRequest = page.waitForRequest(request =>
     request.url().endsWith("/api/applications/smoke-app/targets/scan") &&
     request.method() === "POST"
