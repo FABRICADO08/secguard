@@ -136,6 +136,36 @@ def _low_code_health(document: Document, application: dict[str, Any]) -> None:
         document.paragraph("Coverage limitations: " + "; ".join(str(item) for item in limitations[:5]), 9)
 
 
+
+def _low_code_recommendation_row(item: dict[str, Any]) -> list[str]:
+    verification = item.get("verification_step") or {}
+    action = item.get("action") or item.get("recommendation") or "Review the finding evidence."
+    verify = verification.get("step") or "Re-run the platform model analysis."
+    return [
+        str(item.get("title") or item.get("rule_id") or "Platform recommendation"),
+        str(action),
+        str(verify),
+    ]
+
+
+def _low_code_recommendations(document: Document, application: dict[str, Any]) -> None:
+    recommendations = (application.get("security") or {}).get("recommendations") or []
+    platform = (application.get("health") or {}).get("low_code") or {}
+    prefix = "MXSEC-" if platform.get("platform") == "Mendix" else "OSSEC-"
+    items = [
+        item for item in recommendations
+        if str(item.get("rule_id") or "").startswith(prefix)
+    ][:12]
+    if not items:
+        return
+    document.heading("Platform remediation and verification")
+    document.table(
+        ["Finding", "Recommended remediation", "Verification"],
+        [_low_code_recommendation_row(item) for item in items],
+        [0.23, 0.39, 0.38],
+    )
+
+
 def _objectives(document: Document, application: dict[str, Any], objectives: dict[str, Any]) -> None:
     status = evaluate(objectives, scan_summary(application))
     document.heading("Objectives")
@@ -196,6 +226,7 @@ def application_report(name: str, application: dict[str, Any], objectives: dict[
     _header(document, name, application)
     _health(document, application)
     _low_code_health(document, application)
+    _low_code_recommendations(document, application)
     _objectives(document, application, objectives)
     _open_source(document, application)
     _findings(document, application)
