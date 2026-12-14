@@ -105,7 +105,10 @@ runs:
           echo "::error::Mendix project detection failed; refusing to treat the repository as having no Mendix projects."
           exit 1
         fi
-        mapfile -t projects <<< "$project_list"
+        projects=()
+        if [ -n "$project_list" ]; then
+          mapfile -t projects <<< "$project_list"
+        fi
         exports="$RUNNER_TEMP/secguard/mendix"
         diagnostics="$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl"
         mkdir -p "$exports"
