@@ -364,3 +364,42 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
     assert payload["correlation_policy"].startswith("Exact advisory ID")
     assert len(load_findings(child_ids[0])) == 1
     assert len(load_findings(child_ids[1])) == 1
+
+
+def test_hybrid_outsystems_model_target_scan_persists_platform_health(hybrid_client):
+    model_path = Path(__file__).resolve().parent / "fixtures" / "outsystems_model.json"
+    model = json.loads(model_path.read_text(encoding="utf-8"))
+    application_id = _create_hybrid(hybrid_client, "Customer Portal")
+
+    added = _add_target(hybrid_client, application_id, "outsystems", "CustomerPortal.json")
+    assert added.status_code == 201, added.get_json()
+    target = added.get_json()["target"]
+    assert target["schedule"] == "manual"
+
+    response = hybrid_client.post(
+        f"/api/applications/{application_id}/targets/{target['id']}/scan",
+        json={"name": "CustomerPortal.json", "model": model},
+        headers=_api_headers(),
+    )
+    assert response.status_code == 200, response.get_json()
+
+    from backend.storage.scans import load_application
+
+    result = response.get_json()["result"]
+    child = load_application(result["application_id"])
+    parent = load_application(application_id)
+    assert child["platform"] == "OutSystems"
+    assert child["health"]["low_code"]["platform"] == "OutSystems"
+    assert child["target_context"]["target_id"] == target["id"]
+    stored = next(item for item in parent["scan_targets"] if item["id"] == target["id"])
+    assert stored["last_scan"]["application_id"] == child["id"]
+
+
+def test_hybrid_target_inventory_requires_authentication(hybrid_client):
+    application_id = _create_hybrid(hybrid_client, "Private Customer Platform")
+
+    response = hybrid_client.get(
+        f"/api/applications/{application_id}/targets"
+    )
+
+    assert response.status_code == 401
