@@ -30,7 +30,7 @@
 <header class="topbar"><div style="display:flex;gap:12px;align-items:center"><button class="btn menu-toggle" id="menuToggle" aria-label="Open navigation" aria-expanded="false" aria-controls="rail">☰</button><span class="crumb" id="crumb">Workspace / Portfolio</span></div><span class="preview">SAMPLE DATA · UX PREVIEW</span></header>
 <main class="content" id="main" tabindex="-1">
 <section id="portfolio">
- <div class="head"><div><div class="eyebrow">Workspace overview</div><h1>Portfolio</h1><p>Security posture and delivery health across registered systems.</p></div><button class="btn primary" id="addSystem">＋ Add system</button></div>
+ <div class="head"><div><div class="eyebrow">Workspace overview</div><h1 id="portfolioTitle" tabindex="-1">Portfolio</h1><p>Security posture and delivery health across registered systems.</p></div><button class="btn primary" id="addSystem">＋ Add system</button></div>
  <div class="grid metrics">
   <article class="card metric"><small>Portfolio health</small><div class="value">86 <small>/ 100</small></div><div class="delta">↑ 4.2 points in 30 days</div></article>
   <article class="card metric"><small>Systems monitored</small><div class="value">12</div><small>10 scanned in the last 7 days</small></article>
@@ -51,7 +51,7 @@
  </div>
 </section>
 <section id="system" class="hidden">
- <div class="head"><div><div class="eyebrow"><button class="system-link" id="backPortfolio">← Portfolio</button> / System Summary</div><h1 id="systemName">Customer Portal</h1><p>One system overview with focused, linkable quality domains.</p></div><button class="btn" id="scanPreview">Run scan</button></div>
+ <div class="head"><div><div class="eyebrow"><button class="system-link" id="backPortfolio">← Portfolio</button> / System Summary</div><h1 id="systemName" tabindex="-1">Customer Portal</h1><p>One system overview with focused, linkable quality domains.</p></div><button class="btn" id="scanPreview">Run scan</button></div>
  <article class="card system-banner"><div><b>System Summary</b><p>Repository · customer-portal · Main branch · Last scan today at 09:42</p></div><div class="health"><div class="circle">94</div><div><small>Overall health</small><div class="delta">↑ 3.8 points this month</div></div></div></article>
  <article class="card"><div class="tabs" role="tablist" aria-label="System quality domains"><button class="tab" role="tab" aria-selected="true" aria-controls="panel-security" data-tab="security" tabindex="0">Security</button><button class="tab" role="tab" aria-selected="false" aria-controls="panel-maintainability" data-tab="maintainability" tabindex="-1">Maintainability</button><button class="tab" role="tab" aria-selected="false" aria-controls="panel-architecture" data-tab="architecture" tabindex="-1">Architecture</button><button class="tab" role="tab" aria-selected="false" aria-controls="panel-open-source" data-tab="open-source" tabindex="-1">Open source</button></div>
   <div class="panel" id="panel-security" role="tabpanel" aria-labelledby="tab-security"><div class="grid panel-grid"><div class="mini"><h3>Security posture</h3><p>94 / 100. No critical findings in the latest completed scan.</p></div><div class="mini"><h3>Open findings</h3><p>2 high · 5 medium · 11 low. Findings grouped by risk and remediation state.</p></div><div class="mini"><h3>Access control</h3><p>Authentication and authorisation coverage is improving.</p></div></div></div>
@@ -67,9 +67,9 @@
 (() => {
  const portfolio=document.getElementById("portfolio"),system=document.getElementById("system"),rail=document.getElementById("rail"),backdrop=document.getElementById("backdrop"),menu=document.getElementById("menuToggle"),dialog=document.getElementById("addDialog");
  const closeMenu=()=>{const wasOpen=rail.classList.contains("open");rail.classList.remove("open");backdrop.classList.add("hidden");menu.setAttribute("aria-expanded","false");menu.setAttribute("aria-label","Open navigation");if(wasOpen)menu.focus()};
- const showPortfolio=()=>{portfolio.classList.remove("hidden");system.classList.add("hidden");document.getElementById("crumb").textContent="Workspace / Portfolio";closeMenu()};
+ const showPortfolio=()=>{portfolio.classList.remove("hidden");system.classList.add("hidden");document.getElementById("crumb").textContent="Workspace / Portfolio";closeMenu();document.getElementById("portfolioTitle").focus()};
  document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",showPortfolio));
- document.querySelectorAll("[data-system]").forEach(button=>button.addEventListener("click",()=>{document.getElementById("systemName").textContent=button.dataset.system;portfolio.classList.add("hidden");system.classList.remove("hidden");document.getElementById("crumb").textContent="Workspace / Portfolio / System Summary";closeMenu()}));
+ document.querySelectorAll("[data-system]").forEach(button=>button.addEventListener("click",()=>{document.getElementById("systemName").textContent=button.dataset.system;portfolio.classList.add("hidden");system.classList.remove("hidden");document.getElementById("crumb").textContent="Workspace / Portfolio / System Summary";closeMenu();document.getElementById("systemName").focus()}));
  document.getElementById("backPortfolio").addEventListener("click",showPortfolio);
  const tabs=Array.from(document.querySelectorAll("[data-tab]"));
  const activateTab=(tab)=>{tabs.forEach(item=>{item.setAttribute("aria-selected",String(item===tab));item.tabIndex=item===tab?0:-1});document.querySelectorAll('[role="tabpanel"]').forEach(panel=>panel.classList.add("hidden"));document.getElementById("panel-"+tab.dataset.tab).classList.remove("hidden")};
