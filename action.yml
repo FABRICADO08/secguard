@@ -102,7 +102,6 @@ runs:
         SECGUARD_MENDIX_VERSION: ${{ inputs.mendix-version }}
       run: |
         mapfile -t projects < <(python -m backend.repository mendix-projects .)
-        if [ ${#projects[@]} -eq 0 ]; then exit 0; fi
         exports="$RUNNER_TEMP/secguard/mendix"
         diagnostics="$RUNNER_TEMP/secguard/mendix-diagnostics.jsonl"
         mkdir -p "$exports"
