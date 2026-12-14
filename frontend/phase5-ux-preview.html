@@ -18,11 +18,11 @@
 <aside class="rail" id="rail" aria-label="Primary navigation">
  <div class="brand"><b>S</b>SecGuard</div>
  <div class="section-label">Workspace</div>
- <button class="nav-link" data-view="portfolio" aria-current="page">▦ &nbsp; Portfolio</button>
- <button class="nav-link" data-view="portfolio">◫ &nbsp; Systems</button>
+ <button class="nav-link" data-section="portfolioTitle" aria-current="page">▦ &nbsp; Portfolio</button>
+ <button class="nav-link" data-section="systemsSection">◫ &nbsp; Systems</button>
  <div class="section-label">Manage</div>
- <button class="nav-link" data-view="portfolio">◎ &nbsp; Objectives</button>
- <button class="nav-link" data-view="portfolio">◷ &nbsp; Scan activity</button>
+ <button class="nav-link" data-section="objectivesSection">◎ &nbsp; Objectives</button>
+ <button class="nav-link" data-section="scanActivitySection">◷ &nbsp; Scan activity</button>
  <div class="rail-foot">Workspace administrator<br><small>Preview account</small></div>
 </aside>
 <div class="backdrop hidden" id="backdrop"></div>
@@ -39,16 +39,20 @@
  </div>
  <div class="grid split">
   <article class="card"><div class="card-head"><div><h2>Portfolio health trend</h2><p>Weighted system health · last 6 months</p></div><span class="badge">Improving</span></div><div class="trend"><svg viewBox="0 0 620 130" role="img" aria-label="Portfolio health rises from 78 to 86"><path d="M0 25H620 M0 65H620 M0 105H620" stroke="#e7edf3" fill="none"/><path d="M8 104 L128 88 L248 96 L368 62 L488 69 L612 30" fill="none" stroke="#087e8b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="612" cy="30" r="5" fill="#087e8b" stroke="#fff" stroke-width="3"/></svg><div class="months"><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div></div></article>
-  <article class="card"><div class="card-head"><div><h2>Objectives</h2><p>Progress against workspace targets</p></div></div><div class="objectives"><div class="obj"><b>Critical findings resolved</b><span>92%</span><div class="bar"><span style="width:92%"></span></div></div><div class="obj"><b>Dependency freshness</b><span>78%</span><div class="bar"><span style="width:78%"></span></div></div><div class="obj"><b>Scan coverage</b><span>100%</span><div class="bar"><span style="width:100%"></span></div></div></div></article>
+  <article class="card" id="objectivesSection" tabindex="-1"><div class="card-head"><div><h2>Objectives</h2><p>Progress against workspace targets</p></div></div><div class="objectives"><div class="obj"><b>Critical findings resolved</b><span>92%</span><div class="bar"><span style="width:92%"></span></div></div><div class="obj"><b>Dependency freshness</b><span>78%</span><div class="bar"><span style="width:78%"></span></div></div><div class="obj"><b>Scan coverage</b><span>100%</span><div class="bar"><span style="width:100%"></span></div></div></div></article>
  </div>
  <div class="grid lower">
-  <article class="card"><div class="card-head"><div><h2>Systems</h2><p>Ranked by current health score</p></div></div><div class="table-wrap" role="region" aria-label="Systems table" tabindex="0"><table class="systems"><thead><tr><th>System</th><th>Health</th><th>Open findings</th><th>Last scan</th><th>Status</th></tr></thead><tbody>
+  <article class="card" id="systemsSection" tabindex="-1"><div class="card-head"><div><h2>Systems</h2><p>Ranked by current health score</p></div></div><div class="table-wrap" role="region" aria-label="Systems table" tabindex="0"><table class="systems"><thead><tr><th>System</th><th>Health</th><th>Open findings</th><th>Last scan</th><th>Status</th></tr></thead><tbody>
    <tr><td><button class="system-link" data-system="Customer Portal">Customer Portal</button><span class="muted">Repository · customer-portal</span></td><td class="score">94</td><td>2 high</td><td>Today, 09:42</td><td><span class="badge">Healthy</span></td></tr>
    <tr><td><button class="system-link" data-system="Payments API">Payments API</button><span class="muted">Mendix · payments-core</span></td><td class="score">86</td><td>1 high</td><td>Today, 08:15</td><td><span class="badge">Healthy</span></td></tr>
    <tr><td><button class="system-link" data-system="Supplier Hub">Supplier Hub</button><span class="muted">OutSystems · supplier-hub</span></td><td class="score">72</td><td>4 high</td><td>Yesterday</td><td><span class="badge warn">Review</span></td></tr>
   </tbody></table></div></article>
   <article class="card"><div class="card-head"><div><h2>Priority risks</h2><p>Items needing attention</p></div></div><div class="risks"><div class="risk">Critical authentication weakness<small>Workforce App · Security</small></div><div class="risk">Outdated vulnerable dependencies<small>Supplier Hub · Open source</small></div><div class="risk">Missing access-control tests<small>Customer Portal · Security</small></div></div></article>
  </div>
+ <article class="card" id="scanActivitySection" tabindex="-1" style="margin-top:14px">
+  <div class="card-head"><div><h2>Recent scan activity</h2><p>Latest scan runs across the portfolio</p></div><span class="badge">Live status preview</span></div>
+  <div class="risks"><div class="risk">Customer Portal · Repository scan complete<small>Today, 09:42 · 2 findings updated</small></div><div class="risk">Payments API · Mendix model scan complete<small>Today, 08:15 · No new critical findings</small></div><div class="risk">Supplier Hub · OutSystems scan queued<small>Today, 07:55 · Waiting for worker capacity</small></div></div>
+ </article>
 </section>
 <section id="system" class="hidden">
  <div class="head"><div><div class="eyebrow"><button class="system-link" id="backPortfolio">← Portfolio</button> / System Summary</div><h1 id="systemName" tabindex="-1">Customer Portal</h1><p>One system overview with focused, linkable quality domains.</p></div><button class="btn" id="scanPreview">Run scan</button></div>
@@ -68,7 +72,7 @@
  const portfolio=document.getElementById("portfolio"),system=document.getElementById("system"),rail=document.getElementById("rail"),backdrop=document.getElementById("backdrop"),menu=document.getElementById("menuToggle"),dialog=document.getElementById("addDialog");
  const closeMenu=()=>{const wasOpen=rail.classList.contains("open");rail.classList.remove("open");backdrop.classList.add("hidden");menu.setAttribute("aria-expanded","false");menu.setAttribute("aria-label","Open navigation");if(wasOpen)menu.focus()};
  const showPortfolio=()=>{portfolio.classList.remove("hidden");system.classList.add("hidden");document.getElementById("crumb").textContent="Workspace / Portfolio";closeMenu();document.getElementById("portfolioTitle").focus()};
- document.querySelectorAll("[data-view]").forEach(button=>button.addEventListener("click",showPortfolio));
+ document.querySelectorAll("[data-section]").forEach(button=>button.addEventListener("click",()=>{showPortfolio();const target=document.getElementById(button.dataset.section);if(target){target.scrollIntoView({behavior:"smooth",block:"start"});target.focus({preventScroll:true})}}));
  document.querySelectorAll("[data-system]").forEach(button=>button.addEventListener("click",()=>{document.getElementById("systemName").textContent=button.dataset.system;portfolio.classList.add("hidden");system.classList.remove("hidden");document.getElementById("crumb").textContent="Workspace / Portfolio / System Summary";closeMenu();document.getElementById("systemName").focus()}));
  document.getElementById("backPortfolio").addEventListener("click",showPortfolio);
  const tabs=Array.from(document.querySelectorAll("[data-tab]"));
