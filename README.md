@@ -85,6 +85,7 @@ To require SecGuard on pull requests, install the separate [SecGuard PR workflow
 - [Contributor setup and pull-request checklist](docs/contributing.md)
 - [Production deployment and rollback](docs/deployment.md)
 - [Operations: backup, restore, retention and deletion](docs/operations.md)
+- [Production observability indicators, health semantics and alert response](docs/operations/observability.md)
 - [Test and coverage matrix](docs/testing-matrix.md)
 - [SecGuard threat model](docs/security/threat-model.md)
 - [Secrets management and rotation](docs/security/secrets-management.md)
