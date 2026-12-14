@@ -258,7 +258,7 @@ def test_system_objective_survives_new_scan_and_exposes_history(client, tmp_path
     monkeypatch.setattr(settings, "API_TOKEN", "token")
     response = client.get("/api/objective-records", headers=headers)
     record = next(item for item in response.get_json()["records"] if item["scope"] == "system")
-    assert second_id == first_id  # repository identity remains stable across scans
+    assert second_id != first_id
     assert record["application_id"] == second_id
     assert record["system_key"] == "repository:acme/api"
     assert len(record["progress"]["history"]) == 2
