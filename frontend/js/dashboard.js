@@ -9,7 +9,7 @@ const view = renderShell({
     active: "overview",
     breadcrumbs: [{ text: "Portfolio" }],
     tools: `
-        <a class="button button--ghost" href="/applications.html">Manage systems</a>
+        <a class="button button--ghost" href="/manage-systems.html">Manage systems</a>
         <a class="button" href="/index.html">New scan</a>
     `,
 });
@@ -38,7 +38,7 @@ function emptyPortfolio() {
                 <h2>Start with a clear view of your portfolio.</h2>
                 <p>Connect a system and run a scan to see its security rating, findings, and progress here.</p>
                 <div class="portfolio-welcome__actions">
-                    <a class="button" href="/applications.html">Add a system</a>
+                    <a class="button" href="#add-system">Add a system</a>
                     <a class="button button--ghost" href="/index.html">Run a scan</a>
                 </div>
             </section>
@@ -49,6 +49,7 @@ function emptyPortfolio() {
                 <div class="portfolio-next__step"><span>3</span><div><strong>Track your progress</strong><p>Review ratings and prioritize what needs attention.</p></div></div>
             </section>
         </div>
+        ${addSystemCard()}
         <section class="card portfolio-preview" aria-label="Portfolio metrics">
             <div class="card__head"><div><h2>Portfolio at a glance</h2><p class="card__subtitle">Metrics will appear after your first analysis.</p></div></div>
             <div class="portfolio-preview__metrics">
@@ -893,6 +894,8 @@ async function load() {
 
         if (!summary.systems.length) {
             view.innerHTML = emptyPortfolio();
+            document.getElementById("addSystemForm")
+                ?.addEventListener("submit", submitAddSystem);
 
             return;
         }
