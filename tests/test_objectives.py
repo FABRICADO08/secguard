@@ -206,9 +206,20 @@ def test_gate_classifies_new_existing_resolved_suppressed_and_accepted_risk():
     base = report([existing, resolved])
     result = gate(head, base, {})
     assert result["finding_classification"] == {
-        "new": 1, "existing": 1, "resolved": 1, "suppressed": 1, "accepted_risk": 1
+        "new": 1, "regressed": 0, "existing": 1, "resolved": 1, "suppressed": 1, "accepted_risk": 1
     }
     assert len(result["new_findings"]) == 1
     summary = gate_markdown(result, {"repository": {"name": "acme/service"},
                                      "scan": {"provenance": {"commit": "a" * 40}}})
     assert "new 1, existing 1, resolved 1, suppressed 1, accepted-risk 1" in summary
+
+
+
+def test_severity_escalation_is_a_regression_even_when_finding_identity_is_unchanged():
+    before = finding(severity="high", location="src/service.py:10")
+    after = finding(severity="critical", location="src/service.py:90")
+    result = gate(report([after]), report([before]), {})
+    assert result["passed"] is False
+    assert result["new_findings"] == [after]
+    assert result["finding_classification"]["regressed"] == 1
+    assert result["finding_classification"]["new"] == 0
