@@ -1,6 +1,6 @@
 /*
 |--------------------------------------------------------------------------
-| My applications
+| Manage systems
 |--------------------------------------------------------------------------
 | Applications whose GitHub repository the signed-in user can read, each
 | with its latest SecGuard scan. Other applications are never returned.
@@ -403,8 +403,8 @@ function render(data, settings) {
             <header class="applications-heading">
                 <div>
                     <div class="eyebrow">SECURITY POSTURE MANAGEMENT</div>
-                    <h1>My Applications</h1>
-                    <p>Monitor repository security, quality and scan activity from one place.</p>
+                    <h1>Manage systems</h1>
+                    <p>Manage connected repositories, scan activity, teams and objectives.</p>
                 </div>
                 <div class="applications-heading__actions">
                     <span class="status-indicator"><i></i> Portfolio overview</span>
