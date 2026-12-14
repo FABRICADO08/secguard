@@ -344,8 +344,12 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
     monkeypatch.setattr(route_hybrid.github_auth, "current_user", lambda: None)
     application_id = _create_hybrid(hybrid_client, "Shared Service")
     targets = [
-        _add_target(hybrid_client, application_id, "url", source).get_json()["target"]
-        for source in ("https://portal.example.test", "https://api.example.test")
+        _add_target(
+            hybrid_client, application_id, "url", "https://portal.example.test"
+        ).get_json()["target"],
+        _add_target(
+            hybrid_client, application_id, "mendix", "CustomerApp.mpr"
+        ).get_json()["target"],
     ]
     child_ids = [_correlated_child_scan(index) for index in range(len(targets))]
     for target, child_id in zip(targets, child_ids):
@@ -364,6 +368,7 @@ def test_hybrid_correlation_api_returns_candidates_without_merging_findings(
     assert payload["candidate_count"] == 1
     candidate = payload["candidates"][0]
     assert candidate["status"] == "candidate_not_deduplicated"
+    assert {item["target_type"] for item in candidate["members"]} == {"url", "mendix"}
     assert {item["target_id"] for item in candidate["members"]} == {
         item["id"] for item in targets
     }
