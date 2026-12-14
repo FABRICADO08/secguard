@@ -428,7 +428,7 @@ def _gate_metadata_section(result: dict[str, Any]) -> list[str]:
         severity = policy.get("new_severity", "high")
         rating_drop = policy.get("max_rating_drop", 0.2)
         objectives = policy.get("objectives", {})
-        objective_text = ", ".join(f"{key}={value:g}" for key, value in sorted(objectives.items()))
+        objective_text = ", ".join(f"{key}={value:g}" for key, value in sorted(objectives.items()) if value is not None)
         details = f"new severity >= {severity}; max rating drop {rating_drop:g} stars"
         if objective_text:
             details += f"; objectives: {objective_text}"
