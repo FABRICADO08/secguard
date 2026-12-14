@@ -1186,6 +1186,19 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Success" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/applications/{application_id}/correlations:
+    parameters:
+      - $ref: "#/components/parameters/ApplicationId"
+    get:
+      summary: List conservative cross-target finding correlation candidates
+      description: Candidate groups require the exact normalized advisory ID, package ecosystem and package name across at least two distinct targets. Findings are never merged, suppressed or assigned a combined severity.
+      security:
+        - apiKey: []
+        - cookieAuth: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/scan-targets/scheduled:
     post:
       summary: Run enabled daily URL targets for hybrid applications
