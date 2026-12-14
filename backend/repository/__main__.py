@@ -348,7 +348,7 @@ def command_gate(arguments: argparse.Namespace) -> int:
         head, base, objectives, arguments.new_severity,
         arguments.max_rating_drop, enforce_licenses,
     )
-    text = gate_markdown(result)
+    text = gate_markdown(result, head)
     print(text)
     summary = arguments.summary or os.environ.get("GITHUB_STEP_SUMMARY", "")
     if summary:

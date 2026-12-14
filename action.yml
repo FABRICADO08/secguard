@@ -42,6 +42,9 @@ inputs:
   gate:
     description: On pull requests, also scan the base commit and fail when the change adds findings, lowers maintainability or newly misses an objective (true/false).
     default: "true"
+  gate-baseline-policy:
+    description: Behaviour when a complete, commit-matched PR baseline cannot be established (fail or warn). Warn explicitly skips the comparison.
+    default: "fail"
   gate-new-severity:
     description: Pull-request gate - fail on new findings at or above this severity (none, informational, low, medium, high, critical).
     default: "high"
@@ -275,30 +278,44 @@ runs:
         PYTHONPATH: ${{ github.action_path }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GATE_BASELINE_POLICY: ${{ inputs.gate-baseline-policy }}
         SECGUARD_EXCLUDE_PATHS: ${{ inputs.exclude-paths }}
       run: |
         tree="$RUNNER_TEMP/secguard-base"
         prefix="$(git rev-parse --show-prefix)"
         if ! git worktree add --detach "$tree" "$BASE_SHA" >/dev/null 2>&1; then
-          echo "::warning::SecGuard gate skipped: base commit $BASE_SHA is not available. Use actions/checkout with fetch-depth: 0."
-          exit 0
+          echo "::warning::SecGuard gate cannot establish baseline commit $BASE_SHA."
+          if [ "$GATE_BASELINE_POLICY" = "warn" ]; then exit 0; fi
+          echo "::error::Set actions/checkout with fetch-depth: 0 or explicitly choose gate-baseline-policy=warn."
+          exit 1
         fi
+        trap 'git worktree remove --force "$tree" >/dev/null 2>&1 || true' EXIT
         args=(scan "$tree/$prefix" --name "$GITHUB_REPOSITORY" --commit "$BASE_SHA"
               --output "$RUNNER_TEMP/secguard-base.json")
         IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
         for excluded_path in "${excluded_paths[@]}"; do
           if [ -n "$excluded_path" ]; then args+=(--exclude-path "$excluded_path"); fi
         done
+        set +e
         python -m backend.repository "${args[@]}"
-        git worktree remove --force "$tree"
+        baseline_status=$?
+        set -e
+        if [ "$baseline_status" -ne 0 ]; then
+          echo "::warning::SecGuard base scan failed with status $baseline_status."
+          if [ "$GATE_BASELINE_POLICY" = "warn" ]; then exit 0; fi
+          exit "$baseline_status"
+        fi
         echo "report=$RUNNER_TEMP/secguard-base.json" >> "$GITHUB_OUTPUT"
 
     - name: Pull-request gate
-      if: ${{ always() && steps.scan.outputs.status == '0' && steps.base.outputs.report != '' }}
+      if: ${{ always() && steps.scan.outputs.status == '0' && github.event_name == 'pull_request' && inputs.gate == 'true' }}
       shell: bash
       env:
         PYTHONPATH: ${{ github.action_path }}
         BASELINE: ${{ steps.base.outputs.report }}
+        HEAD_SHA: ${{ github.sha }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        GATE_BASELINE_POLICY: ${{ inputs.gate-baseline-policy }}
         GATE_NEW_SEVERITY: ${{ inputs.gate-new-severity }}
         GATE_MAX_RATING_DROP: ${{ inputs.gate-max-rating-drop }}
         GATE_FAIL_ON_LICENSE_VIOLATIONS: ${{ inputs.gate-fail-on-license-violations }}
@@ -307,6 +324,15 @@ runs:
         OBJECTIVE_MIN_MAINTAINABILITY: ${{ inputs.objective-min-maintainability }}
         OBJECTIVE_MIN_HEALTH: ${{ inputs.objective-min-health }}
       run: |
+        set +e
+        python "$GITHUB_ACTION_PATH/scripts/validate_gate_reports.py" --head "$RUNNER_TEMP/secguard/report.json" --base "$BASELINE" --head-commit "$HEAD_SHA" --base-commit "$BASE_SHA" --policy "$GATE_BASELINE_POLICY"
+        validation_status=$?
+        set -e
+        if [ "$validation_status" -eq 2 ] && [ "$GATE_BASELINE_POLICY" = "warn" ]; then
+          echo "SecGuard PR comparison skipped by explicit gate-baseline-policy=warn."
+          exit 0
+        fi
+        if [ "$validation_status" -ne 0 ]; then exit "$validation_status"; fi
         args=(gate --report "$RUNNER_TEMP/secguard/report.json" --baseline "$BASELINE"
               --new-severity "$GATE_NEW_SEVERITY" --max-rating-drop "$GATE_MAX_RATING_DROP"
               --max-critical "$OBJECTIVE_MAX_CRITICAL" --max-high "$OBJECTIVE_MAX_HIGH"
