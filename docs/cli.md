@@ -71,7 +71,7 @@ Inside a supported GitHub Actions job, the CLI automatically requests a reposito
 
 ## Resource limits, cancellation and diagnostics
 
-The scanner applies bounded file, manifest, archive, dependency and history limits. Use --exclude-path and --test-path-pattern to reduce the analysis surface intentionally. --history opts into bounded git-history secret scanning; --no-history disables it. Ctrl+C cancels the local process. A cancelled scan is not uploaded as a successful report. Errors and coverage limitations are written to stderr/report metadata; the final summary is written to stdout.
+The CLI emits phase-by-phase progress messages to stderr; use --no-progress to silence them. The scanner applies bounded file, manifest, archive, dependency and history limits. Use --exclude-path and --test-path-pattern to reduce the analysis surface intentionally. --history opts into bounded git-history secret scanning; --no-history disables it. Ctrl+C cancels the local process and returns exit code 130. A cancelled scan is not uploaded as a successful report. Errors and coverage limitations are written to stderr/report metadata; the final summary is written to stdout.
 
 Offline environments can use a checksum-verified bundle:
 
