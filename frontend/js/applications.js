@@ -704,6 +704,26 @@ function render(data, settings) {
             <div id="addRepositoryNotice" aria-live="polite"></div>
             </section>
 
+            <section class="card add-application-card hybrid-create-card">
+                <div class="add-application-card__intro">
+                    <div class="section-icon" aria-hidden="true">↔</div>
+                    <div>
+                        <h2>Create a hybrid application</h2>
+                        <p>Group a live URL, GitHub repository and Mendix or OutSystems model under one application. Each target keeps its own scan history.</p>
+                    </div>
+                </div>
+                <form id="createHybridApplicationForm">
+                    <div class="field">
+                        <label for="hybridApplicationName">Application name</label>
+                        <input type="text" id="hybridApplicationName" name="name" maxlength="120" required placeholder="Customer platform">
+                    </div>
+                    <div class="toolbar">
+                        <button class="button" type="submit" id="createHybridApplicationButton">Create hybrid application</button>
+                    </div>
+                </form>
+                <div id="createHybridApplicationNotice" aria-live="polite"></div>
+            </section>
+
             ${objectivesCard(settings, data.repositories)}
             ${objectiveRecordsCard(objectiveRecordsData)}
 
@@ -761,6 +781,32 @@ function render(data, settings) {
     const search = document.getElementById("applicationSearch");
     const filter = document.getElementById("teamFilter");
     const pdf = document.getElementById("portfolioPdf");
+
+    const hybridForm = document.getElementById("createHybridApplicationForm");
+    hybridForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = document.getElementById("createHybridApplicationButton");
+        const notice = document.getElementById("createHybridApplicationNotice");
+        const name = document.getElementById("hybridApplicationName").value.trim();
+        button.disabled = true;
+        notice.textContent = "";
+        try {
+            const response = await apiFetch("/api/hybrid-applications", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name }),
+            });
+            const result = await readJson(response);
+            if (!response.ok) {
+                throw new Error(failureMessage(response, result, "Could not create the hybrid application."));
+            }
+            window.location.href = `/application.html?application=${encodeURIComponent(result.application.id)}`;
+        } catch (error) {
+            notice.className = "notice notice--error";
+            notice.textContent = error.message || "Could not create the hybrid application.";
+            button.disabled = false;
+        }
+    });
 
     const addForm = document.getElementById("addRepositoryForm");
     addForm.addEventListener("submit", async event => {
