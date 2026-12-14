@@ -208,4 +208,83 @@ def run_mxbuild(
     )
 
 
-__all__ = ["MxBuildResult", "run_mxbuild"]
+@dataclass(frozen=True)
+class MxBuildExportResult:
+    """Result of streaming one dump-mpr export to bounded temporary files."""
+
+    status: str
+    exit_code: int
+    diagnostic: str
+
+
+def diagnostic_summary(
+    stderr_path: str | Path,
+    stdout_path: str | Path,
+    *,
+    max_chars: int = 2000,
+    max_lines: int = 20,
+) -> str:
+    """Produce a printable, bounded summary from the end of both output files."""
+    sections = []
+    for label, filename in (("stderr", stderr_path), ("stdout", stdout_path)):
+        path = Path(filename)
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            lines = []
+        excerpt = " | ".join(line.strip() for line in lines[-max_lines:] if line.strip())
+        excerpt = "".join(char if char.isprintable() else " " for char in excerpt)
+        if excerpt:
+            sections.append(f"{label}: {excerpt}")
+    return " ; ".join(sections)[:max_chars] or "MxBuild produced no stdout or stderr output."
+
+
+def run_mxbuild_export(
+    command: Sequence[str],
+    stdout_path: str | Path,
+    stderr_path: str | Path,
+    *,
+    timeout_seconds: int = 300,
+    runner=None,
+) -> MxBuildExportResult:
+    """Stream full dump-mpr JSON to disk while bounding execution time."""
+    if not command:
+        raise ValueError("MxBuild command must not be empty.")
+    if timeout_seconds <= 0:
+        raise ValueError("MxBuild timeout must be positive.")
+    output = Path(stdout_path)
+    errors = Path(stderr_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    errors.parent.mkdir(parents=True, exist_ok=True)
+    execute = runner or subprocess.run
+    try:
+        with output.open("wb") as stdout, errors.open("wb") as stderr:
+            completed = execute(
+                list(command),
+                stdout=stdout,
+                stderr=stderr,
+                timeout=timeout_seconds,
+                check=False,
+            )
+    except subprocess.TimeoutExpired:
+        return MxBuildExportResult(
+            status="build_timeout",
+            exit_code=124,
+            diagnostic=diagnostic_summary(errors, output),
+        )
+    except OSError as error:
+        message = "".join(char if char.isprintable() else " " for char in str(error))
+        return MxBuildExportResult(
+            status="build_failed",
+            exit_code=127,
+            diagnostic=message[:500] or "MxBuild could not be started.",
+        )
+    exit_code = int(completed.returncode)
+    return MxBuildExportResult(
+        status="analysis_completed" if exit_code == 0 else "build_failed",
+        exit_code=exit_code,
+        diagnostic=diagnostic_summary(errors, output),
+    )
+
+
+__all__ = ["MxBuildResult", "run_mxbuild", "MxBuildExportResult", "diagnostic_summary", "run_mxbuild_export"]
