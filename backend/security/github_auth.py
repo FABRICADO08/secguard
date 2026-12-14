@@ -475,9 +475,15 @@ def _workflow_progress(jobs: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _latest_workflow_run(user: GitHubUser, owner_repo: str) -> dict[str, Any] | None:
+def _latest_workflow_run(
+    user: GitHubUser, owner_repo: str, default_branch: str = "main"
+) -> dict[str, Any] | None:
+    """Find the latest scan on the repository's registered default branch."""
     path = f"/repos/{owner_repo}/actions/workflows/{settings.GITHUB_WORKFLOW}/runs"
-    response = _api("GET", path, user.token, params={"branch": "main", "per_page": 1})
+    response = _api(
+        "GET", path, user.token,
+        params={"branch": default_branch or "main", "per_page": 1},
+    )
     if response.status_code == 404:
         return None
     response.raise_for_status()
@@ -527,7 +533,9 @@ def _workflow_run_payload(run: dict[str, Any], jobs: list[dict[str, Any]]) -> di
 def workflow_scan_status(user: GitHubUser, repository: dict[str, Any]) -> dict[str, Any] | None:
     """Return safe progress and failure summaries for the latest main-branch scan."""
     owner_repo = repository["name"]
-    run = _latest_workflow_run(user, owner_repo)
+    run = _latest_workflow_run(
+        user, owner_repo, str(repository.get("default_branch") or "main")
+    )
     if run is None:
         return None
     jobs = _workflow_run_jobs(user, owner_repo, int(run["id"]))
