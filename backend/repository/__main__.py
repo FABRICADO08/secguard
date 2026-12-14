@@ -176,6 +176,10 @@ def _repository_scan_options(arguments: argparse.Namespace) -> dict[str, Any]:
     _configure_secret_history(arguments, options)
     options["exclude_paths"] = tuple(arguments.exclude_path)
     options["test_path_patterns"] = tuple(arguments.test_path_pattern)
+    if not arguments.no_progress:
+        options["progress_callback"] = lambda message: print(
+            f"SecGuard: {message}", file=sys.stderr, flush=True
+        )
     return options
 
 
@@ -186,6 +190,9 @@ def _execute_scan(root: Path, arguments: argparse.Namespace, options, recorder) 
     except RepositoryScanLimitError as error:
         print(f"Repository scan failed: {error}", file=sys.stderr)
         return 2
+    except KeyboardInterrupt:
+        print("SecGuard scan cancelled; no report was uploaded.", file=sys.stderr)
+        return 130
     if recorder is not None:
         recorder.write(arguments.export_offline_bundle, arguments.offline_source)
         print(f"Offline metadata bundle written to {arguments.export_offline_bundle}.")
