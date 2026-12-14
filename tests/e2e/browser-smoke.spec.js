@@ -215,6 +215,37 @@ test("objective creation submits a system scope, owner and due date", async ({ p
   expect(payload.due_date).toBe("2027-01-31");
 });
 
+
+test("objective editing and retirement submit audited lifecycle actions", async ({ page }) => {
+  await mockApi(page);
+  page.on("dialog", dialog => dialog.accept());
+  await page.goto("/applications.html");
+
+  const edit = page.locator('[data-objective-update="smoke-objective"]');
+  await page.locator("details.objective-record-edit > summary").first().click();
+  await edit.locator('[name="name"]').fill("Maintain healthy application");
+  await edit.locator('[name="owner"]').fill("Platform Security");
+  await edit.locator('[name="due_date"]').fill("2027-02-28");
+  const updateRequest = page.waitForRequest(request =>
+    request.url().endsWith("/api/objective-records/smoke-objective") &&
+    request.method() === "PATCH"
+  );
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  const updated = await updateRequest;
+  const updatePayload = updated.postDataJSON();
+  expect(updatePayload.name).toBe("Maintain healthy application");
+  expect(updatePayload.owner).toBe("Platform Security");
+  expect(updatePayload.due_date).toBe("2027-02-28");
+
+  const retireRequest = page.waitForRequest(request =>
+    request.url().endsWith("/api/objective-records/smoke-objective/retire") &&
+    request.method() === "POST"
+  );
+  await page.locator('[data-objective-retire="smoke-objective"]').click();
+  await retireRequest;
+});
+
+
 test("findings CSV export downloads the expected columns and finding", async ({ page }) => {
   await mockApi(page, true);
   await page.goto("/findings.html?application=smoke-app");

@@ -260,8 +260,9 @@ def _selected_objective_system(payload: dict, existing: dict | None, systems: di
 def _normalise_objective_payload(payload: object, existing: dict | None = None) -> object:
     if not isinstance(payload, dict):
         return payload
-    if payload.get("scope") != "system":
-        return {**payload, "system_key": ""}
+    scope = payload.get("scope", (existing or {}).get("scope"))
+    if scope != "system":
+        return {**payload, "system_key": ""} if "scope" in payload or existing is None else payload
     selected = _selected_objective_system(payload, existing, _allowed_systems())
     if selected is None:
         return payload
@@ -406,31 +407,55 @@ def _objective_gate_failure(stage: str, error: Exception, status: int = 500):
     }), status
 
 
+def _objective_gate_payload(
+    payload: dict, repository: str, registered: dict | None, head: dict, base: dict
+) -> dict:
+    return {
+        **payload,
+        "repository": repository,
+        "application_id": str((registered or {}).get("id") or ""),
+        "application_key": _system_key(registered) if registered else "",
+        "head": head,
+        "base": base,
+    }
+
+
+def _unregistered_objective_gate_result(gate_payload: dict):
+    try:
+        result = gate_evaluation([], gate_payload)
+    except Exception as error:
+        return None, ("evaluation", error)
+    if result.get("code") == "no_applicable_objectives":
+        result = {
+            "passed": False,
+            "code": "repository_not_registered",
+            "reason": (
+                "No completed SecGuard scan is registered for this repository. "
+                "Register the repository and complete a scan before evaluating objectives."
+            ),
+            "results": [],
+        }
+    return result, None
+
+
 def _objective_gate_data(payload: dict):
     repository = str(payload.get("repository") or "").strip().lower()
     head, base = payload.get("head"), payload.get("base")
     if not isinstance(head, dict) or not isinstance(base, dict):
-        return None, None, (None, None)
+        return None, None, None
     try:
         registered = latest_repository_scans().get(repository)
     except Exception as error:
         return None, None, ("repository_lookup", error)
+    gate_payload = _objective_gate_payload(payload, repository, registered, head, base)
+    if registered is None:
+        result, failure = _unregistered_objective_gate_result(gate_payload)
+        return (None, None, failure) if failure else (repository, result, None)
     try:
-        result = gate_evaluation(
-            record_store.load(),
-            {
-                **payload,
-                "repository": repository,
-                "application_id": str((registered or {}).get("id") or ""),
-                "application_key": _system_key(registered) if registered else "",
-                "head": head,
-                "base": base,
-            },
-        )
+        result = gate_evaluation(record_store.load(), gate_payload)
     except Exception as error:
         return None, None, ("evaluation", error)
     return repository, result, None
-
 
 def _register_objective_gate_routes(app):
     @app.post("/api/objective-gates/evaluate")
@@ -444,6 +469,8 @@ def _register_objective_gate_routes(app):
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             return jsonify({"success": False, "error": "Send a JSON object containing repository, head, base and generated_at."}), 400
+        if not isinstance(payload.get("head"), dict) or not isinstance(payload.get("base"), dict):
+            return jsonify({"success": False, "error": "Head and base reports must be JSON objects."}), 400
         repository, result, failure = _objective_gate_data(payload)
         if failure:
             stage, error = failure

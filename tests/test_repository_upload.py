@@ -46,6 +46,52 @@ def test_upload_prefers_oidc_over_configured_api_token(monkeypatch):
     assert calls == [("https://secguard.example/api/repository/scans", "Bearer short-lived-oidc-token")]
 
 
+def test_upload_retries_empty_platform_500_then_returns_persisted_application(monkeypatch):
+    calls = []
+    delays = []
+    responses = [
+        SimpleNamespace(status_code=500, text="", headers={}, url="https://secguard.example/api/repository/scans"),
+        SimpleNamespace(status_code=201, json=lambda: {"application_id": "app-2"}),
+    ]
+    monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: "")
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+
+    def fake_post(url, *, json, headers, timeout):
+        calls.append((url, timeout))
+        return responses.pop(0)
+
+    monkeypatch.setattr(repository_cli.requests, "post", fake_post)
+    result = repository_cli.upload({"findings": []}, "https://secguard.example", "api-token")
+
+    assert result["application_id"] == "app-2"
+    assert len(calls) == 2
+    assert delays == [5]
+
+
+def test_upload_does_not_retry_structured_application_500(monkeypatch):
+    calls = []
+    delays = []
+    response = SimpleNamespace(
+        status_code=500,
+        text='{"code":"scan_ingest_persist_application_failed"}',
+        headers={"Content-Type": "application/json"},
+        url="https://secguard.example/api/repository/scans",
+    )
+    monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: "")
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+    monkeypatch.setattr(
+        repository_cli.requests,
+        "post",
+        lambda *args, **kwargs: calls.append(True) or response,
+    )
+
+    with pytest.raises(SystemExit, match="HTTP 500 after 1 attempt"):
+        repository_cli.upload({"findings": []}, "https://secguard.example", "api-token")
+
+    assert calls == [True]
+    assert delays == []
+
+
 def test_upload_uses_api_token_only_when_oidc_is_unavailable(monkeypatch):
     calls = []
     monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: "")

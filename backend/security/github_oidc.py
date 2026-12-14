@@ -110,7 +110,7 @@ def _claims_rejection_reason(claims: dict[str, Any]) -> str:
         "oidc_repository_missing": not repository,
         "repository_not_registered": bool(repository) and not _trusted(repository),
         "workflow_not_main": claims.get("ref") != "refs/heads/main",
-        "workflow_event_not_allowed": claims.get("event_name") not in {"schedule", "workflow_dispatch", "push"},
+        "workflow_event_not_allowed": claims.get("event_name") not in {"schedule", "workflow_dispatch", "push", "workflow_run"},
         "workflow_file_not_allowed": claims.get("workflow_ref") != expected_workflow,
     }
     return next((code for code, rejected in checks.items() if rejected), "")

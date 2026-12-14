@@ -14,6 +14,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: secguard-main-production
+  cancel-in-progress: false
+
 jobs:
   ci:
     name: Required CI checks for this commit
