@@ -370,22 +370,18 @@ def command_mendix_projects(arguments: argparse.Namespace) -> int:
     return 0
 
 
-def command_gate(arguments: argparse.Namespace) -> int:
-    head = json.loads(Path(arguments.report).read_text(encoding="utf-8"))
-    base = json.loads(Path(arguments.baseline).read_text(encoding="utf-8"))
-    try:
-        if arguments.policy_source == "baseline":
-            baseline_policy = (base.get("configuration") or {}).get("gate")
-            if not isinstance(baseline_policy, dict):
-                raise RepositoryConfigError(
-                    "baseline report has no validated secguard.yml policy; cannot safely evaluate a pull request."
-                )
-            policy = validate_config({"gate": baseline_policy})["gate"]
-        else:
-            policy = load_config(Path(arguments.root))["gate"]
-    except RepositoryConfigError as error:
-        print(f"Repository configuration error: {error}", file=sys.stderr)
-        return 2
+def _gate_policy(arguments: argparse.Namespace, base: dict[str, Any]) -> dict[str, Any]:
+    if arguments.policy_source != "baseline":
+        return load_config(Path(arguments.root))["gate"]
+    policy = (base.get("configuration") or {}).get("gate")
+    if not isinstance(policy, dict):
+        raise RepositoryConfigError(
+            "baseline report has no validated secguard.yml policy; cannot safely evaluate a pull request."
+        )
+    return validate_config({"gate": policy})["gate"]
+
+
+def _gate_thresholds(arguments: argparse.Namespace, policy: dict[str, Any]):
     objectives = dict(policy["objectives"])
     for name in CATALOGUE:
         override = getattr(arguments, name)
@@ -395,19 +391,34 @@ def command_gate(arguments: argparse.Namespace) -> int:
     rating_drop = arguments.max_rating_drop
     if rating_drop is None:
         rating_drop = policy["max_rating_drop"]
-    enforce_licenses = arguments.fail_on_license_violations
-    if enforce_licenses is None:
-        enforce_licenses = policy["fail_on_license_violations"]
-    enforce_licenses = enforce_licenses or os.environ.get("SECGUARD_FAIL_ON_LICENSE_VIOLATIONS", "").lower() == "true"
-    result = gate(head, base, objectives, severity, rating_drop, enforce_licenses)
-    text = gate_markdown(result, head)
-    print(text)
+    licenses = arguments.fail_on_license_violations
+    if licenses is None:
+        licenses = policy["fail_on_license_violations"]
+    licenses = licenses or os.environ.get("SECGUARD_FAIL_ON_LICENSE_VIOLATIONS", "").lower() == "true"
+    return objectives, severity, rating_drop, licenses
+
+
+def _write_gate_summary(arguments: argparse.Namespace, text: str) -> None:
     summary = arguments.summary or os.environ.get("GITHUB_STEP_SUMMARY", "")
     if summary:
         with Path(summary).open("a", encoding="utf-8") as handle:
             handle.write(text)
-    return 0 if result["passed"] else 1
 
+
+def command_gate(arguments: argparse.Namespace) -> int:
+    head = json.loads(Path(arguments.report).read_text(encoding="utf-8"))
+    base = json.loads(Path(arguments.baseline).read_text(encoding="utf-8"))
+    try:
+        policy = _gate_policy(arguments, base)
+    except RepositoryConfigError as error:
+        print(f"Repository configuration error: {error}", file=sys.stderr)
+        return 2
+    objectives, severity, rating_drop, licenses = _gate_thresholds(arguments, policy)
+    result = gate(head, base, objectives, severity, rating_drop, licenses)
+    text = gate_markdown(result, head)
+    print(text)
+    _write_gate_summary(arguments, text)
+    return 0 if result["passed"] else 1
 
 def _optional_number(value: str) -> float | None:
     return float(value) if value.strip() else None
