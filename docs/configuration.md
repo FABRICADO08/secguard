@@ -34,7 +34,7 @@ gate:
 
 ## Settings
 
-- `scan.exclude_paths`: repository-relative directory paths excluded from dependency, source-security, maintainability and unsupported-manifest inventory. Use directory paths rather than globs.
+- `scan.exclude_paths`: repository-relative directory paths excluded from dependency, source-security, maintainability and unsupported-manifest inventory. Use directory paths rather than globs. Excludes apply to dependency, current source-security, maintainability, unsupported-manifest and Mendix project discovery; they do not disable Git-history secret scanning.
 - `scan.test_path_patterns`: repository-relative glob patterns excluded from maintainability hotspot calculations.
 - `owners`: path glob to a short owner/team label. Matching findings receive an `owner` field in the report; the first matching mapping entry wins.
 - `gate.new_severity`: minimum severity for new-finding failures (`none`, `informational`, `low`, `medium`, `high`, or `critical`).
@@ -46,6 +46,6 @@ Command-line options override the matching gate settings. Use `secguard gate --r
 
 ## Validation and safety
 
-The configuration version is currently `1`. Unknown keys, invalid types, unsupported severities, unsafe paths, duplicate YAML keys and out-of-range thresholds fail the scan with a `secguard.yml:line` diagnostic. Paths must be relative to the repository root and cannot contain `..`.
+The configuration version is currently `1`. The editor-facing JSON Schema is available at [`docs/schemas/secguard.schema.json`](schemas/secguard.schema.json). Unknown keys, invalid types, unsupported severities, unsafe paths, duplicate YAML keys and out-of-range thresholds fail the scan with a `secguard.yml:line` diagnostic. Paths must be relative to the repository root and cannot contain `..`.
 
 The parser supports the mapping, list and scalar YAML forms shown above. It intentionally rejects YAML tags, anchors, aliases, block scalars and arbitrary object construction. This restricted format avoids executing or constructing objects from repository-controlled configuration.
