@@ -205,10 +205,10 @@ def test_objective_record_api_update_keeps_audit_history(client, tmp_path, monke
 
 
 def test_partial_system_objective_update_preserves_stable_system_identity(client, tmp_path, monkeypatch):
-    headers = _api_headers(client, tmp_path, monkeypatch)
-    application_id = next(
-        item["id"] for item in client.get("/api/repositories", headers=headers).get_json()["repositories"]
-    )
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "")
+    application_id = auth_tests.ingest(client, tmp_path, "acme/api")
+    monkeypatch.setattr(settings, "API_TOKEN", "token")
+    headers = {"X-API-Key": "token"}
     created = client.post(
         "/api/objective-records",
         json=_record("system", application_id),
