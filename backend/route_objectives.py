@@ -260,8 +260,9 @@ def _selected_objective_system(payload: dict, existing: dict | None, systems: di
 def _normalise_objective_payload(payload: object, existing: dict | None = None) -> object:
     if not isinstance(payload, dict):
         return payload
-    if payload.get("scope") != "system":
-        return {**payload, "system_key": ""}
+    scope = payload.get("scope", (existing or {}).get("scope"))
+    if scope != "system":
+        return {**payload, "system_key": ""} if "scope" in payload or existing is None else payload
     selected = _selected_objective_system(payload, existing, _allowed_systems())
     if selected is None:
         return payload
