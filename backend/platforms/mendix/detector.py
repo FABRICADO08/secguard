@@ -123,9 +123,9 @@ def detect_mendix_inputs(
         project_path = relative[:-5]
         if project_path not in project_paths:
             projects.append(MendixInput(relative, "dump_mpr_json"))
-    if not projects:
-        for name in ("dump-mpr.json", "mendix-model.json"):
-            export = root / name
-            if export.is_file():
-                projects.append(MendixInput(name, "dump_mpr_json"))
+    known_exports = {item.path for item in projects}
+    for name in ("dump-mpr.json", "mendix-model.json"):
+        export = root / name
+        if export.is_file() and name not in known_exports and not _excluded(export, root, exclude_paths):
+            projects.append(MendixInput(name, "dump_mpr_json"))
     return sorted(projects, key=lambda item: item.path)
