@@ -155,31 +155,67 @@ def _clean_project_health(raw: Any) -> dict[str, Any] | None:
 
 
 def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]:
-    projects = [
+    raw_projects = (mendix or {}).get("projects", [])
+    analysed = [
         {"path": item["path"], "health": item["health"]}
-        for item in (mendix or {}).get("projects", [])
+        for item in raw_projects
         if item.get("analyzed") and isinstance(item.get("health"), dict)
     ]
-    if not projects:
-        return {}
-    if len(projects) == 1:
-        return {**projects[0]["health"], "project": projects[0]["path"]}
+    incomplete = [
+        str(item.get("path") or "Unknown project")
+        for item in raw_projects
+        if not item.get("analyzed")
+    ]
+    if not analysed:
+        if not raw_projects:
+            return {}
+        return {
+            "score_version": "low-code-health/1",
+            "platform": "Mendix",
+            "comparison_group": "mendix:version-unverified",
+            "score": None,
+            "status": "unavailable",
+            "grade": None,
+            "formula": "No Mendix project completed model analysis.",
+            "dimensions": {},
+            "limitations": [
+                f"{item.get('path')}: {str(item.get('reason') or 'Model analysis was incomplete.')[:300]}"
+                for item in raw_projects
+            ][:50],
+            "comparison": {"allowed": False, "rule": "A successful model export and measured coverage are required."},
+        }
+    if len(analysed) == 1:
+        health = dict(analysed[0]["health"])
+        if incomplete:
+            health["status"] = "partial"
+            health["comparison"] = {
+                "allowed": False,
+                "rule": "The repository contains additional Mendix projects with incomplete scans.",
+            }
+            health.setdefault("limitations", []).append(
+                "Other Mendix projects were not analysed: " + ", ".join(incomplete[:10])
+            )
+        health["project"] = analysed[0]["path"]
+        return health
     return {
         "score_version": "low-code-health/1",
         "platform": "Mendix",
         "comparison_group": "mendix:multiple-projects",
         "score": None,
-        "status": "partial",
+        "status": "partial" if incomplete else "unavailable",
         "grade": None,
         "formula": "No cross-project aggregate is calculated. Review each Mendix model project's score independently.",
         "dimensions": {},
-        "limitations": ["This repository contains multiple Mendix model projects; scores are retained per project and are not averaged."],
+        "limitations": [
+            "This repository contains multiple Mendix model projects; scores are retained per project and are not averaged."
+        ] + ([f"Unanalysed projects: {', '.join(incomplete[:10])}."] if incomplete else []),
         "comparison": {
             "allowed": False,
             "rule": "Compare each project only with measured Mendix scans from the same comparison group.",
         },
-        "projects": projects,
+        "projects": analysed[:50],
     }
+
 
 def _clean_mendix_project(entry: Any) -> dict[str, Any]:
     if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
