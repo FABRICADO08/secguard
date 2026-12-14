@@ -472,3 +472,11 @@ body, .main { background: var(--surface-muted); color: var(--ink); }
 .content { max-width: 1680px; }
 .nav__link:focus-visible, .nav__brand:focus-visible, .chip:focus-visible { outline-color: #38b4c4; }
 @media (max-width: 640px) { .topbar__tools { flex-wrap: wrap; } }
+
+/* Phase 5: keyboard and assistive-technology baseline */
+.skip-link{position:fixed;z-index:100;top:8px;left:8px;transform:translateY(-160%);padding:10px 14px;border-radius:6px;background:#fff;color:#07596a;border:2px solid #087b91;box-shadow:0 4px 16px rgba(0,0,0,.18);font-weight:700}
+.skip-link:focus{transform:translateY(0);outline:3px solid #38b4c4;outline-offset:2px}
+:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:3px solid #087b91;outline-offset:2px}
+:where(button,input,select,textarea){accent-color:#087b91}
+@media(forced-colors:active){:where(a,button,input,select,textarea,summary,[tabindex]):focus-visible{outline:2px solid Highlight}.skip-link{color:LinkText;border-color:LinkText}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}

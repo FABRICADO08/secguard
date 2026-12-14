@@ -232,6 +232,8 @@ function renderShell(options) {
         `;
 
     document.body.innerHTML = `
+        <a class="skip-link" href="#view">Skip to main content</a>
+
         <div class="app">
 
             <aside class="nav" id="navDrawer" aria-label="Main navigation">
