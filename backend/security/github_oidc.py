@@ -14,6 +14,7 @@ ISSUER = "https://token.actions.githubusercontent.com"
 AUDIENCE = "api://secguard"
 JWKS_URL = f"{ISSUER}/.well-known/jwks"
 DOCUMENT = "github_oidc_trust"
+DEFAULT_BRANCHES_DOCUMENT = "github_oidc_default_branches"
 
 
 def _normalized_repositories(values: set[str]) -> set[str]:
@@ -52,7 +53,10 @@ def _sync_repository_trust(
 
 
 def sync_registered_repositories(
-    registered: set[str], eligible: set[str], user: str
+    registered: set[str],
+    eligible: set[str],
+    user: str,
+    default_branches: dict[str, str] | None = None,
 ) -> None:
     """Backfill OIDC trust for a user's existing registrations and revoke stale access."""
     if not user:
@@ -63,11 +67,27 @@ def sync_registered_repositories(
     eligible_names = _normalized_repositories(eligible)
     if _sync_repository_trust(repositories, registered_names, eligible_names, user.lower()):
         portfolio_settings.save(DOCUMENT, {"repositories": repositories})
+    if default_branches is not None:
+        branch_data = dict(portfolio_settings.load(DEFAULT_BRANCHES_DOCUMENT).get("branches") or {})
+        changed = False
+        normalized_branches = {
+            str(key).strip().lower(): str(value).strip()
+            for key, value in default_branches.items()
+            if str(key).strip() and str(value).strip()
+        }
+        for key in registered_names:
+            value = normalized_branches.get(key)
+            if value and branch_data.get(key) != value:
+                branch_data[key] = value
+                changed = True
+        if changed:
+            portfolio_settings.save(DEFAULT_BRANCHES_DOCUMENT, {"branches": branch_data})
 
-def trust_repository(repository: str, user: str) -> None:
+
+def trust_repository(repository: str, user: str, default_branch: str = "main") -> None:
     key = repository.strip().lower()
     if key:
-        sync_registered_repositories({key}, {key}, user)
+        sync_registered_repositories({key}, {key}, user, {key: default_branch})
 
 
 def untrust_repository(repository: str, user: str) -> None:
@@ -79,6 +99,11 @@ def untrust_repository(repository: str, user: str) -> None:
 def _trusted(repository: str) -> bool:
     data = portfolio_settings.load(DOCUMENT)
     return bool((data.get("repositories") or {}).get(repository.lower()))
+
+
+def _default_branch(repository: str) -> str:
+    data = portfolio_settings.load(DEFAULT_BRANCHES_DOCUMENT)
+    return str((data.get("branches") or {}).get(repository.lower()) or "main")
 
 
 @lru_cache(maxsize=1)
@@ -106,11 +131,13 @@ def _jwt_failure_code(error: Exception) -> str:
 def _claims_rejection_reason(claims: dict[str, Any]) -> str:
     repository = str(claims.get("repository") or "").lower()
     ref = str(claims.get("ref") or "")
-    expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@{ref}"
+    default_branch = _default_branch(repository) if repository else ""
+    expected_ref = f"refs/heads/{default_branch}" if default_branch else ""
+    expected_workflow = f"{claims.get('repository')}/.github/workflows/secguard.yml@{expected_ref}"
     checks = {
         "oidc_repository_missing": not repository,
         "repository_not_registered": bool(repository) and not _trusted(repository),
-        "workflow_not_main": not ref.startswith("refs/heads/"),
+        "workflow_not_main": not expected_ref or ref != expected_ref,
         "workflow_event_not_allowed": claims.get("event_name") not in {"schedule", "workflow_dispatch", "push", "workflow_run"},
         "workflow_file_not_allowed": claims.get("workflow_ref") != expected_workflow,
     }
