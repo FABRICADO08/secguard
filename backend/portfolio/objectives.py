@@ -133,6 +133,24 @@ def _gated(findings: list[dict[str, Any]], threshold: int, skip_mendix: bool) ->
     ]
 
 
+def _take_matching_base(
+    key: tuple[str, ...],
+    remaining: Counter,
+    unmatched: dict[tuple[str, ...], list[dict[str, Any]]],
+) -> dict[str, Any] | None:
+    if not remaining[key]:
+        return None
+    remaining[key] -= 1
+    candidates = unmatched.get(key, [])
+    return candidates.pop(0) if candidates else None
+
+
+def _severity_increased(current: dict[str, Any], previous: dict[str, Any]) -> bool:
+    current_rank = SEVERITY_RANK.get(str(current.get("severity") or ""), 0)
+    previous_rank = SEVERITY_RANK.get(str(previous.get("severity") or ""), 0)
+    return current_rank > previous_rank
+
+
 def _compare_finding_sets(
     head: dict[str, Any], base: dict[str, Any], severity: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int, int]:
@@ -141,26 +159,18 @@ def _compare_finding_sets(
     base_items = _gated(base.get("findings") or [], threshold, skip_mendix)
     head_items = _gated(head.get("findings") or [], threshold, skip_mendix)
     remaining = Counter(_identity(item) for item in base_items)
-    unmatched_base: dict[tuple[str, ...], list[dict[str, Any]]] = {}
+    unmatched: dict[tuple[str, ...], list[dict[str, Any]]] = {}
     for item in base_items:
-        unmatched_base.setdefault(_identity(item), []).append(item)
-    added: list[dict[str, Any]] = []
-    regressed: list[dict[str, Any]] = []
-    existing = 0
+        unmatched.setdefault(_identity(item), []).append(item)
+    added, regressed, existing = [], [], 0
     for item in head_items:
-        key = _identity(item)
-        if remaining[key]:
-            candidates = unmatched_base.get(key, [])
-            previous = candidates.pop(0) if candidates else None
-            remaining[key] -= 1
-            if previous and SEVERITY_RANK.get(str(item.get("severity") or ""), 0) > SEVERITY_RANK.get(
-                str(previous.get("severity") or ""), 0
-            ):
-                regressed.append(item)
-            else:
-                existing += 1
-        else:
+        previous = _take_matching_base(_identity(item), remaining, unmatched)
+        if previous is None:
             added.append(item)
+        elif _severity_increased(item, previous):
+            regressed.append(item)
+        else:
+            existing += 1
     return added, regressed, existing, sum(remaining.values())
 
 
@@ -345,33 +355,41 @@ def _classification_line(classification: dict[str, int]) -> str:
     return "Finding classification: " + ", ".join(parts) + "."
 
 
-def _finding_row(finding: dict[str, Any], report: dict[str, Any]) -> str:
-    keys = ("severity", "rule_id", "title", "location")
-    cells = {key: str(finding.get(key) or "").replace("|", "\\|").replace("\n", " ") for key in keys}
-    url = _finding_detail_url(report, finding)
-    details = f"[View]({url})" if url else "Unavailable"
-    return "| {severity} | {rule_id} | {title} | `{location}` | {details} |".format(**cells, details=details)
-
-
-def gate_markdown(result: dict[str, Any], report: dict[str, Any] | None = None) -> str:
-    """Job-summary text for a gate result, including source links when provenance permits."""
-    lines = ["## SecGuard pull-request gate", ""]
+def _gate_header(result: dict[str, Any]) -> list[str]:
     status = "Passed: this change does not make the application worse." if result["passed"] else "Failed:"
-    lines.append(status)
+    lines = ["## SecGuard pull-request gate", "", status]
     lines.extend(f"- {problem}" for problem in result["problems"])
     classification = result.get("finding_classification") or {}
     if classification:
         lines.extend(["", _classification_line(classification), ""])
-    if result["new_findings"]:
-        lines.extend([
-            "| Severity | Rule | Finding | Location | Details |",
-            "| --- | --- | --- | --- | --- |",
-        ])
-        lines.extend(_finding_row(item, report or {}) for item in result["new_findings"][:50])
+    return lines
+
+
+def _gate_findings_section(result: dict[str, Any], report: dict[str, Any]) -> list[str]:
+    if not result["new_findings"]:
+        return []
+    rows = [
+        "| Severity | Rule | Finding | Location | Details |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    rows.extend(_finding_row(item, report) for item in result["new_findings"][:50])
+    return ["", *rows]
+
+
+def _gate_metadata_section(result: dict[str, Any]) -> list[str]:
+    lines = []
     license_policy = result.get("license_policy", {})
     if license_policy.get("enforced"):
         lines.extend(["", f"Licence policy: {license_policy['new_violations']} new violation(s) (enforced)."])
     rating = result["maintainability"]
     if rating["base"] is not None and rating["head"] is not None:
         lines.extend(["", f"Maintainability: {rating['base']:.1f} → {rating['head']:.1f} stars."])
+    return lines
+
+
+def gate_markdown(result: dict[str, Any], report: dict[str, Any] | None = None) -> str:
+    """Job-summary text for a gate result, including source links when provenance permits."""
+    lines = _gate_header(result)
+    lines.extend(_gate_findings_section(result, report or {}))
+    lines.extend(_gate_metadata_section(result))
     return "\n".join(lines) + "\n"
