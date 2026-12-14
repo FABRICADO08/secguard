@@ -24,6 +24,7 @@ from backend.route_access_control import register_routes as register_access_cont
 from backend.route_discovery import register_routes as register_discovery_routes
 from backend.route_fixes import register_routes as register_fix_routes
 from backend.route_frontend import register_routes as register_frontend_routes
+from backend.route_hybrid import register_routes as register_hybrid_routes
 from backend.route_models import register_routes as register_model_routes
 from backend.route_objectives import register_routes as register_objective_routes
 from backend.route_license_policies import register_routes as register_license_policy_routes
@@ -146,6 +147,7 @@ register_frontend_routes(app, FRONTEND)
 compatibility = sys.modules[__name__]
 register_discovery_routes(app, compatibility)
 register_model_routes(app, compatibility)
+register_hybrid_routes(app, compatibility)
 register_application_routes(app)
 register_repository_routes(app, compatibility)
 register_objective_routes(app)
