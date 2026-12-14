@@ -71,17 +71,17 @@ def _pin_default_action_references(content: str) -> str:
     )
     content = content.replace("  push:\n    branches: [main]", "  push:")
     content = re.sub(
-        r"(?m)^(\\s*ref:\\s*)['\\\"]?main['\\\"]?\\s*$",
-        r"\\1${{ github.ref }}",
+        r"(?m)^(\s*ref:\s*)main\s*$",
+        r"\1${{ github.ref }}",
         content,
     )
     content = re.sub(
-        r"(?m)^(\\s*)branches:\\s*\\[\\s*['\\\"]?main['\\\"]?\\s*\\]\\s*$",
+        r"(?m)^(\s*)branches:\s*\[\s*main\s*\]\s*$",
         "",
         content,
     )
     content = re.sub(
-        r"(?m)^(\\s*)branches:\\s*\\n\\1\\s*-\\s*['\\\"]?main['\\\"]?\\s*\\n",
+        r"(?m)^(\s*)branches:\s*\n\1\s*-\s*main\s*\n",
         "",
         content,
     )
