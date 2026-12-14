@@ -662,6 +662,6 @@ test("first scan shows workflow failure instead of waiting ten minutes for a mis
 
   await page.goto("/applications.html");
   await page.locator("#repositoryUrl").fill("https://github.com/owner/api");
-  await page.getByRole("button", { name: "Add repository" }).click();
+  await page.getByRole("button", { name: "Add application" }).click();
   await expect(page.locator("#firstScanProgress")).toContainText("First scan failed: Upload scan report");
 });
