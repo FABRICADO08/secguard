@@ -196,19 +196,16 @@ def application_from_report(
     requested_url = f"{provider}://{name}"
     final_url = str(repository.get("url") or requested_url)
     label = _application_label(repository, name)
-    if existing:
-        application = Application.from_dict(existing)
-        if not repository.get("application_name") and not application_names.name_for(name):
-            label = application.name or label
-        application.name = label
-        application.requested_url = requested_url
-        application.final_url = final_url
-    else:
-        application = Application.create(
-            requested_url=requested_url,
-            final_url=final_url,
-            name=label,
-        )
+    # Each completed scan is an immutable application snapshot. The
+    # repository key groups snapshots into one system in portfolio views;
+    # keeping a distinct scan record preserves objective and health history.
+    if existing and not repository.get("application_name") and not application_names.name_for(name):
+        label = str(existing.get("name") or label)
+    application = Application.create(
+        requested_url=requested_url,
+        final_url=final_url,
+        name=label,
+    )
     application.platform = PLATFORM
     application.status = _application_status(scan_status, mendix)
     application.security = _application_security(findings)
