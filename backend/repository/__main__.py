@@ -20,6 +20,7 @@ import requests
 
 from backend.portfolio.objectives import CATALOGUE, gate, gate_markdown
 from backend.repository import __version__
+from backend.repository.ide import serve as serve_lsp
 from backend.security.github_oidc import AUDIENCE as GITHUB_OIDC_AUDIENCE
 from backend.repository.mendix import find_projects
 from backend.repository.registry import HttpFetcher, offline_fetcher
@@ -341,6 +342,11 @@ def _review_coordinates(
     return number, commit
 
 
+def command_lsp(arguments: argparse.Namespace) -> int:
+    """Run the experimental local-only Language Server Protocol adapter."""
+    return serve_lsp(Path(arguments.root))
+
+
 def command_mendix_projects(arguments: argparse.Namespace) -> int:
     for project in find_projects(Path(arguments.path).resolve()):
         print(project)
@@ -437,6 +443,10 @@ def main(argv: list[str] | None = None) -> int:
     review.add_argument("--token-env", default="GITHUB_TOKEN")
     review.add_argument("--min-severity", default="low", choices=list(SEVERITY_RANK))
     review.set_defaults(handler=command_review)
+
+    lsp = commands.add_parser("lsp", help="Run the experimental local LSP server over stdio.")
+    lsp.add_argument("--root", default=".", help="Local repository root to scan.")
+    lsp.set_defaults(handler=command_lsp)
 
     _add_gate_parser(commands)
 
