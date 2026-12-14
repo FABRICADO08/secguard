@@ -8,6 +8,7 @@ from flask import jsonify, request
 from backend.config import settings
 from backend.notifications import alerts, service as notification_service
 from backend.portfolio.applications import application_name as _application_name
+from backend.portfolio.scan_targets import link_repository_scan
 from backend.portfolio.applications import (
     latest_repository_scans as _latest_repository_scans,
 )
@@ -222,6 +223,21 @@ def _start_repository_scan_side_effects(application, findings, context):
 
 
 def _repository_scan_success(application):
+    report = application.repository if isinstance(application.repository, dict) else {}
+    repository = report.get("repository") if isinstance(report.get("repository"), dict) else {}
+    scan = report.get("scan") if isinstance(report.get("scan"), dict) else {}
+    try:
+        link_repository_scan(
+            str(repository.get("name") or ""),
+            application.id,
+            {
+                "repository": str(repository.get("name") or ""),
+                "commit": str(scan.get("commit") or ""),
+                "ref": str(scan.get("ref") or ""),
+            },
+        )
+    except Exception as error:
+        log.warning("Hybrid target scan linkage failed: exception_type=%s", type(error).__name__)
     return jsonify(
         {
             "success": True,
