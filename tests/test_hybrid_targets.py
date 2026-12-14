@@ -403,3 +403,27 @@ def test_hybrid_target_inventory_requires_authentication(hybrid_client):
     )
 
     assert response.status_code == 401
+
+def test_model_target_failure_does_not_expose_exception_details(hybrid_client, monkeypatch):
+    from backend import route_hybrid
+
+    def fail_with_private_detail(*_args):
+        raise RuntimeError("private filesystem path /srv/secguard/secrets.json")
+
+    monkeypatch.setattr(route_hybrid, "_model_result", fail_with_private_detail)
+    application_id = _create_hybrid(hybrid_client)
+    target = _add_target(
+        hybrid_client, application_id, "mendix", "CustomerApp.mpr"
+    ).get_json()["target"]
+
+    response = hybrid_client.post(
+        f"/api/applications/{application_id}/targets/{target['id']}/scan",
+        json={"model": {}},
+        headers=_api_headers(),
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["result"]["target_status"] == "failed"
+    assert response.get_json()["result"]["error"] == "The model export could not be analysed."
+    assert "private filesystem path" not in response.get_data(as_text=True)
+    assert "secrets.json" not in response.get_data(as_text=True)
