@@ -357,3 +357,31 @@ def test_malformed_low_code_health_metadata_is_safely_normalized(tmp_path):
     assert health["source_evidence"]["rule_ids"] == []
     assert health["source_evidence"]["model_coverage_keys"] == []
     assert health["source_evidence"]["export_diagnostics"]["warnings"] == []
+
+
+def test_ingestion_persists_mendix_low_code_health_separately(tmp_path):
+    root = _mendix_repository(tmp_path / "repo")
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=FIXTURE)
+    application, _ = application_from_report(json.loads(json.dumps(report)))
+
+    low_code = application.health["low_code"]
+    assert low_code["platform"] == "Mendix"
+    assert low_code["score"] is not None
+    assert low_code["status"] == "partial"
+    assert low_code["comparison"]["allowed"] is False
+    assert low_code["dimensions"]["model_security"]["evidence_count"] > 0
+
+
+def test_partial_multi_project_repository_health_is_not_averaged(tmp_path):
+    root = _two_projects(tmp_path / "repo")
+    exports = tmp_path / "exports"
+    (exports / "orders").mkdir(parents=True)
+    shutil.copy(FIXTURE, exports / "orders" / "Orders.mpr.json")
+    report = scan_repository(root, {"name": "acme/portal"}, mendix_model=exports)
+    application, _ = application_from_report(json.loads(json.dumps(report)))
+
+    low_code = application.health["low_code"]
+    assert low_code["score"] is not None
+    assert low_code["status"] == "partial"
+    assert low_code["comparison"]["allowed"] is False
+    assert "billing/Billing.mpr" in low_code["limitations"][0]
