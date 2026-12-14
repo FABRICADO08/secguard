@@ -193,3 +193,22 @@ def test_gate_summary_links_new_findings_to_the_scanned_commit():
     summary = gate_markdown(result, document)
     assert f"https://github.com/acme/service/blob/{'a' * 40}/src/app.py#L27" in summary
     assert "| Details |" in summary
+
+
+
+def test_gate_classifies_new_existing_resolved_suppressed_and_accepted_risk():
+    existing = finding(location="src/existing.py:10")
+    resolved = finding(rule="REPO-SEC-002", location="src/resolved.py:20")
+    added = {**finding(rule="REPO-SEC-003", location="src/new.py:30"),
+             "status": "accepted_risk"}
+    head = report([existing, added])
+    head["supply_chain"] = {"suppressed_findings": [{"rule_id": "REPO-SUP-001"}]}
+    base = report([existing, resolved])
+    result = gate(head, base, {})
+    assert result["finding_classification"] == {
+        "new": 1, "existing": 1, "resolved": 1, "suppressed": 1, "accepted_risk": 1
+    }
+    assert len(result["new_findings"]) == 1
+    summary = gate_markdown(result, {"repository": {"name": "acme/service"},
+                                     "scan": {"provenance": {"commit": "a" * 40}}})
+    assert "new 1, existing 1, resolved 1, suppressed 1, accepted-risk 1" in summary
