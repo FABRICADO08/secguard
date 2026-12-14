@@ -592,3 +592,76 @@ test("open-source inventory filters, provenance and CSV stay in the selected sco
   expect(csv).not.toContain('"Web Portal"');
   expect(csv).not.toContain('"requests"');
 });
+
+
+test("first scan shows workflow failure instead of waiting ten minutes for a missing report", async ({ page }) => {
+  await page.addInitScript(() => {
+    const nativeSetTimeout = window.setTimeout.bind(window);
+    window.setTimeout = (callback, _delay, ...args) => nativeSetTimeout(callback, 0, ...args);
+  });
+
+  await page.route("**/api/**", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const path = url.pathname;
+    let payload = { success: true, items: [], systems: [], repositories: [], teams: [], findings: [] };
+
+    if (path === "/api/auth/me") {
+      payload = { github_enabled: true, authenticated: true, user: { login: "owner" } };
+    } else if (path === "/api/repositories" && request.method() === "GET") {
+      payload = { success: true, github_enabled: true, repositories: [], objectives: {}, health: {} };
+    } else if (path === "/api/objectives") {
+      payload = { objectives: {}, catalogue: {}, can_edit: false };
+    } else if (path === "/api/teams") {
+      payload = { teams: [] };
+    } else if (path === "/api/objective-records") {
+      payload = { records: [], applications: [], catalogue: {}, can_edit: false };
+    } else if (path === "/api/tickets") {
+      payload = { provider: null, configured: false, missing: [], can_edit: false };
+    } else if (path === "/api/alerts") {
+      payload = { channels: { slack: false, teams: false, email: false }, min_severity: "high", can_edit: false };
+    } else if (path === "/api/portfolio/summary") {
+      payload = { systems: [] };
+    } else if (path === "/api/portfolio/security" || path === "/api/portfolio/open-source") {
+      payload = { systems: [] };
+    } else if (path === "/api/repositories/register" && request.method() === "POST") {
+      payload = {
+        success: true,
+        repository: "owner/api",
+        workflow_installed: true,
+        daily_schedule: true,
+        manual_dispatch: true,
+        oidc_upload: true,
+        main_checkout: true,
+        first_scan_started: true,
+        scan_actions_url: "https://github.com/owner/api/actions/workflows/secguard.yml",
+      };
+    } else if (path === "/api/repositories/owner/api/scan-status") {
+      payload = {
+        success: true,
+        run: {
+          status: "completed",
+          conclusion: "failure",
+          scan_outcome: "failed",
+          failed_steps: ["Upload scan report"],
+          created_at: new Date().toISOString(),
+          completed_steps: 1,
+          total_steps: 1,
+          progress_percent: 100,
+          html_url: "https://github.com/owner/api/actions/runs/123",
+        },
+      };
+    }
+
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(payload),
+    });
+  });
+
+  await page.goto("/applications.html");
+  await page.locator("#repositoryUrl").fill("https://github.com/owner/api");
+  await page.getByRole("button", { name: "Add repository" }).click();
+  await expect(page.locator("#firstScanProgress")).toContainText("First scan failed: Upload scan report");
+});
