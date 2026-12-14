@@ -209,7 +209,6 @@ class RepositoryScanner(SupplyChainScannerMixin):
         github_fetch: Fetcher | None = None,
         today: datetime | None = None,
         mendix_model: Path | None = None,
-        progress_callback: Callable[[str], None] | None = None,
     ) -> None:
         self.root = Path(root).resolve()
         self.exclude_paths: tuple[str, ...] = ()
@@ -218,7 +217,7 @@ class RepositoryScanner(SupplyChainScannerMixin):
         self.git_history_coverage: dict[str, Any] = {}
         self.source_security_coverage: dict[str, Any] = {}
         self.mendix_model = mendix_model
-        self.progress_callback = progress_callback
+        self.progress_callback: Callable[[str], None] | None = None
         self.mendix_diagnostics: Path | None = None
         self.offline_snapshot = None
         self.offline_mode = False
@@ -879,7 +878,8 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     exclude_paths = options.pop("exclude_paths", ())
     test_path_patterns = options.pop("test_path_patterns", ())
     root = Path(root).resolve()
-    scanner = RepositoryScanner(root, progress_callback=progress_callback, **options)
+    scanner = RepositoryScanner(root, **options)
+    scanner.progress_callback = progress_callback
     scanner.exclude_paths = tuple(
         str(path).strip("/").replace("\\", "/")
         for path in exclude_paths if str(path).strip("/")
