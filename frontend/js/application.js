@@ -282,7 +282,50 @@ function lowCodeDimensionRow(name, dimension) {
 }
 
 
-function lowCodeHealthCard(health) {
+
+function lowCodeVerificationMarkup(recommendation) {
+    const verification = recommendation.verification_step || {};
+    if (!verification.step && !verification.expected_result) return "";
+    return `
+        <div class="low-code-recommendation__verification">
+            <strong>Verify</strong>
+            <p>${escapeHtml(verification.step || "Re-run the platform model analysis.")}</p>
+            <p class="muted">${escapeHtml(verification.expected_result || "")}</p>
+        </div>
+    `;
+}
+
+
+function lowCodeRecommendationRow(recommendation) {
+    return `
+        <article class="low-code-recommendation">
+            <div class="low-code-recommendation__head">
+                <strong>${escapeHtml(recommendation.title || recommendation.rule_id || "Platform recommendation")}</strong>
+                <span class="pill">${escapeHtml(recommendation.priority || "Review")}</span>
+            </div>
+            <p>${escapeHtml(recommendation.action || recommendation.recommendation || "Review the finding evidence.")}</p>
+            ${lowCodeVerificationMarkup(recommendation)}
+        </article>
+    `;
+}
+
+
+function lowCodeRecommendationsMarkup(platform, recommendations) {
+    const prefix = platform === "Mendix" ? "MXSEC-" : "OSSEC-";
+    const items = (recommendations || []).filter(item =>
+        String(item.rule_id || "").startsWith(prefix)
+    ).slice(0, 8);
+    if (!items.length) return "";
+    return `
+        <div class="low-code-recommendations">
+            <h3>Platform remediation and verification</h3>
+            ${items.map(lowCodeRecommendationRow).join("")}
+        </div>
+    `;
+}
+
+
+function lowCodeHealthCard(health, recommendations) {
     const score = health.score === null || health.score === undefined ? "Not scored" : `${health.score}/100`;
     const dimensions = health.dimensions || {};
     const status = titleCase(health.status || "unavailable");
@@ -325,6 +368,7 @@ function lowCodeHealthCard(health) {
             <p class="card__subtitle">This is a separate model-health measure, not the generic application security score. It uses only evidence recorded by the platform scan.</p>
             ${projectPanel}
             ${Object.entries(dimensions).map(([name, dimension]) => lowCodeDimensionRow(name, dimension || {})).join("")}
+            ${lowCodeRecommendationsMarkup(health.platform, recommendations)}
             ${limitations.length ? `<details class="target-limitations"><summary>Coverage limitations (${limitations.length})</summary><ul>${limitations.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul></details>` : ""}
             <p class="muted">Comparison: ${comparison.allowed ? "comparable only within the same platform and model version group" : "not comparable yet; complete and measured model evidence is required"}.</p>
             <p class="muted">Comparison group: <code>${escapeHtml(health.comparison_group || "unverified")}</code></p>
@@ -588,7 +632,7 @@ function render(application, statistics, system, findings, objectiveRecords, tar
 
         ${summaryTop(application, findings, system, objectiveRecords)}
         ${hybridTargetsCard(application, targetData)}
-        ${application.health?.low_code ? lowCodeHealthCard(application.health.low_code) : ""}
+        ${application.health?.low_code ? lowCodeHealthCard(application.health.low_code, security.recommendations || []) : ""}
 
         <section class="card">
 
