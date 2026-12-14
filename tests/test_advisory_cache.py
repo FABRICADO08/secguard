@@ -52,3 +52,26 @@ def test_osv_batch_and_record_cache_are_reused_between_scans(monkeypatch, tmp_pa
     assert first[0][0].fetched_at == second[0][0].fetched_at
     assert second_status["cache_hits"] == 2
     assert first_status["cache_misses"] == 2
+
+
+def test_cache_failure_does_not_turn_an_osv_scan_into_a_false_clean_result(monkeypatch):
+    from backend.repository import vulnerabilities
+
+    monkeypatch.setattr(advisory_cache, "get", lambda _key: (_ for _ in ()).throw(OSError("cache unavailable")))
+    monkeypatch.setattr(advisory_cache, "set", lambda *_args, **_kwargs: (_ for _ in ()).throw(OSError("cache unavailable")))
+    monkeypatch.setattr(advisory_cache, "prune", lambda: (_ for _ in ()).throw(OSError("cache unavailable")))
+
+    dependency = Dependency(name="jinja2", ecosystem=PYPI, version="2.10", manifest="requirements.txt")
+    post = lambda _url, payload: {"results": [{"vulns": [{"id": "GHSA-jinja"}]} for _ in payload["queries"]]}
+    fetch = lambda _url: {
+        "id": "GHSA-jinja",
+        "summary": "A test advisory",
+        "affected": [{"package": {"name": "jinja2", "ecosystem": "PyPI"},
+                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.10.1"}]}]}],
+    }
+    status = {}
+    found, _ = vulnerabilities.find_vulnerabilities(
+        [dependency], post=post, fetch=fetch, source_status=status, cache_enabled=True
+    )
+    assert found[0][0].id == "GHSA-jinja"
+    assert status["cache_errors"] >= 3

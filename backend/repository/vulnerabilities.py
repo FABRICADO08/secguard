@@ -6,6 +6,7 @@ Known vulnerabilities for resolved dependencies, from the OSV database
 from __future__ import annotations
 
 import functools
+import logging
 import math
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -24,6 +25,24 @@ OSV_BATCH = "https://api.osv.dev/v1/querybatch"
 OSV_VULN = "https://api.osv.dev/v1/vulns/"
 
 BATCH_SIZE = 500
+log = logging.getLogger(__name__)
+
+
+def _cache_get(key: str, source_status: dict[str, Any]):
+    try:
+        return advisory_cache.get(key)
+    except Exception as error:
+        source_status["cache_errors"] += 1
+        log.warning("OSV cache read failed (%s); continuing with source lookup", type(error).__name__)
+        return None
+
+
+def _cache_set(key: str, data: Any, ttl_seconds: int, source_status: dict[str, Any]) -> None:
+    try:
+        advisory_cache.set(key, "OSV", data, ttl_seconds=ttl_seconds)
+    except Exception as error:
+        source_status["cache_errors"] += 1
+        log.warning("OSV cache write failed (%s); scan continues without cache", type(error).__name__)
 
 Poster = Callable[[str, dict[str, Any]], Any]
 Fetcher = Callable[[str], Any]
@@ -414,7 +433,7 @@ def _post_osv_batch(post, chunk, source_status, cache_enabled):
     payload = {"queries": [_osv_query(dependency) for _, dependency in chunk]}
     key = advisory_cache.cache_key("osv-batch", payload)
     if cache_enabled:
-        cached = advisory_cache.get(key)
+        cached = _cache_get(key, source_status)
         if cached:
             source_status["cache_hits"] += 1
             return cached["data"]
@@ -425,7 +444,7 @@ def _post_osv_batch(post, chunk, source_status, cache_enabled):
         return None
     results = response.get("results") if isinstance(response, dict) else None
     if cache_enabled and isinstance(results, list) and len(results) == len(chunk):
-        advisory_cache.set(key, "OSV", response, ttl_seconds=21600)
+        _cache_set(key, response, 21600, source_status)
     return response
 
 
@@ -516,7 +535,7 @@ def _load_osv_record(
     fetched_at = datetime.now(timezone.utc).isoformat()
     record = {**record, "_secguard_fetched_at": fetched_at}
     if cache_enabled:
-        advisory_cache.set(key, "OSV", record, ttl_seconds=86400)
+        _cache_set(key, record, 86400, source_status)
     records[identifier] = record
     source_status["fetched_records"] += 1
     _update_latest_modified(record, source_status)
@@ -584,6 +603,7 @@ def _new_source_status() -> dict[str, Any]:
         "latest_record_modified_at": "",
         "cache_hits": 0,
         "cache_misses": 0,
+        "cache_errors": 0,
     }
 
 
@@ -638,6 +658,12 @@ def find_vulnerabilities(
         return {}, {}
     fetcher = fetch or (lambda url: _get(url))
     use_cache = (post is http_poster and fetch is None) if cache_enabled is None else cache_enabled
+    if use_cache:
+        try:
+            advisory_cache.prune()
+        except Exception as error:
+            status["cache_errors"] += 1
+            log.warning("OSV cache cleanup failed (%s); scan continues", type(error).__name__)
     identifiers = _query_vulnerability_ids(dependencies, post, status, use_cache)
     found, remediations = _resolve_all_dependencies(dependencies, identifiers, fetcher, status, use_cache)
     status["status"] = _coverage_status(status)
