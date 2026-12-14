@@ -907,7 +907,7 @@ def _apply_config_owners(report: dict[str, Any], owners: dict[str, str]) -> None
 
 def _config_report(root: Path, config: dict[str, Any]) -> dict[str, Any]:
     return {
-        "file": CONFIG_NAME if (root / CONFIG_NAME).is_file() else None,
+        "file": "secguard.yml" if (root / "secguard.yml").is_file() else None,
         "version": config["version"],
         "gate": config["gate"],
     }
