@@ -217,6 +217,38 @@ class MxBuildExportResult:
     diagnostic: str
 
 
+def _read_diagnostic_tail(filename: str | Path, max_lines: int) -> str:
+    path = Path(filename)
+    try:
+        with path.open("rb") as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            offset = max(0, size - 65536)
+            stream.seek(offset)
+            tail = stream.read(65536).decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    excerpt = " | ".join(
+        line.strip() for line in tail.splitlines()[-max_lines:] if line.strip()
+    )
+    return "".join(char if char.isprintable() else " " for char in excerpt)
+
+
+def _bounded_diagnostic_sections(
+    sections: list[tuple[str, str]],
+    max_chars: int,
+) -> str:
+    if not sections:
+        return "MxBuild produced no stdout or stderr output."
+    separator_budget = 3 * (len(sections) - 1)
+    section_budget = max(1, (max_chars - separator_budget) // len(sections))
+    formatted = []
+    for label, excerpt in sections:
+        section = f"{label}: {excerpt}"
+        formatted.append(section[:section_budget])
+    return " ; ".join(formatted)[:max_chars]
+
+
 def diagnostic_summary(
     stderr_path: str | Path,
     stdout_path: str | Path,
@@ -225,24 +257,14 @@ def diagnostic_summary(
     max_lines: int = 20,
 ) -> str:
     """Produce a printable, bounded summary from the end of both output files."""
-    sections = []
-    for label, filename in (("stderr", stderr_path), ("stdout", stdout_path)):
-        path = Path(filename)
-        try:
-            with path.open("rb") as stream:
-                stream.seek(0, 2)
-                size = stream.tell()
-                offset = max(0, size - 65536)
-                stream.seek(offset)
-                tail = stream.read(65536).decode("utf-8", errors="replace")
-            lines = tail.splitlines()
-        except OSError:
-            lines = []
-        excerpt = " | ".join(line.strip() for line in lines[-max_lines:] if line.strip())
-        excerpt = "".join(char if char.isprintable() else " " for char in excerpt)
-        if excerpt:
-            sections.append(f"{label}: {excerpt}")
-    return " ; ".join(sections)[:max_chars] or "MxBuild produced no stdout or stderr output."
+    sections = [
+        (label, _read_diagnostic_tail(filename, max_lines))
+        for label, filename in (("stderr", stderr_path), ("stdout", stdout_path))
+    ]
+    return _bounded_diagnostic_sections(
+        [(label, excerpt) for label, excerpt in sections if excerpt],
+        max_chars,
+    )
 
 
 def _validate_export_request(command: Sequence[str], timeout_seconds: int) -> None:
