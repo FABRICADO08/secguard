@@ -28,6 +28,26 @@ view.innerHTML = `
         <a class="button button--ghost" href="/manage-systems.html">Manage applications</a>
     </header>
 
+    <section class="card" aria-labelledby="webScanHeading">
+        <div class="card__head">
+            <h2 id="webScanHeading">Scan a public web application URL</h2>
+            <span class="pill">Durable queue</span>
+        </div>
+        <p class="card__subtitle">Queue a URL discovery scan without holding a web request open. Job status, progress and cancellation are persisted in PostgreSQL and survive worker restarts.</p>
+        <div class="field">
+            <label for="webScanUrl">Application URL</label>
+            <input id="webScanUrl" type="url" inputmode="url" autocomplete="url"
+                placeholder="https://www.example.com" maxlength="2048"
+                aria-describedby="webScanHelp">
+            <p class="field__hint" id="webScanHelp">Only public HTTP(S) targets are accepted. Private networks, credentials in query strings and blocked destinations are rejected.</p>
+        </div>
+        <div class="toolbar">
+            <button class="button" id="queueWebScan" type="button">Queue URL scan</button>
+        </div>
+        <div id="webScanStatus" class="muted" role="status" aria-live="polite" aria-atomic="true" style="margin-top:12px"></div>
+        <div id="webScanProgress" class="notice notice--info" role="status" aria-live="polite" hidden></div>
+    </section>
+
     <section class="card">
         <div class="card__head">
             <h2>GitHub applications</h2>
@@ -617,6 +637,7 @@ async function startRepositoryScan() {
         });
         workflowUrl = run.html_url || workflowUrl;
         const refreshed = await loadGithubScan();
+
         const updatedRepository = (refreshed?.repositories || []).find(
             item => String(item.name || "").toLowerCase() === fullName.toLowerCase()
         );
@@ -776,5 +797,157 @@ outsystemsButton.addEventListener("click", () =>
     )
 );
 
+
+const webScanUrl = document.getElementById("webScanUrl");
+const queueWebScanButton = document.getElementById("queueWebScan");
+const webScanStatus = document.getElementById("webScanStatus");
+const webScanProgress = document.getElementById("webScanProgress");
+let activeWebScanId = null;
+let webScanPollToken = 0;
+const WEB_SCAN_JOB_KEY = "secguardActiveWebScanJob";
+
+function webScanMessage(message, kind = "") {
+    webScanStatus.className = kind ? `notice notice--${kind}` : "muted";
+    webScanStatus.textContent = message;
+}
+
+function webScanProgressMessage(job) {
+    const progress = job.progress || {};
+    const stage = String(progress.stage || job.status || "queued").replaceAll("_", " ");
+    const count = Number.isInteger(progress.completed) && Number.isInteger(progress.total)
+        ? ` · ${progress.completed}/${progress.total}`
+        : "";
+    return `Job ${job.id}: ${stage}${count}. Attempt ${job.attempts}/${job.max_attempts}.`;
+}
+
+function renderWebScanJob(job) {
+    webScanProgress.hidden = false;
+    webScanProgress.textContent = webScanProgressMessage(job);
+    if (job.status === "completed" || job.status === "partial") {
+        const applicationId = job.result?.application_id;
+        webScanProgress.textContent = job.status === "partial"
+            ? "Scan finished with coverage gaps. Review the application coverage report before treating the result as complete."
+            : "Scan completed. The report has been saved.";
+        if (applicationId) {
+            const link = document.createElement("a");
+            link.href = `/application.html?application=${encodeURIComponent(applicationId)}`;
+            link.textContent = " Open scan results";
+            webScanProgress.append(link);
+        }
+        activeWebScanId = null;
+        removeStoredValue(WEB_SCAN_JOB_KEY);
+        queueWebScanButton.disabled = false;
+        return true;
+    }
+    if (["failed", "cancelled"].includes(job.status)) {
+        webScanProgress.textContent = job.status === "cancelled"
+            ? "Scan cancelled."
+            : `Scan failed (${job.error_code || job.result?.error_code || "unknown_error"}). You can queue another attempt.`;
+        activeWebScanId = null;
+        removeStoredValue(WEB_SCAN_JOB_KEY);
+        queueWebScanButton.disabled = false;
+        return true;
+    }
+    if (job.status === "cancel_requested") {
+        webScanProgress.textContent += " Cancellation requested; waiting for the worker to stop safely.";
+    } else if (["queued", "running", "retry_wait"].includes(job.status)) {
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "button button--ghost";
+        cancel.textContent = "Cancel scan";
+        cancel.addEventListener("click", () => cancelWebScan(job.id, cancel));
+        webScanProgress.append(document.createTextNode(" "));
+        webScanProgress.append(cancel);
+    }
+    return false;
+}
+
+async function cancelWebScan(jobId, button) {
+    button.disabled = true;
+    try {
+        const response = await apiFetch("/api/jobs/" + encodeURIComponent(jobId) + "/cancel", { method: "POST" });
+        const data = await readJson(response);
+        if (!response.ok || !data.success) throw new Error(failureMessage(response, data, "Could not cancel this scan."));
+        renderWebScanJob(data.job);
+        webScanMessage("Cancellation request recorded.", "success");
+    } catch (error) {
+        button.disabled = false;
+        webScanMessage(error.message || "Could not cancel this scan.", "error");
+    }
+}
+async function pollWebScan(jobId, token) {
+    while (activeWebScanId === jobId && token === webScanPollToken) {
+        try {
+            const response = await getJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+            const job = response.job;
+            if (renderWebScanJob(job)) return;
+        } catch (error) {
+            webScanMessage(error.message || "Could not refresh scan status.", "warning");
+        }
+        await new Promise(resolve => window.setTimeout(resolve, 3000));
+    }
+}
+
+async function queueWebScan() {
+    const url = webScanUrl.value.trim();
+    if (!url) {
+        webScanMessage("Enter a public application URL first.", "error");
+        webScanUrl.focus();
+        return;
+    }
+    queueWebScanButton.disabled = true;
+    webScanProgress.hidden = true;
+    webScanProgress.replaceChildren();
+    webScanMessage("Submitting the scan to the durable queue…");
+    try {
+        const response = await apiFetch("/api/jobs/url-scan", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": crypto.randomUUID(),
+            },
+            body: JSON.stringify({ url }),
+        });
+        const data = await readJson(response);
+        if (!response.ok || !data.success) {
+            throw new Error(failureMessage(response, data, "Could not queue the scan."));
+        }
+        const job = data.job;
+        activeWebScanId = job.id;
+        storeValue(WEB_SCAN_JOB_KEY, job.id);
+        webScanPollToken += 1;
+        const token = webScanPollToken;
+        webScanMessage("Scan accepted and persisted. You can leave this page; the job remains in the queue.", "success");
+        renderWebScanJob(job);
+        if (activeWebScanId) void pollWebScan(job.id, token);
+    } catch (error) {
+        queueWebScanButton.disabled = false;
+        webScanMessage(error.message || "Could not queue the scan.", "error");
+    }
+}
+
+const savedWebScanId = storedValue(WEB_SCAN_JOB_KEY);
+if (savedWebScanId) {
+    activeWebScanId = savedWebScanId;
+    queueWebScanButton.disabled = true;
+    webScanMessage("Restoring your previously queued scan…");
+    getJson("/api/jobs/" + encodeURIComponent(savedWebScanId))
+        .then(data => {
+            if (renderWebScanJob(data.job)) return;
+            webScanPollToken += 1;
+            void pollWebScan(savedWebScanId, webScanPollToken);
+        })
+        .catch(() => {
+            removeStoredValue(WEB_SCAN_JOB_KEY);
+            activeWebScanId = null;
+            queueWebScanButton.disabled = false;
+            webScanMessage("The previous job is no longer available. You can queue a new scan.", "warning");
+        });
+}
+
+queueWebScanButton.addEventListener("click", queueWebScan);
+webScanUrl.addEventListener("keydown", event => {
+    if (event.key === "Enter") queueWebScan();
+});
 
 loadGithubScan();
