@@ -740,6 +740,7 @@ def _apply_source_security_coverage(
         "skipped_paths_omitted": 0,
     }
     scan["coverage"]["source_security"] = coverage
+    scan["coverage"]["repository_traversal"] = coverage.get("repository_traversal") or {}
     skipped = int(coverage.get("files_skipped") or 0)
     archive_errors = coverage.get("archive_errors") or []
     if not skipped and not archive_errors:
