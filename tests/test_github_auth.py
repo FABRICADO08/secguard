@@ -789,6 +789,7 @@ def test_workflow_scan_status_uses_the_repository_default_branch(monkeypatch):
     assert calls[0][2] == {"branch": "trunk", "per_page": 1}
 
 def test_manual_scan_inspects_and_refreshes_workflow_before_dispatch(client, github, monkeypatch):
+    from backend import route_repositories
     from backend.security import github_workflow
 
     sign_in(client)
@@ -822,6 +823,7 @@ def test_manual_scan_inspects_and_refreshes_workflow_before_dispatch(client, git
 
 
 def test_manual_scan_refuses_to_dispatch_incomplete_legacy_workflow(client, github, monkeypatch):
+    from backend import route_repositories
     from backend.security import github_workflow
 
     sign_in(client)
