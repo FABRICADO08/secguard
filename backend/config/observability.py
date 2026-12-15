@@ -169,7 +169,7 @@ def record_background_job_event(
     """Record bounded background-job lifecycle telemetry without customer data."""
     if job_type not in {"ticket_sync", "report_export", "scan_worker"}:
         return
-    if event not in {"started", "completed", "partial", "failed", "retried"}:
+    if event not in {"queued", "started", "completed", "partial", "failed", "retried", "cancelled"}:
         return
     instruments = _metric_instruments()
     if not instruments or "background_jobs" not in instruments:
