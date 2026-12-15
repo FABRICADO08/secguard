@@ -149,18 +149,31 @@ def _validate_progress_counter(progress: dict[str, Any], key: str) -> None:
         raise ValueError(f"progress {key} must be a non-negative bounded integer")
 
 
-def _validate_progress(progress: object) -> dict[str, Any]:
+def _validate_progress_shape(progress: object) -> dict[str, Any]:
     if not isinstance(progress, dict) or set(progress) - {"stage", "completed", "total"}:
         raise ValueError("progress may contain only stage, completed and total")
-    _validate_progress_stage(progress.get("stage", ""))
-    for key in ("completed", "total"):
-        _validate_progress_counter(progress, key)
-    if len(_json(progress).encode("utf-8")) > 1024:
-        raise ValueError("progress must be no larger than 1 KiB")
     return progress
 
 
-def _insert_job(connection, job: dict[str, Any]):
+def _validate_progress_counters(progress: dict[str, Any]) -> None:
+    _validate_progress_counter(progress, "completed")
+    _validate_progress_counter(progress, "total")
+
+
+def _validate_progress_size(progress: dict[str, Any]) -> None:
+    if len(_json(progress).encode("utf-8")) > 1024:
+        raise ValueError("progress must be no larger than 1 KiB")
+
+
+def _validate_progress(progress: object) -> dict[str, Any]:
+    value = _validate_progress_shape(progress)
+    _validate_progress_stage(value.get("stage", ""))
+    _validate_progress_counters(value)
+    _validate_progress_size(value)
+    return value
+
+
+def _persist_queued_job(connection, job: dict[str, Any]):
     with connection.cursor() as cursor:
         cursor.execute("""
             INSERT INTO scan_jobs (id, kind, target_key, idempotency_key, payload, state, max_attempts)
@@ -208,7 +221,7 @@ def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str,
         "max_attempts": max_attempts,
     }
     with db._connection(init=_init_schema) as connection:
-        row = _insert_job(connection, job)
+        row = _persist_queued_job(connection, job)
         if row is not None:
             _record_enqueue(connection, job)
             return _decode(row)
