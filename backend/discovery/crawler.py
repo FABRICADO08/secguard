@@ -7,6 +7,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from backend.discovery.http import build_session
+from backend.security.url_redaction import redact_url
 
 
 def normalize_url(url: str) -> str:
@@ -48,12 +49,12 @@ def _record_links(
         if absolute not in state["links"]:
             state["links"].append(absolute)
 
-        if (
-            absolute not in state["visited"]
-            and absolute not in state["queue"]
-            and len(state["visited"]) + len(state["queue"]) < max_pages
-        ):
+        if absolute in state["visited"] or absolute in state["queue"]:
+            continue
+        if len(state["visited"]) + len(state["queue"]) < max_pages:
             state["queue"].append(absolute)
+        else:
+            state["omitted_links"].add(absolute)
 
 
 def _record_forms(soup: BeautifulSoup, page_url: str, forms: list[dict]) -> None:
@@ -129,6 +130,8 @@ def crawl(
         "links": [],
         "forms": [],
         "scripts": [],
+        "page_failures": [],
+        "omitted_links": set(),
     }
 
     # Shared session so crawled pages are subject to the same target
@@ -152,15 +155,34 @@ def crawl(
                 allow_redirects=True,
             )
 
-        except requests.RequestException:
+        except requests.RequestException as error:
+            state["page_failures"].append({
+                "url": redact_url(current),
+                "reason": type(error).__name__,
+            })
             continue
 
         _process_page(response, start_url, state, max_pages)
 
+    queued_not_scanned = list(state["queue"])
+    truncated_links = sorted(state["omitted_links"])
+    partial = bool(state["page_failures"] or queued_not_scanned or truncated_links)
+    coverage = {
+        "status": "partial" if partial else "completed",
+        "page_limit": max_pages,
+        "pages_attempted": len(state["visited"]),
+        "pages_scanned": len(state["pages"]),
+        "page_failures": state["page_failures"],
+        "queued_pages_not_scanned": len(queued_not_scanned),
+        "discovered_links_not_queued": len(truncated_links),
+        "truncated_links": [redact_url(url) for url in truncated_links[:100]],
+        "truncated_links_omitted": max(0, len(truncated_links) - 100),
+    }
     return {
         "pages": state["pages"],
         "links": state["links"],
         "forms": state["forms"],
         "scripts": state["scripts"],
         "pages_scanned": len(state["pages"]),
+        "coverage": coverage,
     }
