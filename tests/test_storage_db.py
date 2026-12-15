@@ -612,8 +612,10 @@ def test_findings_batch_load_uses_one_query_and_returns_empty_for_missing_scans(
 
 
 def test_prune_expired_sessions_from_postgres(fake_db):
-    session_store.put("user", "expired-user", {"expires": time.time() - 10})
     session_store.put("user", "active-user", {"expires": time.time() + 3600})
+    fake_db.tables["sessions"][("user", "expired-user")] = (
+        {"expires": time.time() - 10}, time.time() - 10
+    )
 
     assert session_store.prune_expired() == 1
     assert session_store.get("user", "expired-user") is None
@@ -624,8 +626,9 @@ def test_prune_expired_sessions_from_file_store(tmp_path, monkeypatch):
     db.reset()
     monkeypatch.setattr(db.settings, "DATABASE_URL", "")
     monkeypatch.setattr(session_store, "SESSIONS_DIR", tmp_path)
-    session_store.put("user", "expired-user", {"expires": time.time() - 10})
     session_store.put("user", "active-user", {"expires": time.time() + 3600})
+    expired_path = session_store._path("user", "expired-user")
+    expired_path.write_text(json.dumps({"expires": time.time() - 10}))
 
     assert session_store.prune_expired() == 1
     assert session_store.get("user", "expired-user") is None
