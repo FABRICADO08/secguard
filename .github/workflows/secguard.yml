@@ -20,6 +20,8 @@ on:
 
 permissions:
   contents: read
+  # The SecGuard action exchanges this workflow's OIDC identity for upload authorization.
+  id-token: write
 
 concurrency:
   # Serialize main scans with production deployments; cancel superseded PR scans.
@@ -39,8 +41,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          # Scan the exact main commit that the successful production deployment used.
-          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          # PRs scan their proposed merge commit; deployment follow-ups scan the deployed SHA;
+          # manual and scheduled runs always scan the repository's configured default branch.
+          ref: ${{ github.event_name == 'pull_request' && github.sha || (github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.event.repository.default_branch) }}
           # Full history, so secrets removed from the code but still in git are found.
           fetch-depth: 0
           persist-credentials: false
@@ -50,7 +53,8 @@ jobs:
         shell: bash
         run: echo "::notice::SECGUARD_URL is unset; using the SecGuard production endpoint. Set the variable to override it."
 
-      - uses: ./
+      # Validated SecGuard action release pin (see README's workflow installation guidance).
+      - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
         with:
           # Set the SECGUARD_URL repository variable to send results to
           # your SecGuard dashboard; leave it unset to only use GitHub

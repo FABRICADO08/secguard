@@ -500,6 +500,10 @@ The Portfolio dashboard is the single portfolio overview; [Manage systems](front
 - [System Summary navigation and accessibility](docs/ui/system-summary-navigation.md) — domain routes, keyboard behaviour and contrast checks.
 
 
+## Recent workflow compatibility fix
+
+- The bundled manual **Run scan** workflow now grants GitHub OIDC upload permission at workflow and job scope, checks out the repository default branch for manual/scheduled runs (while preserving PR and deployment commit scans), and invokes the validated SecGuard action by immutable commit pin `052110c15f8c5142eb75764e04d25aabf4644981`. This prevents existing installs from being reported as missing the upload endpoint/action.
+
 ## Recent Phase 5 UI work
 
 - The Portfolio is the single portfolio overview; Manage systems remains focused on administration. System Summary provides direct links to Summary, Security, Maintainability, Architecture and Open source. The OutSystems upload flow validates JSON before submission and announces progress/results. Browser smoke coverage includes 360px layouts and the Manage systems scanned-count regression.
