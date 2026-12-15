@@ -395,6 +395,8 @@ def test_identical_upload_is_reported_as_replay_without_history_side_effects(mon
 
     first, _ = application_from_report(report)
     stored = first.to_dict()
+    # Simulate the receipt after both application and finding writes completed.
+    stored["repository"]["upload_complete"] = True
     replay, _ = application_from_report(report, stored)
 
     assert replay.repository["_upload_replay"] is True
@@ -430,7 +432,14 @@ def test_completed_upload_is_marked_replay_safe_only_after_findings_persist(monk
 
     application_writes = []
     finding_writes = []
-    monkeypatch.setattr(route_repositories, "save_application", lambda record: application_writes.append(record.copy()))
+    monkeypatch.setattr(
+        route_repositories,
+        "save_application",
+        lambda record: application_writes.append({
+            "id": record["id"],
+            "repository": record["repository"].copy(),
+        }),
+    )
     monkeypatch.setattr(route_repositories, "save_findings", lambda application_id, findings: finding_writes.append(application_id))
 
     class Application:
