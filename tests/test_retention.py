@@ -85,6 +85,7 @@ def test_retention_cutoff_is_strict_and_keeps_exact_boundary():
 
 
 def test_retention_policy_endpoint_reports_effective_validated_settings(client, monkeypatch):
+    monkeypatch.delenv("SECGUARD_SCAN_RETENTION_DAYS", raising=False)
     monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
     monkeypatch.setattr(settings, "SCAN_RETENTION_DAYS", 45)
     remote = {"REMOTE_ADDR": "203.0.113.9"}
@@ -116,5 +117,16 @@ def test_retention_policy_endpoint_reports_effective_validated_settings(client, 
     assert invalid["scan_retention_days"] == 0
     assert invalid["enabled"] is False
     assert invalid["configuration_valid"] is False
-    assert "zero or greater" in invalid["configuration_error"]
+    assert "integer greater than or equal to zero" in invalid["configuration_error"]
+
+    monkeypatch.setenv("SECGUARD_SCAN_RETENTION_DAYS", "not-a-number")
+    malformed = client.get(
+        "/api/retention/policy",
+        headers={"X-API-Key": "t0ken"},
+        environ_base=remote,
+    ).get_json()
+    assert malformed["scan_retention_days"] == 0
+    assert malformed["enabled"] is False
+    assert malformed["configuration_valid"] is False
+    assert "integer" in malformed["configuration_error"]
 
