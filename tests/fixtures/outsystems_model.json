@@ -55,10 +55,12 @@
           ]
         }
       ],
+      "exposedSoapApis": [],
       "consumedRestApis": [
         {"name": "BillingApi", "baseUrl": "http://billing.internal/api"},
         {"name": "RatesApi", "baseUrl": "https://rates.internal/api"}
       ],
+      "consumedSoapApis": [],
       "siteProperties": [
         {
           "name": "BillingApiKey",

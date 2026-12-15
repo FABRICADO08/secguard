@@ -117,3 +117,44 @@ function scanCoverageCard(scan) {
     `;
 }
 
+
+
+function outsystemsCoverageCard(model) {
+    const coverage = model && model.coverage;
+    const modules = Array.isArray(model && model.modules) ? model.modules : [];
+    if (!coverage || !modules.length) return "";
+
+    const rows = modules.map(module => {
+        const collections = Object.entries(module.collection_coverage || {}).map(([name, item]) => {
+            const count = Number(item.items || 0);
+            const invalid = Number(item.invalid_entries || 0);
+            return `<li><strong>${escapeHtml(name.replaceAll("_", " "))}</strong>: ${escapeHtml(item.status || "unknown")} · ${count} items${invalid ? ` · ${invalid} invalid` : ""}</li>`;
+        }).join("");
+        const counts = Object.entries(module.construct_counts || {})
+            .map(([name, count]) => `${escapeHtml(name.replaceAll("_", " "))}: ${Number(count || 0)}`)
+            .join(" · ");
+        const limitations = (module.coverage_limitations || [])
+            .map(item => escapeHtml(item)).join("; ");
+        return [
+            escapeHtml(module.name || "Unnamed module"),
+            `<span class="pill ${module.coverage_status === "complete" ? "pill--met" : "pill--missed"}">${escapeHtml(module.coverage_status || "unknown")}</span>`,
+            counts || "No construct inventory",
+            `<details><summary>Collection details</summary><ul>${collections}</ul>${limitations ? `<p class="muted">${limitations}</p>` : ""}</details>`,
+        ];
+    });
+
+    return `
+        <section class="card" id="outsystems-coverage">
+            <div class="card__head">
+                <h2>OutSystems model coverage</h2>
+                <span class="pill ${coverage.status === "complete" ? "pill--met" : "pill--missed"}">${escapeHtml(coverage.status || "unknown")}</span>
+            </div>
+            <div class="kpi-grid">
+                <div><strong>${Number(coverage.modules_total || 0)}</strong><div class="muted">Modules</div></div>
+                <div><strong>${Number(coverage.modules_complete || 0)}</strong><div class="muted">Complete</div></div>
+                <div><strong>${Number(coverage.modules_partial || 0)}</strong><div class="muted">Partial</div></div>
+            </div>
+            ${table(["Module", "Coverage", "Construct inventory", "Collection evidence"], rows, "No OutSystems modules were included in this export.")}
+        </section>
+    `;
+}

@@ -50,6 +50,19 @@ def _bool(value: Any) -> bool:
 
 
 
+MODULE_COVERAGE_COLLECTIONS = {
+    "entities": ("entities", "Entities"),
+    "screens": ("screens", "Screens", "pages", "Pages"),
+    "exposed_rest_apis": ("exposedRestApis", "exposed_rest_apis", "ExposedRestApis", "restApis", "RestApis"),
+    "exposed_soap_apis": ("exposedSoapApis", "ExposedSoapApis", "exposedSoapWebServices", "ExposedSoapWebServices", "soapServices", "SoapServices", "soapApis", "SoapApis"),
+    "consumed_rest_apis": ("consumedRestApis", "consumed_rest_apis", "ConsumedRestApis", "consumedApis", "ConsumedApis"),
+    "consumed_soap_apis": ("consumedSoapApis", "consumed_soap_apis", "ConsumedSoapApis", "consumedSoapWebServices", "consumed_soap_web_services", "ConsumedSoapWebServices"),
+    "site_properties": ("siteProperties", "site_properties", "SiteProperties"),
+    "queries": ("queries", "Queries"),
+    "roles": ("roles", "Roles"),
+}
+
+
 MODULE_SECURITY_COLLECTIONS = (
     "entities", "Entities", "screens", "Screens", "pages", "Pages",
     "exposedRestApis", "exposed_rest_apis", "ExposedRestApis",
@@ -278,29 +291,88 @@ class OutSystemsModelParser:
             warnings.append(
                 f"module_{module.name or index}_has_no_recognized_security_collections"
             )
-        warnings.extend(self._collection_diagnostics(raw, recognized, module, index))
+        warnings.extend(self._module_coverage(raw, module, index))
+        module.coverage_limitations = warnings
+        module.coverage_status = "partial" if warnings else "complete"
+        module.construct_counts = self._construct_counts(module)
         return warnings
 
     @staticmethod
-    def _collection_diagnostics(
-        raw: dict[str, Any],
-        collection_names: list[str],
-        module: Module,
-        index: int,
+    def _coverage_collection_values(
+        collection: str, value: Any
+    ) -> tuple[str, int, int]:
+        if collection == "roles" and isinstance(value, str):
+            return "complete", 1, 0
+        if not isinstance(value, (list, dict)):
+            return "malformed", 0, 0
+        items = list(value.values()) if isinstance(value, dict) else value
+        invalid = sum(
+            not isinstance(item, dict)
+            and not (collection == "roles" and isinstance(item, str))
+            for item in items
+        )
+        return ("partial" if invalid else "complete"), len(items) - invalid, invalid
+
+    @staticmethod
+    def _coverage_warning(module_name: str, collection: str, status: str) -> str | None:
+        if status == "not_provided":
+            return f"module_{module_name}_collection_{collection}_not_provided"
+        if status == "malformed":
+            return f"module_{module_name}_collection_{collection}_is_malformed"
+        if status == "partial":
+            return f"module_{module_name}_collection_{collection}_contains_non_object_entries"
+        return None
+
+    @staticmethod
+    def _collection_coverage_entry(
+        raw: dict[str, Any], collection: str, aliases: tuple[str, ...], module_name: str
+    ) -> tuple[dict[str, Any], str | None]:
+        source_key = next((key for key in aliases if key in raw), None)
+        if source_key is None:
+            status, count, invalid = "not_provided", 0, 0
+        else:
+            status, count, invalid = OutSystemsModelParser._coverage_collection_values(
+                collection, raw[source_key]
+            )
+        entry = {
+            "status": status,
+            "source_key": source_key,
+            "items": count,
+            "invalid_entries": invalid,
+        }
+        warning = OutSystemsModelParser._coverage_warning(module_name, collection, status)
+        return entry, warning
+
+    @staticmethod
+    def _module_coverage(
+        raw: dict[str, Any], module: Module, index: int
     ) -> list[str]:
+        coverage = {}
         warnings = []
         module_name = module.name or str(index)
-        for key in collection_names:
-            value = raw[key]
-            if not isinstance(value, (list, dict)):
-                warnings.append(
-                    f"module_{module_name}_collection_{key}_is_malformed"
-                )
-            elif _contains_non_object_entries(value):
-                warnings.append(
-                    f"module_{module_name}_collection_{key}_contains_non_object_entries"
-                )
+        for collection, aliases in MODULE_COVERAGE_COLLECTIONS.items():
+            entry, warning = OutSystemsModelParser._collection_coverage_entry(
+                raw, collection, aliases, module_name
+            )
+            coverage[collection] = entry
+            if warning:
+                warnings.append(warning)
+        module.collection_coverage = coverage
         return warnings
+
+    @staticmethod
+    def _construct_counts(module: Module) -> dict[str, int]:
+        return {
+            "entities": len(module.entities),
+            "attributes": sum(len(entity.attributes) for entity in module.entities),
+            "screens": len(module.screens),
+            "rest_methods": sum(method.protocol == "REST" for method in module.rest_methods),
+            "soap_methods": sum(method.protocol == "SOAP" for method in module.rest_methods),
+            "consumed_apis": len(module.consumed_apis),
+            "site_properties": len(module.site_properties),
+            "queries": len(module.queries),
+            "roles": len(module.roles),
+        }
 
     @staticmethod
     def _append_module(model: OutSystemsModel, module: Module) -> None:

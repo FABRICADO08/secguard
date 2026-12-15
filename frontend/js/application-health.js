@@ -439,6 +439,7 @@ function render(application, access, healthHistory = []) {
 
         <div id="architecture">
             ${mendixCard(report.mendix)}
+            ${outsystemsCoverageCard(application.model)}
         </div>
 
         <section class="card" id="security-insights">

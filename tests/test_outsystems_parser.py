@@ -262,8 +262,57 @@ def test_partial_module_exports_are_diagnosed():
     module = parser._module({"name": "Core"})
     warnings = parser._module_diagnostics({"name": "Core"}, module, 0)
 
-    assert warnings == ["module_Core_has_no_recognized_security_collections"]
+    assert "module_Core_has_no_recognized_security_collections" in warnings
+    assert "module_Core_collection_entities_not_provided" in warnings
+    assert module.coverage_status == "partial"
+    assert module.collection_coverage["entities"]["status"] == "not_provided"
 
+
+def _complete_module_payload(**overrides):
+    module = {
+        "name": "Core",
+        "roles": [],
+        "entities": [],
+        "screens": [],
+        "exposedRestApis": [],
+        "exposedSoapApis": [],
+        "consumedRestApis": [],
+        "consumedSoapApis": [],
+        "siteProperties": [],
+        "queries": [],
+    }
+    module.update(overrides)
+    return {"modules": [module]}
+
+
+def test_complete_module_reports_construct_and_collection_coverage():
+    model = parse(_complete_module_payload())
+
+    module = model.modules[0]
+    assert module.coverage_status == "complete"
+    assert module.coverage_limitations == []
+    assert module.construct_counts == {
+        "entities": 0,
+        "attributes": 0,
+        "screens": 0,
+        "rest_methods": 0,
+        "soap_methods": 0,
+        "consumed_apis": 0,
+        "site_properties": 0,
+        "queries": 0,
+        "roles": 0,
+    }
+    assert model.export_diagnostics == []
+
+
+def test_non_object_collection_entries_are_counted_as_partial_coverage():
+    model = parse(_complete_module_payload(entities=[{"name": "Customer"}, "invalid"]))
+
+    coverage = model.modules[0].collection_coverage["entities"]
+    assert model.modules[0].coverage_status == "partial"
+    assert coverage["status"] == "partial"
+    assert coverage["items"] == 1
+    assert coverage["invalid_entries"] == 1
 
 
 @pytest.mark.parametrize(
@@ -280,6 +329,8 @@ def test_versioned_json_export_fixtures_are_recognized(fixture_name, expected_ve
     assert model.export_version == expected_version
     assert model.modules
     assert model.export_diagnostics == []
+    assert model.modules[0].coverage_status == "complete"
+    assert model.modules[0].collection_coverage["roles"]["status"] == "complete"
 
 
 def test_scalar_roles_and_inline_parameters_are_preserved():
@@ -304,6 +355,7 @@ def test_scalar_roles_and_inline_parameters_are_preserved():
     })
 
     assert model.roles == ["Agent"]
+    assert model.modules[0].collection_coverage["roles"]["status"] == "complete"
     assert model.screens[0].roles == ["Agent"]
     assert model.queries[0].inline_parameters == ["OrderBy"]
     assert model.queries[1].inline_parameters == ["SortColumn"]
@@ -322,7 +374,8 @@ def test_consumed_soap_services_are_parsed_with_protocol():
     assert len(model.consumed_apis) == 1
     assert model.consumed_apis[0].protocol == "SOAP"
     assert model.consumed_apis[0].base_url == "http://soap.internal/service"
-    assert model.export_diagnostics == []
+    assert model.modules[0].coverage_status == "partial"
+    assert "module_Core_collection_entities_not_provided" in model.export_diagnostics
 
 
 def test_inline_parameter_mapping_and_named_object_forms_are_supported():
@@ -359,10 +412,10 @@ def test_malformed_module_entries_are_reported_instead_of_silently_ignored():
     })
 
     assert model.entities[0].qualified_name == "Core.Customer"
-    assert model.export_diagnostics == [
-        "module_at_index_1_is_not_an_object",
-        "module_at_index_2_is_not_an_object",
-    ]
+    assert "module_at_index_1_is_not_an_object" in model.export_diagnostics
+    assert "module_at_index_2_is_not_an_object" in model.export_diagnostics
+    assert "module_Core_collection_screens_not_provided" in model.export_diagnostics
+    assert model.modules[0].coverage_status == "partial"
 
 
 def test_malformed_security_collections_are_reported():

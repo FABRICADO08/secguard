@@ -5,6 +5,10 @@
     {
       "name": "Integration",
       "kind": "Service",
+      "roles": [],
+      "entities": [],
+      "screens": [],
+      "exposedRestApis": [],
       "exposedSoapWebServices": [
         {
           "name": "CustomerService",
@@ -21,7 +25,10 @@
           "name": "Billing",
           "baseUrl": "https://billing.example/api"
         }
-      ]
+      ],
+      "consumedSoapApis": [],
+      "siteProperties": [],
+      "queries": []
     }
   ]
 }
