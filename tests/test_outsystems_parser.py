@@ -262,7 +262,66 @@ def test_partial_module_exports_are_diagnosed():
     module = parser._module({"name": "Core"})
     warnings = parser._module_diagnostics({"name": "Core"}, module, 0)
 
-    assert warnings == ["module_Core_has_no_recognized_security_collections"]
+    assert "module_Core_has_no_recognized_security_collections" in warnings
+    assert "module_Core_collection_entities_not_provided" in warnings
+    assert module.coverage_status == "partial"
+    assert module.collection_coverage["entities"]["status"] == "not_provided"
+
+
+def test_complete_module_reports_construct_and_collection_coverage():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "roles": [],
+            "entities": [],
+            "screens": [],
+            "exposedRestApis": [],
+            "exposedSoapApis": [],
+            "consumedRestApis": [],
+            "consumedSoapApis": [],
+            "siteProperties": [],
+            "queries": [],
+        }]
+    })
+
+    module = model.modules[0]
+    assert module.coverage_status == "complete"
+    assert module.coverage_limitations == []
+    assert module.construct_counts == {
+        "entities": 0,
+        "attributes": 0,
+        "screens": 0,
+        "rest_methods": 0,
+        "soap_methods": 0,
+        "consumed_apis": 0,
+        "site_properties": 0,
+        "queries": 0,
+        "roles": 0,
+    }
+    assert model.export_diagnostics == []
+
+
+def test_non_object_collection_entries_are_counted_as_partial_coverage():
+    model = parse({
+        "modules": [{
+            "name": "Core",
+            "roles": [],
+            "entities": [{"name": "Customer"}, "invalid"],
+            "screens": [],
+            "exposedRestApis": [],
+            "exposedSoapApis": [],
+            "consumedRestApis": [],
+            "consumedSoapApis": [],
+            "siteProperties": [],
+            "queries": [],
+        }]
+    })
+
+    coverage = model.modules[0].collection_coverage["entities"]
+    assert model.modules[0].coverage_status == "partial"
+    assert coverage["status"] == "partial"
+    assert coverage["items"] == 1
+    assert coverage["invalid_entries"] == 1
 
 
 
