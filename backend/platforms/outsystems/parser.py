@@ -298,6 +298,43 @@ class OutSystemsModelParser:
         return warnings
 
     @staticmethod
+    def _collection_coverage_entry(
+        raw: dict[str, Any], collection: str, aliases: tuple[str, ...], module_name: str
+    ) -> tuple[dict[str, Any], str | None]:
+        source_key = next((key for key in aliases if key in raw), None)
+        value = raw.get(source_key) if source_key else None
+        if source_key is None:
+            status, count, invalid = "not_provided", 0, 0
+        elif collection == "roles" and isinstance(value, str):
+            status, count, invalid = "complete", 1, 0
+        elif not isinstance(value, (list, dict)):
+            status, count, invalid = "malformed", 0, 0
+        else:
+            items = list(value.values()) if isinstance(value, dict) else value
+            invalid = sum(
+                not isinstance(item, dict)
+                and not (collection == "roles" and isinstance(item, str))
+                for item in items
+            )
+            count = len(items) - invalid
+            status = "partial" if invalid else "complete"
+        entry = {
+            "status": status,
+            "source_key": source_key,
+            "items": count,
+            "invalid_entries": invalid,
+        }
+        if status == "not_provided":
+            warning = f"module_{module_name}_collection_{collection}_not_provided"
+        elif status == "malformed":
+            warning = f"module_{module_name}_collection_{collection}_is_malformed"
+        elif status == "partial":
+            warning = f"module_{module_name}_collection_{collection}_contains_non_object_entries"
+        else:
+            warning = None
+        return entry, warning
+
+    @staticmethod
     def _module_coverage(
         raw: dict[str, Any], module: Module, index: int
     ) -> list[str]:
@@ -305,41 +342,12 @@ class OutSystemsModelParser:
         warnings = []
         module_name = module.name or str(index)
         for collection, aliases in MODULE_COVERAGE_COLLECTIONS.items():
-            source_key = next((key for key in aliases if key in raw), None)
-            value = raw.get(source_key) if source_key else None
-            if source_key is None:
-                status, count, invalid = "not_provided", 0, 0
-            elif collection == "roles" and isinstance(value, str):
-                status, count, invalid = "complete", 1, 0
-            elif not isinstance(value, (list, dict)):
-                status, count, invalid = "malformed", 0, 0
-            else:
-                items = list(value.values()) if isinstance(value, dict) else value
-                invalid = sum(
-                    not isinstance(item, dict)
-                    and not (collection == "roles" and isinstance(item, str))
-                    for item in items
-                )
-                count = len(items) - invalid
-                status = "partial" if invalid else "complete"
-            coverage[collection] = {
-                "status": status,
-                "source_key": source_key,
-                "items": count,
-                "invalid_entries": invalid,
-            }
-            if status == "not_provided":
-                warnings.append(
-                    f"module_{module_name}_collection_{collection}_not_provided"
-                )
-            elif status == "malformed":
-                warnings.append(
-                    f"module_{module_name}_collection_{collection}_is_malformed"
-                )
-            elif status == "partial":
-                warnings.append(
-                    f"module_{module_name}_collection_{collection}_contains_non_object_entries"
-                )
+            entry, warning = OutSystemsModelParser._collection_coverage_entry(
+                raw, collection, aliases, module_name
+            )
+            coverage[collection] = entry
+            if warning:
+                warnings.append(warning)
         module.collection_coverage = coverage
         return warnings
 
