@@ -22,6 +22,8 @@ If any required capability remains missing, the API returns `workflow_not_ready`
 
 If GitHub does not return the current file SHA or refuses a targeted update, SecGuard reports a controlled error and does not overwrite the workflow.
 
+For existing portfolios, **Manage systems → Refresh scan workflows** checks registered repositories in batches of 25. It updates only repositories where the signed-in account still has write access and reports inaccessible, failed or incomplete workflows separately. The per-repository **Run scan** action still performs its own final preflight immediately before dispatch.
+
 ## Custom action references
 
 The repository status endpoint reports `immutable_actions`. A value of `false` means at least one remaining `uses:` reference is not a 40-character commit SHA. This can include a customer-added action reference; SecGuard does not silently rewrite custom actions. Repository owners should review and pin those references themselves.
