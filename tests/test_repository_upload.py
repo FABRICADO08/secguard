@@ -401,3 +401,49 @@ def test_identical_upload_is_reported_as_replay_without_history_side_effects(mon
     assert replay.repository["scan_id"] == stored["repository"]["scan_id"]
     assert replay.repository["scan_history"] == stored["repository"]["scan_history"]
     assert replay.repository["upload_fingerprint"] == stored["repository"]["upload_fingerprint"]
+
+def test_upload_ingest_returns_retryable_503_when_identical_report_is_in_flight(monkeypatch):
+    from contextlib import contextmanager
+
+    app = Flask(__name__)
+
+    @contextmanager
+    def busy_lock(_fingerprint):
+        yield False
+
+    monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
+    monkeypatch.setattr(route_repositories, "report_upload_lock", busy_lock)
+    route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
+
+    response = app.test_client().post(
+        "/api/repository/scans",
+        json={"schema": "secguard.repository-report/1"},
+    )
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "10"
+    assert response.json["code"] == "scan_upload_in_progress"
+
+
+def test_completed_upload_is_marked_replay_safe_only_after_findings_persist(monkeypatch):
+    from backend import route_repositories
+
+    application_writes = []
+    finding_writes = []
+    monkeypatch.setattr(route_repositories, "save_application", lambda record: application_writes.append(record.copy()))
+    monkeypatch.setattr(route_repositories, "save_findings", lambda application_id, findings: finding_writes.append(application_id))
+
+    class Application:
+        id = "app-receipt"
+        repository = {"upload_complete": False}
+
+        def to_dict(self):
+            return {"id": self.id, "repository": self.repository}
+
+    application = Application()
+    assert route_repositories._persist_repository_scan(application, []) == ("", None)
+
+    assert len(application_writes) == 2
+    assert application_writes[0]["repository"]["upload_complete"] is False
+    assert finding_writes == ["app-receipt"]
+    assert application_writes[1]["repository"]["upload_complete"] is True
