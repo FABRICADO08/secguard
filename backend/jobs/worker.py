@@ -139,6 +139,8 @@ def run_once(
             )
         else:
             response = _discover(app, compatibility, job)
+            if isinstance(response, tuple):
+                response = response[0]
             terminal = _persist_outcome(job, worker_id, response)
     except jobs.JobLeaseLost:
         LOG.warning(
