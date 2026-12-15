@@ -259,7 +259,7 @@ def _repository_scan_success(application):
             type(error).__name__,
         )
     scan = application.repository.get("scan") or {}
-    scan_status = str(scan.get("status") or "completed").lower()
+    scan_status = "partial" if application.status == "partial" else "completed"
     duration = scan.get("duration_ms")
     duration_ms = (
         duration
