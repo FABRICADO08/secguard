@@ -89,98 +89,77 @@ function bindSearchableRows({ rows, search, select, render, emptyRow, afterRende
 }
 
 
-function navigationFor(applicationId) {
-    const suffix = applicationId
-        ? `?application=${encodeURIComponent(applicationId)}`
-        : "";
-
-    const groups = [
-        {
-            label: "Portfolio",
-            links: [
-                { scope: "portfolio", id: "overview", icon: "overview", text: "Portfolio", href: "/dashboard.html" },
-                { scope: "portfolio", id: "applications", icon: "repository", text: "Manage systems", href: "/manage-systems.html" },
-                { scope: "portfolio", id: "security", icon: "security", text: "Security", href: "/portfolio-security.html" },
-                { scope: "portfolio", id: "opensource", icon: "repository", text: "Open source", href: "/portfolio-open-source.html" },
-            ],
-        },
-    ];
-
-    groups.push({
+/*
+ * The rail follows the context, as in Sigrid: portfolio pages list the
+ * portfolio's quality aspects and settings; once a system is open the rail
+ * lists that system's own pages (each quality aspect has its own page).
+ */
+function navigationFor(applicationId, inSystem) {
+    const suffix = `?application=${encodeURIComponent(applicationId || "")}`;
+    const workspace = {
         label: "Workspace",
         links: [
-            { scope: "workspace", id: "scan", icon: "scan", text: "New scan", href: "/index.html" },
-            { scope: "workspace", id: "settings", icon: "settings", text: "Settings", href: "/settings.html" },
+            { key: "scan", icon: "scan", text: "New scan", href: "/index.html" },
+            { key: "settings", icon: "settings", text: "Settings", href: "/settings.html" },
         ],
-    });
+    };
 
-    return groups;
-}
-
-
-function systemTabsMarkup(applicationId, active, scope) {
-    const openSourceSystem = scope === "portfolio"
-        && active === "opensource"
-        && new URLSearchParams(window.location.search).has("application");
-    if (!applicationId || (scope !== "system" && !openSourceSystem)) {
-        return "";
+    if (inSystem && applicationId) {
+        return [
+            {
+                label: "",
+                links: [
+                    { key: "portfolio", icon: "overview", text: "Back to Portfolio", href: "/dashboard.html" },
+                    { key: "overview", icon: "overview", text: "System Overview", href: `/application.html${suffix}` },
+                ],
+            },
+            {
+                label: "Quality aspects",
+                links: [
+                    { key: "maintainability", icon: "repository", text: "Maintainability", href: `/application-health.html${suffix}` },
+                    { key: "architecture", icon: "repository", text: "Architecture", href: `/attack-surface.html${suffix}` },
+                    { key: "opensource", icon: "repository", text: "Open Source Health", href: `/portfolio-open-source.html${suffix}` },
+                    { key: "security", icon: "security", text: "Security", href: `/system-security.html${suffix}` },
+                ],
+            },
+            workspace,
+        ];
     }
 
-    const selected = {
-        overview: "summary",
-        health: "maintainability",
-        security: "security",
-        surface: "architecture",
-        findings: "security",
-        opensource: "opensource",
-    }[active] || "summary";
-    const suffix = `?application=${encodeURIComponent(applicationId)}`;
-    const tabs = [
-        { id: "summary", label: "Summary", href: `/application.html${suffix}` },
-        { id: "security", label: "Security", href: `/system-security.html${suffix}` },
-        { id: "maintainability", label: "Maintainability", href: `/application-health.html${suffix}` },
-        { id: "architecture", label: "Architecture", href: `/attack-surface.html${suffix}` },
-        { id: "opensource", label: "Open source", href: `/portfolio-open-source.html${suffix}` },
+    return [
+        {
+            label: "",
+            links: [
+                { key: "overview", icon: "overview", text: "Portfolio Overview", href: "/dashboard.html" },
+            ],
+        },
+        {
+            label: "Quality aspects",
+            links: [
+                { key: "opensource", icon: "repository", text: "Open Source Health", href: "/portfolio-open-source.html" },
+                { key: "security", icon: "security", text: "Security", href: "/portfolio-security.html" },
+            ],
+        },
+        {
+            label: "Portfolio settings",
+            links: [
+                { key: "applications", icon: "repository", text: "All Systems", href: "/manage-systems.html" },
+            ],
+        },
+        workspace,
     ];
-
-    return `
-        <nav class="system-tabs" aria-label="System Summary navigation">
-            <span class="system-tabs__label">System Summary</span>
-            <div class="system-tabs__list" role="group" aria-label="System Summary domains">
-                ${tabs.map(tab => {
-                    const current = tab.id === selected;
-                    return `
-                        <a
-                            class="system-tab${current ? " is-active" : ""}"
-                            href="${escapeHtml(tab.href)}"
-                            ${current ? 'aria-current="page"' : ""}
-                        >${escapeHtml(tab.label)}</a>
-                    `;
-                }).join("")}
-            </div>
-        </nav>
-    `;
 }
 
 
-function wireSystemTabs() {
-    const tablist = document.querySelector('[role="group"][aria-label="System Summary domains"]');
-    if (!tablist) return;
-    const tabs = [...tablist.querySelectorAll(".system-tab")];
-
-    tablist.addEventListener("keydown", event => {
-        const current = tabs.indexOf(document.activeElement);
-        if (current < 0) return;
-        let next = current;
-        if (event.key === "ArrowRight") next = (current + 1) % tabs.length;
-        else if (event.key === "ArrowLeft") next = (current + tabs.length - 1) % tabs.length;
-        else if (event.key === "Home") next = 0;
-        else if (event.key === "End") next = tabs.length - 1;
-        else return;
-        event.preventDefault();
-        tabs[next].focus();
-    });
-}
+/* The rail entry a page belongs to. */
+const SYSTEM_PAGE_KEY = {
+    overview: "overview",
+    health: "maintainability",
+    surface: "architecture",
+    opensource: "opensource",
+    security: "security",
+    findings: "security",
+};
 
 
 function breadcrumbMarkup(trail) {
@@ -294,19 +273,17 @@ function renderShell(options) {
     const applicationId =
         settings.applicationId || currentApplicationId();
 
-    const groupsData = navigationFor(applicationId);
-
-    const activeKey = `${scope}:${settings.active}`;
     const systemOpenSource = scope === "portfolio"
         && settings.active === "opensource"
         && new URLSearchParams(window.location.search).has("application");
     const isSystemContext = scope === "system" || systemOpenSource;
+    const groupsData = navigationFor(applicationId, isSystemContext);
 
-    // Scan and Settings are workspace pages whatever scope they pass.
-    const isActive = link =>
-        (!systemOpenSource && `${link.scope}:${link.id}` === activeKey) ||
-        (isSystemContext && link.scope === "portfolio" && link.id === "overview") ||
-        (link.scope === "workspace" && link.id === settings.active);
+    const activeKey = isSystemContext
+        ? SYSTEM_PAGE_KEY[settings.active] || "overview"
+        : settings.active;
+
+    const isActive = link => link.key === activeKey && link.key !== "portfolio";
 
     const groups = groupsData
         .map(group => `
@@ -426,7 +403,6 @@ function renderShell(options) {
 
                 </header>
 
-                ${systemTabsMarkup(applicationId, settings.active, scope)}
 
                 <main class="content" id="view" tabindex="-1"></main>
 
@@ -438,7 +414,6 @@ function renderShell(options) {
     wireNavDrawer();
     wireSearch();
     keepScrollRegionsReachable(document.getElementById("view"));
-    wireSystemTabs();
 
     const period = document.getElementById("periodSelect");
 

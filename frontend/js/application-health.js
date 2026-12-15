@@ -369,7 +369,7 @@ function render(application, access, healthHistory = []) {
         ${pageHeading("SYSTEM / MAINTAINABILITY", "Maintainability", `Review code quality, maintainability and supporting health indicators for ${application.name || systemName(meta.name)}.`)}
         <div id="scanNotice"></div>
 
-        <nav class="system-tabs" id="healthTabs" aria-label="Sections of this system">
+        <nav class="system-tabs" id="healthTabs" aria-label="Sections of this system" hidden>
             ${HEALTH_TABS.map(([key, label]) => `<a href="#${key}" data-tab-link="${key}">${label}</a>`).join("")}
         </nav>
 
@@ -868,7 +868,7 @@ function tabFromHash() {
         return name;
     }
 
-    return TAB_OF_ANCHOR[name] || "overview";
+    return TAB_OF_ANCHOR[name] || (name ? "overview" : "maintainability");
 }
 
 
