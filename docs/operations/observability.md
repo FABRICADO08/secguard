@@ -49,7 +49,7 @@ These are the documented starting thresholds and response owners, not claims tha
 
 ## Correlation and privacy
 
-Use the response `X-Request-ID` to find the corresponding request log. Background work must carry a generated job ID and originating request/correlation ID across enqueue, execution, retries and terminal state. Log identifiers and bounded status codes only; never log credentials, authorization headers, webhook URLs, raw scanner evidence or full request payloads.
+Use the response `X-Request-ID` to find the corresponding request log. Background work must carry a generated job ID and originating request/correlation ID across enqueue, execution, retries and terminal state. The ticket-sync thread currently emits correlated start/terminal structured events and bounded job counters/duration; because it still runs in a daemon thread, it is not durable across process restarts and does not satisfy the durable queue requirement in Phase 5 issue #124. Log identifiers and bounded status codes only; never log credentials, authorization headers, webhook URLs, raw scanner evidence or full request payloads.
 
 The logging formatters redact common bearer credentials, API/access/refresh tokens, client secrets, passwords, URL user-info, direct email addresses and common contact/identity key-value fields before emitting plain-text or JSON log lines. Regression tests cover message text and exception stack traces. This is defence in depth, not permission to log secrets: new telemetry fields must remain allow-listed and must not contain request bodies, source code or raw scanner evidence.
 
