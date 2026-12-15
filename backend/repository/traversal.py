@@ -76,6 +76,28 @@ def _record_symlink_file(path: Path, root: Path, coverage: dict[str, Any] | None
     return True
 
 
+def _enforce_depth_limit(depth: int, directories: list[str], max_depth: int) -> None:
+    if depth >= max_depth and directories:
+        raise RepositoryScanLimitError(
+            f"Repository exceeds the maximum directory depth of {max_depth}.",
+        )
+
+
+def _record_regular_file(
+    path: Path, root: Path, count: int, max_files: int, coverage: dict[str, Any] | None
+) -> tuple[int, bool]:
+    if _record_symlink_file(path, root, coverage):
+        return count, False
+    count += 1
+    if count > max_files:
+        raise RepositoryScanLimitError(
+            f"Repository exceeds the maximum of {max_files} files.",
+        )
+    if coverage is not None:
+        coverage["files_visited"] = count
+    return count, True
+
+
 def iter_files(
     root: Path,
     exclude_paths: tuple[str, ...] = (),
@@ -98,19 +120,10 @@ def iter_files(
         directories[:] = _walkable_directories(
             current_path, directories, relative_dir, exclude_paths, coverage
         )
-        if depth >= max_depth and directories:
-            raise RepositoryScanLimitError(
-                f"Repository exceeds the maximum directory depth of {max_depth}.",
-            )
+        _enforce_depth_limit(depth, directories, max_depth)
         for filename in sorted(filenames):
-            path = current_path / filename
-            if _record_symlink_file(path, root, coverage):
-                continue
-            count += 1
-            if count > max_files:
-                raise RepositoryScanLimitError(
-                    f"Repository exceeds the maximum of {max_files} files.",
-                )
-            if coverage is not None:
-                coverage["files_visited"] = count
-            yield path
+            count, include = _record_regular_file(
+                current_path / filename, root, count, max_files, coverage
+            )
+            if include:
+                yield current_path / filename
