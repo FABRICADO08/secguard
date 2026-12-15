@@ -508,3 +508,5 @@ The Portfolio dashboard is the single portfolio overview; [Manage systems](front
 - The shared browser route matrix now checks 360px mobile, 768px tablet, 1024px laptop and 1440px desktop layouts; the large Findings table additionally checks 390px.
 
 CI self-scan failures upload a short-lived `secguard-self-scan-report` artifact with coverage and exclusion diagnostics to help investigate parser fixture leakage.
+
+- Shared shell accessibility now names scrollable table regions and data tables, scopes column headers, and announces notices consistently; automated checks cover these semantics and failed-load alerts.
