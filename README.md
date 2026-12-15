@@ -495,7 +495,7 @@ Security operations: [API route security review](docs/security/api-route-review.
 
 Privacy and recovery: [data inventory and baseline retention](docs/privacy/data-inventory-and-retention.md), [operations runbook](docs/operations.md).
 
-Phase 5: [observability and scan metrics](docs/operations/observability.md), [scan performance baseline and durable queue gates](docs/operations/scan-performance-baseline.md), [advisory cache operations](docs/operations/advisory-cache.md), [evidence package export](docs/privacy/evidence-package-export.md), [UI accessibility review](docs/ui/accessibility-review.md), [Portfolio and System Summary navigation model](docs/ui/phase5-navigation-model.md).
+Phase 5: [durable PostgreSQL job queue foundation](docs/operations/durable-job-queue.md), [observability and scan metrics](docs/operations/observability.md), [scan performance baseline and durable queue gates](docs/operations/scan-performance-baseline.md), [advisory cache operations](docs/operations/advisory-cache.md), [evidence package export](docs/privacy/evidence-package-export.md), [UI accessibility review](docs/ui/accessibility-review.md), [Portfolio and System Summary navigation model](docs/ui/phase5-navigation-model.md).
 
 
 ### Licence compliance policies
