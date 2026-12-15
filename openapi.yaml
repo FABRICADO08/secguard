@@ -803,6 +803,36 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/privacy/deletions/{request_id}:
+    get:
+      summary: Get the current status and retry history for one privacy deletion request
+      description: Returns the latest lifecycle state, affected application, current-attempt failures, prior-attempt failures, legal-hold reference and timestamped event history.
+      security:
+        - apiKey: []
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 80
+      responses:
+        "200":
+          description: Deletion status and event timeline.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Success" }
+        "400":
+          description: Invalid deletion request ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "404":
+          description: No deletion request exists for this ID.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/privacy/deletions/export:
     get:
       summary: Export the privacy deletion register for protected recovery workflows
