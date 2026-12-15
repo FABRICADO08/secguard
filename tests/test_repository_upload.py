@@ -488,3 +488,50 @@ def test_upload_ingest_rejects_non_json_fingerprint_values_as_bad_reports(monkey
 
     assert response.status_code == 400
     assert calls == []
+
+def test_upload_refreshes_short_lived_oidc_token_after_transient_timeout(monkeypatch):
+    requested_audiences = []
+    authorizations = []
+    delays = []
+    tokens = iter(["first-oidc-token", "refreshed-oidc-token"])
+    monkeypatch.setattr(
+        repository_cli,
+        "_oidc_token",
+        lambda audience: requested_audiences.append(audience) or next(tokens),
+    )
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+
+    def fake_post(url, *, json, headers, timeout):
+        authorizations.append(headers["Authorization"])
+        if len(authorizations) == 1:
+            raise repository_cli.requests.ReadTimeout("first request took too long")
+        return SimpleNamespace(status_code=201, json=lambda: {"application_id": "app-refreshed-oidc"})
+
+    monkeypatch.setattr(repository_cli.requests, "post", fake_post)
+
+    result = repository_cli.upload({"findings": []}, "https://secguard.example", "must-not-fallback")
+
+    assert result["application_id"] == "app-refreshed-oidc"
+    assert requested_audiences == [AUDIENCE, AUDIENCE]
+    assert authorizations == ["Bearer first-oidc-token", "Bearer refreshed-oidc-token"]
+    assert delays == [5]
+
+
+def test_upload_never_falls_back_to_api_token_when_oidc_refresh_fails(monkeypatch):
+    calls = []
+    tokens = iter(["first-oidc-token", ""])
+    delays = []
+    monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: next(tokens))
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+
+    def fake_post(*args, **kwargs):
+        calls.append(kwargs["headers"]["Authorization"])
+        raise repository_cli.requests.ReadTimeout("temporary timeout")
+
+    monkeypatch.setattr(repository_cli.requests, "post", fake_post)
+
+    with pytest.raises(SystemExit, match="Could not refresh the short-lived GitHub OIDC upload identity"):
+        repository_cli.upload({"findings": []}, "https://secguard.example", "must-not-fallback")
+
+    assert calls == ["Bearer first-oidc-token"]
+    assert delays == [5]
