@@ -98,7 +98,7 @@ def _record_prune_audit(days: int, dry_run: bool, candidate_count: int,
         "method": "SYSTEM",
         "path": "retention.prune",
         "status": 200,
-        "outcome": "preview" if dry_run else "success",
+        "outcome": "preview" if dry_run else "partial" if failed_count else "success",
         "address": "",
         "request_id": uuid.uuid4().hex,
         "metadata": {
