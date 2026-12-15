@@ -12,7 +12,7 @@ def _variables():
 
 
 def _rule(selector):
-    blocks = re.findall(re.escape(selector) + r"\s*\{([^}]*)\}", CSS, re.DOTALL)
+    blocks = re.findall(re.escape(selector) + r"\s*(?:,[^{}]*)?\s*\{([^}]*)\}", CSS, re.DOTALL)
     assert blocks, f"missing CSS rule: {selector}"
     return blocks[-1]
 
