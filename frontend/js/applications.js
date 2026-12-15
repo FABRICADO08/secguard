@@ -263,6 +263,19 @@ function bindObjectiveRecords() {
 }
 
 
+function mendixCoverageSummary(coverage) {
+    const total = Number(coverage.mendix_projects || 0);
+    if (!total) return "";
+    const exported = Number(coverage.mendix_projects_exported ?? coverage.mendix_projects_analyzed ?? 0);
+    const partial = Number(coverage.mendix_projects_partial_model_coverage || 0);
+    const unknown = Number(coverage.mendix_projects_coverage_unknown || 0);
+    const parts = [`${exported}/${total} Mendix project exports`];
+    if (partial) parts.push(`${partial} with partial model coverage`);
+    if (unknown) parts.push(`${unknown} with unknown model coverage`);
+    return parts.join(" · ");
+}
+
+
 function applicationRow(repository) {
     const scan = repository.latest_scan;
 
@@ -277,7 +290,10 @@ function applicationRow(repository) {
         : {};
     const scanMeta = scan
         ? `<span class="pill ${scanStatus === "partial" ? "pill--missed" : "pill--met"}">${escapeHtml(scanStatus)}</span>
-           <span class="row-meta">${Number(scanCoverage.dependencies || 0)} dependencies · ${Number(scanCoverage.mendix_projects_analyzed || 0)}/${Number(scanCoverage.mendix_projects || 0)} Mendix projects analysed</span>`
+           <span class="row-meta">${[
+               `${Number(scanCoverage.dependencies || 0)} dependencies`,
+               mendixCoverageSummary(scanCoverage),
+           ].filter(Boolean).map(escapeHtml).join(" · ")}</span>`
         : "";
 
     const title = scan
