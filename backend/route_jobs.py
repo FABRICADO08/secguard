@@ -93,28 +93,27 @@ def _unavailable():
     }), 503
 
 
-def _enqueue_url_scan():
-    data, error = json_object_body()
-    if error:
-        return error
+def _validated_url_response(value: object):
     try:
-        url = _scan_url(data.get("url"))
+        return _scan_url(value), None
     except BlockedTargetError:
-        return jsonify({
+        return None, (jsonify({
             "success": False,
             "error": "Only explicitly allowed public HTTP(S) targets can be queued.",
             "reason": "blocked_target",
-        }), 403
+        }), 403)
     except ValueError as error:
-        return jsonify({"success": False, "error": str(error)}), 400
+        return None, (jsonify({"success": False, "error": str(error)}), 400)
 
+
+def _request_idempotency_key():
     raw_key = request.headers.get("Idempotency-Key", "").strip()
     if not raw_key or len(raw_key) > 200:
-        return jsonify({
-            "success": False,
-            "error": "Provide an Idempotency-Key header of 1 to 200 characters.",
-        }), 400
-    idempotency_key = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+        return None
+    return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
+def _create_url_job(url: str, idempotency_key: str):
     target_key = hashlib.sha256(url.encode("utf-8")).hexdigest()
     try:
         job = jobs.enqueue(
@@ -124,19 +123,42 @@ def _enqueue_url_scan():
             {"url": url, "origin_request_id": current_request_id()},
         )
     except ValueError as error:
-        return jsonify({"success": False, "error": str(error)}), 400
+        return None, (jsonify({"success": False, "error": str(error)}), 400)
     except Exception:
-        return _unavailable()
+        return None, _unavailable()
     if job.get("target_key") != target_key:
-        return jsonify({
+        return None, (jsonify({
             "success": False,
             "error": "This Idempotency-Key was already used for a different target.",
             "code": "idempotency_key_conflict",
-        }), 409
+        }), 409)
+    return job, None
+
+
+def _enqueue_response(job: dict):
     response = jsonify({"success": True, "job": _public_job(job)})
     response.status_code = 202 if job["state"] in {"queued", "retry_wait", "running"} else 200
     response.headers["Location"] = f"/api/jobs/{job['id']}"
     return response
+
+
+def _enqueue_url_scan():
+    data, error = json_object_body()
+    if error:
+        return error
+    url, error_response = _validated_url_response(data.get("url"))
+    if error_response:
+        return error_response
+    idempotency_key = _request_idempotency_key()
+    if not idempotency_key:
+        return jsonify({
+            "success": False,
+            "error": "Provide an Idempotency-Key header of 1 to 200 characters.",
+        }), 400
+    job, error_response = _create_url_job(url, idempotency_key)
+    if error_response:
+        return error_response
+    return _enqueue_response(job)
 
 
 def _get_scan_job(job_id: str):
