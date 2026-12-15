@@ -76,7 +76,7 @@ def test_enqueue_rejects_credential_query_parameters(client, monkeypatch):
 
     response = client.post(
         "/api/jobs/url-scan",
-        json={"url": "https://example.test/path?access_token=secret"},
+        json={"url": "https://example.test/path?auth_token=secret"},
         headers={
             "Authorization": "Bearer test-master-token",
             "Idempotency-Key": "scan-request-124",
