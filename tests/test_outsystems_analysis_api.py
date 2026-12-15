@@ -51,6 +51,26 @@ def _assert_outsystems_health(application):
     assert health["platform"] == application["platform"]
 
 
+def _assert_outsystems_model_coverage(application):
+    model = application["model"]
+    assert model["coverage"]["status"] == "complete"
+    assert model["coverage"]["modules_complete"] == 1
+    assert model["coverage"]["modules_partial"] == 0
+    module = model["modules"][0]
+    assert module["collection_coverage"]["entities"]["status"] == "complete"
+    assert module["collection_coverage"]["queries"]["status"] == "complete"
+    assert module["construct_counts"]["entities"] >= 1
+
+
+def _assert_outsystems_security_response(payload, security):
+    assert security["total_findings"] == len(security["findings"])
+    assert security["risk_score"] > 0
+    assert security["recommendations"]
+    assert_recommendation_contract(security)
+    assert payload["model_statistics"]["entities"] == 2
+    assert payload["model_statistics"]["rest_methods"] == 2
+
+
 def _assert_outsystems_analysis_response(response):
     payload = response.get_json()
     application = payload["application"]
@@ -59,20 +79,9 @@ def _assert_outsystems_analysis_response(response):
     assert application["platform"] == "OutSystems"
     assert application["name"] == "portal.json"
     assert application["status"] == "analyzed"
-    assert application["model"]["coverage"]["status"] == "complete"
-    assert application["model"]["coverage"]["modules_complete"] == 1
-    assert application["model"]["coverage"]["modules_partial"] == 0
-    module = application["model"]["modules"][0]
-    assert module["collection_coverage"]["entities"]["status"] == "complete"
-    assert module["collection_coverage"]["queries"]["status"] == "complete"
-    assert module["construct_counts"]["entities"] >= 1
+    _assert_outsystems_model_coverage(application)
     _assert_outsystems_health(application)
-    assert payload["model_statistics"]["entities"] == 2
-    assert payload["model_statistics"]["rest_methods"] == 2
-    assert security["total_findings"] == len(security["findings"])
-    assert security["risk_score"] > 0
-    assert security["recommendations"]
-    assert_recommendation_contract(security)
+    _assert_outsystems_security_response(payload, security)
 
 
 def test_partial_export_is_not_presented_as_a_complete_scan(client, model_document):
