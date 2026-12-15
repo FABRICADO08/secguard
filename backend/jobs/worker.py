@@ -137,20 +137,34 @@ def _invoke_url_discovery(url: str, request_id: str):
         return app.make_response(_discover_application(url, compatibility))
 
 
-def _url_discovery_result(response) -> dict[str, Any]:
-    result = response.get_json(silent=True) or {}
-    if response.status_code >= 500 or response.status_code == 429:
-        raise RuntimeError("url_discovery_transient_error")
-    if response.status_code >= 400:
-        raise PermanentJobError("url_discovery_rejected")
+def _url_discovery_is_transient(response) -> bool:
+    return response.status_code >= 500 or response.status_code == 429
+
+
+def _url_discovery_is_partial(response, result: dict[str, Any]) -> bool:
+    scan = result.get("scan") or {}
+    return (
+        response.headers.get("X-SecGuard-Scan-Outcome") == "partial"
+        or result.get("status") == "partial"
+        or scan.get("status") == "partial"
+    )
+
+
+def _url_discovery_application_id(result: dict[str, Any]) -> str:
     application_id = str(result.get("application_id") or "")
     if not application_id:
         raise RuntimeError("url_discovery_result_missing_application")
-    partial = (
-        response.headers.get("X-SecGuard-Scan-Outcome") == "partial"
-        or result.get("status") == "partial"
-        or (result.get("scan") or {}).get("status") == "partial"
-    )
+    return application_id
+
+
+def _url_discovery_result(response) -> dict[str, Any]:
+    result = response.get_json(silent=True) or {}
+    if _url_discovery_is_transient(response):
+        raise RuntimeError("url_discovery_transient_error")
+    if response.status_code >= 400:
+        raise PermanentJobError("url_discovery_rejected")
+    application_id = _url_discovery_application_id(result)
+    partial = _url_discovery_is_partial(response, result)
     return {
         "application_id": application_id,
         "scan_status": "partial" if partial else "completed",
