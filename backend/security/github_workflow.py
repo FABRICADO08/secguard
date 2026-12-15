@@ -53,7 +53,7 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
           submodules: recursive
-      - uses: FABRICADO08/secguard@5586b3ff7ab8c69edcc3a5619974021fb3229b26
+      - uses: FABRICADO08/secguard@cbb72843b72ac2259704e7991353bfbda96eb695
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           # Override SECGUARD_URL only when using a different SecGuard deployment.
