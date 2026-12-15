@@ -527,7 +527,16 @@ def application_from_report(
     # Replaying the exact same report must return the stored result without
     # appending scan history or re-running notifications and ticket side effects.
     previous_repository = (existing or {}).get("repository") or {}
-    if existing and previous_repository.get("upload_fingerprint") == fingerprint:
+    retrying_incomplete_report = bool(
+        existing
+        and previous_repository.get("upload_fingerprint") == fingerprint
+        and previous_repository.get("upload_complete") is not True
+    )
+    if (
+        existing
+        and previous_repository.get("upload_fingerprint") == fingerprint
+        and previous_repository.get("upload_complete") is True
+    ):
         application = Application.from_dict(existing)
         application.repository["_upload_replay"] = True
         return application, findings
@@ -550,9 +559,16 @@ def application_from_report(
     application.status = _application_status(scan_status, mendix)
     application.security = _application_security(findings)
     current_repository = _application_repository(report, quality, mendix)
-    current_repository["scan_history"] = _scan_history(existing)
-    current_repository["scan_id"] = str(uuid4())
+    current_repository["scan_history"] = (
+        list(previous_repository.get("scan_history") or [])
+        if retrying_incomplete_report else _scan_history(existing)
+    )
+    current_repository["scan_id"] = (
+        str(previous_repository.get("scan_id") or uuid4())
+        if retrying_incomplete_report else str(uuid4())
+    )
     current_repository["upload_fingerprint"] = fingerprint
+    current_repository["upload_complete"] = False
     application.repository = current_repository
     application.health = {
         "low_code": _repository_low_code_health(mendix)
