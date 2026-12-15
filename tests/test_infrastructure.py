@@ -3,7 +3,14 @@ from backend.repository.health import security_health
 from backend.repository.iac import infrastructure_issues
 from backend.repository.ingest import application_from_report
 from backend.repository.sarif import to_sarif
-from backend.repository.scanner import scan_repository
+from backend.repository.scanner import scan_repository as _scan_repository
+
+
+def scan_repository(*args, **kwargs):
+    # These synthetic fixtures have no Git history; explicitly request history
+    # analysis so the test asserts the intended scanner result, not an opt-out.
+    kwargs.setdefault("secret_history", True)
+    return _scan_repository(*args, **kwargs)
 
 
 def rules(issues):

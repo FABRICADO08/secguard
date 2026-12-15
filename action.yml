@@ -225,6 +225,8 @@ runs:
               --fail-on "$SECGUARD_FAIL_ON")
         if [ "$SECGUARD_SKIP_HISTORY" = "true" ]; then
           args+=(--no-history)
+        else
+          args+=(--history)
         fi
         IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
         for excluded_path in "${excluded_paths[@]}"; do
@@ -300,6 +302,8 @@ runs:
               --output "$RUNNER_TEMP/secguard-base.json")
         if [ "$SECGUARD_SKIP_HISTORY" = "true" ]; then
           args+=(--no-history)
+        else
+          args+=(--history)
         fi
         IFS=',' read -ra excluded_paths <<< "$SECGUARD_EXCLUDE_PATHS"
         for excluded_path in "${excluded_paths[@]}"; do

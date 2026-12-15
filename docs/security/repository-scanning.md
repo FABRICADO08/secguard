@@ -23,13 +23,13 @@ The scanner uses deterministic traversal and does not follow symlinks. The curre
 | Directory depth | 40 levels | Scan fails with a resource-limit error |
 | Individual dependency manifest | 10 MiB | Scan fails with a resource-limit error |
 | GitHub Actions scan job | 60 minutes | GitHub Actions marks the run timed out |
-| Git-history secret scan | Opt-in; 1,000 commits / 120 seconds maximum | When enabled, a shallow checkout, commit cap or timeout marks the report partial; disabled history is recorded as disabled coverage without making the report partial |
+| Git-history secret scan | Enabled by the composite Action by default; 1,000 commits / 120 seconds maximum | The Action scans full checkout history unless `skip-history: true` is explicitly set. A shallow checkout, commit cap, timeout or explicit opt-out marks the report partial |
 
 A limit failure returns a non-zero scanner exit code. The composite action skips SARIF publication, PR review and baseline gating for a failed scan, and the workflow run is reported as failed. A failed scan is never ingested as a clean result.
 
 ## Network retries and cancellation
 
-Package-registry GET and OSV batch POST requests use three retries with exponential backoff and honour `Retry-After` for HTTP 429, 500, 502, 503 and 504 responses. A final unavailable advisory lookup is reflected as partial coverage when versioned dependencies exist. Git-history secret scanning is opt-in through `--history` or `history.enabled: true`; `--no-history` overrides configuration. When enabled it checks at most 1,000 commits and 120 seconds. Shallow checkouts, a commit cap or a timeout are recorded as partial coverage; intentionally disabled history is recorded as disabled coverage and does not mark the report partial.
+Package-registry GET and OSV batch POST requests use three retries with exponential backoff and honour `Retry-After` for HTTP 429, 500, 502, 503 and 504 responses. A final unavailable advisory lookup is reflected as partial coverage when versioned dependencies exist. The composite GitHub Action enables Git-history secret scanning by default and checks at most 1,000 commits and 120 seconds; `skip-history: true` explicitly opts out. The standalone CLI remains opt-in through `--history` or `history.enabled: true`, and `--no-history` overrides configuration. Shallow checkouts, a commit cap, a timeout or disabled history are recorded as partial coverage. A scan that skips deleted-secret analysis must never be presented as fully complete.
 
 A newer run for the same repository/ref supersedes and cancels the previous in-progress run (`concurrency.cancel-in-progress: true`). The scan-status API reports cancelled runs separately from failed runs and exposes failed step names without returning log contents or secrets.
 

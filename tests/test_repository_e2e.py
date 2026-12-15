@@ -12,7 +12,14 @@ from backend.repository.registry import offline_fetcher
 from backend.repository.sarif import to_sarif
 from backend.repository.sbom import cyclonedx, spdx
 from backend.repository.vulnerabilities import http_poster
-from backend.repository.scanner import scan_repository
+from backend.repository.scanner import scan_repository as _scan_repository
+
+
+def scan_repository(*args, **kwargs):
+    # These synthetic fixtures have no Git history; explicitly request history
+    # analysis so the test asserts the intended scanner result, not an opt-out.
+    kwargs.setdefault("secret_history", True)
+    return _scan_repository(*args, **kwargs)
 
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "repositories"

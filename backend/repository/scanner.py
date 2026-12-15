@@ -712,16 +712,16 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
     history = history or {"status": "not_applicable"}
     scan["coverage"]["git_history"] = history
     state = str(history.get("status") or "unknown")
-    if state in {"completed", "not_applicable", "disabled"}:
+    if state in {"completed", "not_applicable"}:
         return
-    if history.get("timed_out"):
+    if state == "disabled":
+        reason = "Git-history secret scanning was disabled; deleted-secret coverage is incomplete."
+    elif history.get("timed_out"):
         reason = "Git-history secret scanning exceeded its time limit before all selected commits were analysed."
     elif history.get("shallow_repository"):
         reason = "The checkout is shallow; earlier Git history was not available for secret scanning."
     elif state == "partial":
         reason = f"Git-history secret scanning was limited to {history.get('commit_limit', 0)} commits."
-    elif state == "disabled":
-        reason = "Git-history secret scanning was disabled; deleted-secret coverage is incomplete."
     else:
         reason = "Git-history secret scanning could not complete."
     scan["limitations"].append({"platform": "Secret history", "path": "", "reason": reason})

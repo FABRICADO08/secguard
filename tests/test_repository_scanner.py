@@ -551,7 +551,7 @@ def test_manual_scheduled_and_ci_scans_share_stable_finding_identity(repo):
     assert fingerprints[0] == fingerprints[1] == fingerprints[2]
 
 
-def test_disabling_git_history_secret_scan_does_not_add_history_limitation(repo):
+def test_disabling_git_history_secret_scan_marks_coverage_partial(repo):
     report = scan_repository(
         repo,
         {"name": "acme/demo", "provider": "github"},
@@ -560,9 +560,15 @@ def test_disabling_git_history_secret_scan_does_not_add_history_limitation(repo)
         today=TODAY,
         secret_history=False,
     )
-    assert report["scan"]["status"] == "partial"  # unresolved dependency coverage is still incomplete
     assert report["scan"]["coverage"]["git_history"]["status"] == "disabled"
-    assert not any(item["platform"] == "Secret history" for item in report["scan"]["limitations"])
+    history_limitations = [
+        item for item in report["scan"]["limitations"]
+        if item["platform"] == "Secret history"
+    ]
+    assert len(history_limitations) == 1
+    assert "disabled" in history_limitations[0]["reason"]
+    assert "deleted-secret coverage is incomplete" in history_limitations[0]["reason"]
+    assert report["scan"]["status"] == "partial"
 
 
 def test_git_history_commit_cap_marks_report_partial(tmp_path, monkeypatch):
