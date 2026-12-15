@@ -486,3 +486,6 @@ New Scan upload guide: [docs/ui/new-scan-upload.md](docs/ui/new-scan-upload.md).
 
 
 Organisation tenancy architecture: [docs/security/multi-tenancy-architecture.md](docs/security/multi-tenancy-architecture.md) — proposed design only.
+
+
+Enterprise authentication and GitHub App design: [docs/security/enterprise-authentication.md](docs/security/enterprise-authentication.md) — proposed design only.
