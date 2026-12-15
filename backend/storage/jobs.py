@@ -96,11 +96,6 @@ def _decode(row) -> dict[str, Any] | None:
     return item
 
 
-_COLUMNS = """id, kind, target_key, idempotency_key, payload, state,
-    attempts, max_attempts, available_at, lease_owner, lease_until,
-    heartbeat_at, progress, result, error_code, created_at, started_at,
-    finished_at, updated_at"""
-
 
 def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str, Any],
             max_attempts: int = 3) -> dict[str, Any]:
@@ -119,11 +114,11 @@ def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str,
         raise ValueError("max_attempts must be between 1 and 10")
     job_id = str(uuid.uuid4())
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute(f"""
+        cursor.execute("""
             INSERT INTO scan_jobs (id, kind, target_key, idempotency_key, payload, state, max_attempts)
             VALUES (%s, %s, %s, %s, %s, 'queued', %s)
             ON CONFLICT (kind, idempotency_key) DO NOTHING
-            RETURNING {_COLUMNS}
+            RETURNING *
         """, (job_id, kind.strip(), target_key.strip(), idempotency_key.strip(), _json(payload), max_attempts))
         row = cursor.fetchone()
         if row is not None:
@@ -133,7 +128,7 @@ def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str,
             )
             return _decode(row)
         cursor.execute(
-            f"SELECT {_COLUMNS} FROM scan_jobs WHERE kind = %s AND idempotency_key = %s",
+            "SELECT * FROM scan_jobs WHERE kind = %s AND idempotency_key = %s",
             (kind.strip(), idempotency_key.strip()),
         )
         return _decode(cursor.fetchone())
@@ -168,14 +163,14 @@ def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
         if candidate is None:
             return None
         job_id = candidate[0]
-        cursor.execute(f"""
+        cursor.execute("""
             UPDATE scan_jobs
             SET state = 'running', attempts = attempts + 1, lease_owner = %s,
                 lease_until = NOW() + (%s * INTERVAL '1 second'),
                 heartbeat_at = NOW(), started_at = COALESCE(started_at, NOW()),
                 updated_at = NOW()
             WHERE id = %s
-            RETURNING {_COLUMNS}
+            RETURNING *
         """, (worker_id.strip(), lease_seconds, job_id))
         row = cursor.fetchone()
         cursor.execute(
@@ -191,12 +186,12 @@ def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
     if not isinstance(progress, dict) or len(_json(progress).encode("utf-8")) > 4096:
         raise ValueError("progress must be an object no larger than 4 KiB")
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute(f"""
+        cursor.execute("""
             UPDATE scan_jobs SET
                 lease_until = NOW() + (%s * INTERVAL '1 second'),
                 heartbeat_at = NOW(), progress = %s, updated_at = NOW()
             WHERE id = %s AND lease_owner = %s AND state IN ('running','cancel_requested')
-            RETURNING {_COLUMNS}
+            RETURNING *
         """, (lease_seconds, _json(progress), job_id, worker_id))
         row = cursor.fetchone()
         if row is None:
@@ -211,13 +206,13 @@ def finish(job_id: str, worker_id: str, state: str, result: dict[str, Any] | Non
     if result is not None and (not isinstance(result, dict) or len(_json(result).encode("utf-8")) > _MAX_PAYLOAD_BYTES):
         raise ValueError("result must be an object no larger than 64 KiB")
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute(f"""
+        cursor.execute("""
             UPDATE scan_jobs SET state = CASE
                 WHEN state = 'cancel_requested' THEN 'cancelled' ELSE %s END,
                 result = %s, lease_owner = NULL, lease_until = NULL,
                 finished_at = NOW(), updated_at = NOW()
             WHERE id = %s AND lease_owner = %s AND state IN ('running','cancel_requested')
-            RETURNING {_COLUMNS}
+            RETURNING *
         """, (state, _json(result) if result is not None else None, job_id, worker_id))
         row = cursor.fetchone()
         if row is None:
@@ -237,7 +232,7 @@ def fail(job_id: str, worker_id: str, error_code: str, retryable: bool = True,
     if type(backoff_seconds) is not int or not 1 <= backoff_seconds <= 3600:
         raise ValueError("backoff_seconds must be between 1 and 3600")
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute(f"""
+        cursor.execute("""
             UPDATE scan_jobs SET
                 state = CASE WHEN state = 'cancel_requested' THEN 'cancelled'
                     WHEN %s AND attempts < max_attempts THEN 'retry_wait' ELSE 'failed' END,
@@ -248,7 +243,7 @@ def fail(job_id: str, worker_id: str, error_code: str, retryable: bool = True,
                 finished_at = CASE WHEN state = 'cancel_requested' OR NOT (%s AND attempts < max_attempts)
                     THEN NOW() ELSE NULL END, updated_at = NOW()
             WHERE id = %s AND lease_owner = %s AND state IN ('running','cancel_requested')
-            RETURNING {_COLUMNS}
+            RETURNING *
         """, (retryable, retryable, backoff_seconds, safe_code, retryable, job_id, worker_id))
         row = cursor.fetchone()
         if row is None:
@@ -264,18 +259,18 @@ def fail(job_id: str, worker_id: str, error_code: str, retryable: bool = True,
 def cancel(job_id: str) -> dict[str, Any]:
     """Cancel queued work immediately or ask a running worker to stop cooperatively."""
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute(f"""
+        cursor.execute("""
             UPDATE scan_jobs SET
                 state = CASE WHEN state IN ('queued','retry_wait') THEN 'cancelled'
                     WHEN state = 'running' THEN 'cancel_requested' ELSE state END,
                 finished_at = CASE WHEN state IN ('queued','retry_wait') THEN NOW() ELSE finished_at END,
                 updated_at = NOW()
             WHERE id = %s AND state IN ('queued','retry_wait','running')
-            RETURNING {_COLUMNS}
+            RETURNING *
         """, (job_id,))
         row = cursor.fetchone()
         if row is None:
-            cursor.execute(f"SELECT {_COLUMNS} FROM scan_jobs WHERE id = %s", (job_id,))
+            cursor.execute("SELECT * FROM scan_jobs WHERE id = %s", (job_id,))
             row = cursor.fetchone()
         if row is None:
             raise JobNotFound(job_id)
@@ -323,7 +318,7 @@ def recover_expired(limit: int = 100) -> int:
 def get(job_id: str, include_events: bool = False) -> dict[str, Any]:
     """Read job status; event metadata is safe, allow-listed lifecycle data only."""
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute(f"SELECT {_COLUMNS} FROM scan_jobs WHERE id = %s", (job_id,))
+        cursor.execute("SELECT * FROM scan_jobs WHERE id = %s", (job_id,))
         item = _decode(cursor.fetchone())
         if item is None:
             raise JobNotFound(job_id)
