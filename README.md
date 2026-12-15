@@ -102,6 +102,8 @@ To require SecGuard on pull requests, install the separate [SecGuard PR workflow
 - [Contributor setup and pull-request checklist](docs/contributing.md)
 - [Production deployment and rollback](docs/deployment.md)
 - [Operations: backup, restore, retention and deletion](docs/operations.md)
+- [Durable scan queue implementation and production rollout gates](docs/operations/durable-job-queue.md)
+- [Scan performance baseline and queue architecture decision](docs/operations/scan-performance-baseline.md)
 - [Production observability indicators, health semantics and alert response](docs/operations/observability.md)
 The observability guide documents starting alert thresholds, owner roles and response steps; Azure Monitor alert provisioning and named deployment on-call contacts remain explicit rollout tasks.
 - [UI accessibility and responsive review](docs/ui/accessibility-review.md)
