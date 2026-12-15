@@ -27,16 +27,18 @@ _QUIET_PATHS = frozenset({"/api/health", "/api/health/ready"})
 _HANDLER_NAME = "secguard"
 
 _SECRET_ASSIGNMENT = re.compile(
-    r"""(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|token)["']?\s*[:=]\s*)(["']?)([^"'\s,;&]+)"""
+    r"""(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|token|email|e-mail|phone|mobile|user[_-]?id|username|first[_-]?name|last[_-]?name|address)["']?\s*[:=]\s*)(["']?)([^"'\s,;&]+)"""
 )
 _BEARER_CREDENTIAL = re.compile(r"(?i)(\bauthorization\s*[:=]\s*bearer\s+)[^\s,;]+")
 _URL_CREDENTIAL = re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@")
+_EMAIL_ADDRESS = re.compile(r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b")
 
 
 def _redact_sensitive_text(value: str) -> str:
     """Remove common credential forms before log text reaches local or cloud sinks."""
     value = _BEARER_CREDENTIAL.sub(r"\1[REDACTED]", value)
     value = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", value)
+    value = _EMAIL_ADDRESS.sub("[REDACTED_EMAIL]", value)
     return _URL_CREDENTIAL.sub(r"\1[REDACTED]@", value)
 
 
