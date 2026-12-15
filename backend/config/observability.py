@@ -27,7 +27,7 @@ _QUIET_PATHS = frozenset({"/api/health", "/api/health/ready"})
 _HANDLER_NAME = "secguard"
 
 _SECRET_ASSIGNMENT = re.compile(
-    r"""(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|token)\b\s*[:=]\s*)(["\']?)([^"\']\s,;&]+)"""
+    r"""(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|token)\b\s*[:=]\s*)(["']?)([^"'\s,;&]+)"""
 )
 _BEARER_CREDENTIAL = re.compile(r"(?i)(\bauthorization\s*[:=]\s*bearer\s+)[^\s,;]+")
 _URL_CREDENTIAL = re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@")
