@@ -146,6 +146,46 @@ def _should_visit_directory(
     )
 
 
+def _directory_exclusion_reason(
+    current_path: Path, name: str, relative_dir: str, exclude_paths: tuple[str, ...]
+) -> str:
+    candidate = (Path(relative_dir) / name).as_posix()
+    directory = current_path / name
+    if name in SKIPPED_DIRECTORIES:
+        return "default_policy_directory"
+    if directory.is_symlink():
+        return "symlink_directory"
+    if _excluded(candidate, exclude_paths):
+        return "configured_exclusion"
+    return ""
+
+
+def _walkable_directories(
+    current_path: Path, directories: list[str], relative_dir: str,
+    exclude_paths: tuple[str, ...], coverage: dict[str, Any] | None,
+) -> list[str]:
+    visit = []
+    for name in sorted(directories):
+        reason = _directory_exclusion_reason(current_path, name, relative_dir, exclude_paths)
+        if reason:
+            if coverage is not None:
+                path = (Path(relative_dir) / name).as_posix()
+                coverage["excluded_directories"].append({"path": path, "reason": reason})
+        else:
+            visit.append(name)
+    return visit
+
+
+def _record_symlink_file(path: Path, root: Path, coverage: dict[str, Any] | None) -> bool:
+    if not path.is_symlink():
+        return False
+    if coverage is not None:
+        coverage["excluded_files"].append({
+            "path": path.relative_to(root).as_posix(), "reason": "symlink_file"
+        })
+    return True
+
+
 def iter_files(
     root: Path,
     exclude_paths: tuple[str, ...] = (),
@@ -161,32 +201,16 @@ def iter_files(
         current_path = Path(current)
         relative_dir = current_path.relative_to(root).as_posix()
         depth = len(current_path.relative_to(root).parts)
-        visit = []
-        for name in sorted(directories):
-            candidate = (Path(relative_dir) / name).as_posix()
-            directory = current_path / name
-            reason = (
-                "default_policy_directory" if name in SKIPPED_DIRECTORIES
-                else "symlink_directory" if directory.is_symlink()
-                else "configured_exclusion" if _excluded(candidate, exclude_paths)
-                else ""
-            )
-            if reason:
-                if coverage is not None:
-                    coverage["excluded_directories"].append({"path": candidate, "reason": reason})
-                continue
-            visit.append(name)
-        directories[:] = visit
+        directories[:] = _walkable_directories(
+            current_path, directories, relative_dir, exclude_paths, coverage
+        )
         if depth >= MAX_REPOSITORY_DEPTH and directories:
             raise RepositoryScanLimitError(
                 f"Repository exceeds the maximum directory depth of {MAX_REPOSITORY_DEPTH}.",
             )
         for filename in sorted(filenames):
             path = current_path / filename
-            relative = path.relative_to(root).as_posix()
-            if path.is_symlink():
-                if coverage is not None:
-                    coverage["excluded_files"].append({"path": relative, "reason": "symlink_file"})
+            if _record_symlink_file(path, root, coverage):
                 continue
             count += 1
             if count > MAX_REPOSITORY_FILES:
