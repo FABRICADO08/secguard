@@ -652,33 +652,53 @@ def test_application_evidence_export_is_scoped_and_integrity_verifiable(client, 
     _assert_evidence_http_errors(client, application_id)
 
 
-def test_portfolio_evidence_export_includes_selected_systems_time_window_and_checksums(client, tmp_path):
+def _portfolio_evidence_export(client, tmp_path):
+    first_id = ingest(client, tmp_path, "acme/portfolio-one", VULNERABLE, "portfolio-evidence-one")
+    second_id = ingest(client, tmp_path, "acme/portfolio-two", VULNERABLE, "portfolio-evidence-two")
+    time_window = {"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T23:59:59Z"}
+    query = "?from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z"
+    response = client.get("/api/reports/portfolio-evidence.zip" + query)
+    return response, {first_id, second_id}, time_window
+
+
+def _assert_portfolio_system_entries(archive, index, expected_ids, time_window):
+    import json
+
+    assert index["system_count"] == 2
+    assert {item["id"] for item in index["systems"]} == expected_ids
+    assert index["time_window"] == time_window
+    for item in index["systems"]:
+        evidence = json.loads(archive.read(item["file"]))
+        assert evidence["system"]["id"] == item["id"]
+        assert evidence["time_window"] == time_window
+
+
+def test_portfolio_evidence_export_contains_visible_systems_and_time_window(client, tmp_path):
+    import io
+    import json
+    import zipfile
+
+    response, expected_ids, time_window = _portfolio_evidence_export(client, tmp_path)
+    assert response.status_code == 200 and response.mimetype == "application/zip"
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        index = json.loads(archive.read("index.json"))
+        _assert_portfolio_system_entries(archive, index, expected_ids, time_window)
+
+
+def test_portfolio_evidence_export_manifest_hashes_and_audit_event(client, tmp_path):
     import hashlib
     import io
     import json
     import zipfile
 
-    first_id = ingest(client, tmp_path, "acme/portfolio-one", VULNERABLE, "portfolio-evidence-one")
-    second_id = ingest(client, tmp_path, "acme/portfolio-two", VULNERABLE, "portfolio-evidence-two")
-    window = "?from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z"
-    response = client.get("/api/reports/portfolio-evidence.zip" + window)
-    assert response.status_code == 200 and response.mimetype == "application/zip"
-
+    response, _, _ = _portfolio_evidence_export(client, tmp_path)
+    assert response.status_code == 200
     with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
-        index = json.loads(archive.read("index.json"))
         manifest = json.loads(archive.read("manifest.json"))
-        assert index["system_count"] == 2
-        assert {item["id"] for item in index["systems"]} == {first_id, second_id}
-        assert index["time_window"] == {"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T23:59:59Z"}
-        for item in index["systems"]:
-            content = archive.read(item["file"])
-            assert manifest["files"][item["file"]]["sha256"] == hashlib.sha256(content).hexdigest()
-            evidence = json.loads(content)
-            assert evidence["system"]["id"] == item["id"]
-            assert evidence["time_window"] == index["time_window"]
-        assert "portfolio-audit.json" in archive.namelist()
-        audit_content = archive.read("portfolio-audit.json").decode()
-        assert "report.portfolio_evidence.export" in audit_content
+        for filename, metadata in manifest["files"].items():
+            assert metadata["sha256"] == hashlib.sha256(archive.read(filename)).hexdigest()
+        audit = json.loads(archive.read("portfolio-audit.json"))
+        assert any(item["action"] == "report.portfolio_evidence.export" for item in audit["events"])
 
 
 def test_portfolio_evidence_export_rejects_invalid_window_and_unknown_system(client, tmp_path):

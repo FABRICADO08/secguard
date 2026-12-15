@@ -353,6 +353,7 @@ function applicationRow(repository) {
 
 
 function render(data, settings) {
+    const scanned = data.repositories.filter(item => item.latest_scan);
     view.innerHTML = `
         <div class="applications-page">
             <header class="applications-heading">

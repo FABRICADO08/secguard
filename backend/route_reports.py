@@ -17,7 +17,7 @@ from backend.portfolio.applications import application_name
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.summary import portfolio_summary
 from backend.reports.digest import digest_message, digest_rows
-from backend.reports.evidence import build_evidence_package, build_portfolio_evidence_package
+from backend.reports.evidence import PortfolioEvidenceData, build_evidence_package, build_portfolio_evidence_package
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
 from backend.route_audit import actor as audit_actor
@@ -235,71 +235,111 @@ def _evidence_response(application_id, application, window):
     )
 
 
-def _register_evidence_routes(app):
+def _portfolio_evidence_auth_error():
+    if github_auth.enabled() and github_auth.current_user() is None:
+        return jsonify({"success": False, "error": _SIGN_IN}), 401
+    return None
+
+
+def _portfolio_evidence_visible_systems():
+    visible = github_auth.visible(list_applications())
+    requested_id = request.args.get("application_id", "").strip()
+    if requested_id:
+        visible = [item for item in visible if str(item.get("id") or "") == requested_id]
+        if not visible:
+            return None, (jsonify({"success": False, "error": "Application not found."}), 404)
+    if len(visible) > 250:
+        message = "Portfolio evidence export is limited to 250 systems per request. Select one application or narrow the portfolio."
+        return None, (jsonify({"success": False, "error": message}), 413)
+    return visible, None
+
+
+def _load_portfolio_evidence_applications(visible):
+    return [
+        load_application(str(item["id"]))
+        for item in visible
+        if item.get("id") and application_exists(str(item["id"]))
+    ]
+
+
+def _portfolio_evidence_context():
+    auth_error = _portfolio_evidence_auth_error()
+    if auth_error is not None:
+        return None, auth_error
+    return _portfolio_evidence_context_for_window()
+
+
+def _portfolio_evidence_context_for_window():
+    window, error = _evidence_time_window()
+    if error is not None:
+        return None, error
+    visible, error = _portfolio_evidence_visible_systems()
+    if error is not None:
+        return None, error
+    return _portfolio_evidence_context_for_visible(window, visible)
+
+
+def _portfolio_evidence_context_for_visible(window, visible):
+    applications = _load_portfolio_evidence_applications(visible)
+    from_value, to_value, from_at, to_at = window
+    return (applications, from_value, to_value, from_at, to_at), None
+
+
+def _portfolio_evidence_content(context):
+    applications, from_value, to_value, from_at, to_at = context
+    application_ids = [str(item.get("id") or "") for item in applications]
+    audit_store.record({
+        "at": time.time(),
+        "actor": audit_actor(),
+        "action": "report.portfolio_evidence.export",
+        "target": "portfolio",
+        "method": "GET",
+        "path": request.path,
+        "status": 200,
+        "outcome": "success",
+        "request_id": observability.current_request_id(),
+        "metadata": {"from": from_value or "", "to": to_value or "", "system_count": len(application_ids)},
+    })
+    findings = load_findings_many(application_ids)
+    audit_by_application = {}
+    for application_id in application_ids:
+        events, _ = audit_store.search(
+            {"target": application_id, "from_at": from_at, "to_at": to_at},
+            limit=1000,
+        )
+        audit_by_application[application_id] = events
+    portfolio_events, _ = audit_store.search(
+        {"target": "portfolio", "from_at": from_at, "to_at": to_at},
+        limit=1000,
+    )
+    data = PortfolioEvidenceData(
+        applications=applications,
+        findings_by_application=findings,
+        audit_events_by_application=audit_by_application,
+        portfolio_audit_events=portfolio_events,
+        objectives=objective_store.load(),
+        time_window={"from": from_value or "", "to": to_value or ""},
+    )
+    return build_portfolio_evidence_package(data)
+
+
+def _register_portfolio_evidence_route(app):
     @app.get("/api/reports/portfolio-evidence.zip")
     @rate_limited
     def portfolio_evidence():
-        if github_auth.enabled() and github_auth.current_user() is None:
-            return jsonify({"success": False, "error": _SIGN_IN}), 401
-        window, error = _evidence_time_window()
+        context, error = _portfolio_evidence_context()
         if error:
             return error
-        from_value, to_value, from_at, to_at = window
-        visible = github_auth.visible(list_applications())
-        requested_id = request.args.get("application_id", "").strip()
-        if requested_id:
-            visible = [item for item in visible if str(item.get("id") or "") == requested_id]
-            if not visible:
-                return jsonify({"success": False, "error": "Application not found."}), 404
-        if len(visible) > 250:
-            return jsonify({
-                "success": False,
-                "error": "Portfolio evidence export is limited to 250 systems per request. Select a single application or narrow the portfolio before exporting.",
-            }), 413
-        applications = [
-            load_application(str(item["id"]))
-            for item in visible
-            if item.get("id") and application_exists(str(item["id"]))
-        ]
-        selected_ids = [str(item.get("id") or "") for item in applications]
-        audit_store.record({
-            "at": time.time(),
-            "actor": audit_actor(),
-            "action": "report.portfolio_evidence.export",
-            "target": "portfolio",
-            "method": "GET",
-            "path": request.path,
-            "status": 200,
-            "outcome": "success",
-            "request_id": observability.current_request_id(),
-            "metadata": {"from": from_value or "", "to": to_value or "", "system_count": len(selected_ids)},
-        })
-        findings_by_application = load_findings_many(selected_ids)
-        audit_events_by_application = {}
-        for application_id in selected_ids:
-            events, _ = audit_store.search(
-                {"target": application_id, "from_at": from_at, "to_at": to_at},
-                limit=1000,
-            )
-            audit_events_by_application[application_id] = events
-        portfolio_events, _ = audit_store.search(
-            {"target": "portfolio", "from_at": from_at, "to_at": to_at},
-            limit=1000,
-        )
-        content = build_portfolio_evidence_package(
-            applications,
-            findings_by_application,
-            audit_events_by_application,
-            portfolio_events,
-            objective_store.load(),
-            {"from": from_value or "", "to": to_value or ""},
-        )
+        content = _portfolio_evidence_content(context)
         return Response(
             content,
             mimetype="application/zip",
             headers={"Content-Disposition": 'attachment; filename="secguard-portfolio-evidence.zip"'},
         )
 
+
+def _register_evidence_routes(app):
+    _register_portfolio_evidence_route(app)
     @app.get("/api/applications/<application_id>/evidence.zip")
     def application_evidence(application_id: str):
         if not application_exists(application_id):
@@ -311,6 +351,7 @@ def _register_evidence_routes(app):
         if error:
             return error
         return _evidence_response(application_id, application, window)
+
 
 
 def _register_pdf_routes(app):
