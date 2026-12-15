@@ -312,6 +312,9 @@ def _github_profile_and_repositories(token: str) -> tuple[dict[str, Any], list[d
 def _store_github_session(
     profile: dict[str, Any], token: str, repositories: list[dict[str, Any]]
 ) -> str:
+    user_id = profile.get("id")
+    if type(user_id) is not int or user_id <= 0:
+        raise ValueError("GitHub profile did not include an immutable numeric user ID.")
     session_id = secrets.token_urlsafe(32)
     session_store.put(
         "user",
@@ -324,7 +327,7 @@ def _store_github_session(
                 token=token,
                 repositories=repositories,
                 expires=time.time() + settings.SESSION_HOURS * 3600,
-                user_id=(profile.get("id") if type(profile.get("id")) is int and profile.get("id") > 0 else 0),
+                user_id=user_id,
             )
         ),
     )
