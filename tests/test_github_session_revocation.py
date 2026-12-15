@@ -1,7 +1,5 @@
 """Focused tests for immutable-subject GitHub session revocation."""
 
-from urllib.parse import parse_qs, urlparse
-
 import pytest
 
 from backend import app as app_module
