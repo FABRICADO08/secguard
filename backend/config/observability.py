@@ -200,7 +200,7 @@ def record_background_job_event(
     """Record bounded background-job metrics and correlated structured lifecycle logs."""
     if job_type not in {"ticket_sync", "report_export", "scan_worker"}:
         return
-    if event not in {"started", "completed", "partial", "failed", "retried"}:
+    if event not in {"queued", "started", "completed", "partial", "failed", "retried", "cancelled"}:
         return
     logging.getLogger("secguard.jobs").info(
         "Background job lifecycle event",
