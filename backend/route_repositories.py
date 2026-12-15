@@ -15,6 +15,7 @@ from backend.portfolio.applications import (
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report, report_fingerprint
+from backend.scan_telemetry import repository_scan_success_response
 from backend.repository.health import portfolio_health
 from backend.route_license_policies import apply_current_policy
 from backend.route_workflow_refresh import register_refresh_workflows_route
@@ -258,38 +259,7 @@ def _repository_scan_success(application):
             "Hybrid target scan linkage failed: exception_type=%s",
             type(error).__name__,
         )
-    scan = application.repository.get("scan") or {}
-    scan_status = "partial" if application.status == "partial" else "completed"
-    duration = scan.get("duration_ms")
-    duration_ms = (
-        duration
-        if type(duration) is int and 0 <= duration <= 3_600_000
-        else None
-    )
-    scan_id = str(application.repository.get("scan_id") or "")[:64]
-    response = jsonify(
-        {
-            "success": True,
-            "application_id": application.id,
-            "scan_id": scan_id,
-            "scan_status": scan_status,
-            "scan_duration_ms": duration_ms,
-            "health": application.repository.get("health"),
-            "summary": {
-                key: value
-                for key, value in application.security.items()
-                if key not in ("findings", "recommendations")
-            },
-        }
-    )
-    response.headers["X-SecGuard-Scan-Outcome"] = (
-        "partial" if scan_status == "partial" else "completed"
-    )
-    if duration_ms is not None:
-        response.headers["X-SecGuard-Scan-Duration-Ms"] = str(duration_ms)
-    if scan_id:
-        response.headers["X-SecGuard-Scan-ID"] = scan_id
-    return response, 201
+    return repository_scan_success_response(application)
 
 def _process_repository_scan_upload(payload):
     try:
