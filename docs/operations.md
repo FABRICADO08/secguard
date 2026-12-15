@@ -161,7 +161,9 @@ The audit API records state-changing requests with actor, action/endpoint, targe
 curl -fsS -X POST -H "Authorization: Bearer $SECGUARD_API_TOKEN" https://<host>/api/retention/prune
 ```
 
-or run `python -m backend.storage.retention` on the host. Add `?dry_run=1` or `--dry-run` to see what would be removed. Each prune request is recorded in the audit log.
+or run `python -m backend.storage.retention` on the host. Add `?dry_run=1` or `--dry-run` to see what would be removed. Each prune request is recorded in the append-only audit log.
+
+For a GitHub Actions scheduler, copy [`integrations/github/secguard-retention-worker.yml`](../integrations/github/secguard-retention-worker.yml) to `.github/workflows/secguard-retention-worker.yml` in the deployment repository. Configure repository secrets `SECGUARD_URL` and `SECGUARD_API_TOKEN` with an administrator-scoped key. The workflow runs daily at 02:17 UTC; manual dispatch defaults to a dry run. It logs only the configured retention days, dry-run flag and deletion count, not application IDs. GitHub scheduled runs can be delayed; use a managed/server scheduler for tighter operational timing.
 
 Sessions expire on their own. The audit log is never pruned by SecGuard; archive and trim it according to your compliance policy, using a database role that bypasses the trigger.
 
