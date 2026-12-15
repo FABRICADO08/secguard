@@ -14,9 +14,10 @@ PREVIOUS_SECGUARD_ACTION_SHAS = (
     "c017a832413f08279bc8c019003b25b67393985b",
     "42b41922c77c4652be47528f30f0d805bb9c7777",
     "36e5fcc221820517a488e8f4cc25c28c27919077",
+    "a5ef21c4236285de57b1f6543899f1bd45d63371",
 )
-# Immutable action release containing retry-safe uploads and default-branch-aware trust.
-SECGUARD_ACTION_SHA = "a5ef21c4236285de57b1f6543899f1bd45d63371"
+# Immutable action release with retry-safe uploads and scheduled/default-branch upload gating.
+SECGUARD_ACTION_SHA = "eff9f388e02624ad65529e12b624d9f72fdb615c"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
@@ -49,7 +50,7 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
           submodules: recursive
-      - uses: FABRICADO08/secguard@a5ef21c4236285de57b1f6543899f1bd45d63371
+      - uses: FABRICADO08/secguard@eff9f388e02624ad65529e12b624d9f72fdb615c
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           # Override SECGUARD_URL only when using a different SecGuard deployment.
