@@ -494,3 +494,5 @@ Enterprise authentication and GitHub App design: [docs/security/enterprise-authe
 The Portfolio dashboard is the single portfolio overview; [Manage systems](frontend/manage-systems.html) remains the operational administration view for system registration, team assignments and governed objectives.
 
 - [Data inventory and retention policy](docs/compliance/data-retention.md) — current controls and outstanding Phase 5 gaps.
+
+- [System Summary navigation and accessibility](docs/ui/system-summary-navigation.md) — domain routes, keyboard behaviour and contrast checks.

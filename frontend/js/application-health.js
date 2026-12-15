@@ -440,7 +440,7 @@ function render(application, access, healthHistory = []) {
         `/api/applications/${encodeURIComponent(applicationId)}/sbom?format=${format}`;
 
     view.innerHTML = `
-        ${pageHeading("SYSTEM / HEALTH", "System health", `Review security, dependencies, and maintainability for ${application.name || systemName(meta.name)}.`)}
+        ${pageHeading("SYSTEM / MAINTAINABILITY", "Maintainability", `Review code quality, maintainability and supporting health indicators for ${application.name || systemName(meta.name)}.`)}
         <div id="scanNotice"></div>
 
         <nav class="system-tabs" id="healthTabs" aria-label="Sections of this system">
