@@ -106,19 +106,6 @@ function navigationFor(applicationId) {
         },
     ];
 
-    if (applicationId) {
-        groups.push({
-            label: "This system",
-            links: [
-                { scope: "system", id: "overview", icon: "overview", text: "Summary", href: `/application.html${suffix}` },
-                { scope: "system", id: "health", icon: "overview", text: "Health", href: `/application-health.html${suffix}` },
-                { scope: "system", id: "security", icon: "security", text: "Security", href: `/system-security.html${suffix}` },
-                { scope: "system", id: "surface", icon: "surface", text: "Attack surface", href: `/attack-surface.html${suffix}` },
-                { scope: "system", id: "findings", icon: "security", text: "Findings", href: `/findings.html${suffix}` },
-            ],
-        });
-    }
-
     groups.push({
         label: "Workspace",
         links: [
@@ -128,6 +115,71 @@ function navigationFor(applicationId) {
     });
 
     return groups;
+}
+
+
+function systemTabsMarkup(applicationId, active, scope) {
+    const openSourceSystem = scope === "portfolio"
+        && active === "opensource"
+        && new URLSearchParams(window.location.search).has("application");
+    if (!applicationId || (scope !== "system" && !openSourceSystem)) {
+        return "";
+    }
+
+    const selected = {
+        overview: "summary",
+        health: "maintainability",
+        security: "security",
+        surface: "architecture",
+        findings: "security",
+        opensource: "opensource",
+    }[active] || "summary";
+    const suffix = `?application=${encodeURIComponent(applicationId)}`;
+    const tabs = [
+        { id: "summary", label: "Summary", href: `/application.html${suffix}` },
+        { id: "security", label: "Security", href: `/system-security.html${suffix}` },
+        { id: "maintainability", label: "Maintainability", href: `/application-health.html${suffix}` },
+        { id: "architecture", label: "Architecture", href: `/attack-surface.html${suffix}` },
+        { id: "opensource", label: "Open source", href: `/portfolio-open-source.html${suffix}` },
+    ];
+
+    return `
+        <nav class="system-tabs" aria-label="System Summary navigation">
+            <span class="system-tabs__label">System Summary</span>
+            <div class="system-tabs__list" role="group" aria-label="System Summary domains">
+                ${tabs.map(tab => {
+                    const current = tab.id === selected;
+                    return `
+                        <a
+                            class="system-tab${current ? " is-active" : ""}"
+                            href="${escapeHtml(tab.href)}"
+                            ${current ? 'aria-current="page"' : ""}
+                        >${escapeHtml(tab.label)}</a>
+                    `;
+                }).join("")}
+            </div>
+        </nav>
+    `;
+}
+
+
+function wireSystemTabs() {
+    const tablist = document.querySelector('[role="group"][aria-label="System Summary domains"]');
+    if (!tablist) return;
+    const tabs = [...tablist.querySelectorAll(".system-tab")];
+
+    tablist.addEventListener("keydown", event => {
+        const current = tabs.indexOf(document.activeElement);
+        if (current < 0) return;
+        let next = current;
+        if (event.key === "ArrowRight") next = (current + 1) % tabs.length;
+        else if (event.key === "ArrowLeft") next = (current + tabs.length - 1) % tabs.length;
+        else if (event.key === "Home") next = 0;
+        else if (event.key === "End") next = tabs.length - 1;
+        else return;
+        event.preventDefault();
+        tabs[next].focus();
+    });
 }
 
 
@@ -178,10 +230,15 @@ function renderShell(options) {
     const groupsData = navigationFor(applicationId);
 
     const activeKey = `${scope}:${settings.active}`;
+    const systemOpenSource = scope === "portfolio"
+        && settings.active === "opensource"
+        && new URLSearchParams(window.location.search).has("application");
+    const isSystemContext = scope === "system" || systemOpenSource;
 
     // Scan and Settings are workspace pages whatever scope they pass.
     const isActive = link =>
-        `${link.scope}:${link.id}` === activeKey ||
+        (!systemOpenSource && `${link.scope}:${link.id}` === activeKey) ||
+        (isSystemContext && link.scope === "portfolio" && link.id === "overview") ||
         (link.scope === "workspace" && link.id === settings.active);
 
     const groups = groupsData
@@ -302,6 +359,8 @@ function renderShell(options) {
 
                 </header>
 
+                ${systemTabsMarkup(applicationId, settings.active, scope)}
+
                 <main class="content" id="view" tabindex="-1"></main>
 
             </div>
@@ -311,6 +370,7 @@ function renderShell(options) {
 
     wireNavDrawer();
     wireSearch();
+    wireSystemTabs();
 
     const period = document.getElementById("periodSelect");
 

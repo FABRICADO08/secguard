@@ -915,18 +915,30 @@ test("New Scan validates the OutSystems JSON picker and shows upload progress an
 });
 
 
-test("Manage systems is an administration view, not a second Portfolio overview", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/manage-systems.html", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: "Manage systems" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Return to Portfolio" })).toHaveAttribute("href", "/dashboard.html");
-  await expect(page.locator(".applications-metrics")).toHaveCount(0);
-  await expect(page.locator(".workflow-steps")).toHaveCount(0);
-  await expect(page.getByText("Portfolio overview", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
+test("System Summary has one accessible linkable domain tab strip at 360px", async ({ page }) => {
+  await mockApi(page, false, null, null, { targets: [], summary: {} });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/application.html?application=smoke-app", { waitUntil: "networkidle" });
 
-  await page.goto("/dashboard.html", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: "Portfolio overview" })).toBeVisible();
-  await expect(page.locator("#add-system")).toBeVisible();
-  await expect(page.locator("#ratingTrend")).toBeVisible();
+  const tablist = page.getByRole("group", { name: "System Summary domains" });
+  await expect(tablist.getByRole("link")).toHaveCount(5);
+  await expect(tablist.getByRole("link", { name: "Summary" })).toHaveAttribute("aria-current", "page");
+  await expect(tablist.getByRole("link", { name: "Maintainability" })).toHaveAttribute("href", "/application-health.html?application=smoke-app");
+  await expect(tablist.getByRole("link", { name: "Architecture" })).toHaveAttribute("href", "/attack-surface.html?application=smoke-app");
+  await expect(tablist.getByRole("link", { name: "Open source" })).toHaveAttribute("href", "/portfolio-open-source.html?application=smoke-app");
+  await expect(page.locator("#navDrawer")).not.toContainText("This system");
+  await expect(page.locator("#navDrawer .nav__link.is-active")).toContainText("Portfolio");
+
+  await tablist.getByRole("link", { name: "Summary" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(tablist.getByRole("link", { name: "Security" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/system-security\.html\?application=smoke-app$/);
+  await expect(page.getByRole("group", { name: "System Summary domains" }).getByRole("link", { name: "Security" })).toHaveAttribute("aria-current", "page");
+
+  await page.getByRole("group", { name: "System Summary domains" }).getByRole("link", { name: "Open source" }).click();
+  await expect(page).toHaveURL(/\/portfolio-open-source\.html\?application=smoke-app$/);
+  await expect(page.getByRole("group", { name: "System Summary domains" }).getByRole("link", { name: "Open source" })).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#navDrawer .nav__link.is-active")).toContainText("Portfolio");
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 360);
 });

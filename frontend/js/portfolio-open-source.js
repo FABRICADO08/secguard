@@ -355,10 +355,12 @@ function paintLibraries() {
 
 function paintSystems() {
     const term = document.getElementById("systemSearch").value.trim().toLowerCase();
+    const selectedSystem = document.getElementById("librarySystem").value;
     const matching = overview.systems.filter(
-        system => !term
-            || system.name.toLowerCase().includes(term)
-            || String(system.platform || "").toLowerCase().includes(term)
+        system => (!selectedSystem || system.id === selectedSystem)
+            && (!term
+                || system.name.toLowerCase().includes(term)
+                || String(system.platform || "").toLowerCase().includes(term))
     );
 
     document.getElementById("systemRows").innerHTML = matching.length
@@ -394,13 +396,15 @@ function matchingSupplyChainFindings() {
     const term = document.getElementById("supplyChainSearch").value.trim().toLowerCase();
     const ecosystem = document.getElementById("supplyChainEcosystem").value;
     const signal = document.getElementById("supplyChainSignal").value;
+    const selectedSystem = document.getElementById("librarySystem").value;
 
     return supplyChainFindings.filter(item => {
         const finding = item.finding;
         const evidence = finding.evidence || {};
         const text = [item.systemName, evidence.package, evidence.ecosystem, finding.title, finding.rule_id]
             .join(" ").toLowerCase();
-        return (!term || text.includes(term))
+        return (!selectedSystem || item.systemId === selectedSystem)
+            && (!term || text.includes(term))
             && (!ecosystem || String(evidence.ecosystem || "").toLowerCase() === ecosystem)
             && (!signal || finding.rule_id === signal);
     });
@@ -612,6 +616,14 @@ function render() {
     document.getElementById("librarySearch").addEventListener("input", paintLibraries);
     for (const id of ["libraryFilter", "librarySystem", "libraryEcosystem", "librarySeverity", "libraryLicence", "libraryUpdate", "librarySort"]) {
         document.getElementById(id).addEventListener("change", paintLibraries);
+    }
+    document.getElementById("librarySystem").addEventListener("change", () => {
+        paintSystems();
+        paintSupplyChainFindings();
+    });
+    const requestedSystem = new URLSearchParams(window.location.search).get("application");
+    if (requestedSystem && overview.systems.some(system => system.id === requestedSystem)) {
+        document.getElementById("librarySystem").value = requestedSystem;
     }
     document.getElementById("systemSearch").addEventListener("input", paintSystems);
 
