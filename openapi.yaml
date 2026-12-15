@@ -230,7 +230,7 @@ paths:
           description: Application record with OutSystems model.coverage and per-module collection_coverage evidence.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/ScanSuccess" }
+              schema: { $ref: "#/components/schemas/Success" }
         "400": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /api/applications:
