@@ -7,7 +7,14 @@ import pytest
 from backend.repository.ingest import InvalidReportError, application_from_report
 from backend.repository.mendix import find_projects
 from backend.repository.sarif import to_sarif
-from backend.repository.scanner import scan_repository
+from backend.repository.scanner import scan_repository as _scan_repository
+
+
+def scan_repository(*args, **kwargs):
+    # These synthetic fixtures have no Git history; explicitly request history
+    # analysis so the test asserts the intended scanner result, not an opt-out.
+    kwargs.setdefault("secret_history", True)
+    return _scan_repository(*args, **kwargs)
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mendix_model_access.json"
 
