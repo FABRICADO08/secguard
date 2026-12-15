@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -36,14 +37,20 @@ def expired(applications: list[dict[str, Any]], cutoff: str) -> list[str]:
 
 def policy() -> dict[str, Any]:
     """Return the effective scan-retention policy for an administrator."""
-    configured_days = settings.SCAN_RETENTION_DAYS
-    valid = configured_days >= 0
+    raw_days = os.environ.get("SECGUARD_SCAN_RETENTION_DAYS")
+    try:
+        configured_days = int(raw_days) if raw_days is not None else int(settings.SCAN_RETENTION_DAYS)
+        valid = configured_days >= 0
+    except (TypeError, ValueError):
+        configured_days = 0
+        valid = False
     effective_days = configured_days if valid else 0
+    error = None if valid else "SECGUARD_SCAN_RETENTION_DAYS must be an integer greater than or equal to zero."
     return {
         "scan_retention_days": effective_days,
         "enabled": effective_days > 0,
         "configuration_valid": valid,
-        "configuration_error": None if valid else "SECGUARD_SCAN_RETENTION_DAYS must be zero or greater.",
+        "configuration_error": error,
         "default_days": 0,
         "newest_scan_per_system_preserved": True,
         "findings_deleted_with_expired_scan": True,
