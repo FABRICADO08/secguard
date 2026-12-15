@@ -1,7 +1,3 @@
-from pathlib import Path
-
-import pytest
-
 from backend.repository.manifests import iter_files
 
 
