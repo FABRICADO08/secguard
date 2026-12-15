@@ -183,8 +183,21 @@ def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
 def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
               progress: dict[str, Any] | None = None) -> dict[str, Any]:
     """Renew an owned lease and publish bounded progress metadata."""
-    if not isinstance(progress, dict) or len(_json(progress).encode("utf-8")) > 4096:
-        raise ValueError("progress must be an object no larger than 4 KiB")
+    if type(lease_seconds) is not int or not 15 <= lease_seconds <= 3600:
+        raise ValueError("lease_seconds must be between 15 and 3600")
+    if not isinstance(progress, dict) or set(progress) - {"stage", "completed", "total"}:
+        raise ValueError("progress may contain only stage, completed and total")
+    stage = progress.get("stage", "")
+    if not isinstance(stage, str) or len(stage) > 80 or any(
+        not (char.isalnum() or char in "._- ") for char in stage
+    ):
+        raise ValueError("progress stage must be a short, safe label")
+    for key in ("completed", "total"):
+        value = progress.get(key)
+        if value is not None and (type(value) is not int or not 0 <= value <= 1_000_000_000):
+            raise ValueError(f"progress {key} must be a non-negative bounded integer")
+    if len(_json(progress).encode("utf-8")) > 1024:
+        raise ValueError("progress must be no larger than 1 KiB")
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
         cursor.execute("""
             UPDATE scan_jobs SET
