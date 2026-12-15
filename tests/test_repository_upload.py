@@ -68,6 +68,54 @@ def test_upload_retries_empty_platform_500_then_returns_persisted_application(mo
     assert delays == [5]
 
 
+@pytest.mark.parametrize(
+    "retry_after,expected",
+    [("10", 10), ("120", 60), ("0", 1), ("invalid", 5), (None, 5)],
+)
+def test_upload_retry_delay_honors_bounded_retry_after(retry_after, expected):
+    response = SimpleNamespace(headers={"Retry-After": retry_after} if retry_after is not None else {})
+    assert repository_cli._upload_retry_delay((5, 10), 0, response) == expected
+
+
+@pytest.mark.parametrize(
+    "code,retry_after",
+    [("scan_upload_in_progress", "10"), ("scan_upload_lock_unavailable", "15")],
+)
+def test_upload_retries_retryable_server_503_and_refreshes_oidc(code, retry_after, monkeypatch):
+    tokens = iter(["first-oidc-token", "refreshed-oidc-token"])
+    requested = []
+    authorizations = []
+    delays = []
+    responses = [
+        SimpleNamespace(
+            status_code=503,
+            text='{"success":false,"code":"' + code + '"}',
+            headers={"Content-Type": "application/json", "Retry-After": retry_after},
+            url="https://secguard.example/api/repository/scans",
+        ),
+        SimpleNamespace(status_code=201, json=lambda: {"application_id": "app-retried-503"}),
+    ]
+    monkeypatch.setattr(
+        repository_cli,
+        "_oidc_token",
+        lambda audience: requested.append(audience) or next(tokens),
+    )
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+
+    def fake_post(url, *, json, headers, timeout):
+        authorizations.append(headers["Authorization"])
+        return responses.pop(0)
+
+    monkeypatch.setattr(repository_cli.requests, "post", fake_post)
+
+    result = repository_cli.upload({"findings": []}, "https://secguard.example", "must-not-fallback")
+
+    assert result["application_id"] == "app-retried-503"
+    assert requested == [AUDIENCE, AUDIENCE]
+    assert authorizations == ["Bearer first-oidc-token", "Bearer refreshed-oidc-token"]
+    assert delays == [int(retry_after)]
+
+
 def test_upload_does_not_retry_structured_application_500(monkeypatch):
     calls = []
     delays = []
