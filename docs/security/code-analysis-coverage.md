@@ -58,3 +58,8 @@ Source files larger than `MAX_SOURCE_BYTES` (1 MiB) are skipped and listed in th
 ## Mendix custom-widget archives
 
 Mendix `.mpk` custom-widget packages are ZIP archives. SecGuard inspects supported UTF-8 source/configuration members in memory without extracting or executing them. JavaScript/TypeScript and other registered source files use the same repository source rules; supported text configuration is also checked for secrets. Archive/member counts, compressed and uncompressed sizes, compression ratios, path traversal entries, symlinks, encrypted members, oversized files and unreadable archives are bounded. Any skipped or unreadable member is reported as partial source coverage. This does not semantically analyse widget XML properties or prove client-side authorization.
+
+
+## Git-history coverage status
+
+Git-history secret scanning is opt-out only when explicitly configured. If it is disabled for a scan, the report records `coverage.git_history.status = "disabled"` and adds a scan limitation stating that deleted-secret coverage is incomplete. A disabled history scan must not be represented as complete or clean. Shallow clones, commit caps and timeouts likewise remain explicit partial-coverage outcomes. The regression test `test_disabling_git_history_secret_scan_marks_coverage_partial` protects this contract.
