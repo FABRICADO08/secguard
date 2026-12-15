@@ -187,7 +187,11 @@ def analyse_code_security(
                 continue
             source_analysis_errors.append({"path": relative, "error": type(error).__name__})
             skipped_paths.append(relative)
-            source_files_skipped += int(eligible)
+            if is_archive:
+                archive_coverage["archive_files_skipped"] += 1
+                archive_coverage["archive_errors"].append(f"{relative}: {type(error).__name__}")
+            else:
+                source_files_skipped += 1
             continue
         issues.extend(found)
         skipped_paths.extend(skipped)
