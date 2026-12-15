@@ -27,17 +27,17 @@ _QUIET_PATHS = frozenset({"/api/health", "/api/health/ready"})
 _HANDLER_NAME = "secguard"
 
 _SECRET_ASSIGNMENT = re.compile(
-    r"""(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|token)\\b\\s*[:=]\\s*)(["']?)([^"'\\s,;&]+)"""
+    r"""(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|token)\b\s*[:=]\s*)(["']?)([^"'\s,;&]+)"""
 )
-_BEARER_CREDENTIAL = re.compile(r"(?i)(\\bauthorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+")
-_URL_CREDENTIAL = re.compile(r"(?i)(https?://)[^/@\\s:]+:[^/@\\s]+@")
+_BEARER_CREDENTIAL = re.compile(r"(?i)(\bauthorization\s*[:=]\s*bearer\s+)[^\s,;]+")
+_URL_CREDENTIAL = re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@")
 
 
 def _redact_sensitive_text(value: str) -> str:
     """Remove common credential forms before log text reaches local or cloud sinks."""
-    value = _BEARER_CREDENTIAL.sub(r"\\1[REDACTED]", value)
-    value = _SECRET_ASSIGNMENT.sub(r"\\1\\2[REDACTED]", value)
-    return _URL_CREDENTIAL.sub(r"\\1[REDACTED]@", value)
+    value = _BEARER_CREDENTIAL.sub(r"\1[REDACTED]", value)
+    value = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", value)
+    return _URL_CREDENTIAL.sub(r"\1[REDACTED]@", value)
 
 
 class RedactingFormatter(logging.Formatter):
