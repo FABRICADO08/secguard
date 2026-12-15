@@ -40,7 +40,7 @@ class RequestIdFilter(logging.Filter):
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: time, level, logger, message, request ID and any extras."""
 
-    EXTRAS = ("method", "path", "status", "duration_ms")
+    EXTRAS = ("method", "path", "status", "duration_ms", "scan_id")
 
     def format(self, record: logging.LogRecord) -> str:
         entry = {
@@ -144,19 +144,32 @@ def _route_label() -> str:
     return rule.rule
 
 
-def _scan_outcome(endpoint: str, status: int) -> str:
+def _scan_outcome(endpoint: str, status: int, reported_outcome: str = "") -> str:
     if endpoint == "notify_scan_failure":
         return "failure"
     if endpoint == "trigger_repository_scan" and status < 400:
         return "accepted"
-    return "success" if status < 400 else "failure"
+    if status >= 400:
+        return "failure"
+    outcome = str(reported_outcome or "").lower()
+    if outcome in {"completed", "partial", "failed", "unsupported", "cancelled", "accepted", "skipped"}:
+        return outcome
+    return "success"
 
 
-def _record_scan_metrics(instruments, duration_ms: float, status: int, endpoint: str) -> None:
+def _record_scan_metrics(
+    instruments,
+    duration_ms: float,
+    status: int,
+    endpoint: str,
+    reported_outcome: str = "",
+    reported_duration_ms: int | None = None,
+) -> None:
     scan_type = _SCAN_ENDPOINTS.get(endpoint)
     if not scan_type:
         return
-    attributes = {"scan.type": scan_type, "scan.outcome": _scan_outcome(endpoint, status)}
+    outcome = _scan_outcome(endpoint, status, reported_outcome)
+    attributes = {"scan.type": scan_type, "scan.outcome": outcome}
     instruments["scans"].add(1, attributes)
     timed_endpoints = {
         "discover", "analyze_mendix_model", "analyze_outsystems",
@@ -164,9 +177,20 @@ def _record_scan_metrics(instruments, duration_ms: float, status: int, endpoint:
     }
     if endpoint in timed_endpoints:
         instruments["scan_duration"].record(duration_ms, attributes)
+    elif endpoint == "ingest_repository_scan":
+        if (
+            type(reported_duration_ms) is int
+            and 0 <= reported_duration_ms <= 3_600_000
+        ):
+            instruments["scan_duration"].record(reported_duration_ms, attributes)
 
 
-def _record_metrics(duration_ms: float, status: int) -> None:
+def _record_metrics(
+    duration_ms: float,
+    status: int,
+    reported_outcome: str = "",
+    reported_duration_ms: int | None = None,
+) -> None:
     instruments = _metric_instruments()
     if not instruments:
         return
@@ -176,7 +200,10 @@ def _record_metrics(duration_ms: float, status: int) -> None:
     attributes = {"http.route": route, "http.request.method": method}
     instruments["requests"].add(1, {**attributes, "http.response.status_class": status_class})
     instruments["request_duration"].record(duration_ms, attributes)
-    _record_scan_metrics(instruments, duration_ms, status, request.endpoint or "")
+    _record_scan_metrics(
+        instruments, duration_ms, status, request.endpoint or "",
+        reported_outcome, reported_duration_ms,
+    )
 
 
 def _finish_request(response):
@@ -187,17 +214,31 @@ def _finish_request(response):
     level = logging.DEBUG if quiet else logging.INFO
     # Use Flask's route template, never the raw URL path: repository owner/name
     # and application identifiers can be private customer metadata.
+    scan_outcome = response.headers.get("X-SecGuard-Scan-Outcome", "")
+    scan_duration = response.headers.get("X-SecGuard-Scan-Duration-Ms", "")
+    scan_id = response.headers.get("X-SecGuard-Scan-ID", "")
+    try:
+        reported_duration_ms = int(scan_duration) if scan_duration else None
+    except ValueError:
+        reported_duration_ms = None
+    extra = {
+        "method": request.method, "path": route, "status": response.status_code,
+        "duration_ms": duration_ms,
+    }
+    if scan_id and re.fullmatch(r"[A-Za-z0-9._-]{1,64}", scan_id):
+        extra["scan_id"] = scan_id
     LOG.log(
         level,
         "%s %s %s",
         request.method,
         route,
         response.status_code,
-        extra={"method": request.method, "path": route, "status": response.status_code,
-               "duration_ms": duration_ms},
+        extra=extra,
     )
     try:
-        _record_metrics(duration_ms, response.status_code)
+        _record_metrics(
+            duration_ms, response.status_code, scan_outcome, reported_duration_ms
+        )
     except Exception as error:  # telemetry must never break a user request
         logging.getLogger(__name__).warning("Could not record observability metrics (%s)", type(error).__name__)
     return response

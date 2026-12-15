@@ -15,6 +15,7 @@ from backend.portfolio.applications import (
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report, report_fingerprint
+from backend.scan_telemetry import repository_scan_success_response
 from backend.repository.health import portfolio_health
 from backend.route_license_policies import apply_current_policy
 from backend.route_workflow_refresh import register_refresh_workflows_route
@@ -258,18 +259,7 @@ def _repository_scan_success(application):
             "Hybrid target scan linkage failed: exception_type=%s",
             type(error).__name__,
         )
-    return jsonify(
-        {
-            "success": True,
-            "application_id": application.id,
-            "health": application.repository.get("health"),
-            "summary": {
-                key: value
-                for key, value in application.security.items()
-                if key not in ("findings", "recommendations")
-            },
-        }
-    ), 201
+    return repository_scan_success_response(application)
 
 def _process_repository_scan_upload(payload):
     try:

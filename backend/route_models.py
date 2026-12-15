@@ -4,6 +4,8 @@ import json
 
 from flask import jsonify, request
 
+from backend.config.observability import current_request_id
+
 from backend.model.application import Application
 from backend.model.normalized import platform_model_statistics
 from backend.platforms.errors import EmptyModelError, UnsupportedModelVersionError
@@ -150,13 +152,18 @@ def _persist_model_analysis(platform, name, catalogue, result):
 
 
 def _analysis_response(application, platform):
-    return jsonify({
+    response = jsonify({
         "success": True,
         "application_id": application.id,
         "application": application.to_dict(),
         "model_statistics": platform_model_statistics(platform, application.model),
         "health": application.health,
     })
+    response.headers["X-SecGuard-Scan-Outcome"] = (
+        "partial" if application.status == "partial" else "completed"
+    )
+    response.headers["X-SecGuard-Scan-ID"] = current_request_id() or application.id
+    return response
 
 
 def _analyze_platform_model(app, compatibility, platform, analyzer, empty_model, catalogue):

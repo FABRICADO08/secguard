@@ -1,5 +1,7 @@
 from flask import current_app, jsonify
 
+from backend.config.observability import current_request_id
+
 from backend.discovery.fingerprint import (
     CertificateRejectedError,
     TargetUnreachableError,
@@ -116,7 +118,7 @@ def _certificate_only_scan(url: str, error: str, rejected_url: str = ""):
     _analyze_and_save(
         application, response, [], "certificate_rejected", observed=False
     )
-    return jsonify(
+    response = jsonify(
         {
             "success": True,
             "partial": True,
@@ -126,6 +128,9 @@ def _certificate_only_scan(url: str, error: str, rejected_url: str = ""):
             "application": application.to_dict(),
         }
     )
+    response.headers["X-SecGuard-Scan-Outcome"] = "partial"
+    response.headers["X-SecGuard-Scan-ID"] = current_request_id() or application.id
+    return response
 
 
 def _discover_surface(compatibility, response):
@@ -213,13 +218,18 @@ def _discover_application(url, compatibility):
         _analyze_and_save(
             application, response, discovered["technologies"], "analyzed"
         )
-        return jsonify(
+        result = jsonify(
             {
                 "success": True,
                 "application_id": application.id,
                 "application": application.to_dict(),
             }
         )
+        result.headers["X-SecGuard-Scan-Outcome"] = (
+            "partial" if application.status == "partial" else "completed"
+        )
+        result.headers["X-SecGuard-Scan-ID"] = current_request_id() or application.id
+        return result
     except BlockedTargetError:
         return _blocked_target_response()
     except ValueError:

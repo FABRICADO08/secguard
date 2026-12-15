@@ -11,6 +11,8 @@ from typing import Any
 
 from flask import jsonify, request
 
+from backend.config.observability import current_request_id
+
 from backend.config import settings
 from backend.model.application import Application
 from backend.model.normalized import platform_model_statistics
@@ -51,6 +53,23 @@ _NAME = re.compile(r"^[^<>\r\n]{1,120}$")
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _metric_outcome(status: object) -> str:
+    value = str(status or "").lower()
+    if value in {"completed", "complete", "analyzed", "success", "succeeded"}:
+        return "completed"
+    if value in {"partial", "certificate_rejected"}:
+        return "partial"
+    if value == "unsupported":
+        return "unsupported"
+    if value in {"failed", "error"}:
+        return "failed"
+    if value in {"running", "pending", "accepted"}:
+        return "accepted"
+    if value == "cancelled":
+        return "cancelled"
+    return "failed"
 
 
 def _authorized() -> bool:
@@ -556,11 +575,15 @@ def _register_target_scans(app, compatibility):
             return _not_found("Scan target not found.")
         result = _run_target(parent, target, _request_object() or {}, compatibility)
         stored = _store_result(parent, target, result)
-        return jsonify({
+        response = jsonify({
             "success": stored["target_status"] not in {"failed", "unsupported"},
             "result": stored,
             "summary": parent.get("target_summary"),
         })
+        response.headers["X-SecGuard-Scan-Outcome"] = _metric_outcome(stored["target_status"])
+        if stored.get("application_id"):
+            response.headers["X-SecGuard-Scan-ID"] = current_request_id()
+        return response
 
     @app.post("/api/applications/<application_id>/targets/scan")
     @rate_limited
@@ -573,12 +596,15 @@ def _register_target_scans(app, compatibility):
         results = _scan_all_targets(parent, _request_object() or {}, compatibility)
         summary = target_summary(hydrate_targets(parent))
         parent["target_summary"] = summary
-        return jsonify({
+        response = jsonify({
             "success": all(item["target_status"] not in {"failed", "unsupported"} for item in results),
             "results": results,
             "summary": summary,
             "note": "Model targets require an exported JSON model in the 'models' map. Repository results arrive asynchronously through the registered GitHub workflow.",
         })
+        response.headers["X-SecGuard-Scan-Outcome"] = _metric_outcome(summary.get("status"))
+        response.headers["X-SecGuard-Scan-ID"] = current_request_id()
+        return response
 
 
 def _scan_all_targets(parent, payload, compatibility):
@@ -630,11 +656,21 @@ def _register_scheduled_scans(app, compatibility):
     @rate_limited
     def run_scheduled_url_targets():
         results = _run_scheduled_url_targets(compatibility)
-        return jsonify({
+        response = jsonify({
             "success": all(item["target_status"] not in {"failed", "unsupported"} for item in results),
             "scheduled": len(results),
             "results": results,
         })
+        statuses = [item.get("target_status") for item in results]
+        outcome = (
+            "skipped" if not statuses
+            else "completed" if all(status in {"completed", "analyzed"} for status in statuses)
+            else "partial" if any(status in {"completed", "analyzed", "partial"} for status in statuses)
+            else "failed"
+        )
+        response.headers["X-SecGuard-Scan-Outcome"] = outcome
+        response.headers["X-SecGuard-Scan-ID"] = current_request_id()
+        return response
 
 
 def register_routes(app, compatibility):
