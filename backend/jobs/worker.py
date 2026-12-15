@@ -13,7 +13,7 @@ import threading
 import time
 from typing import Any
 
-from backend.config import settings
+from backend.config import observability, settings
 from backend.config.observability import record_background_job_event
 from backend.storage import db, jobs, findings as finding_store, scans
 from backend.tickets.providers import active
@@ -74,7 +74,10 @@ def _heartbeat_loop(
 
 def _record_terminal_event(job: dict[str, Any], outcome: str, started: float, context: dict[str, str]) -> None:
     duration_ms = max(0, int((time.monotonic() - started) * 1000))
-    record_background_job_event(str(job.get("kind") or "ticket_sync"), outcome, duration_ms)
+    record_background_job_event(
+        str(job.get("kind") or "ticket_sync"), outcome, duration_ms,
+        job_id=context["job_id"], origin_request_id=context["origin_request_id"],
+    )
     LOG.info(
         "Background job finished.",
         extra={**context, "job_status": outcome, "duration_ms": duration_ms},
@@ -99,7 +102,10 @@ def execute_job(
         args=(job_id, worker_id, lease_seconds, heartbeat_seconds, stop, cancel_requested, lease_lost),
         daemon=True,
     )
-    record_background_job_event(str(job.get("kind") or "ticket_sync"), "started")
+    record_background_job_event(
+        str(job.get("kind") or "ticket_sync"), "started",
+        job_id=context["job_id"], origin_request_id=context["origin_request_id"],
+    )
     LOG.info("Background job started.", extra={**context, "job_status": "running"})
     heartbeat.start()
     try:
@@ -156,6 +162,14 @@ def run(
         raise ValueError("concurrency must be between 1 and 16")
     if type(poll_seconds) is not int or not 1 <= poll_seconds <= 60:
         raise ValueError("poll_seconds must be between 1 and 60")
+    if type(global_limit) is not int or not 1 <= global_limit <= 64:
+        raise ValueError("global_limit must be between 1 and 64")
+    if type(per_target_limit) is not int or not 1 <= per_target_limit <= global_limit:
+        raise ValueError("per_target_limit must be between 1 and global_limit")
+    if type(lease_seconds) is not int or not 15 <= lease_seconds <= 3600:
+        raise ValueError("lease_seconds must be between 15 and 3600")
+    if type(heartbeat_seconds) is not int or not 1 <= heartbeat_seconds <= lease_seconds // 2:
+        raise ValueError("heartbeat_seconds must be between 1 and half the lease duration")
     stop = stop_event or threading.Event()
     futures: set[Future] = set()
     last_recovery = 0.0
@@ -196,6 +210,7 @@ def run(
 
 
 def main() -> None:
+    observability.configure_logging()
     logging.basicConfig(level=os.environ.get("SECGUARD_LOG_LEVEL", "INFO"))
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
