@@ -84,21 +84,29 @@ def test_retention_cutoff_is_strict_and_keeps_exact_boundary():
     assert retention.expired(applications, "2026-09-26T00:00:00+00:00") == ["older"]
 
 
+def _get_retention_policy(client, token="t0ken"):
+    remote = {"REMOTE_ADDR": "203.0.113.9"}
+    return client.get(
+        "/api/retention/policy",
+        headers={"X-API-Key": token},
+        environ_base=remote,
+    )
+
+
+def test_retention_policy_endpoint_requires_admin_auth(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
+    response = client.get("/api/retention/policy", environ_base={"REMOTE_ADDR": "203.0.113.9"})
+    assert response.status_code == 401
+
+
 def test_retention_policy_endpoint_reports_effective_validated_settings(client, monkeypatch):
     monkeypatch.delenv("SECGUARD_SCAN_RETENTION_DAYS", raising=False)
     monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
     monkeypatch.setattr(settings, "SCAN_RETENTION_DAYS", 45)
-    remote = {"REMOTE_ADDR": "203.0.113.9"}
 
-    denied = client.get("/api/retention/policy", environ_base=remote)
-    assert denied.status_code == 401
-
-    response = client.get(
-        "/api/retention/policy",
-        headers={"X-API-Key": "t0ken"},
-        environ_base=remote,
-    )
+    response = _get_retention_policy(client)
     payload = response.get_json()
+
     assert response.status_code == 200
     assert payload["scan_retention_days"] == 45
     assert payload["enabled"] is True
@@ -108,25 +116,26 @@ def test_retention_policy_endpoint_reports_effective_validated_settings(client, 
     assert payload["dry_run_supported"] is True
     assert payload["audit_action"] == "retention.prune"
 
+
+def test_retention_policy_endpoint_disables_negative_configuration(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
     monkeypatch.setattr(settings, "SCAN_RETENTION_DAYS", -7)
-    invalid = client.get(
-        "/api/retention/policy",
-        headers={"X-API-Key": "t0ken"},
-        environ_base=remote,
-    ).get_json()
-    assert invalid["scan_retention_days"] == 0
-    assert invalid["enabled"] is False
-    assert invalid["configuration_valid"] is False
-    assert "integer greater than or equal to zero" in invalid["configuration_error"]
 
+    payload = _get_retention_policy(client).get_json()
+
+    assert payload["scan_retention_days"] == 0
+    assert payload["enabled"] is False
+    assert payload["configuration_valid"] is False
+    assert "integer greater than or equal to zero" in payload["configuration_error"]
+
+
+def test_retention_policy_endpoint_disables_malformed_environment_configuration(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
     monkeypatch.setenv("SECGUARD_SCAN_RETENTION_DAYS", "not-a-number")
-    malformed = client.get(
-        "/api/retention/policy",
-        headers={"X-API-Key": "t0ken"},
-        environ_base=remote,
-    ).get_json()
-    assert malformed["scan_retention_days"] == 0
-    assert malformed["enabled"] is False
-    assert malformed["configuration_valid"] is False
-    assert "integer" in malformed["configuration_error"]
 
+    payload = _get_retention_policy(client).get_json()
+
+    assert payload["scan_retention_days"] == 0
+    assert payload["enabled"] is False
+    assert payload["configuration_valid"] is False
+    assert "integer" in payload["configuration_error"]
