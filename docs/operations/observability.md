@@ -21,7 +21,7 @@ The same hook emits scan counters for URL discovery, Mendix, OutSystems, hybrid 
 | API availability | Successful non-health API requests / all non-health API requests | route template, status class |
 | API latency | Request duration distribution | route template |
 | Scan success | Completed scans / terminal scans | scan type, outcome |
-| Scan duration | Time from accepted scan to terminal state | scan type, outcome |
+| Scan duration | Synchronous URL/model/hybrid request duration; repository scanner execution duration measured inside the repository scanner (does not yet include workflow queue time or upload latency) | scan type, outcome |
 | Queue wait | Time from enqueue to worker start | job type |
 | Queue backlog | Number of queued jobs | queue |
 | Integration reliability | Successful external calls / completed external calls | integration, outcome |
