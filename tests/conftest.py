@@ -18,9 +18,10 @@ from backend.security import rate_limit
 def client(tmp_path, monkeypatch):
     """Create an API test client backed by isolated file storage."""
     from backend import app as app_module
-    from backend.storage import scans
+    from backend.storage import scans, sessions
 
     monkeypatch.setattr(scans, "APPLICATIONS_DIR", tmp_path / "applications")
+    monkeypatch.setattr(sessions, "SESSIONS_DIR", tmp_path / "sessions")
     app_module.app.config.update(TESTING=True)
     return app_module.app.test_client()
 
