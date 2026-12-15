@@ -229,3 +229,18 @@ def test_retention_runs_endpoint_validates_pagination(client, monkeypatch):
 
     assert client.get("/api/retention/runs?limit=0", headers=headers, environ_base=remote).status_code == 400
     assert client.get("/api/retention/runs?offset=-1", headers=headers, environ_base=remote).status_code == 400
+
+
+
+def test_session_cleanup_failure_is_reported_in_retention_history(monkeypatch):
+    from backend.storage import sessions
+
+    monkeypatch.setattr(sessions, "prune_expired", lambda: (_ for _ in ()).throw(OSError()))
+    result = retention.prune(days=0, now=NOW)
+
+    assert result["status"] == "partial"
+    assert result["session_cleanup_error"] == "OSError"
+    events, _ = audit.search({"action": "retention.prune"}, limit=10)
+    assert events[0]["outcome"] == "partial"
+    assert events[0]["status"] == 207
+    assert events[0]["metadata"]["session_cleanup_error"] == "OSError"
