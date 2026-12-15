@@ -515,7 +515,7 @@ def application_from_report(
 ) -> tuple[Application, list[dict[str, Any]]]:
     """Validate a scanner report and update the stable application for its repository."""
     repository, name, findings, quality = _validated_report(report)
-    fingerprint = _report_fingerprint(report)
+    fingerprint = report_fingerprint(report)
     mendix = _clean_mendix(report.get("mendix"))
     _check_mendix_findings(findings, mendix)
     scan_status = _validated_scan_status(report)
