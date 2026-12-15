@@ -106,6 +106,7 @@ def test_previous_published_action_pins_are_migrated_to_current_release():
     old_pins = (
         "063bb704ee2ad683f3a19f6393e470501fb598c7",
         "c017a832413f08279bc8c019003b25b67393985b",
+        "42b41922c77c4652be47528f30f0d805bb9c7777",
     )
     for old_pin in old_pins:
         workflow = "\n".join(
@@ -166,3 +167,27 @@ def test_ensure_workflow_pins_existing_defaults_without_overwriting_customizatio
     assert f"actions/checkout@{CHECKOUT_ACTION_SHA}" in updated_content
     assert "vars.SECGUARD_URL || 'https://secguard-ascaatfxd4brgqer.brazilsouth-01.azurewebsites.net'" in updated_content
     assert "keep this repository-specific comment" in updated_content
+
+def test_manual_scan_preflight_reports_current_action_and_required_capabilities():
+    from backend.security.github_workflow import _status, manual_scan_issues
+
+    status = _status(WORKFLOW_TEMPLATE)
+
+    assert status["secguard_action_sha"] == SECGUARD_ACTION_SHA
+    assert status["secguard_action_current"] is True
+    assert manual_scan_issues(status) == []
+
+
+def test_manual_scan_preflight_rejects_old_action_pin_and_missing_capabilities():
+    from backend.security.github_workflow import _status, manual_scan_issues
+
+    stale = WORKFLOW_TEMPLATE.replace(
+        f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
+        "FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777",
+    ).replace("  workflow_dispatch:\\n", "")
+    status = _status(stale)
+    issues = manual_scan_issues(status)
+
+    assert status["secguard_action_current"] is False
+    assert "workflow_dispatch trigger is missing" in issues
+    assert "SecGuard action pin is not the current validated release" in issues
