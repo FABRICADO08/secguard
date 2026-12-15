@@ -63,7 +63,7 @@ class RequestIdFilter(logging.Filter):
 class JsonFormatter(logging.Formatter):
     """One JSON object per line: time, level, logger, message, request ID and any extras."""
 
-    EXTRAS = ("method", "path", "status", "duration_ms", "scan_id")
+    EXTRAS = ("method", "path", "status", "duration_ms", "scan_id", "job_id", "job_type", "job_status", "origin_request_id")
 
     def format(self, record: logging.LogRecord) -> str:
         entry = {
@@ -156,8 +156,33 @@ def _metric_instruments():
         "request_duration": meter.create_histogram("secguard.http.request.duration", unit="ms"),
         "scans": meter.create_counter("secguard.scans", unit="{scan}"),
         "scan_duration": meter.create_histogram("secguard.scans.duration", unit="ms"),
+        "background_jobs": meter.create_counter("secguard.background.jobs", unit="{job}"),
+        "background_job_duration": meter.create_histogram("secguard.background.jobs.duration", unit="ms"),
     }
     return _METRIC_INSTRUMENTS
+
+
+
+def record_background_job_event(
+    job_type: str, event: str, duration_ms: int | None = None
+) -> None:
+    """Record bounded background-job lifecycle telemetry without customer data."""
+    if job_type not in {"ticket_sync", "report_export", "scan_worker"}:
+        return
+    if event not in {"started", "completed", "partial", "failed", "retried"}:
+        return
+    instruments = _metric_instruments()
+    if not instruments or "background_jobs" not in instruments:
+        return
+    attributes = {"job.type": job_type, "job.event": event}
+    instruments["background_jobs"].add(1, attributes)
+    if (
+        event in {"completed", "partial", "failed"}
+        and type(duration_ms) is int
+        and 0 <= duration_ms <= 86_400_000
+        and "background_job_duration" in instruments
+    ):
+        instruments["background_job_duration"].record(duration_ms, {"job.type": job_type, "job.outcome": event})
 
 
 def _route_label() -> str:

@@ -240,3 +240,40 @@ def test_telemetry_redacts_contact_and_identity_fields():
         assert sensitive not in rendered
     assert "[REDACTED_EMAIL]" in rendered
     assert "[REDACTED]" in rendered
+
+
+
+def test_background_job_metrics_use_bounded_dimensions(monkeypatch):
+    class Counter:
+        def __init__(self):
+            self.calls = []
+
+        def add(self, value, attributes=None):
+            self.calls.append((value, attributes or {}))
+
+    class Histogram:
+        def __init__(self):
+            self.calls = []
+
+        def record(self, value, attributes=None):
+            self.calls.append((value, attributes or {}))
+
+    jobs = Counter()
+    duration = Histogram()
+    monkeypatch.setattr(observability, "_metric_instruments", lambda: {
+        "background_jobs": jobs,
+        "background_job_duration": duration,
+    })
+
+    observability.record_background_job_event("ticket_sync", "started")
+    observability.record_background_job_event("ticket_sync", "partial", 125)
+    observability.record_background_job_event("customer-repository-name", "completed", 500)
+    observability.record_background_job_event("ticket_sync", "unknown", 500)
+
+    assert [item[1] for item in jobs.calls] == [
+        {"job.type": "ticket_sync", "job.event": "started"},
+        {"job.type": "ticket_sync", "job.event": "partial"},
+    ]
+    assert duration.calls == [
+        (125, {"job.type": "ticket_sync", "job.outcome": "partial"})
+    ]
