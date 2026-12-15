@@ -501,3 +501,4 @@ The Portfolio dashboard is the single portfolio overview; [Manage systems](front
 ## Recent Phase 5 UI work
 
 - The Portfolio is the single portfolio overview; Manage systems remains focused on administration. System Summary provides direct links to Summary, Security, Maintainability, Architecture and Open source. The OutSystems upload flow validates JSON before submission and announces progress/results. Browser smoke coverage includes 360px layouts and the Manage systems scanned-count regression.
+- System Summary domain links preserve the selected application in each URL, expose the current domain and support keyboard navigation at 360px; see [System Summary navigation and accessibility](docs/ui/system-summary-navigation.md).
