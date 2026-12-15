@@ -860,3 +860,25 @@ test("Manage systems remains functional after Portfolio overview cleanup", async
   await expect(page.locator("#add-system")).toBeVisible();
   await expect(page.locator(".portfolio-preview")).toBeVisible();
 });
+
+
+test("coverage status styling never presents incomplete states as complete", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/application.html?application=smoke-app");
+  await page.evaluate(() => {
+    window.escapeHtml = value => String(value ?? "");
+    window.table = () => "";
+  });
+  await page.addScriptTag({ path: "frontend/js/scan-coverage-card.js" });
+  const statusClass = await page.evaluate(() => ({
+    unsupported: scanCoverageCard({ status: "unsupported", coverage: {} }),
+    failed: scanCoverageCard({ status: "failed", coverage: {} }),
+    partial: scanCoverageCard({ status: "partial", coverage: {} }),
+    completed: scanCoverageCard({ status: "completed", coverage: {} }),
+  }));
+  for (const status of ["unsupported", "failed", "partial"]) {
+    expect(statusClass[status]).toContain("pill--missed");
+    expect(statusClass[status]).not.toContain("pill--met");
+  }
+  expect(statusClass.completed).toContain("pill--met");
+});

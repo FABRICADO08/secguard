@@ -877,3 +877,33 @@ def test_repository_upload_response_exposes_terminal_scan_telemetry(client, repo
     assert body["scan_id"]
     assert response.headers["X-SecGuard-Scan-Outcome"] == body["scan_status"]
     assert response.headers["X-SecGuard-Scan-ID"] == body["scan_id"]
+
+
+def test_source_coverage_ledger_mismatch_keeps_scan_partial():
+    from backend.repository.scanner import _source_security_reasons
+
+    reasons = _source_security_reasons({
+        "source_files_eligible": 4,
+        "source_files_analysed": 2,
+        "source_files_skipped": 1,
+        "files_skipped": 1,
+        "source_analysis_errors": [],
+        "archive_errors": [],
+    })
+
+    assert any("4 eligible file(s)" in reason and "unaccounted inputs" in reason for reason in reasons)
+
+
+def test_source_coverage_ledger_accepts_explicitly_accounted_inputs():
+    from backend.repository.scanner import _source_security_reasons
+
+    reasons = _source_security_reasons({
+        "source_files_eligible": 4,
+        "source_files_analysed": 3,
+        "source_files_skipped": 1,
+        "files_skipped": 1,
+        "source_analysis_errors": [],
+        "archive_errors": [],
+    })
+
+    assert not any("ledger mismatch" in reason for reason in reasons)
