@@ -102,19 +102,20 @@ def _file_delete(kind: str, key: str) -> None:
     _path(kind, key).unlink(missing_ok=True)
 
 
-def _file_prune() -> None:
+def _file_prune() -> int:
     """Remove expired entries; called on writes so the directory stays small."""
 
     if not SESSIONS_DIR.is_dir():
-        return
+        return 0
 
     now = time.time()
-
+    removed = 0
     for path in SESSIONS_DIR.glob("*.json"):
         payload = _read_file(path)
-
         if payload is None or float(payload.get("expires", 0)) < now:
             path.unlink(missing_ok=True)
+            removed += 1
+    return removed
 
 
 # ------------------------------------------------------------------ postgres
@@ -218,6 +219,18 @@ def get(kind: str, key: str) -> dict[str, Any] | None:
     return _file_get(kind, key)
 
 
+
+def prune_expired() -> int:
+    """Delete expired pending and signed-in sessions and return the removed count."""
+    now = time.time()
+    if db.use_database():
+        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute("DELETE FROM sessions WHERE expires < %s", (now,))
+            return int(cursor.rowcount)
+    with _LOCK:
+        return _file_prune()
+
+
 def delete(kind: str, key: str) -> None:
     if db.use_database():
         _db_delete(kind, key)
@@ -231,5 +244,6 @@ __all__ = [
     "delete",
     "get",
     "pop",
+    "prune_expired",
     "put",
 ]
