@@ -12,8 +12,10 @@ PREVIOUS_SECGUARD_ACTION_SHAS = (
     "052110c15f8c5142eb75764e04d25aabf4644981",
     "063bb704ee2ad683f3a19f6393e470501fb598c7",
     "c017a832413f08279bc8c019003b25b67393985b",
+    "42b41922c77c4652be47528f30f0d805bb9c7777",
 )
-SECGUARD_ACTION_SHA = "42b41922c77c4652be47528f30f0d805bb9c7777"
+# Immutable action release containing bounded upload retries and report replay protection.
+SECGUARD_ACTION_SHA = "36e5fcc221820517a488e8f4cc25c28c27919077"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
@@ -46,7 +48,7 @@ jobs:
           ref: ${{ github.ref }}
           fetch-depth: 0
           submodules: recursive
-      - uses: FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777
+      - uses: FABRICADO08/secguard@36e5fcc221820517a488e8f4cc25c28c27919077
         with:
           application-name: ${{ vars.SECGUARD_APPLICATION_NAME }}
           # Override SECGUARD_URL only when using a different SecGuard deployment.
@@ -103,6 +105,14 @@ def _status(content: str) -> dict:
         re.search(r"(?m)^\s*cancel-in-progress:\s*true\s*$", content)
     )
     action_refs = re.findall(r"(?m)^\s*-\s*uses:\s*([^\s#]+)", content)
+    secguard_refs = [
+        reference for reference in action_refs
+        if reference.startswith("FABRICADO08/secguard@")
+    ]
+    secguard_action_sha = (
+        secguard_refs[-1].rsplit("@", 1)[-1]
+        if secguard_refs else ""
+    )
     immutable_actions = bool(action_refs) and all(
         re.fullmatch(r"[^@]+@[0-9a-f]{40}", reference)
         for reference in action_refs
@@ -120,7 +130,20 @@ def _status(content: str) -> dict:
         "submodules": "submodules: recursive" in content,
         "timeout_minutes": 60 if re.search(r"(?m)^\s*timeout-minutes:\s*60\s*$", content) else 0,
         "immutable_actions": immutable_actions,
+        "secguard_action_sha": secguard_action_sha,
+        "secguard_action_current": f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}" in secguard_refs,
     }
+
+
+def manual_scan_issues(status: dict) -> list[str]:
+    """Explain why a repository workflow cannot safely upload a manual scan."""
+    required = (
+        ("manual_dispatch", "workflow_dispatch trigger is missing"),
+        ("oidc_upload", "id-token: write or the SecGuard upload endpoint is missing"),
+        ("default_branch_checkout", "checkout does not target the repository default branch"),
+        ("secguard_action_current", "SecGuard action pin is not the current validated release"),
+    )
+    return [message for flag, message in required if not status.get(flag)]
 
 
 def _decode_workflow_content(payload: dict) -> str:
