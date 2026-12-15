@@ -97,21 +97,70 @@ def _decode(row) -> dict[str, Any] | None:
 
 
 
-def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str, Any],
-            max_attempts: int = 3) -> dict[str, Any]:
-    """Insert once; repeated idempotency keys return the original job."""
-    if not isinstance(kind, str) or not kind.strip() or len(kind) > 80:
-        raise ValueError("kind must be a non-empty string of at most 80 characters")
-    if not isinstance(target_key, str) or not target_key.strip() or len(target_key) > 240:
-        raise ValueError("target_key must be a non-empty string of at most 240 characters")
-    if not isinstance(idempotency_key, str) or not idempotency_key.strip() or len(idempotency_key) > 200:
-        raise ValueError("idempotency_key must be a non-empty string of at most 200 characters")
+
+def _bounded_text(value: object, label: str, maximum: int) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+        raise ValueError(f"{label} must be a non-empty string of at most {maximum} characters")
+    return value.strip()
+
+
+def _validate_payload(payload: object) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("payload must be an object")
     if len(_json(payload).encode("utf-8")) > _MAX_PAYLOAD_BYTES:
         raise ValueError("payload exceeds the 64 KiB queue limit; store a bounded reference instead")
-    if type(max_attempts) is not int or not 1 <= max_attempts <= 10:
+    return payload
+
+
+def _validate_max_attempts(value: object) -> int:
+    if type(value) is not int or not 1 <= value <= 10:
         raise ValueError("max_attempts must be between 1 and 10")
+    return value
+
+
+def _validate_claim_options(
+    worker_id: object, lease_seconds: object, global_limit: object, per_target_limit: object
+) -> str:
+    identifier = _bounded_text(worker_id, "worker_id", 120)
+    _validate_lease_seconds(lease_seconds)
+    if type(global_limit) is not int or not 1 <= global_limit <= 64:
+        raise ValueError("global_limit must be between 1 and 64")
+    if type(per_target_limit) is not int or not 1 <= per_target_limit <= global_limit:
+        raise ValueError("per_target_limit must be between 1 and global_limit")
+    return identifier
+
+
+def _validate_lease_seconds(value: object) -> int:
+    if type(value) is not int or not 15 <= value <= 3600:
+        raise ValueError("lease_seconds must be between 15 and 3600")
+    return value
+
+
+def _validate_progress(progress: object) -> dict[str, Any]:
+    if not isinstance(progress, dict) or set(progress) - {"stage", "completed", "total"}:
+        raise ValueError("progress may contain only stage, completed and total")
+    stage = progress.get("stage", "")
+    if not isinstance(stage, str) or len(stage) > 80 or any(
+        not (char.isalnum() or char in "._- ") for char in stage
+    ):
+        raise ValueError("progress stage must be a short, safe label")
+    for key in ("completed", "total"):
+        value = progress.get(key)
+        if value is not None and (type(value) is not int or not 0 <= value <= 1_000_000_000):
+            raise ValueError(f"progress {key} must be a non-negative bounded integer")
+    if len(_json(progress).encode("utf-8")) > 1024:
+        raise ValueError("progress must be no larger than 1 KiB")
+    return progress
+
+
+def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str, Any],
+            max_attempts: int = 3) -> dict[str, Any]:
+    """Insert once; repeated idempotency keys return the original job."""
+    kind = _bounded_text(kind, "kind", 80)
+    target_key = _bounded_text(target_key, "target_key", 240)
+    idempotency_key = _bounded_text(idempotency_key, "idempotency_key", 200)
+    payload = _validate_payload(payload)
+    max_attempts = _validate_max_attempts(max_attempts)
     job_id = str(uuid.uuid4())
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
         cursor.execute("""
@@ -137,14 +186,7 @@ def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str,
 def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
           per_target_limit: int = 1) -> dict[str, Any] | None:
     """Atomically claim the oldest eligible job while enforcing concurrency caps."""
-    if not isinstance(worker_id, str) or not worker_id.strip() or len(worker_id) > 120:
-        raise ValueError("worker_id must be a non-empty string of at most 120 characters")
-    if type(lease_seconds) is not int or not 15 <= lease_seconds <= 3600:
-        raise ValueError("lease_seconds must be between 15 and 3600")
-    if type(global_limit) is not int or not 1 <= global_limit <= 64:
-        raise ValueError("global_limit must be between 1 and 64")
-    if type(per_target_limit) is not int or not 1 <= per_target_limit <= global_limit:
-        raise ValueError("per_target_limit must be between 1 and global_limit")
+    worker_id = _validate_claim_options(worker_id, lease_seconds, global_limit, per_target_limit)
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", (_CLAIM_LOCK,))
         cursor.execute("SELECT COUNT(*) FROM scan_jobs WHERE state IN ('running','cancel_requested')")
@@ -183,21 +225,8 @@ def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
 def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
               progress: dict[str, Any] | None = None) -> dict[str, Any]:
     """Renew an owned lease and publish bounded progress metadata."""
-    if type(lease_seconds) is not int or not 15 <= lease_seconds <= 3600:
-        raise ValueError("lease_seconds must be between 15 and 3600")
-    if not isinstance(progress, dict) or set(progress) - {"stage", "completed", "total"}:
-        raise ValueError("progress may contain only stage, completed and total")
-    stage = progress.get("stage", "")
-    if not isinstance(stage, str) or len(stage) > 80 or any(
-        not (char.isalnum() or char in "._- ") for char in stage
-    ):
-        raise ValueError("progress stage must be a short, safe label")
-    for key in ("completed", "total"):
-        value = progress.get(key)
-        if value is not None and (type(value) is not int or not 0 <= value <= 1_000_000_000):
-            raise ValueError(f"progress {key} must be a non-negative bounded integer")
-    if len(_json(progress).encode("utf-8")) > 1024:
-        raise ValueError("progress must be no larger than 1 KiB")
+    _validate_lease_seconds(lease_seconds)
+    progress = _validate_progress(progress)
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
         cursor.execute("""
             UPDATE scan_jobs SET
