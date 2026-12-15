@@ -853,3 +853,16 @@ def test_application_sboms_fail_closed_when_scan_provenance_is_missing():
     annotation = spdx(report)["annotations"][0]
     assert "status: unknown" in annotation["comment"]
     assert "complete: false" in annotation["comment"]
+
+
+def test_repository_scan_report_includes_execution_duration(repo):
+    report = scan_repository(
+        repo,
+        {"name": "acme/demo", "provider": "github"},
+        fetch=fake_fetch,
+        post=fake_post,
+        today=TODAY,
+        secret_history=True,
+    )
+    assert type(report["scan"]["duration_ms"]) is int
+    assert 0 <= report["scan"]["duration_ms"] <= 3_600_000
