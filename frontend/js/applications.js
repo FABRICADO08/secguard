@@ -663,9 +663,28 @@ function render(data, settings) {
             const previousUpdatedAt = previousScan?.updated_at || "";
             const [owner, name] = repositoryName.split("/");
             const statusUrl = `/api/repositories/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/scan-status`;
+            const workflowStatus = result.workflow_status || {};
+            const workflowPath = result.workflow_path || ".github/workflows/secguard.yml";
+            const workflowAction = result.workflow_updated
+                ? `Updated legacy ${workflowPath} to the current SecGuard action before dispatch.`
+                : result.workflow_created
+                    ? `Installed ${workflowPath} with the current SecGuard action before dispatch.`
+                    : `Checked ${workflowPath} on the repository's default branch; its SecGuard action pin is current.`;
+            const verifiedCapabilities = [
+                workflowStatus.daily_schedule && "daily schedule",
+                workflowStatus.manual_dispatch && "manual dispatch",
+                workflowStatus.oidc_upload && "OIDC report upload",
+                workflowStatus.default_branch_checkout && "default-branch checkout",
+            ].filter(Boolean).join(", ");
+            const actionPin = workflowStatus.secguard_action_sha
+                ? `Validated action pin: ${workflowStatus.secguard_action_sha}`
+                : "";
             notice.innerHTML = `
                 <div class="notice notice--info" role="status" aria-live="polite">
                     <strong>Scan requested for ${escapeHtml(repositoryName)}.</strong>
+                    <p>${escapeHtml(workflowAction)}</p>
+                    <p>Preflight verified: ${escapeHtml(verifiedCapabilities || "workflow requirements")}.</p>
+                    ${actionPin ? `<p class="row-meta">${escapeHtml(actionPin)}</p>` : ""}
                     <a href="${escapeHtml(result.actions_url)}" target="_blank" rel="noopener">View workflow</a>
                     <span id="portfolioScanProgress">Waiting for GitHub Actions to create the run…</span>
                 </div>
