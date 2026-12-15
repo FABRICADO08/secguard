@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from backend.config import settings
-from backend.storage import audit, privacy, scans
+from backend.storage import audit, privacy, scans, sessions
 
 
 def _system(application: dict[str, Any]) -> str:
@@ -56,6 +56,7 @@ def policy() -> dict[str, Any]:
         "newest_scan_per_system_preserved": True,
         "findings_deleted_with_expired_scan": True,
         "dry_run_supported": True,
+        "expired_sessions_pruned_with_scheduled_run": True,
         "audit_action": "retention.prune",
     }
 
@@ -97,8 +98,8 @@ def _record_prune_audit(days: int, dry_run: bool, counts: dict[str, int],
         "target": "scan-history",
         "method": "SYSTEM",
         "path": "retention.prune",
-        "status": 207 if failed_count and not dry_run else 200,
-        "outcome": "preview" if dry_run else "partial" if failed_count else "success",
+        "status": 207 if (failed_count or counts.get("session_cleanup_error")) and not dry_run else 200,
+        "outcome": "preview" if dry_run else "disabled" if days <= 0 else "partial" if (failed_count or counts.get("session_cleanup_error")) else "success",
         "address": "",
         "request_id": uuid.uuid4().hex,
         "metadata": {"retention_days": days, "dry_run": dry_run, **counts},
@@ -106,13 +107,40 @@ def _record_prune_audit(days: int, dry_run: bool, counts: dict[str, int],
 
 
 def prune(days: int | None = None, dry_run: bool = False, now: datetime | None = None) -> dict[str, Any]:
-    """Delete expired scans; ``days`` of 0 or less keeps everything."""
+    """Prune expired scan records and purge expired sessions during scheduled runs."""
     days = settings.SCAN_RETENTION_DAYS if days is None else days
-    if days <= 0:
-        return {"status": "disabled", "days": days, "cutoff": None, "dry_run": dry_run,
-                "candidate_count": 0, "deleted": [], "held": [], "failed": []}
-
     current = now or datetime.now(UTC)
+    expired_sessions_deleted = 0
+    session_cleanup_error = None
+    if not dry_run:
+        try:
+            expired_sessions_deleted = sessions.prune_expired()
+        except Exception as error:  # noqa: BLE001 - report cleanup failure without hiding scan cleanup
+            session_cleanup_error = type(error).__name__
+
+    if days <= 0:
+        counts = {
+            "candidate_count": 0,
+            "deleted_count": 0,
+            "held_count": 0,
+            "failed_count": 0,
+            "expired_sessions_deleted": expired_sessions_deleted,
+            "session_cleanup_error": session_cleanup_error,
+        }
+        _record_prune_audit(days, dry_run, counts, current)
+        return {
+            "status": "partial" if session_cleanup_error else "disabled",
+            "days": days,
+            "cutoff": None,
+            "dry_run": dry_run,
+            "candidate_count": 0,
+            "deleted": [],
+            "held": [],
+            "failed": [],
+            "expired_sessions_deleted": expired_sessions_deleted,
+            "session_cleanup_error": session_cleanup_error,
+        }
+
     cutoff = (current - timedelta(days=days)).isoformat()
     candidates = expired(scans.list_applications(), cutoff)
     deleted, held, failed = _prune_candidates(candidates, dry_run)
@@ -124,11 +152,13 @@ def prune(days: int | None = None, dry_run: bool = False, now: datetime | None =
             "deleted_count": 0 if dry_run else len(deleted),
             "held_count": len(held),
             "failed_count": len(failed),
+            "expired_sessions_deleted": expired_sessions_deleted,
+            "session_cleanup_error": session_cleanup_error,
         },
         current,
     )
     return {
-        "status": "partial" if failed else "completed",
+        "status": "partial" if failed or session_cleanup_error else "completed",
         "days": days,
         "cutoff": cutoff,
         "dry_run": dry_run,
@@ -136,6 +166,8 @@ def prune(days: int | None = None, dry_run: bool = False, now: datetime | None =
         "deleted": deleted,
         "held": held,
         "failed": failed,
+        "expired_sessions_deleted": expired_sessions_deleted,
+        "session_cleanup_error": session_cleanup_error,
     }
 
 
