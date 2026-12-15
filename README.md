@@ -475,6 +475,8 @@ Security operations: [API route security review](docs/security/api-route-review.
 
 Privacy and recovery: [data inventory and baseline retention](docs/privacy/data-inventory-and-retention.md), [operations runbook](docs/operations.md).
 
+Phase 5: [observability and scan metrics](docs/operations/observability.md), [advisory cache operations](docs/operations/advisory-cache.md), [evidence package export](docs/privacy/evidence-package-export.md), [UI accessibility review](docs/ui/accessibility-review.md), [Portfolio and System Summary navigation model](docs/ui/phase5-navigation-model.md).
+
 
 ### Licence compliance policies
 
