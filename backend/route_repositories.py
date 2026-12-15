@@ -306,6 +306,13 @@ def _ingest_repository_scan(max_bytes: int):
     payload = request.get_json(silent=True)
     try:
         fingerprint = report_fingerprint(payload)
+    except ValueError:
+        return jsonify({
+            "success": False,
+            "error": "The upload is not a valid JSON SecGuard repository report.",
+        }), 400
+
+    try:
         with report_upload_lock(fingerprint) as acquired:
             if not acquired:
                 response = jsonify({
@@ -317,7 +324,17 @@ def _ingest_repository_scan(max_bytes: int):
                 return response, 503
             return _process_repository_scan_upload(payload)
     except Exception as error:
-        return _scan_ingest_failure("upload_lock", error)
+        log.warning(
+            "SecGuard repository upload lock unavailable: exception_type=%s",
+            type(error).__name__,
+        )
+        response = jsonify({
+            "success": False,
+            "code": "scan_upload_lock_unavailable",
+            "error": "SecGuard could not coordinate this upload. Retry the report shortly.",
+        })
+        response.headers["Retry-After"] = "15"
+        return response, 503
 
 
 def _register_ingest_route(app, compatibility):
