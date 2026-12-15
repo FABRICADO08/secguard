@@ -78,7 +78,7 @@ def register_routes(app):
             "request_id": request_id,
             "application_id": latest["application_id"],
             "status": status,
-            "failures": details.get("failures", []) if status == "partial" else [],
+            "failures": details.get("failures", []) if event == "partial" else [],
             "previous_failures": [
                 failure
                 for item in history[:-1]
