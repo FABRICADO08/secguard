@@ -21,7 +21,7 @@ def test_execute_job_persists_success_and_correlated_lifecycle(monkeypatch):
     monkeypatch.setitem(worker.JOB_HANDLERS, "test_handler", lambda job: {"errors": 0, "synced": 2})
     monkeypatch.setattr(worker.jobs, "finish", lambda *args: finished.append(args) or {"state": "completed"})
     monkeypatch.setattr(worker.jobs, "fail", lambda *args, **kwargs: pytest.fail("successful job must not fail"))
-    monkeypatch.setattr(worker, "record_background_job_event", lambda *args, **kwargs: events.append((args, kwargs)))
+    monkeypatch.setattr(worker.observability, "record_background_job_event", lambda *args, **kwargs: events.append((args, kwargs)))
 
     worker.execute_job(_job("test_handler"), "worker-1", heartbeat_seconds=30)
 
@@ -35,7 +35,7 @@ def test_execute_job_marks_permanent_errors_non_retryable(monkeypatch):
     failures = []
     monkeypatch.setitem(worker.JOB_HANDLERS, "test_handler", lambda _job: (_ for _ in ()).throw(worker.PermanentJobError("bad input")))
     monkeypatch.setattr(worker.jobs, "fail", lambda *args, **kwargs: failures.append((args, kwargs)) or {"state": "failed"})
-    monkeypatch.setattr(worker, "record_background_job_event", lambda *args, **kwargs: None)
+    monkeypatch.setattr(worker.observability, "record_background_job_event", lambda *args, **kwargs: None)
 
     worker.execute_job(_job("test_handler"), "worker-1", heartbeat_seconds=30)
 
@@ -65,6 +65,6 @@ def test_worker_refuses_to_start_without_postgres(monkeypatch):
 def test_worker_validates_concurrency_and_lease_configuration(monkeypatch):
     monkeypatch.setattr(worker.db, "use_database", lambda: True)
     with pytest.raises(ValueError, match="concurrency"):
-        worker.run(concurrency=0)
+        worker.run(config=worker.WorkerConfig(concurrency=0))
     with pytest.raises(ValueError, match="heartbeat_seconds"):
-        worker.run(heartbeat_seconds=90, lease_seconds=120)
+        worker.run(config=worker.WorkerConfig(heartbeat_seconds=90, lease_seconds=120))
