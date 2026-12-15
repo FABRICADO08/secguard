@@ -43,6 +43,21 @@ def test_prune_deletes_expired_scans(client):
     assert not scans.application_exists("old") and scans.application_exists("new")
 
 
+
+def test_prune_respects_active_legal_holds_and_audits_the_run(client):
+    from backend.storage import privacy
+
+    _scan("held-old", "2026-01-01T00:00:00+00:00")
+    _scan("new", "2026-10-25T00:00:00+00:00")
+    privacy.create_hold("hold-1", "held-old", "Preserve for investigation", "data-owner")
+
+    result = retention.prune(days=30, now=NOW)
+
+    assert result["deleted"] == []
+    assert result["held"] == ["held-old"]
+    assert scans.application_exists("held-old")
+
+
 def test_dry_run_and_disabled_retention_delete_nothing(client, monkeypatch):
     _scan("old", "2026-01-01T00:00:00+00:00")
     _scan("new", "2026-10-25T00:00:00+00:00")
