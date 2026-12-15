@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -154,14 +155,30 @@ def _enabled_result(days: int, dry_run: bool, now: datetime,
     }
 
 
+def _queue_retention_alert(result: dict[str, Any]) -> None:
+    if result.get("status") != "partial":
+        return
+    try:
+        from backend.notifications.alerts import notify_retention_failure
+
+        notify_retention_failure(result)
+    except Exception as error:  # noqa: BLE001 - notification failure must not hide retention outcome
+        logging.getLogger(__name__).warning(
+            "Could not enqueue retention failure notification (%s).", type(error).__name__
+        )
+
+
 def prune(days: int | None = None, dry_run: bool = False, now: datetime | None = None) -> dict[str, Any]:
     """Prune expired scan records and purge expired sessions during scheduled runs."""
     effective_days = settings.SCAN_RETENTION_DAYS if days is None else days
     current = now or datetime.now(UTC)
     deleted_sessions, session_error = _cleanup_sessions(dry_run)
     if effective_days <= 0:
-        return _disabled_result(effective_days, dry_run, current, deleted_sessions, session_error)
-    return _enabled_result(effective_days, dry_run, current, deleted_sessions, session_error)
+        result = _disabled_result(effective_days, dry_run, current, deleted_sessions, session_error)
+    else:
+        result = _enabled_result(effective_days, dry_run, current, deleted_sessions, session_error)
+    _queue_retention_alert(result)
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:

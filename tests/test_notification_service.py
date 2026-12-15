@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.notifications import channels, service
+from backend.notifications import alerts, channels, service
 from backend.notifications.channels import Message
 from backend.storage import db, notification_deliveries
 
@@ -318,4 +318,41 @@ def test_worker_enforces_per_channel_batch_rate_limit(monkeypatch):
     assert result["deferred"] == 2
     assert len(sent) == 10
     assert deferred == ["delivery-10", "delivery-11"]
+
+
+
+
+def test_retention_failure_is_a_supported_notification_event(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(service.portfolio_settings, "load", lambda key: stored.get(key, {}))
+    monkeypatch.setattr(service.portfolio_settings, "save", lambda key, value: stored.update({key: value}))
+
+    preferences = service.preferences()
+    assert preferences["events"]["retention_failure"] is True
+    updated, error = service.update_preferences({"events": {"retention_failure": False}})
+    assert error == ""
+    assert updated["events"]["retention_failure"] is False
+    assert service.event_enabled("retention_failure") is False
+
+
+def test_retention_failure_alert_queues_only_aggregate_safe_details(monkeypatch):
+    captured = {}
+
+    def enqueue(event_type, message, **kwargs):
+        captured.update({"event_type": event_type, "message": message, **kwargs})
+        return 1
+
+    monkeypatch.setattr(alerts.service, "enqueue_event", enqueue)
+    result = alerts.notify_retention_failure({
+        "status": "partial",
+        "failed": [{"application_id": "private-app-id", "error": "OSError"}],
+        "session_cleanup_error": "PermissionError",
+    })
+
+    assert result is True
+    assert captured["event_type"] == "retention_failure"
+    assert "Failed scan deletions: 1." in captured["message"].lines
+    assert "Expired-session cleanup error: PermissionError." in captured["message"].lines
+    assert "private-app-id" not in str(captured["message"])
+    assert "private-app-id" not in captured["dedupe_key"]
 

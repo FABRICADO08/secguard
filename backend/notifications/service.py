@@ -21,6 +21,7 @@ OBJECTIVE_STATE_KEY = "notification_objective_state"
 EVENT_TYPES = {
     "new_findings": "New critical/high findings",
     "scan_failure": "Repository scan failures",
+    "retention_failure": "Retention cleanup failures",
     "objective_regression": "Objective regressions",
     "overdue_objective": "Overdue objectives",
     "weekly_digest": "Portfolio digest",
