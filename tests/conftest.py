@@ -8,6 +8,8 @@ if str(ROOT) not in sys.path:
 
 import pytest
 
+pytest_plugins = ("tests.test_github_auth",)
+
 from backend.config import settings
 from backend.security import rate_limit
 
