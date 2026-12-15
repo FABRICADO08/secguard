@@ -108,6 +108,15 @@ function summaryRatingCard(system, security) {
     const rating = system ? system.rating : ratingFromScore(security.risk_score);
     const deltas = system ? Object.values(system.severity_deltas || {}).reduce((sum, value) => sum + value, 0) : 0;
 
+    if (security.risk_score === null || security.risk_score === undefined) {
+        return `
+            <section class="card span-5">
+                <p class="card__title">Security rating</p>
+                <p class="empty">No rating yet. It appears after this system's first complete scan.</p>
+            </section>
+        `;
+    }
+
     return `
         <section class="card span-5">
             <p class="card__title">Security rating</p>
@@ -136,15 +145,32 @@ function summarySeverityCard(findings, system) {
 }
 
 
+/* "10 D" reads as a typo in a sentence; spell the compact age out. */
+function openFor(age) {
+    const match = /^(\d+) ([DMY])$/.exec(age);
+
+    if (!match) {
+        return "";
+    }
+
+    const unit = { D: "day", M: "month", Y: "year" }[match[2]];
+
+    return `open ${match[1]} ${unit}${match[1] === "1" ? "" : "s"}`;
+}
+
+
 function actionRow(finding) {
     const link = `/finding-detail.html?application=${encodeURIComponent(applicationId)}&finding=${encodeURIComponent(finding.id || "")}`;
+
+    const meta = [titleCase(finding.severity), finding.location, openFor(findingAge(finding.detected_at))]
+        .filter(Boolean)
+        .map(escapeHtml)
+        .join(" · ");
 
     return `
         <a class="attention__item" href="${link}">
             <span class="row-title">${escapeHtml(finding.title)}</span>
-            <span class="row-meta">
-                ${escapeHtml(titleCase(finding.severity))} · ${escapeHtml(finding.location || "no location")} · ${escapeHtml(findingAge(finding.detected_at))}
-            </span>
+            <span class="row-meta">${meta}</span>
         </a>
     `;
 }
