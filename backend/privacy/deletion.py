@@ -72,6 +72,7 @@ def _execute_locked(application_id: str, request_id: str, actor: str) -> dict[st
         return {"status": "held", "request_id": request_id, "hold_id": hold["hold_id"]}
 
     details = _deletion_details(application_id, previous)
+    details.pop("failures", None)
     privacy.record_event(request_id, application_id, "started", actor, details)
     failures = _cleanup(application_id, details)
     if failures:
