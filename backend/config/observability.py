@@ -142,6 +142,8 @@ def _record_metrics(duration_ms: float, status: int) -> None:
     if not instruments:
         return
     route = request.url_rule.rule if request.url_rule is not None else "unmatched"
+    if route == "/<path:path>":
+        route = "unmatched"
     method = request.method
     status_class = str(status // 100) + "xx"
     instruments["requests"].add(1, {"http.route": route, "http.request.method": method, "http.response.status_class": status_class})
@@ -165,15 +167,20 @@ def _record_metrics(duration_ms: float, status: int) -> None:
 def _finish_request(response):
     response.headers[REQUEST_ID_HEADER] = current_request_id()
     duration_ms = round((time.perf_counter() - g.get("request_started", time.perf_counter())) * 1000, 1)
+    route = request.url_rule.rule if request.url_rule is not None else "unmatched"
+    if route == "/<path:path>":
+        route = "unmatched"
     quiet = request.path in _QUIET_PATHS and response.status_code < 400
     level = logging.DEBUG if quiet else logging.INFO
+    # Use Flask's route template, never the raw URL path: repository owner/name
+    # and application identifiers can be private customer metadata.
     LOG.log(
         level,
         "%s %s %s",
         request.method,
-        request.path,
+        route,
         response.status_code,
-        extra={"method": request.method, "path": request.path, "status": response.status_code,
+        extra={"method": request.method, "path": route, "status": response.status_code,
                "duration_ms": duration_ms},
     )
     try:

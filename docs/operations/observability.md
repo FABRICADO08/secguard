@@ -61,3 +61,8 @@ Application Insights sampling and retention are controlled in Azure Monitor. Rev
 - [ ] Provision dashboards and alerts using the indicators above; record owners and response links.
 - [ ] Validate disabled, misconfigured and unavailable Application Insights behaviour in CI.
 - [ ] Run a production-like scan and confirm its telemetry can be correlated end to end.
+
+
+## Telemetry cardinality and privacy
+
+Access logs and HTTP metric dimensions use Flask route templates (for example, `/api/repositories/<owner>/<name>/scan-status`) rather than raw URL paths. This avoids copying private repository names or application identifiers into telemetry and keeps metric cardinality bounded. Unmatched paths use the constant label `unmatched`. Query strings and request bodies are not included in access logs.
