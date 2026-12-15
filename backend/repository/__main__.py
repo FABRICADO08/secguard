@@ -71,38 +71,65 @@ def _transient_upload_response(response) -> bool:
     return not getattr(response, "text", "") and not headers.get("Content-Type")
 
 
+def _upload_retry_delay(retry_delays, attempt: int) -> int:
+    return retry_delays[attempt]
+
+
+def _upload_retry_exhausted(attempt: int, error: Exception) -> SystemExit:
+    return SystemExit(
+        "SecGuard upload failed after "
+        f"{attempt + 1} attempts because of a temporary network "
+        f"{type(error).__name__}. The scan report, SARIF and SBOM were "
+        "retained in the secguard-report GitHub Actions artifact. "
+        "Retry the workflow after the SecGuard service is healthy."
+    )
+
+
 def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any]:
     server = server.rstrip("/")
     # Prefer short-lived, repository-scoped GitHub identity whenever available.
-    # The long-lived API token is only a compatibility fallback for callers
-    # that cannot mint an OIDC token; it must not override a trusted workflow identity.
+    # A fresh OIDC token is minted for every retry because a long upload timeout
+    # can outlive the token used for the previous request. The long-lived API token
+    # is only a compatibility fallback when OIDC is unavailable from the start.
     oidc_bearer = _oidc_token(GITHUB_OIDC_AUDIENCE)
-    bearer = oidc_bearer or api_token
-
-    if not bearer:
+    use_oidc = bool(oidc_bearer)
+    if not use_oidc and not api_token:
         raise SystemExit("No GitHub OIDC token or SECGUARD_API_TOKEN available for upload.")
 
     url = f"{server}/api/repository/scans"
-    headers = {"Authorization": f"Bearer {bearer}"}
-    # Read timeouts are expected to be transient when a deployment is restarting
-    # or a report with many findings takes longer to persist. The server stores an
-    # exact-report fingerprint, so retrying the same report cannot create duplicate
-    # scan-history entries if the first response was lost after persistence.
     retry_delays = (5, 10, 20, 30, 30, 30)
     timeout = (15, 180)  # separate connect and read limits
+
     for attempt in range(len(retry_delays) + 1):
+        if use_oidc and attempt:
+            try:
+                oidc_bearer = _oidc_token(GITHUB_OIDC_AUDIENCE)
+            except (requests.Timeout, requests.ConnectionError) as error:
+                if attempt >= len(retry_delays):
+                    raise _upload_retry_exhausted(attempt, error) from error
+                delay = _upload_retry_delay(retry_delays, attempt - 1)
+                print(
+                    "SecGuard could not refresh its short-lived upload identity "
+                    f"({type(error).__name__}); retrying in {delay}s.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(delay)
+                continue
+            if not oidc_bearer:
+                raise SystemExit(
+                    "Could not refresh the short-lived GitHub OIDC upload identity. "
+                    "The report, SARIF and SBOM remain in the secguard-report artifact."
+                )
+
+        bearer = oidc_bearer if use_oidc else api_token
+        headers = {"Authorization": f"Bearer {bearer}"}
         try:
             response = requests.post(url, json=report, headers=headers, timeout=timeout)
         except (requests.Timeout, requests.ConnectionError) as error:
             if attempt >= len(retry_delays):
-                raise SystemExit(
-                    "SecGuard upload failed after "
-                    f"{attempt + 1} attempts because of a temporary network "
-                    f"{type(error).__name__}. The scan report, SARIF and SBOM were "
-                    "retained in the secguard-report GitHub Actions artifact. "
-                    "Retry the workflow after the SecGuard service is healthy."
-                ) from error
-            delay = retry_delays[attempt]
+                raise _upload_retry_exhausted(attempt, error) from error
+            delay = _upload_retry_delay(retry_delays, attempt)
             print(
                 "SecGuard upload connection timed out or was interrupted "
                 f"({type(error).__name__}); retrying in {delay}s "
@@ -112,7 +139,8 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
             )
             time.sleep(delay)
             continue
-        if response.status_code == 401 and oidc_bearer:
+
+        if response.status_code == 401 and use_oidc:
             raise SystemExit(
                 "Upload failed with HTTP 401: SecGuard rejected the GitHub Actions identity. "
                 "Register this exact repository in the SecGuard app, verify that its default "
@@ -124,7 +152,7 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
         if response.status_code < 400:
             return response.json()
         if _transient_upload_response(response) and attempt < len(retry_delays):
-            delay = retry_delays[attempt]
+            delay = _upload_retry_delay(retry_delays, attempt)
             print(
                 f"SecGuard upload temporarily unavailable (HTTP {response.status_code}); "
                 f"retrying in {delay}s (attempt {attempt + 1}/{len(retry_delays) + 1}).",
