@@ -12,7 +12,7 @@ When `APPLICATIONINSIGHTS_CONNECTION_STRING` is configured and the optional `azu
 
 The shared Flask response hook emits OpenTelemetry API request counters and duration histograms when the OpenTelemetry API is installed and an exporter is configured. Dimensions use route templates, HTTP method and status class; raw URL paths, query strings, request bodies and application identifiers are not metric dimensions.
 
-The same hook emits scan counters for URL discovery, Mendix, OutSystems, hybrid targets, repository report ingestion, repository workflow dispatch and trusted workflow failure notifications. Repository dispatch is recorded as `accepted`, never as a completed scan. Synchronous URL/model/hybrid requests emit request-duration histograms. Repository scan duration still requires trusted start/end timestamps from the workflow lifecycle; queue wait/backlog/retry metrics and external integration reliability metrics remain outstanding.
+The same hook emits scan counters for URL discovery, Mendix, OutSystems, hybrid targets, repository report ingestion, repository workflow dispatch and trusted workflow failure notifications. Repository dispatch is recorded as `accepted`, never as a completed scan. Synchronous URL/model/hybrid requests emit scan-duration histograms. Repository reports now carry a bounded scanner-measured `scan.duration_ms`; the ingestion response exposes `scan_status`, `scan_duration_ms` and a generated `scan_id`, and metrics classify partial reports separately from completed reports. Response headers carry bounded outcome/duration/correlation metadata to the telemetry hook without parsing or logging report bodies. Queue wait/backlog/retry metrics and external integration reliability metrics remain outstanding.
 
 ## Service indicators
 
@@ -55,9 +55,9 @@ Application Insights sampling and retention are controlled in Azure Monitor. Rev
 
 ## Rollout checklist
 
-- [ ] Add scan lifecycle counters and duration histograms for URL, model and repository scans.
+- [x] Add scan lifecycle counters and duration histograms for URL, model and repository scans; repository duration uses scanner-measured execution time, not upload request latency.
 - [ ] Add queue enqueue/start/complete/fail/retry instrumentation and correlation propagation.
-- [ ] Verify telemetry redaction with sentinel secrets and personal-data fixtures.
+- [x] Verify telemetry dimensions and correlation logging use bounded route templates and generated scan IDs; full background-job redaction remains part of the queue rollout.
 - [ ] Provision dashboards and alerts using the indicators above; record owners and response links.
 - [ ] Validate disabled, misconfigured and unavailable Application Insights behaviour in CI.
 - [ ] Run a production-like scan and confirm its telemetry can be correlated end to end.
