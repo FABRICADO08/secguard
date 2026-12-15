@@ -2,9 +2,15 @@
 
 ## Current implementation boundary
 
-`backend/storage/jobs.py` provides the PostgreSQL persistence primitives for the Phase 5 worker queue. It is deliberately not wired into scan routes yet: scan requests must not be acknowledged as queued until the worker runner, route contract, status UI, result-ingestion handoff and production deployment are integrated and tested together.
+`backend/storage/jobs.py` provides the PostgreSQL persistence layer. The first runnable integration now includes:
 
-The queue is available only when SecGuard's Postgres storage is configured. It does not silently fall back to process memory or JSON files.
+- `POST /api/jobs/url-scan` to enqueue a URL discovery job. Callers must provide an `Idempotency-Key`; credential-like URL query parameters are rejected so tokens are not stored in queue payloads.
+- `GET /api/jobs/{job_id}` for safe job status, progress and filtered lifecycle events.
+- `POST /api/jobs/{job_id}/cancel` for queued cancellation and cooperative cancellation requests.
+- `python -m backend.jobs.worker` as a separately deployable worker process. It revalidates target policy at execution time, renews leases, runs URL discovery through the existing analyzer, persists the application result before marking the job terminal, and retries transient failures with bounded attempts/backoff.
+- Structured worker lifecycle logs include validated job IDs and originating request IDs.
+
+The queue and worker require PostgreSQL. The API does not silently fall back to process memory or JSON files. The current worker handles URL discovery only; Mendix/OutSystems model uploads and GitHub repository workflows are not yet dispatched through this worker. The existing synchronous endpoints remain available during rollout.
 
 ## Guarantees implemented in the storage layer
 
@@ -20,13 +26,13 @@ The queue is available only when SecGuard's Postgres storage is configured. It d
 
 ## Required integration before production enablement
 
-1. Add a dedicated worker entry point with an allow-listed job-kind registry. Never import a handler name from job payload data.
-2. Move URL discovery, Mendix and OutSystems analysis into worker handlers. Keep GitHub repository scans in GitHub Actions and preserve the existing authenticated report-ingestion path.
-3. Add authenticated enqueue, status, progress and cancellation APIs. Enforce the same application visibility checks as existing scan endpoints.
-4. Persist result references and ingest findings idempotently before marking jobs terminal.
-5. Emit enqueue, queue-wait, claim, heartbeat, retry, timeout, cancellation and terminal metrics with request/scan/job correlation IDs.
-6. Add end-to-end tests for worker restart, lease expiry, duplicate enqueue, duplicate result delivery, mixed-target fairness, cancellation and retry exhaustion.
-7. Deploy a separately scaled worker process and configure global/per-target limits from measured staging load, not arbitrary production guesses.
+1. Extend the allow-listed worker registry to Mendix and OutSystems model analysis. Never import a handler name from job payload data.
+2. Keep GitHub repository scans in GitHub Actions and preserve the existing authenticated report-ingestion path. Keep GitHub repository scans in GitHub Actions and preserve the existing authenticated report-ingestion path.
+3. Extend the authenticated job API to all supported scan types and enforce the same application visibility checks as existing scan endpoints.
+4. Add idempotent result ingestion for model/repository jobs before marking jobs terminal; URL discovery already persists the application before completion.
+5. Emit enqueue, queue-wait, claim, heartbeat, retry, timeout, cancellation and terminal metrics with request/scan/job correlation IDs, including queue-wait histograms.
+6. Add end-to-end tests for worker restart, lease expiry, duplicate enqueue, duplicate result delivery, mixed-target fairness, in-flight cancellation and retry exhaustion.
+7. Deploy a separately scaled worker process using `python -m backend.jobs.worker`; configure `SECGUARD_JOB_WORKER_ID`, `SECGUARD_JOB_LEASE_SECONDS`, `SECGUARD_JOB_GLOBAL_LIMIT`, `SECGUARD_JOB_PER_TARGET_LIMIT` and `SECGUARD_JOB_POLL_SECONDS` from measured staging load, not arbitrary production guesses.
 8. Update the UI so manual and scheduled scans show queued/running/progress/terminal states and never report success before result ingestion.
 
 ## Operational safety
