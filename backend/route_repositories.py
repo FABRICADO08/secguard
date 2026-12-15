@@ -814,12 +814,41 @@ def _register_scan_route(app):
         )
         if error:
             return error
+
+        # Inspect the file on the repository's current default branch before
+        # every manual dispatch. This safely upgrades known generated pins
+        # without replacing customer-specific workflow settings.
+        workflow, error = _install_registration_workflow(user, repository)
+        if error:
+            return error
+        workflow_issues = github_workflow.manual_scan_issues(workflow)
+        if workflow_issues:
+            return jsonify({
+                "success": False,
+                "code": "workflow_not_ready",
+                "error": "The repository's secguard.yml is missing required scan capabilities.",
+                "workflow_path": github_workflow.WORKFLOW_PATH,
+                "workflow_updated": workflow.get("workflow_updated", False),
+                "workflow_issues": workflow_issues,
+                "workflow_status": workflow,
+                "actions_url": f"{repository['html_url']}/actions",
+            }), 409
+
         try:
             response = github_auth.dispatch_workflow(user, repository)
         except github_auth.requests.RequestException:
             return jsonify(
-                {"success": False, "error": "Could not reach GitHub."}
+                {"success": False, "error": "Could not reach GitHub while starting the scan."}
             ), 502
+        if response.status_code == 204:
+            return jsonify({
+                "success": True,
+                "actions_url": f"{repository['html_url']}/actions/workflows/{settings.GITHUB_WORKFLOW}",
+                "workflow_path": github_workflow.WORKFLOW_PATH,
+                "workflow_created": workflow.get("workflow_created", False),
+                "workflow_updated": workflow.get("workflow_updated", False),
+                "workflow_status": workflow,
+            }), 202
         return _workflow_response(repository, response)
 
 
