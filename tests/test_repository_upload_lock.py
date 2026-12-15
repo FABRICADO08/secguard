@@ -68,6 +68,19 @@ def test_local_report_lock_rejects_concurrent_duplicate_and_releases_afterward(m
         assert retry is True
 
 
+def _assert_postgres_lock_connections_closed(state):
+    assert state.locked is False
+    assert len(state.connections) == 2
+    assert all(connection.closed for connection in state.connections)
+
+
+def _assert_postgres_lock_queries_balanced(state):
+    lock_queries = [sql for sql, _ in state.queries if "pg_try_advisory_lock" in sql]
+    unlock_queries = [sql for sql, _ in state.queries if "pg_advisory_unlock" in sql]
+    assert len(lock_queries) == 2
+    assert len(unlock_queries) == 1
+
+
 def test_postgres_report_lock_is_shared_across_connections_and_released(monkeypatch):
     state = _FakePostgresState()
     monkeypatch.setattr(db, "use_database", lambda: True)
@@ -77,11 +90,8 @@ def test_postgres_report_lock_is_shared_across_connections_and_released(monkeypa
 
     assert first is True
     assert second is False
-    assert state.locked is False
-    assert len(state.connections) == 2
-    assert all(connection.closed for connection in state.connections)
-    assert sum("pg_try_advisory_lock" in sql for sql, _ in state.queries) == 2
-    assert sum("pg_advisory_unlock" in sql for sql, _ in state.queries) == 1
+    _assert_postgres_lock_connections_closed(state)
+    _assert_postgres_lock_queries_balanced(state)
 
 
 def test_postgres_connection_failure_is_classified_as_lock_unavailable(monkeypatch):
