@@ -465,7 +465,7 @@ function deltaMarkup(value) {
     const delta = Number(value || 0);
 
     if (!delta) {
-        return '<span class="kpi__delta delta-flat" title="No change since the previous scan">= 0</span>';
+        return '<span class="kpi__delta delta-flat" title="No change since the previous scan">No change</span>';
     }
 
     const direction = delta > 0 ? "delta-up" : "delta-down";
