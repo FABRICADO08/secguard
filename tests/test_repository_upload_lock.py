@@ -66,3 +66,24 @@ def test_postgres_report_lock_is_shared_across_connections_and_released(monkeypa
     assert all(connection.closed for connection in connections)
     assert sum("pg_try_advisory_lock" in sql for sql, _ in state["queries"]) == 2
     assert sum("pg_advisory_unlock" in sql for sql, _ in state["queries"]) == 1
+
+def test_postgres_connection_failure_is_classified_as_lock_unavailable(monkeypatch):
+    import pytest
+
+    from backend.storage.repository_upload_lock import (
+        ReportUploadLockUnavailable,
+    )
+
+    monkeypatch.setattr(db, "use_database", lambda: True)
+
+    def unavailable():
+        raise ConnectionError("private connection details")
+
+    monkeypatch.setattr(db, "_connect", unavailable)
+
+    with pytest.raises(ReportUploadLockUnavailable) as error:
+        with report_upload_lock("c" * 64):
+            pytest.fail("the lock must not be granted without Postgres")
+
+    assert isinstance(error.value.__cause__, ConnectionError)
+    assert "private connection details" not in str(error.value)
