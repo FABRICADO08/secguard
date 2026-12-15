@@ -398,6 +398,22 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "401": { $ref: "#/components/responses/Error" }
         "502": { $ref: "#/components/responses/Error" }
+  /api/repositories/refresh-workflows:
+    post:
+      summary: Refresh known SecGuard workflow pins for registered repositories
+      description: Checks registered writable repositories in batches and upgrades only recognised generated action pins.
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: query
+          name: offset
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /api/repositories/{owner}/{name}/scan:
     parameters:
       - in: path
