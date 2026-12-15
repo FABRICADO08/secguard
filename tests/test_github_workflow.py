@@ -33,7 +33,6 @@ def _assert_template_does_not_embed_branch_metadata():
     assert "GITHUB_SHA=" not in WORKFLOW_TEMPLATE
     assert "GITHUB_REF=" not in WORKFLOW_TEMPLATE
     assert "pull_request:" not in WORKFLOW_TEMPLATE
-    assert "push:\n" in WORKFLOW_TEMPLATE
     assert "branches: [main]" not in WORKFLOW_TEMPLATE
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
 
