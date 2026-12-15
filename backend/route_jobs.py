@@ -17,7 +17,7 @@ from backend.security.targets import BlockedTargetError, assert_target_allowed
 from backend.storage import jobs
 
 _SECRET_QUERY_KEY = re.compile(
-    r"(?:token|secret|password|passwd|authorization|auth|session|signature|api[_-]?key|access[_-]?key|code)",
+    r"(?:token|secret|password|passwd|authorization|auth|session|signature|api[_-]?key|access[_-]?key|code|email|phone|mobile|user|account|address|customer)",
     re.IGNORECASE,
 )
 _PUBLIC_RESULT_FIELDS = ("application_id", "scan_status", "error_code")
@@ -27,6 +27,8 @@ _PUBLIC_EVENT_FIELDS = ("worker_id", "attempt", "error_code", "kind")
 def _scan_url(value: object) -> str:
     url = validate_url(str(value or ""))
     parsed = urlsplit(url)
+    if parsed.fragment:
+        raise ValueError("Queued scans do not accept URL fragments.")
     if any(_SECRET_QUERY_KEY.search(key) for key, _ in parse_qsl(parsed.query, keep_blank_values=True)):
         raise ValueError(
             "Queued scans do not accept credential-like query parameters. "
