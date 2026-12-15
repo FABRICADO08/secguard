@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from typing import Any
 from uuid import uuid4
@@ -19,6 +21,21 @@ REPOSITORY_NAME = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?$")
 
 class InvalidReportError(ValueError):
     """The uploaded document is not a usable repository report."""
+
+
+def _report_fingerprint(report: dict[str, Any]) -> str:
+    """Stable SHA-256 identity for one exact scanner report payload."""
+    try:
+        canonical = json.dumps(
+            report,
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as error:
+        raise InvalidReportError("The repository report contains non-JSON values.") from error
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 _FINDING_FIELDS = ("rule_id", "title", "severity", "description", "recommendation", "confidence", "location", "references", "evidence")
@@ -498,12 +515,23 @@ def application_from_report(
 ) -> tuple[Application, list[dict[str, Any]]]:
     """Validate a scanner report and update the stable application for its repository."""
     repository, name, findings, quality = _validated_report(report)
+    fingerprint = _report_fingerprint(report)
     mendix = _clean_mendix(report.get("mendix"))
     _check_mendix_findings(findings, mendix)
     scan_status = _validated_scan_status(report)
     provider = "github" if repository.get("provider") == "github" else "repository"
     requested_url = f"{provider}://{name}"
     final_url = str(repository.get("url") or requested_url)
+
+    # A read timeout can happen after Postgres has committed the first upload.
+    # Replaying the exact same report must return the stored result without
+    # appending scan history or re-running notifications and ticket side effects.
+    previous_repository = (existing or {}).get("repository") or {}
+    if existing and previous_repository.get("upload_fingerprint") == fingerprint:
+        application = Application.from_dict(existing)
+        application.repository["_upload_replay"] = True
+        return application, findings
+
     label = _application_label(repository, name)
     if existing:
         application = Application.from_dict(existing)
@@ -524,6 +552,7 @@ def application_from_report(
     current_repository = _application_repository(report, quality, mendix)
     current_repository["scan_history"] = _scan_history(existing)
     current_repository["scan_id"] = str(uuid4())
+    current_repository["upload_fingerprint"] = fingerprint
     application.repository = current_repository
     application.health = {
         "low_code": _repository_low_code_health(mendix)
