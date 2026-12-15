@@ -2,24 +2,12 @@
 
 import pytest
 
-from backend import app as app_module
-from backend.config import settings
-from backend.repository.scanner import scan_repository
-from backend.route_repositories import _repository_from_url
 from backend.security import github_auth
-from backend.storage import scans, audit, sessions as session_store
+from backend.storage import audit, sessions as session_store
 
-from tests.test_github_auth import (
-    FakeResponse,
-    REPOS,
-    _fake_identity_response,
-    _fake_actions_response,
-    _fake_workflow_file_response,
-    client,
-    github,
-    ingest,
-    sign_in,
-)
+pytest_plugins = ["tests.test_github_auth"]
+
+from tests.test_github_auth import FakeResponse, sign_in
 
 
 def test_registration_rejects_non_github_repository_url(client, github):
