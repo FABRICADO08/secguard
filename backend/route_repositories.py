@@ -17,6 +17,7 @@ from backend.portfolio.teams import teams_for
 from backend.repository.ingest import application_from_report, report_fingerprint
 from backend.repository.health import portfolio_health
 from backend.route_license_policies import apply_current_policy
+from backend.route_workflow_refresh import register_refresh_workflows_route
 from backend.request_validation import json_object_body
 from backend.repository.sbom import cyclonedx, spdx
 from backend.security import github_auth, github_workflow
@@ -852,69 +853,6 @@ def _register_refresh_route(app):
         return jsonify({"success": True, "repositories": len(user.repositories)})
 
 
-def _refresh_one_registered_workflow(user, repository_key):
-    repository = user.repositories.get(repository_key.lower())
-    if repository is None:
-        return "skipped", {"repository": repository_key, "reason": "not accessible to the signed-in GitHub account"}
-    if not repository.get("can_trigger"):
-        return "skipped", {"repository": repository_key, "reason": "write access is required to update workflow files"}
-    try:
-        workflow = github_workflow.ensure_workflow(github_auth, user, repository)
-    except github_workflow.WorkflowInstallError as error:
-        reason = (
-            "GitHub denied workflow access; reconnect SecGuard and approve the GitHub workflow permission."
-            if error.status_code in (403, 404)
-            else "SecGuard could not safely update this workflow."
-        )
-        return "failed", {"repository": repository_key, "reason": reason}
-    except github_auth.requests.RequestException:
-        return "failed", {"repository": repository_key, "reason": "GitHub could not be reached while checking this workflow"}
-
-    issues = github_workflow.manual_scan_issues(workflow)
-    if issues:
-        return "incomplete", {"repository": repository_key, "issues": issues}
-    if workflow.get("workflow_updated") or workflow.get("workflow_created"):
-        return "updated", repository_key
-    return "current", repository_key
-
-
-def _refresh_workflow_batch(user, offset: int, page_size: int = 25) -> dict:
-    registered = sorted(_managed_repositories(user))
-    batch = registered[offset:offset + page_size]
-    results = {key: [] for key in ("updated", "current", "incomplete", "skipped", "failed")}
-    for repository_key in batch:
-        outcome, value = _refresh_one_registered_workflow(user, repository_key)
-        results[outcome].append(value)
-    next_offset = offset + len(batch)
-    remaining = max(0, len(registered) - next_offset)
-    return {
-        "success": True,
-        "offset": offset,
-        "checked": len(batch),
-        "total_registered": len(registered),
-        **results,
-        "next_offset": next_offset if remaining else None,
-        "remaining": remaining,
-    }
-
-
-def _register_refresh_workflows_route(app):
-    @app.post("/api/repositories/refresh-workflows")
-    @rate_limited
-    def refresh_registered_workflows():
-        """Upgrade known generated workflow pins across registered writable repositories."""
-        user = github_auth.current_user()
-        if user is None:
-            return jsonify({"success": False, "error": "Sign in with GitHub first."}), 401
-        try:
-            offset = int(request.args.get("offset", "0"))
-        except (TypeError, ValueError):
-            offset = -1
-        if offset < 0:
-            return jsonify({"success": False, "error": "offset must be a non-negative integer."}), 400
-        return jsonify(_refresh_workflow_batch(user, offset))
-
-
 def _register_scan_route(app):
     @app.post("/api/repositories/<owner>/<name>/scan")
     @rate_limited
@@ -1048,7 +986,7 @@ def register_routes(app, compatibility):
     _register_repositories_route(app)
     _register_application_management_routes(app)
     _register_refresh_route(app)
-    _register_refresh_workflows_route(app)
+    register_refresh_workflows_route(app, _managed_repositories)
     _register_scan_route(app)
     _register_scan_status_route(app)
     _register_required_check_status_route(app)
