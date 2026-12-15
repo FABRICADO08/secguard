@@ -123,6 +123,8 @@ def test_previous_published_action_pins_are_migrated_to_current_release():
         "36e5fcc221820517a488e8f4cc25c28c27919077",
         "a5ef21c4236285de57b1f6543899f1bd45d63371",
         "eff9f388e02624ad65529e12b624d9f72fdb615c",
+        "052110c15f8c5142eb75764e04d25aabf4644981",
+        "5586b3ff7ab8c69edcc3a5619974021fb3229b26",
     )
     for old_pin in old_pins:
         workflow = "\n".join(
