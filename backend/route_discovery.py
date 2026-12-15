@@ -127,7 +127,7 @@ def _certificate_only_scan(url: str, error: str, rejected_url: str = ""):
         }
     )
     response.headers["X-SecGuard-Scan-Outcome"] = "partial"
-    response.headers["X-SecGuard-Scan-ID"] = application.id
+    response.headers["X-SecGuard-Scan-ID"] = current_request_id() or application.id
     return response
 
 
@@ -226,7 +226,7 @@ def _discover_application(url, compatibility):
         result.headers["X-SecGuard-Scan-Outcome"] = (
             "partial" if application.status == "partial" else "completed"
         )
-        result.headers["X-SecGuard-Scan-ID"] = application.id
+        result.headers["X-SecGuard-Scan-ID"] = current_request_id() or application.id
         return result
     except BlockedTargetError:
         return _blocked_target_response()
