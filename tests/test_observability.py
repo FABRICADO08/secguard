@@ -131,3 +131,24 @@ def test_scan_metrics_use_bounded_dimensions_and_classify_failures(client, monke
 
 def test_repository_dispatch_is_not_counted_as_scan_success():
     assert observability._SCAN_ENDPOINTS["trigger_repository_scan"] == "repository_dispatch"
+
+
+def test_access_logs_use_route_templates_not_private_resource_identifiers(client, caplog):
+    caplog.set_level(logging.INFO, logger="secguard.request")
+
+    client.get("/api/repositories/acme-private/customer-payments/scan-status")
+
+    record = [item for item in caplog.records if item.name == "secguard.request"][-1]
+    assert record.path == "/api/repositories/<owner>/<name>/scan-status"
+    assert "acme-private" not in record.path
+    assert "customer-payments" not in record.path
+
+
+def test_unmatched_route_logs_a_constant_label_not_the_requested_path(client, caplog):
+    caplog.set_level(logging.INFO, logger="secguard.request")
+
+    client.get("/private-customer-path/secret-resource-id")
+
+    record = [item for item in caplog.records if item.name == "secguard.request"][-1]
+    assert record.path == "unmatched"
+    assert "private-customer-path" not in record.path
