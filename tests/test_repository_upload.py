@@ -295,3 +295,77 @@ def test_repository_scan_summary_reads_persisted_scan_and_security_fields():
     assert summary["total_findings"] == 3
     assert summary["risk_grade"] == "D"
     assert summary["health"]["overall"]["score"] == 93
+
+def test_upload_retries_read_timeout_then_succeeds(monkeypatch):
+    calls = []
+    delays = []
+    outcomes = [
+        repository_cli.requests.ReadTimeout("server accepted the body but did not answer"),
+        SimpleNamespace(status_code=201, json=lambda: {"application_id": "app-timeout-retry"}),
+    ]
+    monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: "trusted-oidc-token")
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+
+    def fake_post(url, *, json, headers, timeout):
+        calls.append({"url": url, "timeout": timeout, "authorization": headers["Authorization"]})
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(repository_cli.requests, "post", fake_post)
+
+    result = repository_cli.upload({"findings": []}, "https://secguard.example", "")
+
+    assert result["application_id"] == "app-timeout-retry"
+    assert len(calls) == 2
+    assert all(call["timeout"] == (15, 180) for call in calls)
+    assert all(call["authorization"] == "Bearer trusted-oidc-token" for call in calls)
+    assert delays == [5]
+
+
+def test_upload_retries_connection_reset_then_succeeds(monkeypatch):
+    calls = []
+    delays = []
+    outcomes = [
+        repository_cli.requests.ConnectionError("connection reset by peer"),
+        repository_cli.requests.ConnectionError("gateway closed the connection"),
+        SimpleNamespace(status_code=201, json=lambda: {"application_id": "app-connection-retry"}),
+    ]
+    monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: "")
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+
+    def fake_post(*args, **kwargs):
+        calls.append(kwargs["timeout"])
+        outcome = outcomes.pop(0)
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+    monkeypatch.setattr(repository_cli.requests, "post", fake_post)
+
+    result = repository_cli.upload({"findings": []}, "https://secguard.example", "api-token")
+
+    assert result["application_id"] == "app-connection-retry"
+    assert calls == [(15, 180)] * 3
+    assert delays == [5, 10]
+
+
+def test_upload_exhausted_timeouts_explain_that_report_artifact_is_retained(monkeypatch):
+    delays = []
+    calls = []
+    monkeypatch.setattr(repository_cli, "_oidc_token", lambda audience: "")
+    monkeypatch.setattr(repository_cli.time, "sleep", delays.append)
+
+    def fake_post(*args, **kwargs):
+        calls.append(kwargs["timeout"])
+        raise repository_cli.requests.ReadTimeout("read timeout")
+
+    monkeypatch.setattr(repository_cli.requests, "post", fake_post)
+
+    with pytest.raises(SystemExit, match="retained in the secguard-report GitHub Actions artifact"):
+        repository_cli.upload({"findings": []}, "https://secguard.example", "api-token")
+
+    assert len(calls) == 7
+    assert calls == [(15, 180)] * 7
+    assert delays == [5, 10, 20, 30, 30, 30]
