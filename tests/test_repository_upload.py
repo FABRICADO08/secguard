@@ -449,10 +449,12 @@ def test_completed_upload_is_marked_replay_safe_only_after_findings_persist(monk
     assert application_writes[1]["repository"]["upload_complete"] is True
 
 def test_upload_ingest_returns_retryable_503_when_lock_backend_is_unavailable(monkeypatch):
+    from backend.storage.repository_upload_lock import ReportUploadLockUnavailable
+
     app = Flask(__name__)
 
     def unavailable(_fingerprint):
-        raise ConnectionError("private database detail")
+        raise ReportUploadLockUnavailable("private database detail")
 
     monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
     monkeypatch.setattr(route_repositories, "report_upload_lock", unavailable)
@@ -535,3 +537,28 @@ def test_upload_never_falls_back_to_api_token_when_oidc_refresh_fails(monkeypatc
 
     assert calls == ["Bearer first-oidc-token"]
     assert delays == [5]
+
+def test_upload_ingest_does_not_mislabel_processing_errors_as_lock_failures(monkeypatch):
+    from contextlib import contextmanager
+
+    app = Flask(__name__)
+
+    @contextmanager
+    def acquired_lock(_fingerprint):
+        yield True
+
+    def fail_processing(_payload):
+        raise RuntimeError("application processing failed")
+
+    monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
+    monkeypatch.setattr(route_repositories, "report_upload_lock", acquired_lock)
+    monkeypatch.setattr(route_repositories, "_process_repository_scan_upload", fail_processing)
+    route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
+
+    response = app.test_client().post(
+        "/api/repository/scans",
+        json={"schema": "secguard.repository-report/1"},
+    )
+
+    assert response.status_code == 500
+    assert response.json is None or response.json.get("code") != "scan_upload_lock_unavailable"
