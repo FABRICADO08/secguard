@@ -51,6 +51,8 @@ These are proposed starting thresholds, not claims that alerts are already provi
 
 Use the response `X-Request-ID` to find the corresponding request log. Background work must carry a generated job ID and originating request/correlation ID across enqueue, execution, retries and terminal state. Log identifiers and bounded status codes only; never log credentials, authorization headers, webhook URLs, raw scanner evidence or full request payloads.
 
+The logging formatters redact common bearer credentials, API/access/refresh tokens, client secrets, passwords and URL user-info before emitting plain-text or JSON log lines. Regression tests cover both message text and exception stack traces. This is defence in depth, not permission to log secrets: new telemetry fields must remain allow-listed and must not contain request bodies, source code or raw scanner evidence.
+
 Application Insights sampling and retention are controlled in Azure Monitor. Review ingestion volume and retention monthly, keep diagnostic access least-privileged, and validate redaction with automated tests before adding new telemetry fields.
 
 ## Rollout checklist
