@@ -857,3 +857,41 @@ def test_manual_scan_refuses_to_dispatch_incomplete_legacy_workflow(client, gith
     assert "workflow_dispatch trigger is missing" in response.json["workflow_issues"]
     assert "SecGuard action pin is not the current validated release" in response.json["workflow_issues"]
     assert calls == ["inspect"]
+
+def test_batch_workflow_refresh_updates_all_registered_writable_repositories(client, github, monkeypatch):
+    from backend import route_repositories
+    from backend.security import github_workflow
+
+    sign_in(client)
+    registered = client.post("/api/repositories/register", json={"url": "https://github.com/acme/api"})
+    assert registered.status_code == 201
+    calls = []
+
+    def refresh(_auth, _user, repository):
+        calls.append(repository["name"])
+        return {
+            **github_workflow._status(github_workflow.WORKFLOW_TEMPLATE),
+            "workflow_created": False,
+            "workflow_updated": True,
+            "workflow_path": github_workflow.WORKFLOW_PATH,
+        }
+
+    monkeypatch.setattr(route_repositories.github_workflow, "ensure_workflow", refresh)
+
+    response = client.post("/api/repositories/refresh-workflows?offset=0")
+
+    assert response.status_code == 200
+    assert response.json["checked"] == 1
+    assert response.json["updated"] == ["acme/api"]
+    assert response.json["current"] == []
+    assert response.json["remaining"] == 0
+    assert response.json["next_offset"] is None
+    assert calls == ["acme/api"]
+
+
+def test_batch_workflow_refresh_requires_sign_in_and_valid_offset(client):
+    assert client.post("/api/repositories/refresh-workflows").status_code == 401
+    sign_in(client)
+    invalid = client.post("/api/repositories/refresh-workflows?offset=-1")
+    assert invalid.status_code == 400
+    assert "offset must be a non-negative integer" in invalid.json["error"]
