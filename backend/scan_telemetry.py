@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 from flask import jsonify
 
 
@@ -12,6 +14,8 @@ def repository_scan_success_response(application):
     duration = scan.get("duration_ms")
     duration_ms = duration if type(duration) is int and 0 <= duration <= 3_600_000 else None
     scan_id = str(application.repository.get("scan_id") or "")[:64]
+    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", scan_id):
+        scan_id = ""
     response = jsonify({
         "success": True,
         "application_id": application.id,
