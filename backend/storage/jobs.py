@@ -136,39 +136,49 @@ def _validate_lease_seconds(value: object) -> int:
     return value
 
 
+def _validate_progress_stage(stage: object) -> None:
+    if not isinstance(stage, str) or len(stage) > 80:
+        raise ValueError("progress stage must be a short, safe label")
+    if any(not (char.isalnum() or char in "._- ") for char in stage):
+        raise ValueError("progress stage must be a short, safe label")
+
+
+def _validate_progress_counter(progress: dict[str, Any], key: str) -> None:
+    value = progress.get(key)
+    if value is not None and (type(value) is not int or not 0 <= value <= 1_000_000_000):
+        raise ValueError(f"progress {key} must be a non-negative bounded integer")
+
+
 def _validate_progress(progress: object) -> dict[str, Any]:
     if not isinstance(progress, dict) or set(progress) - {"stage", "completed", "total"}:
         raise ValueError("progress may contain only stage, completed and total")
-    stage = progress.get("stage", "")
-    if not isinstance(stage, str) or len(stage) > 80 or any(
-        not (char.isalnum() or char in "._- ") for char in stage
-    ):
-        raise ValueError("progress stage must be a short, safe label")
+    _validate_progress_stage(progress.get("stage", ""))
     for key in ("completed", "total"):
-        value = progress.get(key)
-        if value is not None and (type(value) is not int or not 0 <= value <= 1_000_000_000):
-            raise ValueError(f"progress {key} must be a non-negative bounded integer")
+        _validate_progress_counter(progress, key)
     if len(_json(progress).encode("utf-8")) > 1024:
         raise ValueError("progress must be no larger than 1 KiB")
     return progress
 
 
-def _insert_job(connection, job_id, kind, target_key, idempotency_key, payload, max_attempts):
+def _insert_job(connection, job: dict[str, Any]):
     with connection.cursor() as cursor:
         cursor.execute("""
             INSERT INTO scan_jobs (id, kind, target_key, idempotency_key, payload, state, max_attempts)
             VALUES (%s, %s, %s, %s, %s, 'queued', %s)
             ON CONFLICT (kind, idempotency_key) DO NOTHING
             RETURNING *
-        """, (job_id, kind, target_key, idempotency_key, _json(payload), max_attempts))
+        """, (
+            job["id"], job["kind"], job["target_key"], job["idempotency_key"],
+            _json(job["payload"]), job["max_attempts"],
+        ))
         return cursor.fetchone()
 
 
-def _record_enqueue(connection, job_id, kind):
+def _record_enqueue(connection, job: dict[str, Any]) -> None:
     with connection.cursor() as cursor:
         cursor.execute(
             "INSERT INTO scan_job_events (job_id, event, metadata) VALUES (%s, 'enqueued', %s)",
-            (job_id, _json({"kind": kind})),
+            (job["id"], _json({"kind": job["kind"]})),
         )
 
 
@@ -189,11 +199,18 @@ def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str,
     idempotency_key = _bounded_text(idempotency_key, "idempotency_key", 200)
     payload = _validate_payload(payload)
     max_attempts = _validate_max_attempts(max_attempts)
-    job_id = str(uuid.uuid4())
+    job = {
+        "id": str(uuid.uuid4()),
+        "kind": kind,
+        "target_key": target_key,
+        "idempotency_key": idempotency_key,
+        "payload": payload,
+        "max_attempts": max_attempts,
+    }
     with db._connection(init=_init_schema) as connection:
-        row = _insert_job(connection, job_id, kind, target_key, idempotency_key, payload, max_attempts)
+        row = _insert_job(connection, job)
         if row is not None:
-            _record_enqueue(connection, job_id, kind)
+            _record_enqueue(connection, job)
             return _decode(row)
         return _existing_job(connection, kind, idempotency_key)
 def _active_job_count(cursor):
