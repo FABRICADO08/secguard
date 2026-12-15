@@ -8,11 +8,10 @@ import signal
 import threading
 import time
 import uuid
-from collections.abc import Callable
 
 from backend.config import observability, settings
 from backend.discovery.fingerprint import validate_url
-from backend.security.targets import assert_target_allowed
+from backend.security.targets import BlockedTargetError, assert_target_allowed
 from backend.storage import jobs
 
 LOG = logging.getLogger("secguard.jobs")
@@ -147,9 +146,21 @@ def run_once(
             extra={"job_id": job["id"], "job_type": "scan_worker", "job_status": "lease_lost"},
         )
         return True
+    except (ValueError, BlockedTargetError) as error:
+        LOG.warning(
+            "Background job target rejected",
+            extra={"job_id": job["id"], "job_type": "scan_worker", "job_status": "target_rejected", "error_type": type(error).__name__},
+        )
+        try:
+            terminal = jobs.fail(
+                job["id"], worker_id, "invalid_job_target", retryable=False
+            )
+        except jobs.JobLeaseLost:
+            return True
     except Exception as error:
-        LOG.exception(
-            "Background job handler failed",
+        LOG.error(
+            "Background job handler failed (error_type=%s)",
+            type(error).__name__,
             extra={"job_id": job["id"], "job_type": "scan_worker", "job_status": "handler_error"},
         )
         try:
