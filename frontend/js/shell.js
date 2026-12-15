@@ -219,11 +219,53 @@ async function fillUserSlot() {
  * the view after it renders, so watch for tables as they appear.
  */
 function keepScrollRegionsReachable(view) {
+    if (!view || typeof MutationObserver === "undefined") return;
+
     const mark = () => {
-        view.querySelectorAll(".table-wrap:not([tabindex])").forEach(region => {
-            region.tabIndex = 0;
-            region.setAttribute("role", "region");
-            region.setAttribute("aria-label", "Table, scrolls sideways when narrow");
+        view.querySelectorAll(".table-wrap").forEach(region => {
+            const table = region.querySelector("table");
+            const heading = region.closest(".card")?.querySelector("h2")
+                || view.querySelector("h1");
+            const label = table?.getAttribute("aria-label")
+                || heading?.textContent?.trim().replace(/\\s+/g, " ")
+                || "Data";
+
+            if (!region.hasAttribute("tabindex")) region.tabIndex = 0;
+            if (!region.hasAttribute("role")) region.setAttribute("role", "region");
+            if (!region.hasAttribute("aria-label")) {
+                region.setAttribute("aria-label", `${label}; scrolls horizontally when needed`);
+            }
+        });
+
+        view.querySelectorAll(".table-wrap table, table.data").forEach(table => {
+            const heading = table.closest(".card")?.querySelector("h2")
+                || view.querySelector("h1");
+            const label = heading?.textContent?.trim().replace(/\\s+/g, " ") || "Data";
+            if (
+                !table.hasAttribute("aria-label")
+                && !table.hasAttribute("aria-labelledby")
+                && !table.querySelector("caption")
+            ) {
+                table.setAttribute("aria-label", `${label} table`);
+            }
+            table.querySelectorAll("thead th:not([scope])").forEach(cell => {
+                cell.setAttribute("scope", "col");
+            });
+        });
+
+        view.querySelectorAll(".notice").forEach(notice => {
+            const isError = notice.classList.contains("notice--error");
+            if (!notice.hasAttribute("role")) {
+                notice.setAttribute("role", isError ? "alert" : "status");
+            }
+            if (!notice.hasAttribute("aria-live")) {
+                notice.setAttribute("aria-live", isError ? "assertive" : "polite");
+            }
+        });
+
+        view.querySelectorAll(".empty:not(td .empty):not(th .empty)").forEach(empty => {
+            if (!empty.hasAttribute("role")) empty.setAttribute("role", "status");
+            if (!empty.hasAttribute("aria-live")) empty.setAttribute("aria-live", "polite");
         });
     };
 
