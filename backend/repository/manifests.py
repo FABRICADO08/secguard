@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import os
 import posixpath
 import re
 import sys
@@ -57,45 +56,44 @@ from backend.repository.versions import (
     PYPI,
     is_exact,
 )
+from backend.repository import traversal as _traversal
+from backend.repository.traversal import (
+    MAX_REPOSITORY_DEPTH,
+    MAX_REPOSITORY_FILES,
+    RepositoryScanLimitError,
+    SKIPPED_DIRECTORIES,
+)
+
+def iter_files(
+    root: Path,
+    exclude_paths: tuple[str, ...] = (),
+    coverage: dict[str, Any] | None = None,
+):
+    """Keep traversal limits patchable at the manifest-scanner boundary."""
+    return _traversal.iter_files(
+        root,
+        exclude_paths=exclude_paths,
+        coverage=coverage,
+        max_files=MAX_REPOSITORY_FILES,
+        max_depth=MAX_REPOSITORY_DEPTH,
+    )
+
+
+__all__ = [
+    "MAX_REPOSITORY_DEPTH",
+    "MAX_REPOSITORY_FILES",
+    "RepositoryScanLimitError",
+    "SKIPPED_DIRECTORIES",
+    "iter_files",
+]
 
 if sys.version_info >= (3, 11):
     import tomllib
 else:
     import tomli as tomllib
 
-SKIPPED_DIRECTORIES = frozenset(
-    {
-        ".git",
-        ".hg",
-        ".svn",
-        ".venv",
-        "venv",
-        "env",
-        "node_modules",
-        "bower_components",
-        "site-packages",
-        "__pycache__",
-        "dist",
-        "build",
-        "vendor",
-        ".tox",
-        ".mypy_cache",
-        ".pytest_cache",
-        "target",
-        "obj",
-        ".gradle",
-        ".build",
-        ".dart_tool",
-        "Pods",
-    }
-)
-
 MAX_MANIFEST_BYTES = 10 * 1024 * 1024
-MAX_REPOSITORY_FILES = 50_000
-MAX_REPOSITORY_DEPTH = 40
 
-# Common ecosystem manifests that are not parsed yet. Never treat an unknown
-# package-manager manifest as a successful empty dependency scan.
 UNSUPPORTED_MANIFESTS = {
     "mix.exs": "Elixir / Mix",
     "mix.lock": "Elixir / Mix",
@@ -112,90 +110,9 @@ UNSUPPORTED_MANIFESTS = {
 }
 
 
-class RepositoryScanLimitError(RuntimeError):
-    """The repository exceeded a documented traversal or input safety limit."""
-
-
-def _walk_error(error: OSError) -> None:
-    raise RepositoryScanLimitError(f"Repository traversal failed: {error.strerror or type(error).__name__}.")
-
-
 _REQUIREMENT = re.compile(
     r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*(\[[^\]]*\])?\s*([^;#]*)"
 )
-
-
-def _excluded(relative: str, exclude_paths: tuple[str, ...]) -> bool:
-    """Return whether a repository-relative path is explicitly excluded."""
-    normalized = relative.strip("/").replace("\\", "/")
-    return any(
-        normalized == excluded or normalized.startswith(excluded + "/")
-        for excluded in exclude_paths
-        if excluded
-    )
-
-
-def _should_visit_directory(
-    current_path: Path, name: str, relative_dir: str, exclude_paths: tuple[str, ...]
-) -> bool:
-    candidate = (Path(relative_dir) / name).as_posix()
-    return (
-        name not in SKIPPED_DIRECTORIES
-        and not (current_path / name).is_symlink()
-        and not _excluded(candidate, exclude_paths)
-    )
-
-
-def iter_files(
-    root: Path,
-    exclude_paths: tuple[str, ...] = (),
-    coverage: dict[str, Any] | None = None,
-):
-    """Yield repository files and optionally record every traversal policy exclusion."""
-    root = Path(root).resolve()
-    count = 0
-    if coverage is not None:
-        coverage.setdefault("excluded_directories", [])
-        coverage.setdefault("excluded_files", [])
-    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False, onerror=_walk_error):
-        current_path = Path(current)
-        relative_dir = current_path.relative_to(root).as_posix()
-        depth = len(current_path.relative_to(root).parts)
-        visit = []
-        for name in sorted(directories):
-            candidate = (Path(relative_dir) / name).as_posix()
-            directory = current_path / name
-            reason = (
-                "default_policy_directory" if name in SKIPPED_DIRECTORIES
-                else "symlink_directory" if directory.is_symlink()
-                else "configured_exclusion" if _excluded(candidate, exclude_paths)
-                else ""
-            )
-            if reason:
-                if coverage is not None:
-                    coverage["excluded_directories"].append({"path": candidate, "reason": reason})
-                continue
-            visit.append(name)
-        directories[:] = visit
-        if depth >= MAX_REPOSITORY_DEPTH and directories:
-            raise RepositoryScanLimitError(
-                f"Repository exceeds the maximum directory depth of {MAX_REPOSITORY_DEPTH}.",
-            )
-        for filename in sorted(filenames):
-            path = current_path / filename
-            relative = path.relative_to(root).as_posix()
-            if path.is_symlink():
-                if coverage is not None:
-                    coverage["excluded_files"].append({"path": relative, "reason": "symlink_file"})
-                continue
-            count += 1
-            if count > MAX_REPOSITORY_FILES:
-                raise RepositoryScanLimitError(
-                    f"Repository exceeds the maximum of {MAX_REPOSITORY_FILES} files.",
-                )
-            if coverage is not None:
-                coverage["files_visited"] = count
-            yield path
 
 
 def _read(path: Path) -> str:

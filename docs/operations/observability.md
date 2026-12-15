@@ -30,16 +30,16 @@ Never use raw URLs, repository names, user identifiers, finding text, tokens, so
 
 ## Alert policy baseline
 
-These are proposed starting thresholds, not claims that alerts are already provisioned. Tune them against a measured baseline and assign an on-call owner before enabling paging.
+These are the documented starting thresholds and response owners, not claims that Azure Monitor alert resources are already provisioned. Tune them against a measured baseline. The deployment service register must name a primary and backup person for each owner role before paging is enabled; no individual on-call names are stored in this repository.
 
-| Signal | Initial trigger | Operator response |
-| --- | --- | --- |
-| API 5xx rate | > 5% for 5 minutes with at least 20 requests | Check App Service health, recent deployment, database readiness and dependency failures |
-| API p95 latency | > 2 seconds for 10 minutes | Inspect slow route/dependency traces and database saturation |
-| Scan failure rate | > 10% over 15 minutes with at least 10 terminal scans | Compare failure classes by scan type; inspect scanner and integration health |
-| Oldest queued job | > 5 minutes | Check worker availability, queue connectivity and concurrency limits |
-| Queue backlog | Continuously increasing for 10 minutes | Apply backpressure, inspect worker throughput and target-level limits |
-| Database readiness | readiness endpoint returns 503 for 2 minutes | Check Neon connectivity and connection limits; do not route traffic to an unready instance |
+| Signal | Initial trigger | Owner role | Operator response |
+| --- | --- | --- | --- |
+| API 5xx rate | > 5% for 5 minutes with at least 20 requests | Platform operator (primary); SecGuard service owner (escalation) | Check App Service health, recent deployment, database readiness and dependency failures |
+| API p95 latency | > 2 seconds for 10 minutes | Platform operator | Inspect slow route/dependency traces and database saturation |
+| Scan failure rate | > 10% over 15 minutes with at least 10 terminal scans | SecGuard service owner (primary); scanner operator (response) | Compare failure classes by scan type; inspect scanner and integration health |
+| Oldest queued job | > 5 minutes | Worker operator (once durable queue is deployed) | Check worker availability, queue connectivity and concurrency limits |
+| Queue backlog | Continuously increasing for 10 minutes | Worker operator (once durable queue is deployed) | Apply backpressure, inspect worker throughput and target-level limits |
+| Database readiness | readiness endpoint returns 503 for 2 minutes | Platform operator | Check Neon connectivity and connection limits; do not route traffic to an unready instance |
 
 ## Health semantics
 
@@ -51,6 +51,8 @@ These are proposed starting thresholds, not claims that alerts are already provi
 
 Use the response `X-Request-ID` to find the corresponding request log. Background work must carry a generated job ID and originating request/correlation ID across enqueue, execution, retries and terminal state. Log identifiers and bounded status codes only; never log credentials, authorization headers, webhook URLs, raw scanner evidence or full request payloads.
 
+The logging formatters redact common bearer credentials, API/access/refresh tokens, client secrets, passwords and URL user-info before emitting plain-text or JSON log lines. Regression tests cover message text and exception stack traces. This is defence in depth, not permission to log secrets: new telemetry fields must remain allow-listed and must not contain request bodies, source code or raw scanner evidence.
+
 Application Insights sampling and retention are controlled in Azure Monitor. Review ingestion volume and retention monthly, keep diagnostic access least-privileged, and validate redaction with automated tests before adding new telemetry fields.
 
 ## Rollout checklist
@@ -58,8 +60,9 @@ Application Insights sampling and retention are controlled in Azure Monitor. Rev
 - [x] Add scan lifecycle counters and duration histograms for URL, model and repository scans; repository duration uses scanner-measured execution time, not upload request latency.
 - [ ] Add queue enqueue/start/complete/fail/retry instrumentation and correlation propagation.
 - [x] Verify telemetry dimensions and correlation logging use bounded route templates and generated scan IDs; full background-job redaction remains part of the queue rollout.
-- [ ] Provision dashboards and alerts using the indicators above; record owners and response links.
-- [ ] Validate disabled, misconfigured and unavailable Application Insights behaviour in CI.
+- [ ] Provision Azure Monitor dashboards and alert resources using the indicators above; add named primary/backup contacts and response links to the deployment service register.
+- [x] Validate disabled, misconfigured and unavailable Application Insights behaviour in CI.
+- [x] Document role-based alert owners, thresholds and response guidance; named individual contacts and Azure Monitor provisioning remain deployment tasks.
 - [ ] Run a production-like scan and confirm its telemetry can be correlated end to end.
 
 

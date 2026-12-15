@@ -190,3 +190,37 @@ def test_scan_outcome_uses_terminal_report_state_and_keeps_dispatch_accepted():
 
 def test_scan_outcome_keeps_empty_scheduled_runs_out_of_failure_counts():
     assert observability._scan_outcome("run_scheduled_url_targets", 200, "skipped") == "skipped"
+
+
+
+def test_json_telemetry_redacts_credentials_from_messages_and_exception_stacks():
+    formatter = observability.JsonFormatter()
+    try:
+        raise ValueError("request failed token=exception-secret")
+    except ValueError:
+        record = logging.LogRecord(
+            "secguard.test", logging.ERROR, __file__, 1,
+            'Authorization: Bearer bearer-secret client_secret=message-secret "token": "json-secret"',
+            (), sys.exc_info(),
+        )
+    entry = json.loads(formatter.format(record))
+
+    rendered = json.dumps(entry)
+    for secret in ("bearer-secret", "message-secret", "json-secret", "exception-secret"):
+        assert secret not in rendered
+    assert "[REDACTED]" in rendered
+
+
+def test_plain_telemetry_formatter_redacts_passwords_and_url_credentials():
+    formatter = observability.RedactingFormatter("%(message)s")
+    record = logging.LogRecord(
+        "secguard.test", logging.INFO, __file__, 1,
+        "password=plain-secret https://user:pass-secret@example.test/path",
+        (), None,
+    )
+
+    rendered = formatter.format(record)
+
+    assert "plain-secret" not in rendered
+    assert "pass-secret" not in rendered
+    assert "[REDACTED]" in rendered
