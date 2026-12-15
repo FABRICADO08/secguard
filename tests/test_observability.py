@@ -200,13 +200,13 @@ def test_json_telemetry_redacts_credentials_from_messages_and_exception_stacks()
     except ValueError:
         record = logging.LogRecord(
             "secguard.test", logging.ERROR, __file__, 1,
-            "Authorization: Bearer bearer-secret client_secret=message-secret",
+            'Authorization: Bearer bearer-secret client_secret=message-secret "token": "json-secret"',
             (), sys.exc_info(),
         )
     entry = json.loads(formatter.format(record))
 
     rendered = json.dumps(entry)
-    for secret in ("bearer-secret", "message-secret", "exception-secret"):
+    for secret in ("bearer-secret", "message-secret", "json-secret", "exception-secret"):
         assert secret not in rendered
     assert "[REDACTED]" in rendered
 
