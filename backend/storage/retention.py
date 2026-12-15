@@ -86,10 +86,10 @@ def _prune_candidates(
     return deleted, held, failed
 
 
-def _record_prune_audit(days: int, dry_run: bool, candidate_count: int,
-                        deleted_count: int, held_count: int, failed_count: int,
+def _record_prune_audit(days: int, dry_run: bool, counts: dict[str, int],
                         now: datetime) -> None:
     # Record CLI and scheduled-worker executions as well as API operations.
+    failed_count = counts["failed_count"]
     audit.record({
         "at": now.timestamp(),
         "actor": "system:retention",
@@ -97,18 +97,11 @@ def _record_prune_audit(days: int, dry_run: bool, candidate_count: int,
         "target": "scan-history",
         "method": "SYSTEM",
         "path": "retention.prune",
-        "status": 200,
+        "status": 207 if failed_count and not dry_run else 200,
         "outcome": "preview" if dry_run else "partial" if failed_count else "success",
         "address": "",
         "request_id": uuid.uuid4().hex,
-        "metadata": {
-            "retention_days": days,
-            "dry_run": dry_run,
-            "candidate_count": candidate_count,
-            "deleted_count": deleted_count,
-            "held_count": held_count,
-            "failed_count": failed_count,
-        },
+        "metadata": {"retention_days": days, "dry_run": dry_run, **counts},
     })
 
 
@@ -124,8 +117,15 @@ def prune(days: int | None = None, dry_run: bool = False, now: datetime | None =
     candidates = expired(scans.list_applications(), cutoff)
     deleted, held, failed = _prune_candidates(candidates, dry_run)
     _record_prune_audit(
-        days, dry_run, len(candidates), 0 if dry_run else len(deleted),
-        len(held), len(failed), current,
+        days,
+        dry_run,
+        {
+            "candidate_count": len(candidates),
+            "deleted_count": 0 if dry_run else len(deleted),
+            "held_count": len(held),
+            "failed_count": len(failed),
+        },
+        current,
     )
     return {
         "status": "partial" if failed else "completed",
