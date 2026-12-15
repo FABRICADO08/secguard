@@ -491,7 +491,9 @@ def sync_in_background(application: dict[str, Any], findings: list[dict[str, Any
             "job_type": "ticket_sync",
             "origin_request_id": origin_request_id,
         }
-        record_background_job_event("ticket_sync", "queued")
+        record_background_job_event(
+            "ticket_sync", "queued", job_id=job["id"], origin_request_id=origin_request_id
+        )
         LOG.info("Background job queued.", extra={**context, "job_status": "queued"})
         return
 
