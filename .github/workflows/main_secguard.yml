@@ -317,10 +317,11 @@ jobs:
           python - "https://$host" <<'PY'
           import json
           import os
-          from urllib.error import HTTPError
+          import sys
+          import time
+          from urllib.error import HTTPError, URLError
           from urllib.parse import urlencode
           from urllib.request import Request, urlopen
-          import sys
 
           base = sys.argv[1].rstrip("/")
           request_url = os.environ.get("ACTIONS_ID_TOKEN_REQUEST_URL", "")
@@ -342,11 +343,17 @@ jobs:
                   headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
                   method="POST",
               )
-              try:
-                  with urlopen(request, timeout=30) as response:
-                      return response.status, response.headers, response.read()
-              except HTTPError as error:
-                  return error.code, error.headers, error.read()
+              for attempt in range(3):
+                  try:
+                      with urlopen(request, timeout=90) as response:
+                          return response.status, response.headers, response.read()
+                  except HTTPError as error:
+                      return error.code, error.headers, error.read()
+                  except (TimeoutError, URLError):
+                      if attempt == 2:
+                          raise
+                      time.sleep(5 * (attempt + 1))
+              raise RuntimeError("Unreachable HTTP retry state.")
 
           def json_response(label, path, token):
               status, headers, body = post(path, token)
