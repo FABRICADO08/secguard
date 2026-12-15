@@ -22,6 +22,7 @@
 
 - `SECGUARD_SCAN_RETENTION_DAYS=0` keeps all scan records.
 - A positive value establishes the age cutoff.
+- `GET /api/retention/policy` exposes the effective value, enabled state, configuration validity, newest-scan safeguard, dependent finding deletion and audit action to administrators. Malformed or negative settings are reported as invalid and resolve to a disabled effective value.
 - The newest scan for each system is always retained, even when older than the configured window.
 - Expired scans are deleted together with their findings.
 - The prune command supports dry-run; the API requires an administrative API token.
