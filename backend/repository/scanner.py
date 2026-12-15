@@ -729,31 +729,44 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
     scan["status"] = "partial"
 
 
-def _source_security_reasons(coverage: dict[str, Any]) -> list[str]:
-    reasons = []
-    skipped = int(coverage.get("files_skipped") or 0)
+def _source_ledger_reason(coverage: dict[str, Any]) -> str | None:
     eligible = int(coverage.get("source_files_eligible") or 0)
     analysed = int(coverage.get("source_files_analysed") or 0)
-    source_skipped = int(coverage.get("source_files_skipped") or 0)
+    skipped = int(coverage.get("source_files_skipped") or 0)
+    if eligible == analysed + skipped:
+        return None
+    return (
+        f"Source input ledger mismatch: {eligible} eligible file(s), "
+        f"{analysed} analysed and {skipped} explicitly skipped; "
+        "unaccounted inputs keep the scan partial."
+    )
+
+
+def _source_read_error_reasons(coverage: dict[str, Any]) -> list[str]:
     source_errors = coverage.get("source_analysis_errors") or []
     archive_errors = coverage.get("archive_errors") or []
-    if skipped:
-        reasons.append(
-            f"{skipped} source file or MPK archive member(s) were skipped because of "
-            "file-size limits, archive safety limits or input read errors."
-        )
-    if eligible != analysed + source_skipped:
-        reasons.append(
-            f"Source input ledger mismatch: {eligible} eligible file(s), "
-            f"{analysed} analysed and {source_skipped} explicitly skipped; "
-            "unaccounted inputs keep the scan partial."
-        )
+    reasons = []
     if source_errors:
         reasons.append(
             f"{len(source_errors)} source/archive input(s) could not be read; see the exact path and error type in coverage details."
         )
     if archive_errors:
         reasons.append(f"{len(archive_errors)} MPK archive(s) could not be fully inspected.")
+    return reasons
+
+
+def _source_security_reasons(coverage: dict[str, Any]) -> list[str]:
+    skipped = int(coverage.get("files_skipped") or 0)
+    reasons = _source_read_error_reasons(coverage)
+    ledger_reason = _source_ledger_reason(coverage)
+    if skipped:
+        reasons.insert(
+            0,
+            f"{skipped} source file or MPK archive member(s) were skipped because of "
+            "file-size limits, archive safety limits or input read errors.",
+        )
+    if ledger_reason:
+        reasons.append(ledger_reason)
     return reasons
 
 
