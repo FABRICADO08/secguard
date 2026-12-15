@@ -10,6 +10,7 @@ WORKFLOW_PATH = ".github/workflows/secguard.yml"
 CHECKOUT_ACTION_SHA = "11bd71901bbe5b1630ceea73d27597364c9af683"
 PREVIOUS_SECGUARD_ACTION_SHAS = (
     "052110c15f8c5142eb75764e04d25aabf4644981",
+    "5586b3ff7ab8c69edcc3a5619974021fb3229b26",
     "063bb704ee2ad683f3a19f6393e470501fb598c7",
     "c017a832413f08279bc8c019003b25b67393985b",
     "42b41922c77c4652be47528f30f0d805bb9c7777",
@@ -19,7 +20,7 @@ PREVIOUS_SECGUARD_ACTION_SHAS = (
     "eff9f388e02624ad65529e12b624d9f72fdb615c",
 )
 # Immutable action release with retry-safe uploads and per-attempt OIDC refresh.
-SECGUARD_ACTION_SHA = "5586b3ff7ab8c69edcc3a5619974021fb3229b26"
+SECGUARD_ACTION_SHA = "cbb72843b72ac2259704e7991353bfbda96eb695"
 
 # The action is hosted in SecGuard itself; the target repository does not need
 # to contain a copy of the SecGuard source code.
