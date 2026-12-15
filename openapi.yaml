@@ -342,7 +342,7 @@ paths:
                   application_id: { type: string }
                   scan_id: { type: string, maxLength: 64 }
                   scan_status: { type: string, enum: [completed, partial] }
-                  scan_duration_ms: { type: integer, minimum: 0, maximum: 3600000, nullable: true }
+                  scan_duration_ms: { type: [integer, "null"], minimum: 0, maximum: 3600000 }
                   health: { type: object, additionalProperties: true }
                   summary: { type: object, additionalProperties: true }
         "400": { $ref: "#/components/responses/Error" }
