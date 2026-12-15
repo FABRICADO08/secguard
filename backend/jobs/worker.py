@@ -1,229 +1,244 @@
-"""Durable PostgreSQL job worker.
+"""Standalone durable worker for URL discovery jobs."""
 
-Run as a separate process with: python -m backend.jobs.worker
-"""
 from __future__ import annotations
 
-from concurrent.futures import Future, ThreadPoolExecutor
 import logging
 import os
 import signal
-import socket
 import threading
 import time
-from typing import Any
+import uuid
 
 from backend.config import observability, settings
-from backend.config.observability import record_background_job_event
-from backend.storage import db, jobs, findings as finding_store, scans
-from backend.tickets.providers import active
-from backend.tickets.sync import sync_application
+from backend.discovery.fingerprint import validate_url
+from backend.security.targets import BlockedTargetError, assert_target_allowed
+from backend.storage import jobs
 
-LOG = logging.getLogger(__name__)
-
-
-class PermanentJobError(RuntimeError):
-    """A job cannot succeed by retrying with the same persisted input."""
+LOG = logging.getLogger("secguard.jobs")
 
 
-def _ticket_sync_handler(job: dict[str, Any]) -> dict[str, int]:
-    payload = job.get("payload") or {}
-    application_id = str(payload.get("application_id") or "")
-    if not application_id:
-        raise PermanentJobError("ticket_sync_application_id_missing")
-    if active() is None:
-        raise RuntimeError("ticket_provider_unavailable")
-    application = scans.load_application(application_id)
-    findings = finding_store.load_findings(application_id)
-    return sync_application(application, findings)
+def _integer_setting(name: str, default: int, minimum: int, maximum: int) -> int:
+    try:
+        value = int(os.environ.get(name, str(default)))
+    except (TypeError, ValueError):
+        return default
+    return value if minimum <= value <= maximum else default
 
 
-JOB_HANDLERS = {"ticket_sync": _ticket_sync_handler}
-
-
-def _job_context(job: dict[str, Any], worker_id: str) -> dict[str, str]:
-    payload = job.get("payload") or {}
-    return {
-        "job_id": str(job.get("id") or ""),
-        "job_type": str(job.get("kind") or "unknown"),
-        "worker_id": worker_id,
-        "origin_request_id": str(payload.get("origin_request_id") or ""),
-    }
-
-
-def _heartbeat_loop(
-    job_id: str,
-    worker_id: str,
-    lease_seconds: int,
-    interval_seconds: int,
-    stop: threading.Event,
-    cancel_requested: threading.Event,
-    lease_lost: threading.Event,
-) -> None:
-    while not stop.wait(interval_seconds):
+def _heartbeat(job_id: str, worker_id: str, lease_seconds: int, stop: threading.Event) -> None:
+    interval = max(5, lease_seconds // 3)
+    while not stop.wait(interval):
         try:
-            job = jobs.heartbeat(job_id, worker_id, lease_seconds, {"stage": "working"})
-            if job.get("state") == "cancel_requested":
-                cancel_requested.set()
+            jobs.heartbeat(
+                job_id,
+                worker_id,
+                lease_seconds=lease_seconds,
+                progress={"stage": "url_discovery"},
+            )
         except jobs.JobLeaseLost:
-            lease_lost.set()
             return
         except Exception as error:
-            LOG.warning("Job heartbeat failed (%s).", type(error).__name__)
+            LOG.warning(
+                "Background job heartbeat failed",
+                extra={"job_id": job_id, "job_type": "scan_worker", "job_status": "heartbeat_error", "error_type": type(error).__name__},
+            )
 
 
-def _record_terminal_event(job: dict[str, Any], outcome: str, started: float, context: dict[str, str]) -> None:
-    duration_ms = max(0, int((time.monotonic() - started) * 1000))
-    record_background_job_event(
-        str(job.get("kind") or "ticket_sync"), outcome, duration_ms,
-        job_id=context["job_id"], origin_request_id=context["origin_request_id"],
+def _discover(app, compatibility, job: dict):
+    from backend.route_discovery import _discover_application
+
+    payload = job.get("payload") or {}
+    url = validate_url(payload.get("url", ""))
+    assert_target_allowed(url)
+    origin_request_id = str(payload.get("origin_request_id") or job["id"])
+    with app.test_request_context("/", headers={"X-Request-ID": origin_request_id}):
+        observability._start_request()
+        return _discover_application(url, compatibility)
+
+
+def _terminal_event(state: str) -> str:
+    return {
+        "completed": "completed",
+        "partial": "partial",
+        "cancelled": "cancelled",
+        "failed": "failed",
+    }.get(state, "failed")
+
+
+def _persist_outcome(job: dict, worker_id: str, response):
+    payload = response.get_json(silent=True) or {}
+    status_code = int(response.status_code)
+    if status_code >= 500 or status_code == 429:
+        return jobs.fail(
+            job["id"], worker_id, "url_discovery_transient_error", retryable=True
+        )
+    if status_code >= 400:
+        return jobs.finish(
+            job["id"],
+            worker_id,
+            "failed",
+            {"error_code": str(payload.get("reason") or "url_discovery_rejected")[:80]},
+        )
+
+    application_id = str(payload.get("application_id") or "")
+    if not application_id:
+        return jobs.fail(
+            job["id"], worker_id, "url_discovery_result_missing", retryable=True
+        )
+    outcome = (
+        "partial"
+        if response.headers.get("X-SecGuard-Scan-Outcome") == "partial"
+        else "completed"
     )
-    LOG.info(
-        "Background job finished.",
-        extra={**context, "job_status": outcome, "duration_ms": duration_ms},
+    return jobs.finish(
+        job["id"],
+        worker_id,
+        outcome,
+        {"application_id": application_id, "scan_status": outcome},
     )
 
 
-def execute_job(
-    job: dict[str, Any],
+def run_once(
+    app,
+    compatibility,
     worker_id: str,
+    *,
     lease_seconds: int = 120,
-    heartbeat_seconds: int = 30,
-) -> None:
-    """Run one allow-listed handler and persist its terminal or retry state."""
-    job_id = str(job["id"])
-    context = _job_context(job, worker_id)
-    started = time.monotonic()
-    stop = threading.Event()
-    cancel_requested = threading.Event()
-    lease_lost = threading.Event()
-    heartbeat = threading.Thread(
-        target=_heartbeat_loop,
-        args=(job_id, worker_id, lease_seconds, heartbeat_seconds, stop, cancel_requested, lease_lost),
-        daemon=True,
-    )
-    record_background_job_event(
-        str(job.get("kind") or "ticket_sync"), "started",
-        job_id=context["job_id"], origin_request_id=context["origin_request_id"],
-    )
-    LOG.info("Background job started.", extra={**context, "job_status": "running"})
-    heartbeat.start()
-    try:
-        handler = JOB_HANDLERS.get(str(job.get("kind") or ""))
-        if handler is None:
-            raise PermanentJobError("unsupported_job_kind")
-        result = handler(job)
-        if lease_lost.is_set():
-            LOG.warning("Job lease was lost before completion.", extra=context)
-            return
-        if cancel_requested.is_set():
-            terminal = jobs.finish(job_id, worker_id, "cancelled", {"cancelled": True})
-            _record_terminal_event(job, terminal["state"], started, context)
-            return
-        outcome = "partial" if result.get("errors", 0) or result.get("dead_lettered", 0) else "completed"
-        jobs.finish(job_id, worker_id, outcome, result)
-        _record_terminal_event(job, outcome, started, context)
-    except PermanentJobError as error:
-        try:
-            failed = jobs.fail(job_id, worker_id, type(error).__name__, retryable=False)
-            _record_terminal_event(job, failed["state"], started, context)
-        except jobs.JobLeaseLost:
-            LOG.warning("Permanent job failure could not be recorded because the lease was lost.", extra=context)
-    except Exception as error:
-        try:
-            failed = jobs.fail(job_id, worker_id, type(error).__name__, retryable=True)
-            outcome = "retried" if failed["state"] == "retry_wait" else failed["state"]
-            _record_terminal_event(job, outcome, started, context)
-        except jobs.JobLeaseLost:
-            LOG.warning("Job failure could not be recorded because the lease was lost.", extra=context)
-        LOG.error("Background job handler failed (%s).", type(error).__name__, extra=context)
-    finally:
-        stop.set()
-        heartbeat.join(timeout=2)
-
-
-def _worker_id(slot: int) -> str:
-    return f"{socket.gethostname()}-{os.getpid()}-{slot}"[:120]
-
-
-def run(
-    stop_event: threading.Event | None = None,
-    concurrency: int = 2,
     global_limit: int = 4,
     per_target_limit: int = 1,
-    poll_seconds: int = 3,
-    lease_seconds: int = 120,
-    heartbeat_seconds: int = 30,
+) -> bool:
+    """Claim and execute one job; return False when the queue is empty or capped."""
+    job = jobs.claim(
+        worker_id,
+        lease_seconds=lease_seconds,
+        global_limit=global_limit,
+        per_target_limit=per_target_limit,
+    )
+    if job is None:
+        return False
+
+    origin_request_id = str((job.get("payload") or {}).get("origin_request_id") or "")
+    started = time.monotonic()
+    observability.record_background_job_event(
+        "scan_worker", "started", job_id=job["id"], origin_request_id=origin_request_id
+    )
+    stop = threading.Event()
+    heartbeat_thread = threading.Thread(
+        target=_heartbeat,
+        args=(job["id"], worker_id, lease_seconds, stop),
+        name=f"secguard-heartbeat-{job['id'][:8]}",
+        daemon=True,
+    )
+    heartbeat_thread.start()
+
+    terminal = None
+    try:
+        if job.get("kind") != "url_discovery":
+            terminal = jobs.fail(
+                job["id"], worker_id, "unsupported_job_kind", retryable=False
+            )
+        else:
+            response = _discover(app, compatibility, job)
+            if isinstance(response, tuple):
+                response = response[0]
+            terminal = _persist_outcome(job, worker_id, response)
+    except jobs.JobLeaseLost:
+        LOG.warning(
+            "Background job lease was lost",
+            extra={"job_id": job["id"], "job_type": "scan_worker", "job_status": "lease_lost"},
+        )
+        return True
+    except (ValueError, BlockedTargetError) as error:
+        LOG.warning(
+            "Background job target rejected",
+            extra={"job_id": job["id"], "job_type": "scan_worker", "job_status": "target_rejected", "error_type": type(error).__name__},
+        )
+        try:
+            terminal = jobs.fail(
+                job["id"], worker_id, "invalid_job_target", retryable=False
+            )
+        except jobs.JobLeaseLost:
+            return True
+    except Exception as error:
+        LOG.error(
+            "Background job handler failed (error_type=%s)",
+            type(error).__name__,
+            extra={"job_id": job["id"], "job_type": "scan_worker", "job_status": "handler_error"},
+        )
+        try:
+            terminal = jobs.fail(
+                job["id"],
+                worker_id,
+                f"handler_{type(error).__name__}",
+                retryable=True,
+            )
+        except jobs.JobLeaseLost:
+            return True
+    finally:
+        stop.set()
+        heartbeat_thread.join(timeout=2)
+
+    if terminal:
+        event = "retried" if terminal["state"] == "retry_wait" else _terminal_event(terminal["state"])
+        observability.record_background_job_event(
+            "scan_worker",
+            event,
+            duration_ms=min(86_400_000, int((time.monotonic() - started) * 1000)),
+            job_id=job["id"],
+            origin_request_id=origin_request_id,
+        )
+    return True
+
+
+def run_forever(
+    app,
+    compatibility,
+    worker_id: str,
+    stop_event: threading.Event | None = None,
 ) -> None:
-    """Poll the durable queue and execute jobs with bounded local concurrency."""
-    if not db.use_database():
-        raise RuntimeError("The durable job worker requires PostgreSQL storage.")
-    if type(concurrency) is not int or not 1 <= concurrency <= 16:
-        raise ValueError("concurrency must be between 1 and 16")
-    if type(poll_seconds) is not int or not 1 <= poll_seconds <= 60:
-        raise ValueError("poll_seconds must be between 1 and 60")
-    if type(global_limit) is not int or not 1 <= global_limit <= 64:
-        raise ValueError("global_limit must be between 1 and 64")
-    if type(per_target_limit) is not int or not 1 <= per_target_limit <= global_limit:
-        raise ValueError("per_target_limit must be between 1 and global_limit")
-    if type(lease_seconds) is not int or not 15 <= lease_seconds <= 3600:
-        raise ValueError("lease_seconds must be between 15 and 3600")
-    if type(heartbeat_seconds) is not int or not 1 <= heartbeat_seconds <= lease_seconds // 2:
-        raise ValueError("heartbeat_seconds must be between 1 and half the lease duration")
+    """Poll PostgreSQL durably; recover abandoned leases before claiming new work."""
     stop = stop_event or threading.Event()
-    futures: set[Future] = set()
-    last_recovery = 0.0
-    with ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="secguard-job") as executor:
-        while not stop.is_set():
-            futures = {future for future in futures if not future.done()}
-            if len(futures) >= concurrency:
-                stop.wait(0.25)
-                continue
-            if time.monotonic() - last_recovery >= 30:
-                try:
-                    jobs.recover_expired()
-                except Exception as error:
-                    LOG.warning("Expired job recovery failed (%s).", type(error).__name__)
-                last_recovery = time.monotonic()
-            slot = next(index for index in range(concurrency) if all(
-                not getattr(future, "_secguard_slot", None) == index for future in futures
-            ))
-            worker_id = _worker_id(slot)
-            try:
-                job = jobs.claim(
-                    worker_id,
-                    lease_seconds=lease_seconds,
-                    global_limit=global_limit,
-                    per_target_limit=per_target_limit,
-                )
-            except Exception as error:
-                LOG.error("Job claim failed (%s).", type(error).__name__)
-                stop.wait(poll_seconds)
-                continue
-            if job is None:
-                stop.wait(poll_seconds)
-                continue
-            future = executor.submit(execute_job, job, worker_id, lease_seconds, heartbeat_seconds)
-            setattr(future, "_secguard_slot", slot)
-    for future in futures:
-        future.result()
+    lease_seconds = _integer_setting("SECGUARD_JOB_LEASE_SECONDS", 120, 15, 3600)
+    global_limit = _integer_setting("SECGUARD_JOB_GLOBAL_LIMIT", 4, 1, 64)
+    per_target_limit = _integer_setting(
+        "SECGUARD_JOB_PER_TARGET_LIMIT", 1, 1, global_limit
+    )
+    poll_seconds = _integer_setting("SECGUARD_JOB_POLL_SECONDS", 3, 1, 30)
+
+    while not stop.is_set():
+        try:
+            jobs.recover_expired(limit=100)
+            did_work = run_once(
+                app,
+                compatibility,
+                worker_id,
+                lease_seconds=lease_seconds,
+                global_limit=global_limit,
+                per_target_limit=per_target_limit,
+            )
+        except Exception:
+            LOG.exception("Background worker loop failed")
+            did_work = False
+        if not did_work:
+            stop.wait(poll_seconds)
 
 
 def main() -> None:
-    observability.configure_logging()
-    logging.basicConfig(level=os.environ.get("SECGUARD_LOG_LEVEL", "INFO"))
+    if not settings.DATABASE_URL:
+        raise SystemExit("The durable scan worker requires POSTGRES_URL or DATABASE_URL.")
+    from backend.app import app, compatibility
+
+    worker_id = os.environ.get("SECGUARD_JOB_WORKER_ID", "").strip()
+    if not worker_id:
+        worker_id = f"secguard-worker-{uuid.uuid4().hex[:12]}"
     stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
-    run(
-        stop_event=stop,
-        concurrency=getattr(settings, "BACKGROUND_WORKER_CONCURRENCY", 2),
-        global_limit=getattr(settings, "BACKGROUND_WORKER_GLOBAL_LIMIT", 4),
-        per_target_limit=getattr(settings, "BACKGROUND_WORKER_PER_TARGET_LIMIT", 1),
-        poll_seconds=getattr(settings, "BACKGROUND_WORKER_POLL_SECONDS", 3),
-        lease_seconds=getattr(settings, "BACKGROUND_WORKER_LEASE_SECONDS", 120),
-        heartbeat_seconds=getattr(settings, "BACKGROUND_WORKER_HEARTBEAT_SECONDS", 30),
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: stop.set())
+    LOG.info(
+        "Starting durable scan worker",
+        extra={"job_type": "scan_worker", "job_status": "worker_start"},
     )
+    run_forever(app, compatibility, worker_id, stop)
 
 
 if __name__ == "__main__":

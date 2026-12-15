@@ -48,9 +48,9 @@ Every response carries an `X-Request-ID` header. A caller's own ID is reused if 
 
 To send requests, dependencies and errors to Azure Application Insights, run `pip install azure-monitor-opentelemetry` and enable Application Insights on the App Service. Enabling it sets `APPLICATIONINSIGHTS_CONNECTION_STRING`, and SecGuard then calls `configure_azure_monitor` at startup. If the connection string is set but the package is missing, SecGuard logs a warning and keeps running.
 
-## Durable background worker
+## Durable scan job queue
 
-Run the separate PostgreSQL-backed worker with `python -m backend.jobs.worker`. The initial handler moves ticket synchronisation out of web request processes when Postgres is enabled; configure the bounded `SECGUARD_WORKER_*` settings and supervise the worker as a separate process. See the [worker runtime and deployment gates](docs/operations/background-worker.md). URL, Mendix, OutSystems, hybrid and repository scans are not yet dispatched to this worker; do not treat the queue foundation as completion of Phase 5 issue #124.
+The PostgreSQL-backed queue exposes authenticated `POST /api/jobs/url-scan`, `GET /api/jobs/{job_id}` and `POST /api/jobs/{job_id}/cancel` endpoints. Run the separate URL-discovery worker with `python -m backend.jobs.worker`; it renews leases, revalidates target policy, retries transient failures and persists scan results before marking a job terminal. Credential-like query parameters are rejected from queued URLs. The worker currently handles URL discovery only; model-worker integration, GitHub Actions handoff, UI progress and staging load/restart gates remain open. See [durable queue operations](docs/operations/durable-job-queue.md).
 
 ## Privacy deletion status
 

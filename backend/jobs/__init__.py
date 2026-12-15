@@ -1,1 +1,1 @@
-"""Durable background job execution package."""
+"""Durable background worker package."""
