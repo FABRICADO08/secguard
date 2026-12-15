@@ -274,6 +274,13 @@ def _ingest_repository_scan(max_bytes: int):
         }), 400
     except Exception as error:
         return _scan_ingest_failure("report_preparation", error)
+
+    # The exact report may already have been persisted before a previous
+    # HTTP response timed out. Return the existing result without creating a
+    # second history entry or repeating downstream notifications.
+    if (application.repository or {}).pop("_upload_replay", False):
+        return _repository_scan_success(application)
+
     try:
         context = _repository_scan_context(application)
     except Exception as error:
