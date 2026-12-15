@@ -683,6 +683,7 @@ function renderWebScanJob(job) {
             ? "Scan cancelled."
             : `Scan failed (${job.error_code || job.result?.error_code || "unknown_error"}). You can queue another attempt.`;
         activeWebScanId = null;
+        removeStoredValue(WEB_SCAN_JOB_KEY);
         queueWebScanButton.disabled = false;
         return true;
     }
