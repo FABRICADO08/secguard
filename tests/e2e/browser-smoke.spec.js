@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { pages, mockApi } from "./helpers/mock-api.js";
 
 for (const [path] of pages) {
-  for (const width of [360, 1280]) {
+  for (const width of [360, 768, 1024, 1440]) {
     test(`${path.split("?")[0]} renders at ${width}px without browser errors or horizontal overflow`, async ({ browser }) => {
       const context = await browser.newContext({
         viewport: { width, height: 900 },

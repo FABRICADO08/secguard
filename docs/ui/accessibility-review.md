@@ -9,14 +9,12 @@
 
 ## Automated keyboard regression coverage
 
-Playwright browser smoke tests assert that the skip link is the first keyboard stop, activates and focuses the main landmark, and that mobile navigation opens, moves focus into the drawer, closes on Escape and returns focus to its trigger. These checks run alongside the existing 360px and desktop route smoke matrix.
+Playwright browser smoke tests assert that the skip link is the first keyboard stop, activates and focuses the main landmark, and that mobile navigation opens, moves focus into the drawer, closes on Escape and returns focus to its trigger. These checks run alongside the route smoke matrix at 360, 768, 1024 and 1440 CSS-pixel widths.
 
 ## Automated large-table coverage
 - Findings and Manage systems render at most 25 rows by default, provide accessible 25/50/100 row-size controls and first/previous/next/last navigation, and announce the visible range.
 - Findings filter changes and Manage systems search changes reset to page one; the Findings CSV export includes every filtered record, not just the current page.
-- Responsive browser checks cover 360, 390, 768, 1024 and 1440 CSS-pixel widths, plus keyboard activation of pagination.
-- Changing findings filters or Manage systems search resets pagination to the first page.
-- CSV export from Findings continues to include the complete filtered result set, not only the current page.
+- The primary route smoke matrix checks 360, 768, 1024 and 1440 CSS-pixel widths; the large Findings table also checks 390px and keyboard pagination.
 - Shared loading states use a polite status announcement and failed data loads use an alert role.
 
 ## Required verification before closing Phase 5 UI acceptance criteria
