@@ -8,7 +8,7 @@ from backend.config import settings
 from backend.repository.scanner import scan_repository
 from backend.route_repositories import _repository_from_url
 from backend.security import github_auth
-from backend.storage import scans
+from backend.storage import db, scans
 from backend.storage import audit, sessions as session_store
 
 
@@ -100,6 +100,7 @@ def github(monkeypatch):
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "use_database", lambda: False)
     monkeypatch.setattr(scans, "APPLICATIONS_DIR", tmp_path / "applications")
     monkeypatch.setattr(session_store, "SESSIONS_DIR", tmp_path / "sessions")
     monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")

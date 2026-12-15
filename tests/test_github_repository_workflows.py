@@ -288,6 +288,8 @@ def test_manual_scan_updates_legacy_workflow_before_dispatch(client, github, mon
 
 
 def test_batch_workflow_refresh_updates_all_registered_writable_repositories(client, github, monkeypatch):
+    # The CI PostgreSQL service is shared across test cases; clear this test user's portfolio explicitly.
+    session_store.delete("managed_repositories", "octo")
     from backend import route_repositories
     from backend.security import github_workflow
 
