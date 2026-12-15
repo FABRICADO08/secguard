@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 
 from flask import Flask
@@ -12,6 +13,7 @@ def _job(**overrides):
     value = {
         "id": "job-12345678",
         "kind": "url_discovery",
+        "target_key": hashlib.sha256(b"example.test").hexdigest(),
         "state": "queued",
         "attempts": 0,
         "max_attempts": 3,
@@ -39,7 +41,7 @@ def test_enqueue_url_scan_requires_idempotency_and_returns_safe_job(client, monk
             "idempotency_key": idempotency_key,
             "payload": payload,
         })
-        return _job()
+        return _job(target_key=target_key)
 
     monkeypatch.setattr("backend.route_jobs.jobs.enqueue", enqueue)
     response = client.post(
@@ -268,3 +270,29 @@ def test_worker_retries_transient_discovery_failure(monkeypatch):
     assert worker.run_once(app, object(), "worker-1") is True
     assert failure == {"error_code": "url_discovery_transient_error", "retryable": True}
     assert telemetry[-1][1] == "retried"
+
+
+def test_idempotency_key_cannot_be_reused_for_a_different_target(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
+    monkeypatch.setattr("backend.route_jobs.jobs.enqueue", lambda *args, **kwargs: _job(target_key="another-target"))
+    response = client.post("/api/jobs/url-scan", json={"url": "https://example.test/other-path"}, headers={"Authorization": "Bearer test-master-token", "Idempotency-Key": "scan-request-125"})
+    assert response.status_code == 409
+    assert response.get_json()["code"] == "idempotency_key_conflict"
+
+
+def test_missing_job_status_returns_404_not_queue_unavailable(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
+    monkeypatch.setattr("backend.route_jobs.jobs.get", lambda *args, **kwargs: (_ for _ in ()).throw(jobs.JobNotFound("missing")))
+    response = client.get("/api/jobs/missing", headers={"Authorization": "Bearer test-master-token"})
+    assert response.status_code == 404
+
+
+def test_cancel_job_returns_public_status_without_private_payload(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
+    record = _job(state="cancel_requested", payload={"url": "https://example.test", "secret": "private"})
+    monkeypatch.setattr("backend.route_jobs.jobs.cancel", lambda _job_id: record)
+    monkeypatch.setattr("backend.route_jobs.jobs.get", lambda *args, **kwargs: record)
+    response = client.post("/api/jobs/job-12345678/cancel", headers={"Authorization": "Bearer test-master-token"})
+    assert response.status_code == 200
+    assert response.get_json()["job"]["status"] == "cancel_requested"
+    assert "private" not in response.get_data(as_text=True)
