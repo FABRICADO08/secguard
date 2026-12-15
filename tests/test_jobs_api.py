@@ -12,7 +12,7 @@ def _job(**overrides):
     value = {
         "id": "job-12345678",
         "kind": "url_discovery",
-        "target_key": hashlib.sha256(b"example.test").hexdigest(),
+        "target_key": hashlib.sha256(b"https://example.test").hexdigest(),
         "state": "queued",
         "attempts": 0,
         "max_attempts": 3,
@@ -58,7 +58,7 @@ def test_enqueue_url_scan_requires_idempotency_and_returns_safe_job(client, monk
     assert captured["kind"] == "url_discovery"
     assert captured["idempotency_key"] == hashlib.sha256(b"scan-request-123").hexdigest()
     assert captured["idempotency_key"] != "scan-request-123"
-    assert captured["target_key"] != "https://example.test/path"
+    assert captured["target_key"] == hashlib.sha256(b"https://example.test/path").hexdigest()
     assert captured["payload"]["url"] == "https://example.test/path"
     body = response.get_json()["job"]
     assert body["status"] == "queued"
