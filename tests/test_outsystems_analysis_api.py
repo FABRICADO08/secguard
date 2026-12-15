@@ -59,6 +59,9 @@ def _assert_outsystems_analysis_response(response):
     assert application["platform"] == "OutSystems"
     assert application["name"] == "portal.json"
     assert application["status"] == "analyzed"
+    assert application["model"]["coverage"]["status"] == "complete"
+    assert application["model"]["coverage"]["modules_complete"] == 1
+    assert application["model"]["coverage"]["modules_partial"] == 0
     _assert_outsystems_health(application)
     assert payload["model_statistics"]["entities"] == 2
     assert payload["model_statistics"]["rest_methods"] == 2
@@ -66,6 +69,22 @@ def _assert_outsystems_analysis_response(response):
     assert security["risk_score"] > 0
     assert security["recommendations"]
     assert_recommendation_contract(security)
+
+
+def test_partial_export_is_not_presented_as_a_complete_scan(client, model_document):
+    del model_document["modules"][0]["queries"]
+
+    response = analyze(client, model_document)
+    application = response.get_json()["application"]
+    module = application["model"]["modules"][0]
+
+    assert response.status_code == 200
+    assert application["status"] == "partial"
+    assert application["model"]["coverage"]["status"] == "partial"
+    assert module["coverage_status"] == "partial"
+    assert module["collection_coverage"]["queries"]["status"] == "not_provided"
+    assert "module_CustomerPortal_collection_queries_not_provided" in module["coverage_limitations"]
+    assert response.headers["X-SecGuard-Scan-Outcome"] == "partial"
 
 
 def test_json_body_model_is_analyzed(client, model_document):
