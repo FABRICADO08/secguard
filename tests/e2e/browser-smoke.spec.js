@@ -37,6 +37,25 @@ for (const [path] of pages) {
   }
 }
 
+test("shared shell labels table regions, tables and column headers", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/manage-systems.html");
+  const region = page.locator(".table-wrap").first();
+  const table = region.locator("table");
+  await expect(region).toHaveAttribute("role", "region");
+  await expect(region).toHaveAttribute("tabindex", "0");
+  await expect(region).toHaveAttribute("aria-label", /scrolls horizontally/);
+  await expect(table).toHaveAttribute("aria-label", /table/);
+  await expect(table.locator("thead th").first()).toHaveAttribute("scope", "col");
+});
+
+test("shared data-load failures are announced as alerts", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/repositories", route => route.abort());
+  await page.goto("/manage-systems.html");
+  await expect(page.getByRole("alert")).toBeVisible();
+});
+
 test("mobile navigation drawer opens and closes with Escape", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await mockApi(page);
