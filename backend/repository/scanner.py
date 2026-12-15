@@ -749,7 +749,12 @@ def _apply_source_security_coverage(
     if skipped:
         reasons.append(
             f"{skipped} source file or MPK archive member(s) were skipped because of "
-            f"the {coverage.get('max_file_bytes', 0)}-byte file limit or archive safety limits."
+            f"file-size limits, archive safety limits or input read errors."
+        )
+    source_errors = coverage.get("source_analysis_errors") or []
+    if source_errors:
+        reasons.append(
+            f"{len(source_errors)} source/archive input(s) could not be read; see the exact path and error type in coverage details."
         )
     if archive_errors:
         reasons.append(
