@@ -219,66 +219,80 @@ def test_scan_ingest_failure_identifies_safe_persistence_stage(monkeypatch):
     assert "private database detail" not in response.get_data(as_text=True)
 
 
-def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
-    app = Flask(__name__)
-    records = {}
-    monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
-    monkeypatch.setattr(route_repositories, "apply_current_policy", lambda application: None)
-    monkeypatch.setattr(route_repositories.github_auth, "repository_name", lambda application: application["repository"]["repository"]["name"])
-    monkeypatch.setattr(route_repositories.alerts, "enabled", lambda: False)
-    monkeypatch.setattr(route_repositories.notification_service, "observe_application_scan", lambda *args: None)
-    monkeypatch.setattr(route_repositories.ticket_sync, "sync_in_background", lambda *args: None)
-    monkeypatch.setattr(route_repositories, "save_application", lambda application: records.__setitem__(application["id"], application))
-    monkeypatch.setattr(route_repositories, "save_findings", lambda *args: None)
-    monkeypatch.setattr(
-        route_repositories,
-        "_previous_application",
-        lambda key: next(
-            (record for record in records.values() if record["repository"]["repository"]["name"].lower() == key),
-            None,
-        ),
-    )
-    route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
-
-    report = {
+def _repository_upload_report(generated_at, files_scanned):
+    return {
         "schema": "secguard.repository-report/1",
         "repository": {"name": "acme/api", "provider": "github", "url": "https://github.com/acme/api"},
         "scan": {"status": "completed"},
         "findings": [],
         "quality": {"findings": []},
-        "generated_at": "2026-12-14T08:00:00Z",
-        "statistics": {"files_scanned": 3},
+        "generated_at": generated_at,
+        "statistics": {"files_scanned": files_scanned},
     }
-    first = app.test_client().post("/api/repository/scans", json=report)
+
+
+def _repository_upload_client(monkeypatch, records):
+    app = Flask(__name__)
+    monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
+    monkeypatch.setattr(route_repositories, "apply_current_policy", lambda application: None)
+    monkeypatch.setattr(
+        route_repositories.github_auth,
+        "repository_name",
+        lambda application: application["repository"]["repository"]["name"],
+    )
+    monkeypatch.setattr(route_repositories.alerts, "enabled", lambda: False)
+    monkeypatch.setattr(route_repositories.notification_service, "observe_application_scan", lambda *args: None)
+    monkeypatch.setattr(route_repositories.ticket_sync, "sync_in_background", lambda *args: None)
+    monkeypatch.setattr(
+        route_repositories,
+        "save_application",
+        lambda application: records.__setitem__(application["id"], application),
+    )
+    monkeypatch.setattr(route_repositories, "save_findings", lambda *args: None)
+    monkeypatch.setattr(
+        route_repositories,
+        "_previous_application",
+        lambda key: next(
+            (
+                record for record in records.values()
+                if record["repository"]["repository"]["name"].lower() == key
+            ),
+            None,
+        ),
+    )
+    route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
+    return app.test_client()
+
+
+def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
+    records = {}
+    client = _repository_upload_client(monkeypatch, records)
+    report = _repository_upload_report("2026-12-14T08:00:00Z", 3)
+
+    first = client.post("/api/repository/scans", json=report)
     assert first.status_code == 201
     application_id = first.json["application_id"]
     created_at = records[application_id]["created_at"]
-    first_scan_id = records[application_id]["repository"]["scan_id"]
-    first_updated_at = records[application_id]["updated_at"]
-    assert records[application_id]["repository"]["scan_history"] == []
+    scan_id = records[application_id]["repository"]["scan_id"]
+    updated_at = records[application_id]["updated_at"]
 
-    # A retry after a lost response is the same report, not a new scan.
-    replay = app.test_client().post("/api/repository/scans", json=report)
+    replay = client.post("/api/repository/scans", json=report)
     assert replay.status_code == 201
     assert replay.json["application_id"] == application_id
-    assert records[application_id]["repository"]["scan_id"] == first_scan_id
-    assert records[application_id]["updated_at"] == first_updated_at
+    assert records[application_id]["repository"]["scan_id"] == scan_id
+    assert records[application_id]["updated_at"] == updated_at
     assert records[application_id]["repository"]["scan_history"] == []
 
-    updated = {
-        **report,
-        "generated_at": "2026-12-14T09:00:00Z",
-        "statistics": {"files_scanned": 5},
-    }
-    second = app.test_client().post("/api/repository/scans", json=updated)
-
+    second = client.post(
+        "/api/repository/scans",
+        json=_repository_upload_report("2026-12-14T09:00:00Z", 5),
+    )
     assert second.status_code == 201
     assert second.json["application_id"] == application_id
     assert len(records) == 1
     assert records[application_id]["created_at"] == created_at
     assert records[application_id]["repository"]["generated_at"] == "2026-12-14T09:00:00Z"
     assert records[application_id]["repository"]["statistics"]["files_scanned"] == 5
-
 
 def test_repository_scan_summary_reads_persisted_scan_and_security_fields():
     application = {
