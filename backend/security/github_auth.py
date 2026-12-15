@@ -65,6 +65,7 @@ class GitHubUser:
     token: str
     repositories: dict[str, dict[str, Any]] = field(default_factory=dict)
     expires: float = 0.0
+    user_id: int = 0
 
 
 def enabled() -> bool:
@@ -85,6 +86,7 @@ def _encode(user: GitHubUser) -> dict[str, Any]:
         "token": user.token,
         "repositories": user.repositories,
         "expires": user.expires,
+        "user_id": user.user_id,
     }
 
 
@@ -96,6 +98,7 @@ def _decode(payload: dict[str, Any]) -> GitHubUser:
         token=str(payload.get("token") or ""),
         repositories=dict(payload.get("repositories") or {}),
         expires=float(payload.get("expires") or 0),
+        user_id=(payload.get("user_id") if type(payload.get("user_id")) is int and payload.get("user_id") > 0 else 0),
     )
 
 
@@ -321,6 +324,7 @@ def _store_github_session(
                 token=token,
                 repositories=repositories,
                 expires=time.time() + settings.SESSION_HOURS * 3600,
+                user_id=(profile.get("id") if type(profile.get("id")) is int and profile.get("id") > 0 else 0),
             )
         ),
     )
