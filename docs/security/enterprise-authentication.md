@@ -9,7 +9,7 @@ SecGuard currently uses a GitHub OAuth authorization-code flow with PKCE:
 - `/auth/github/login` creates a one-time state value and PKCE verifier and stores them server-side.
 - The callback consumes the pending state once, exchanges the code and retrieves the GitHub profile and repository permissions.
 - The browser cookie stores only a random session ID; the GitHub access token is stored in the server-side session store.
-- Session payload currently identifies the account by GitHub login name and has a configured expiry.
+- New sign-ins persist the immutable numeric GitHub user ID alongside the mutable login name; legacy sessions without this field remain readable with an explicit `user_id=0` until the next sign-in. This is groundwork only: account linking and migration to a provider-subject identity are not implemented.
 - Repository permissions are refreshed at sign-in and used for repository actions.
 - The current OAuth scope defaults to `repo workflow read:user`; this is broader than the repository-scoped permission model desired for enterprise installations.
 - SecGuard's existing shared signed-in-user visibility behaviour is intentional. This design does not enable roles or change which signed-in users can view the shared portfolio.
