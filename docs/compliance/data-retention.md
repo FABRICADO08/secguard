@@ -26,6 +26,8 @@
 - Expired scans are deleted together with their findings.
 - The prune command supports dry-run; the API requires an administrative API token.
 - Pruning is an explicit scheduled operation. Operators must schedule it and monitor its result; configuration alone does not run a cleanup job.
+- A deployment-ready GitHub Actions template is provided at [`integrations/github/secguard-retention-worker.yml`](../../integrations/github/secguard-retention-worker.yml). Copy it to `.github/workflows/secguard-retention-worker.yml` in the deployment repository and configure `SECGUARD_URL` plus an administrator-scoped `SECGUARD_API_TOKEN`. It runs at 02:17 UTC daily; manual runs default to dry-run. The endpoint is protected by the administrative token and every POST is captured by the append-only audit hook. The workflow output contains only the retention window, dry-run state and count, not application identifiers.
+- GitHub Actions scheduled execution is best-effort and can be delayed. A managed/server scheduler is preferable where a fixed execution time or stronger operations guarantees are required.
 
 Example dry run:
 
