@@ -866,3 +866,14 @@ def test_repository_scan_report_includes_execution_duration(repo):
     )
     assert type(report["scan"]["duration_ms"]) is int
     assert 0 <= report["scan"]["duration_ms"] <= 3_600_000
+
+
+def test_repository_upload_response_exposes_terminal_scan_telemetry(client, report):
+    response = client.post("/api/repository/scans", json=report)
+    assert response.status_code == 201
+    body = response.get_json()
+    assert body["scan_status"] in {"completed", "partial"}
+    assert type(body["scan_duration_ms"]) is int
+    assert body["scan_id"]
+    assert response.headers["X-SecGuard-Scan-Outcome"] == body["scan_status"]
+    assert response.headers["X-SecGuard-Scan-ID"] == body["scan_id"]
