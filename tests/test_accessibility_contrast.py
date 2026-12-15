@@ -11,20 +11,28 @@ def _variables():
     return dict(re.findall(r"--([\w-]+)\s*:\s*(#[0-9a-fA-F]{6})", blocks[-1]))
 
 
-def _rule(selector):
+def _rule(selector, required_property=None):
     blocks = re.findall(re.escape(selector) + r"\s*(?:,[^{}]*)?\s*\{([^}]*)\}", CSS, re.DOTALL)
+    if required_property:
+        blocks = [
+            block for block in blocks
+            if re.search(rf"{re.escape(required_property)}\s*:", block)
+        ]
     assert blocks, f"missing CSS rule: {selector}"
     return blocks[-1]
 
 
 def _color(rule, property_name):
     match = re.search(
-        rf"{re.escape(property_name)}\s*:\s*(#[0-9a-fA-F]{{6}})",
+        rf"{re.escape(property_name)}\s*:\s*(#[0-9a-fA-F]{{3}}|#[0-9a-fA-F]{{6}})",
         rule,
         re.IGNORECASE,
     )
     assert match, f"missing {property_name} color in rule: {rule}"
-    return match.group(1)
+    value = match.group(1)
+    if len(value) == 4:
+        return "#" + "".join(character * 2 for character in value[1:])
+    return value
 
 
 def _luminance(color):
@@ -69,12 +77,12 @@ def test_navigation_text_and_interactive_states_meet_contrast():
 
 
 def test_keyboard_focus_and_skip_link_meet_non_text_and_text_thresholds():
-    focus_rule = _rule(".nav__link:focus-visible")
+    focus_rule = _rule(".nav__link:focus-visible", "outline-color")
     active_background = _color(_rule(".nav__link.is-active"), "background")
     nav_background = _color(_rule(".nav"), "background")
     focus_color = _color(focus_rule, "outline-color")
     variables = _variables()
-    skip_link = _rule(".skip-link")
+    skip_link = _rule(".skip-link", "background")
 
     assert _contrast(focus_color, nav_background) >= 3.0
     assert _contrast(focus_color, active_background) >= 3.0
