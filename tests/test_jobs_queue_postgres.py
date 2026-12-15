@@ -115,25 +115,53 @@ def test_postgres_expired_lease_is_recovered_and_audited(postgres_queue):
     assert jobs.get(job["id"], include_events=True)["events"]
 
 
-def test_postgres_concurrent_workers_respect_global_and_target_limits(postgres_queue):
-    from concurrent.futures import ThreadPoolExecutor
 
-    suffix = _unique()
-    targets = [_track(postgres_queue, f"concurrent-{index}-{suffix}") for index in range(8)]
-    jobs_created = [
-        jobs.enqueue("scan-test", target, f"concurrent-idem-{index}-{suffix}", {"application_id": f"app-{index}"})
+def _create_concurrent_jobs(postgres_queue, suffix: str):
+    targets = [
+        _track(postgres_queue, f"concurrent-{index}-{suffix}")
+        for index in range(8)
+    ]
+    return [
+        jobs.enqueue(
+            "scan-test",
+            target,
+            f"concurrent-idem-{index}-{suffix}",
+            {"application_id": f"app-{index}"},
+        )
         for index, target in enumerate(targets)
     ]
-    _age_jobs([item["id"] for item in jobs_created])
+
+
+def _claim_concurrently(suffix: str):
+    from concurrent.futures import ThreadPoolExecutor
 
     def claim(index: int):
-        return jobs.claim(f"parallel-worker-{index}-{suffix}", global_limit=4, per_target_limit=1)
+        return jobs.claim(
+            f"parallel-worker-{index}-{suffix}",
+            global_limit=4,
+            per_target_limit=1,
+        )
 
     with ThreadPoolExecutor(max_workers=8) as executor:
-        claimed = list(executor.map(claim, range(8)))
+        return list(executor.map(claim, range(8)))
 
+
+def _assert_concurrency_limit(claimed, jobs_created, suffix: str):
     claimed_ids = [item["id"] for item in claimed if item is not None]
+    expected_ids = {item["id"] for item in jobs_created}
     assert len(claimed_ids) == 4
     assert len(set(claimed_ids)) == 4
-    assert set(claimed_ids).issubset({item["id"] for item in jobs_created})
-    assert jobs.claim(f"parallel-worker-overflow-{suffix}", global_limit=4, per_target_limit=1) is None
+    assert set(claimed_ids).issubset(expected_ids)
+    assert jobs.claim(
+        f"parallel-worker-overflow-{suffix}",
+        global_limit=4,
+        per_target_limit=1,
+    ) is None
+
+
+def test_postgres_concurrent_workers_respect_global_and_target_limits(postgres_queue):
+    suffix = _unique()
+    jobs_created = _create_concurrent_jobs(postgres_queue, suffix)
+    _age_jobs([item["id"] for item in jobs_created])
+    claimed = _claim_concurrently(suffix)
+    _assert_concurrency_limit(claimed, jobs_created, suffix)
