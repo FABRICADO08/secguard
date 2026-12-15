@@ -50,6 +50,19 @@ def _bool(value: Any) -> bool:
 
 
 
+MODULE_COVERAGE_COLLECTIONS = {
+    "entities": ("entities", "Entities"),
+    "screens": ("screens", "Screens", "pages", "Pages"),
+    "exposed_rest_apis": ("exposedRestApis", "exposed_rest_apis", "ExposedRestApis", "restApis", "RestApis"),
+    "exposed_soap_apis": ("exposedSoapApis", "ExposedSoapApis", "exposedSoapWebServices", "ExposedSoapWebServices", "soapServices", "SoapServices", "soapApis", "SoapApis"),
+    "consumed_rest_apis": ("consumedRestApis", "consumed_rest_apis", "ConsumedRestApis", "consumedApis", "ConsumedApis"),
+    "consumed_soap_apis": ("consumedSoapApis", "consumed_soap_apis", "ConsumedSoapApis", "consumedSoapWebServices", "consumed_soap_web_services", "ConsumedSoapWebServices"),
+    "site_properties": ("siteProperties", "site_properties", "SiteProperties"),
+    "queries": ("queries", "Queries"),
+    "roles": ("roles", "Roles"),
+}
+
+
 MODULE_SECURITY_COLLECTIONS = (
     "entities", "Entities", "screens", "Screens", "pages", "Pages",
     "exposedRestApis", "exposed_rest_apis", "ExposedRestApis",
@@ -278,29 +291,65 @@ class OutSystemsModelParser:
             warnings.append(
                 f"module_{module.name or index}_has_no_recognized_security_collections"
             )
-        warnings.extend(self._collection_diagnostics(raw, recognized, module, index))
+        warnings.extend(self._module_coverage(raw, module, index))
+        module.coverage_limitations = warnings
+        module.coverage_status = "partial" if warnings else "complete"
+        module.construct_counts = self._construct_counts(module)
         return warnings
 
     @staticmethod
-    def _collection_diagnostics(
-        raw: dict[str, Any],
-        collection_names: list[str],
-        module: Module,
-        index: int,
+    def _module_coverage(
+        raw: dict[str, Any], module: Module, index: int
     ) -> list[str]:
+        coverage = {}
         warnings = []
         module_name = module.name or str(index)
-        for key in collection_names:
-            value = raw[key]
-            if not isinstance(value, (list, dict)):
+        for collection, aliases in MODULE_COVERAGE_COLLECTIONS.items():
+            source_key = next((key for key in aliases if key in raw), None)
+            value = raw.get(source_key) if source_key else None
+            if source_key is None:
+                status, count, invalid = "not_provided", 0, 0
+            elif not isinstance(value, (list, dict)):
+                status, count, invalid = "malformed", 0, 0
+            else:
+                items = list(value.values()) if isinstance(value, dict) else value
+                invalid = sum(not isinstance(item, dict) for item in items)
+                count = len(items) - invalid
+                status = "partial" if invalid else "complete"
+            coverage[collection] = {
+                "status": status,
+                "source_key": source_key,
+                "items": count,
+                "invalid_entries": invalid,
+            }
+            if status == "not_provided":
                 warnings.append(
-                    f"module_{module_name}_collection_{key}_is_malformed"
+                    f"module_{module_name}_collection_{collection}_not_provided"
                 )
-            elif _contains_non_object_entries(value):
+            elif status == "malformed":
                 warnings.append(
-                    f"module_{module_name}_collection_{key}_contains_non_object_entries"
+                    f"module_{module_name}_collection_{collection}_is_malformed"
                 )
+            elif status == "partial":
+                warnings.append(
+                    f"module_{module_name}_collection_{collection}_contains_non_object_entries"
+                )
+        module.collection_coverage = coverage
         return warnings
+
+    @staticmethod
+    def _construct_counts(module: Module) -> dict[str, int]:
+        return {
+            "entities": len(module.entities),
+            "attributes": sum(len(entity.attributes) for entity in module.entities),
+            "screens": len(module.screens),
+            "rest_methods": sum(method.protocol == "REST" for method in module.rest_methods),
+            "soap_methods": sum(method.protocol == "SOAP" for method in module.rest_methods),
+            "consumed_apis": len(module.consumed_apis),
+            "site_properties": len(module.site_properties),
+            "queries": len(module.queries),
+            "roles": len(module.roles),
+        }
 
     @staticmethod
     def _append_module(model: OutSystemsModel, module: Module) -> None:
