@@ -60,80 +60,86 @@ def _uses_current_head(run: dict[str, Any], pull_number: int, head_sha: str) -> 
     )
 
 
-def _cancel_one_stale_run(
-    run: dict[str, Any],
-    pull_number: int,
-    head_sha: str,
-    root: str,
-    token: str,
-    request_json: Callable[[str, str, str], dict[str, Any]],
-) -> int | None:
-    if not _belongs_to_pull_request(run, pull_number):
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class CleanupConfig:
+    repository: str
+    pull_number: int
+    head_sha: str
+    head_ref: str
+    token: str
+
+
+@dataclass(frozen=True)
+class CleanupContext:
+    pull_number: int
+    head_sha: str
+    root: str
+    token: str
+    request_json: Callable[[str, str, str], dict[str, Any]]
+    max_cancellations: int
+
+
+def _cancel_one_stale_run(run: dict[str, Any], context: CleanupContext) -> int | None:
+    if not _belongs_to_pull_request(run, context.pull_number):
         return None
-    if _uses_current_head(run, pull_number, head_sha):
+    if _uses_current_head(run, context.pull_number, context.head_sha):
         return None
     if run.get("status") not in ACTIVE_STATES:
         return None
     run_id = int(run["id"])
-    response = request_json("POST", f"{root}/{run_id}/cancel", token)
+    response = context.request_json(
+        "POST", f"{context.root}/{run_id}/cancel", context.token
+    )
     if response.get("_cleanup_skipped") or int(response.get("status", 202)) >= 400:
         return None
     return run_id
 
 
 def _cancel_stale_runs_on_page(
-    runs: list[dict[str, Any]],
-    pull_number: int,
-    head_sha: str,
-    root: str,
-    token: str,
-    request_json: Callable[[str, str, str], dict[str, Any]],
-    max_cancellations: int,
+    runs: list[dict[str, Any]], context: CleanupContext
 ) -> list[int]:
     cancelled = []
     for run in runs:
-        if len(cancelled) >= max_cancellations:
+        if len(cancelled) >= context.max_cancellations:
             break
-        run_id = _cancel_one_stale_run(
-            run, pull_number, head_sha, root, token, request_json
-        )
+        run_id = _cancel_one_stale_run(run, context)
         if run_id is not None:
             cancelled.append(run_id)
     return cancelled
 
 
 def cancel_stale_pr_runs(
-    repository: str,
-    pull_number: int,
-    head_sha: str,
-    head_ref: str,
-    token: str,
+    config: CleanupConfig,
     *,
     request_json: Callable[[str, str, str], dict[str, Any]] = _github_request,
     max_cancellations: int = 10,
 ) -> list[int]:
     """Cancel a bounded number of stale runs for this PR's branch only."""
-    if not repository or "/" not in repository:
-        raise ValueError("repository must use owner/name form.")
-    if pull_number <= 0 or not head_sha or not head_ref or not token:
-        raise ValueError("pull_number, head_sha, head_ref and token are required.")
+    if (
+        not config.repository
+        or "/" not in config.repository
+        or config.pull_number <= 0
+        or not config.head_sha
+        or not config.head_ref
+        or not config.token
+    ):
+        raise ValueError("repository, pull_number, head_sha, head_ref and token are required.")
     if max_cancellations <= 0:
         raise ValueError("max_cancellations must be positive.")
 
-    root = f"https://api.github.com/repos/{repository}/actions/runs"
-    query = urlencode({"branch": head_ref, "per_page": 100})
-    payload = request_json("GET", f"{root}?{query}", token)
+    root = f"https://api.github.com/repos/{config.repository}/actions/runs"
+    query = urlencode({"branch": config.head_ref, "per_page": 100})
+    payload = request_json("GET", f"{root}?{query}", config.token)
     if payload.get("_cleanup_skipped"):
         return []
-    return _cancel_stale_runs_on_page(
-        payload.get("workflow_runs") or [],
-        pull_number,
-        head_sha,
-        root,
-        token,
-        request_json,
-        max_cancellations,
+    context = CleanupContext(
+        config.pull_number, config.head_sha, root, config.token,
+        request_json, max_cancellations,
     )
+    return _cancel_stale_runs_on_page(payload.get("workflow_runs") or [], context)
 
 
 def main() -> int:
@@ -142,7 +148,9 @@ def main() -> int:
     head_sha = os.environ.get("PR_HEAD_SHA", "")
     head_ref = os.environ.get("PR_HEAD_REF", "")
     token = os.environ.get("GH_TOKEN", "")
-    cancelled = cancel_stale_pr_runs(repository, pull_number, head_sha, head_ref, token)
+    cancelled = cancel_stale_pr_runs(
+        CleanupConfig(repository, pull_number, head_sha, head_ref, token)
+    )
     if cancelled:
         print(f"Cancelled {len(cancelled)} stale run(s) for PR #{pull_number}.")
     else:
