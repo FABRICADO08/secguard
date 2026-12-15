@@ -1359,6 +1359,7 @@ components:
     OutSystemsModuleCoverage:
       type: object
       properties:
+        name: { type: string }
         coverage_status:
           type: string
           enum: [complete, partial, unknown]
@@ -1456,6 +1457,20 @@ components:
       type: object
       properties:
         success: { type: boolean, example: true }
+        application:
+          type: object
+          properties:
+            status:
+              type: string
+              enum: [pending, analyzed, partial, failed, unsupported, cancelled]
+            model:
+              type: object
+              properties:
+                coverage: { $ref: "#/components/schemas/OutSystemsModelCoverage" }
+                modules:
+                  type: array
+                  items: { $ref: "#/components/schemas/OutSystemsModuleCoverage" }
+          additionalProperties: true
       additionalProperties: true
   responses:
     Error:
