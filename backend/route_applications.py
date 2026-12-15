@@ -199,6 +199,12 @@ def _register_deletion_route(app):
 
 
 def _register_finding_routes(app):
+    @app.get("/api/retention/policy")
+    @require_api_token
+    def retention_policy():
+        """Return the effective retention policy without exposing application records."""
+        return jsonify({"success": True, **retention.policy()})
+
     @app.post("/api/retention/prune")
     @require_api_token
     def prune_scans():
