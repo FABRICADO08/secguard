@@ -801,12 +801,32 @@ def _apply_manifest_coverage(
     scan["coverage"]["unsupported_manifests"] = len(unsupported)
 
 
-def _scan_coverage_metrics(
-    records: list[dict[str, Any]],
-    projects: list[dict[str, Any]],
-    mendix_limitations: list[dict[str, str]],
-    advisory: dict[str, Any],
-    advisory_state: str,
+def _count_mendix_projects(projects: list[dict[str, Any]], predicate) -> int:
+    return sum(1 for item in projects if predicate(item))
+
+
+def _mendix_coverage_metrics(projects: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "mendix_projects": len(projects),
+        "mendix_projects_analyzed": _count_mendix_projects(projects, lambda item: bool(item.get("analyzed"))),
+        "mendix_projects_exported": _count_mendix_projects(projects, lambda item: bool(item.get("analyzed"))),
+        "mendix_projects_fully_covered": _count_mendix_projects(
+            projects, lambda item: bool(item.get("analyzed")) and item.get("coverage_status") == "complete"
+        ),
+        "mendix_projects_partial_model_coverage": _count_mendix_projects(
+            projects, lambda item: item.get("coverage_status") == "partial"
+        ),
+        "mendix_projects_coverage_unknown": _count_mendix_projects(
+            projects, lambda item: bool(item.get("analyzed")) and item.get("coverage_status") == "unknown"
+        ),
+        "mendix_projects_incomplete": _count_mendix_projects(
+            projects, lambda item: not item.get("analyzed") or item.get("coverage_status") != "complete"
+        ),
+    }
+
+
+def _dependency_coverage_metrics(
+    records: list[dict[str, Any]], advisory: dict[str, Any], advisory_state: str
 ) -> dict[str, Any]:
     versioned = [item for item in records if item.get("version")]
     return {
@@ -815,29 +835,20 @@ def _scan_coverage_metrics(
         "unresolved_dependencies": len(records) - len(versioned),
         "ecosystems": sorted({str(item.get("ecosystem") or "") for item in records if item.get("ecosystem")}),
         "ecosystem_coverage": _ecosystem_coverage(records, advisory_state),
-        "mendix_projects": len(projects),
-        "mendix_projects_analyzed": sum(bool(item.get("analyzed")) for item in projects),
-        "mendix_projects_exported": sum(bool(item.get("analyzed")) for item in projects),
-        "mendix_projects_fully_covered": sum(
-            bool(item.get("analyzed")) and item.get("coverage_status") == "complete"
-            for item in projects
-        ),
-        "mendix_projects_partial_model_coverage": sum(
-            item.get("coverage_status") == "partial" for item in projects
-        ),
-        "mendix_projects_coverage_unknown": sum(
-            bool(item.get("analyzed")) and item.get("coverage_status") == "unknown"
-            for item in projects
-        ),
-        "mendix_projects_incomplete": sum(
-            not item.get("analyzed") or item.get("coverage_status") != "complete"
-            for item in projects
-        ),
         "advisory_source": advisory.get("source", "OSV"),
         "advisory_status": advisory_state,
         "advisory_coverage_complete": advisory_state in {"available", "not_applicable"},
     }
 
+
+def _scan_coverage_metrics(
+    records: list[dict[str, Any]], projects: list[dict[str, Any]],
+    advisory: dict[str, Any], advisory_state: str,
+) -> dict[str, Any]:
+    return {
+        **_dependency_coverage_metrics(records, advisory, advisory_state),
+        **_mendix_coverage_metrics(projects),
+    }
 
 def _scan_provenance(metadata: dict[str, Any]) -> dict[str, str]:
     return {
@@ -879,7 +890,7 @@ def _scan_coverage(
     return {
         "status": _scan_result_status(limitations),
         "coverage": _scan_coverage_metrics(
-            records, projects, mendix_limitations, advisory, advisory_state
+            records, projects, advisory, advisory_state
         ),
         "provenance": _scan_provenance(metadata),
         "limitations": limitations,
