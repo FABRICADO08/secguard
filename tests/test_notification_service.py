@@ -322,7 +322,11 @@ def test_worker_enforces_per_channel_batch_rate_limit(monkeypatch):
 
 
 
-def test_retention_failure_is_a_supported_notification_event():
+def test_retention_failure_is_a_supported_notification_event(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(service.portfolio_settings, "load", lambda key: stored.get(key, {}))
+    monkeypatch.setattr(service.portfolio_settings, "save", lambda key, value: stored.update({key: value}))
+
     preferences = service.preferences()
     assert preferences["events"]["retention_failure"] is True
     updated, error = service.update_preferences({"events": {"retention_failure": False}})
