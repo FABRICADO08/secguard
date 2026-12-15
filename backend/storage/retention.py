@@ -34,6 +34,24 @@ def expired(applications: list[dict[str, Any]], cutoff: str) -> list[str]:
     ]
 
 
+def policy() -> dict[str, Any]:
+    """Return the effective scan-retention policy for an administrator."""
+    configured_days = settings.SCAN_RETENTION_DAYS
+    valid = configured_days >= 0
+    effective_days = configured_days if valid else 0
+    return {
+        "scan_retention_days": effective_days,
+        "enabled": effective_days > 0,
+        "configuration_valid": valid,
+        "configuration_error": None if valid else "SECGUARD_SCAN_RETENTION_DAYS must be zero or greater.",
+        "default_days": 0,
+        "newest_scan_per_system_preserved": True,
+        "findings_deleted_with_expired_scan": True,
+        "dry_run_supported": True,
+        "audit_action": "retention.prune",
+    }
+
+
 def prune(days: int | None = None, dry_run: bool = False, now: datetime | None = None) -> dict[str, Any]:
     """Delete expired scans; ``days`` of 0 or less keeps everything."""
     days = settings.SCAN_RETENTION_DAYS if days is None else days
