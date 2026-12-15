@@ -447,3 +447,44 @@ def test_completed_upload_is_marked_replay_safe_only_after_findings_persist(monk
     assert application_writes[0]["repository"]["upload_complete"] is False
     assert finding_writes == ["app-receipt"]
     assert application_writes[1]["repository"]["upload_complete"] is True
+
+def test_upload_ingest_returns_retryable_503_when_lock_backend_is_unavailable(monkeypatch):
+    app = Flask(__name__)
+
+    def unavailable(_fingerprint):
+        raise ConnectionError("private database detail")
+
+    monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
+    monkeypatch.setattr(route_repositories, "report_upload_lock", unavailable)
+    route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
+
+    response = app.test_client().post(
+        "/api/repository/scans",
+        json={"schema": "secguard.repository-report/1"},
+    )
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "15"
+    assert response.json["code"] == "scan_upload_lock_unavailable"
+    assert "private database detail" not in response.get_data(as_text=True)
+
+
+def test_upload_ingest_rejects_non_json_fingerprint_values_as_bad_reports(monkeypatch):
+    app = Flask(__name__)
+    calls = []
+    monkeypatch.setattr(auth_module, "request_is_authorized", lambda scope: True)
+    monkeypatch.setattr(
+        route_repositories,
+        "report_upload_lock",
+        lambda fingerprint: calls.append(fingerprint),
+    )
+    route_repositories._register_ingest_route(app, SimpleNamespace(MAX_MODEL_BYTES=1024 * 1024))
+
+    response = app.test_client().post(
+        "/api/repository/scans",
+        data='{"schema":"secguard.repository-report/1","score":NaN}',
+        content_type="application/json",
+    )
+
+    assert response.status_code == 400
+    assert calls == []
