@@ -1,10 +1,20 @@
 """Focused tests for immutable-subject GitHub session revocation."""
 
+from urllib.parse import parse_qs, urlparse
+
 import pytest
 
 from backend import app as app_module
+from backend.config import settings
 from backend.security import github_auth
 from backend.storage import audit, db, sessions
+from tests.test_github_auth import (
+    FakeResponse,
+    _fake_actions_response,
+    _fake_identity_response,
+    _fake_workflow_file_response,
+    sign_in,
+)
 
 
 @pytest.fixture
@@ -16,23 +26,35 @@ def client(tmp_path, monkeypatch):
     return app_module.app.test_client()
 
 
-def _user_payload():
-    user = github_auth.GitHubUser(
-        login="octo",
-        name="Octo Cat",
-        avatar_url="",
-        token="gho-test",
-        user_id=1234567,
-    )
-    return github_auth._encode(user)
+@pytest.fixture
+def github(monkeypatch):
+    calls = []
+
+    def fake_request(method, url, **kwargs):
+        calls.append((method, url, kwargs))
+        for response in (
+            _fake_identity_response(url),
+            _fake_actions_response(url),
+            _fake_workflow_file_response(method, url),
+        ):
+            if response is not None:
+                return response
+        return FakeResponse(404)
+
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_ID", "client")
+    monkeypatch.setattr(settings, "GITHUB_CLIENT_SECRET", "secret")
+    monkeypatch.setattr(github_auth, "github_request", fake_request)
+    return calls
 
 
-def test_revoke_all_github_sessions_invalidates_every_session_and_audits(client):
+def test_revoke_all_github_sessions_invalidates_every_session_and_audits(client, github):
     with client:
-        sessions.put("user", "current-session", _user_payload())
-        sessions.put("user", "second-session", _user_payload())
+        sign_in(client)
         with client.session_transaction() as cookie:
-            cookie["sid"] = "current-session"
+            current_sid = cookie["sid"]
+        current_user = sessions.get("user", current_sid)
+        assert current_user["user_id"] == 1234567
+        sessions.put("user", "second-session", current_user)
 
         response = client.post("/auth/github/sessions/revoke-all")
 
