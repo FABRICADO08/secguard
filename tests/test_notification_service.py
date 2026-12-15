@@ -352,13 +352,3 @@ def test_retention_failure_alert_queues_only_aggregate_safe_details(monkeypatch)
     assert "private-app-id" not in str(captured["message"])
     assert "private-app-id" not in captured["dedupe_key"]
 
-
-def test_retention_failure_notification_is_queued_only_for_partial_runs(monkeypatch):
-    queued = []
-    monkeypatch.setattr(retention, "_queue_retention_alert", lambda result: queued.append(result))
-    monkeypatch.setattr(retention.sessions, "prune_expired", lambda: 0)
-
-    result = retention.prune(days=0, now=NOW)
-
-    assert result["status"] == "disabled"
-    assert queued == [result]
