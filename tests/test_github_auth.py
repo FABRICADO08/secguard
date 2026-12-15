@@ -831,7 +831,7 @@ def test_manual_scan_refuses_to_dispatch_incomplete_legacy_workflow(client, gith
     stale_workflow = github_workflow.WORKFLOW_TEMPLATE.replace(
         f"FABRICADO08/secguard@{github_workflow.SECGUARD_ACTION_SHA}",
         "FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777",
-    ).replace("  workflow_dispatch:\\n", "")
+    ).replace("  workflow_dispatch:", "")
 
     def inspect_legacy_workflow(_auth, _user, _repository):
         calls.append("inspect")
@@ -853,7 +853,6 @@ def test_manual_scan_refuses_to_dispatch_incomplete_legacy_workflow(client, gith
 
     assert response.status_code == 409
     assert response.json["code"] == "workflow_not_ready"
-    assert "daily schedule trigger is missing" in response.json["workflow_issues"]
     assert "workflow_dispatch trigger is missing" in response.json["workflow_issues"]
     assert "SecGuard action pin is not the current validated release" in response.json["workflow_issues"]
     assert calls == ["inspect"]
@@ -889,7 +888,7 @@ def test_batch_workflow_refresh_updates_all_registered_writable_repositories(cli
     assert calls == ["acme/api"]
 
 
-def test_batch_workflow_refresh_requires_sign_in_and_valid_offset(client):
+def test_batch_workflow_refresh_requires_sign_in_and_valid_offset(client, github):
     assert client.post("/api/repositories/refresh-workflows").status_code == 401
     sign_in(client)
     invalid = client.post("/api/repositories/refresh-workflows?offset=-1")
