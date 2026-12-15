@@ -153,6 +153,34 @@ def _validate_progress(progress: object) -> dict[str, Any]:
     return progress
 
 
+def _insert_job(connection, job_id, kind, target_key, idempotency_key, payload, max_attempts):
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            INSERT INTO scan_jobs (id, kind, target_key, idempotency_key, payload, state, max_attempts)
+            VALUES (%s, %s, %s, %s, %s, 'queued', %s)
+            ON CONFLICT (kind, idempotency_key) DO NOTHING
+            RETURNING *
+        """, (job_id, kind, target_key, idempotency_key, _json(payload), max_attempts))
+        return cursor.fetchone()
+
+
+def _record_enqueue(connection, job_id, kind):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO scan_job_events (job_id, event, metadata) VALUES (%s, 'enqueued', %s)",
+            (job_id, _json({"kind": kind})),
+        )
+
+
+def _existing_job(connection, kind, idempotency_key):
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT * FROM scan_jobs WHERE kind = %s AND idempotency_key = %s",
+            (kind, idempotency_key),
+        )
+        return _decode(cursor.fetchone())
+
+
 def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str, Any],
             max_attempts: int = 3) -> dict[str, Any]:
     """Insert once; repeated idempotency keys return the original job."""
@@ -162,25 +190,47 @@ def enqueue(kind: str, target_key: str, idempotency_key: str, payload: dict[str,
     payload = _validate_payload(payload)
     max_attempts = _validate_max_attempts(max_attempts)
     job_id = str(uuid.uuid4())
-    with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
-        cursor.execute("""
-            INSERT INTO scan_jobs (id, kind, target_key, idempotency_key, payload, state, max_attempts)
-            VALUES (%s, %s, %s, %s, %s, 'queued', %s)
-            ON CONFLICT (kind, idempotency_key) DO NOTHING
-            RETURNING *
-        """, (job_id, kind.strip(), target_key.strip(), idempotency_key.strip(), _json(payload), max_attempts))
-        row = cursor.fetchone()
+    with db._connection(init=_init_schema) as connection:
+        row = _insert_job(connection, job_id, kind, target_key, idempotency_key, payload, max_attempts)
         if row is not None:
-            cursor.execute(
-                "INSERT INTO scan_job_events (job_id, event, metadata) VALUES (%s, 'enqueued', %s)",
-                (job_id, _json({"kind": kind.strip()})),
-            )
+            _record_enqueue(connection, job_id, kind)
             return _decode(row)
-        cursor.execute(
-            "SELECT * FROM scan_jobs WHERE kind = %s AND idempotency_key = %s",
-            (kind.strip(), idempotency_key.strip()),
-        )
-        return _decode(cursor.fetchone())
+        return _existing_job(connection, kind, idempotency_key)
+def _active_job_count(cursor):
+    cursor.execute("SELECT COUNT(*) FROM scan_jobs WHERE state IN ('running','cancel_requested')")
+    return int(cursor.fetchone()[0])
+
+
+def _next_claimable_job(cursor, per_target_limit):
+    cursor.execute("""
+        SELECT j.id FROM scan_jobs j
+        WHERE j.state IN ('queued','retry_wait') AND j.available_at <= NOW()
+          AND (SELECT COUNT(*) FROM scan_jobs active
+               WHERE active.target_key = j.target_key
+                 AND active.state IN ('running','cancel_requested')) < %s
+        ORDER BY j.created_at, j.id
+        LIMIT 1 FOR UPDATE SKIP LOCKED
+    """, (per_target_limit,))
+    candidate = cursor.fetchone()
+    return candidate[0] if candidate else None
+
+
+def _start_claim(cursor, job_id, worker_id, lease_seconds):
+    cursor.execute("""
+        UPDATE scan_jobs
+        SET state = 'running', attempts = attempts + 1, lease_owner = %s,
+            lease_until = NOW() + (%s * INTERVAL '1 second'),
+            heartbeat_at = NOW(), started_at = COALESCE(started_at, NOW()),
+            updated_at = NOW()
+        WHERE id = %s
+        RETURNING *
+    """, (worker_id, lease_seconds, job_id))
+    row = cursor.fetchone()
+    cursor.execute(
+        "INSERT INTO scan_job_events (job_id, event, metadata) VALUES (%s, 'started', %s)",
+        (job_id, _json({"worker_id": worker_id})),
+    )
+    return _decode(row)
 
 
 def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
@@ -189,45 +239,13 @@ def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
     worker_id = _validate_claim_options(worker_id, lease_seconds, global_limit, per_target_limit)
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", (_CLAIM_LOCK,))
-        cursor.execute("SELECT COUNT(*) FROM scan_jobs WHERE state IN ('running','cancel_requested')")
-        if int(cursor.fetchone()[0]) >= global_limit:
+        if _active_job_count(cursor) >= global_limit:
             return None
-        cursor.execute("""
-            SELECT j.id FROM scan_jobs j
-            WHERE j.state IN ('queued','retry_wait') AND j.available_at <= NOW()
-              AND (SELECT COUNT(*) FROM scan_jobs active
-                   WHERE active.target_key = j.target_key
-                     AND active.state IN ('running','cancel_requested')) < %s
-            ORDER BY j.created_at, j.id
-            LIMIT 1 FOR UPDATE SKIP LOCKED
-        """, (per_target_limit,))
-        candidate = cursor.fetchone()
-        if candidate is None:
+        job_id = _next_claimable_job(cursor, per_target_limit)
+        if job_id is None:
             return None
-        job_id = candidate[0]
-        cursor.execute("""
-            UPDATE scan_jobs
-            SET state = 'running', attempts = attempts + 1, lease_owner = %s,
-                lease_until = NOW() + (%s * INTERVAL '1 second'),
-                heartbeat_at = NOW(), started_at = COALESCE(started_at, NOW()),
-                updated_at = NOW()
-            WHERE id = %s
-            RETURNING *
-        """, (worker_id.strip(), lease_seconds, job_id))
-        row = cursor.fetchone()
-        cursor.execute(
-            "INSERT INTO scan_job_events (job_id, event, metadata) VALUES (%s, 'started', %s)",
-            (job_id, _json({"worker_id": worker_id.strip()})),
-        )
-        return _decode(row)
-
-
-def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
-              progress: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Renew an owned lease and publish bounded progress metadata."""
-    worker_id = _bounded_text(worker_id, "worker_id", 120)
-    _validate_lease_seconds(lease_seconds)
-    progress = _validate_progress(progress)
+        return _start_claim(cursor, job_id, worker_id, lease_seconds)
+def _renew_lease(job_id, worker_id, lease_seconds, progress):
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
         cursor.execute("""
             UPDATE scan_jobs SET
@@ -237,11 +255,18 @@ def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
             RETURNING *
         """, (lease_seconds, _json(progress), job_id, worker_id))
         row = cursor.fetchone()
-        if row is None:
-            raise JobLeaseLost("job lease is no longer owned by this worker")
-        return _decode(row)
+    if row is None:
+        raise JobLeaseLost("job lease is no longer owned by this worker")
+    return _decode(row)
 
 
+def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
+              progress: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Renew an owned lease and publish bounded progress metadata."""
+    worker_id = _bounded_text(worker_id, "worker_id", 120)
+    _validate_lease_seconds(lease_seconds)
+    progress = _validate_progress(progress)
+    return _renew_lease(job_id, worker_id, lease_seconds, progress)
 def finish(job_id: str, worker_id: str, state: str, result: dict[str, Any] | None = None) -> dict[str, Any]:
     """Persist a terminal outcome only for the worker holding the lease."""
     worker_id = _bounded_text(worker_id, "worker_id", 120)
