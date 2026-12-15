@@ -952,7 +952,7 @@ test("Manage systems remains functional after Portfolio overview cleanup", async
   await expect(page.locator(".applications-metrics")).toHaveCount(0);
   await expect(page.locator(".workflow-steps")).toHaveCount(0);
   await expect(page.getByText("Portfolio overview", { exact: true })).toHaveCount(0);
-  await expect(page.getByText(/of \d+ scanned/)).toBeVisible();
+  await expect(page.locator(".applications-page .card__subtitle").filter({ hasText: /^\s*\d+ of \d+ scanned\./ })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
 
   await page.goto("/dashboard.html", { waitUntil: "networkidle" });
