@@ -186,3 +186,7 @@ def test_scan_outcome_uses_terminal_report_state_and_keeps_dispatch_accepted():
     assert observability._scan_outcome("analyze_mendix_model", 200, "partial") == "partial"
     assert observability._scan_outcome("trigger_repository_scan", 202, "completed") == "accepted"
     assert observability._scan_outcome("ingest_repository_scan", 400, "completed") == "failure"
+
+
+def test_scan_outcome_keeps_empty_scheduled_runs_out_of_failure_counts():
+    assert observability._scan_outcome("run_scheduled_url_targets", 200, "skipped") == "skipped"
