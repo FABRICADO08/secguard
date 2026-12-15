@@ -58,6 +58,7 @@ def _deletion_status_payload(request_id: str, history: list[dict]) -> dict:
         "events": _deletion_timeline(history),
     }
 
+
 def _validated_hold(payload: dict) -> tuple[str, str, str, str]:
     if not isinstance(payload, dict):
         return "", "", "", "The legal-hold request body must be a JSON object."
