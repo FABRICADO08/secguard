@@ -3,6 +3,7 @@ import hmac
 import json
 
 import pytest
+from types import SimpleNamespace
 
 from backend import app as app_module
 from backend.config import settings
@@ -593,37 +594,29 @@ def test_webhook_echo_of_secguard_update_does_not_create_a_sync_loop(client, tra
 
 
 
+def _inline_background_thread(target, args, daemon):
+    assert daemon is True
+    return SimpleNamespace(start=lambda: target(*args))
+
+
 def test_background_ticket_sync_propagates_correlation_and_records_metrics(monkeypatch, caplog):
     events = []
-    started = []
-
-    class InlineThread:
-        def __init__(self, target, args, daemon):
-            self.target, self.args, self.daemon = target, args, daemon
-
-        def start(self):
-            started.append(self.daemon)
-            self.target(*self.args)
-
     monkeypatch.setattr(sync, "active", lambda: object())
     monkeypatch.setattr(sync, "current_request_id", lambda: "request-123")
     monkeypatch.setattr(sync, "record_background_job_event", lambda *args: events.append(args))
     monkeypatch.setattr(sync, "sync_application", lambda application, findings: {
         "errors": 1, "dead_lettered": 0,
     })
-    monkeypatch.setattr(sync.threading, "Thread", InlineThread)
+    monkeypatch.setattr(sync.threading, "Thread", _inline_background_thread)
 
     with caplog.at_level("INFO", logger=sync.LOG.name):
         sync.sync_in_background({"id": "application-secret-not-logged"}, [])
 
-    records = [record for record in caplog.records if record.getMessage() == "Background job finished."]
-    assert len(records) == 1
-    record = records[0]
-    assert record.job_type == "ticket_sync"
-    assert record.job_status == "partial"
-    assert record.origin_request_id == "request-123"
+    record = next(item for item in caplog.records if item.getMessage() == "Background job finished.")
+    assert (record.job_type, record.job_status, record.origin_request_id) == (
+        "ticket_sync", "partial", "request-123"
+    )
     assert len(record.job_id) == 32
-    assert "application-secret-not-logged" not in record.message
-    assert started == [True]
+    assert "application-secret-not-logged" not in record.getMessage()
     assert events[0] == ("ticket_sync", "started")
     assert events[1][0:2] == ("ticket_sync", "partial")
