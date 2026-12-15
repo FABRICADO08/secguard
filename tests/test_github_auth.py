@@ -41,7 +41,7 @@ def _fake_identity_response(url):
     if url.endswith("/login/oauth/access_token"):
         return FakeResponse(payload={"access_token": "gho_test"})
     if url.endswith("/user"):
-        return FakeResponse(payload={"login": "octo", "name": "Octo Cat", "avatar_url": ""})
+        return FakeResponse(payload={"id": 1234567, "login": "octo", "name": "Octo Cat", "avatar_url": ""})
     if url.endswith("/user/repos"):
         return FakeResponse(payload=REPOS)
     return None
@@ -927,3 +927,25 @@ def test_batch_workflow_refresh_requires_sign_in_and_valid_offset(client, github
     invalid = client.post("/api/repositories/refresh-workflows?offset=-1")
     assert invalid.status_code == 400
     assert "offset must be a non-negative integer" in invalid.json["error"]
+
+
+
+def test_github_session_persists_immutable_numeric_subject_id(client, github):
+    with client:
+        sign_in(client)
+        user = github_auth.current_user()
+        assert user.user_id == 1234567
+        assert session_store.get("user", __import__("flask").session["sid"])["user_id"] == 1234567
+
+
+def test_legacy_github_session_without_subject_id_remains_readable():
+    user = github_auth._decode({
+        "login": "legacy-user",
+        "name": "Legacy User",
+        "avatar_url": "",
+        "token": "token",
+        "repositories": {},
+        "expires": 0,
+    })
+    assert user.login == "legacy-user"
+    assert user.user_id == 0
