@@ -17,7 +17,7 @@ from backend.security.targets import BlockedTargetError, assert_target_allowed
 from backend.storage import jobs
 
 _SECRET_QUERY_KEY = re.compile(
-    r"(?:access_token|refresh_token|id_token|token|secret|client_secret|password|passwd|"
+    r"(?:access_token|auth_token|refresh_token|id_token|token|secret|client_secret|password|passwd|"
     r"authorization|auth|session|signature|(?:x_)?api_key|access_key|key|code|email|"
     r"phone|mobile|user|account|address|customer)",
     re.IGNORECASE,
