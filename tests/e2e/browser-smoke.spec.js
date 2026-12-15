@@ -926,7 +926,7 @@ test("Manage systems is an administration view, not a second Portfolio overview"
   await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
 
   await page.goto("/dashboard.html", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: "Portfolio" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Portfolio overview" })).toBeVisible();
   await expect(page.locator("#add-system")).toBeVisible();
-  await expect(page.locator("#portfolioTrend")).toBeVisible();
+  await expect(page.locator("#ratingTrend")).toBeVisible();
 });
