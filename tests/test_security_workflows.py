@@ -106,17 +106,17 @@ def test_expensive_pr_validation_workflows_cancel_superseded_commits():
         assert "cancel-in-progress: true" in workflow, name
 
 
-def test_ci_cancels_only_older_runs_for_the_same_pull_request():
+def test_ci_stale_run_cleanup_is_branch_scoped_and_non_blocking():
     ci = (WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
     cleanup = (ROOT / "scripts" / "cancel_stale_pr_runs.py").read_text(encoding="utf-8")
 
     assert "cancel-stale-pr-runs:" in ci
-    assert "actions: write" in ci
-    assert "github.event.pull_request.head.repo.full_name == github.repository" in ci
-    assert "PR_NUMBER" in ci and "PR_HEAD_SHA" in ci
-    assert "_belongs_to_pull_request" in cleanup
-    assert "_uses_current_head" in cleanup
-    assert 'ACTIVE_STATES = {"queued", "in_progress", "waiting", "requested", "pending"}' in cleanup
+    assert "timeout-minutes: 2" in ci
+    assert "continue-on-error: true" in ci
+    assert "PR_HEAD_REF" in ci
+    assert "max_cancellations: int = 10" in cleanup
+    assert 'urlencode({"branch": head_ref, "per_page": 100})' in cleanup
+    assert "max_pages" not in cleanup
 
 
 def test_security_docs_cover_secret_rotation_and_response():
