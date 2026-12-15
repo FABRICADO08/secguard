@@ -16,7 +16,7 @@ from backend.portfolio import triage
 from backend.portfolio.objectives import SEVERITY_RANK
 from backend.portfolio.summary import finding_key
 from backend.security import github_auth
-from backend.storage import triage as triage_store
+from backend.storage import db, jobs as job_store, triage as triage_store
 from backend.storage.scans import list_applications
 from backend.tickets.providers import (
     DONE,
@@ -469,8 +469,33 @@ def _run_background_sync(
 def sync_in_background(application: dict[str, Any], findings: list[dict[str, Any]]) -> None:
     if active() is None:
         return
-    job_id = uuid4().hex
     origin_request_id = current_request_id()
+    if db.use_database():
+        application_id = str(application.get("id") or "")
+        if not application_id:
+            LOG.error("Background ticket sync was not queued because the application ID is missing.")
+            return
+        try:
+            job = job_store.enqueue(
+                "ticket_sync",
+                triage.system_key(application),
+                f"ticket-sync:{application_id}",
+                {"application_id": application_id, "origin_request_id": origin_request_id},
+                max_attempts=5,
+            )
+        except Exception as error:
+            LOG.error("Background ticket sync could not be queued (%s).", type(error).__name__)
+            return
+        context = {
+            "job_id": job["id"],
+            "job_type": "ticket_sync",
+            "origin_request_id": origin_request_id,
+        }
+        record_background_job_event("ticket_sync", "queued")
+        LOG.info("Background job queued.", extra={**context, "job_status": "queued"})
+        return
+
+    job_id = uuid4().hex
     threading.Thread(
         target=_run_background_sync,
         args=(application, findings, job_id, origin_request_id),
