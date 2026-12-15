@@ -58,8 +58,8 @@ function crawlCoverageCard(coverage) {
                 : status === "completed"
                     ? '<p class="muted">All pages discovered within the configured crawl scope were visited successfully.</p>'
                     : '<p class="muted">Coverage details are incomplete for this scan.</p>'}
-            ${Number(coverage.truncated_links_omitted || 0)
-                ? `<p class="muted">${Number(coverage.truncated_links_omitted)} additional omitted links are not displayed.</p>`
+            ${Math.max(0, Number(coverage.discovered_links_not_queued || 0) - Math.min(truncated.length, 20))
+                ? `<p class="muted">${Math.max(0, Number(coverage.discovered_links_not_queued || 0) - Math.min(truncated.length, 20))} additional omitted links are not displayed.</p>`
                 : ""}
         </section>
     `;
