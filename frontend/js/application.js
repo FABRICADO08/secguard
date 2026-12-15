@@ -30,6 +30,42 @@ function metric(label, value) {
 }
 
 
+function crawlCoverageCard(coverage) {
+    if (!coverage || typeof coverage !== "object") return "";
+
+    const status = String(coverage.status || "unknown");
+    const failures = Array.isArray(coverage.page_failures) ? coverage.page_failures : [];
+    const truncated = Array.isArray(coverage.truncated_links) ? coverage.truncated_links : [];
+    const details = [
+        ...failures.map(item => `<li>${escapeHtml(item.url || "Unknown page")} · ${escapeHtml(item.reason || "Request failed")}</li>`),
+        ...truncated.slice(0, 20).map(url => `<li>${escapeHtml(url)} · Not crawled (page limit)</li>`),
+    ];
+
+    return `
+        <section class="card" id="crawl-coverage">
+            <div class="card__head">
+                <h2>URL crawl coverage</h2>
+                <span class="pill ${status === "completed" ? "pill--met" : "pill--missed"}">${escapeHtml(status)}</span>
+            </div>
+            <div class="kpi">
+                ${metric("Pages scanned", `${Number(coverage.pages_scanned || 0)} / ${Number(coverage.page_limit || 0)}`)}
+                ${metric("Pages attempted", Number(coverage.pages_attempted || 0))}
+                ${metric("Queued pages not scanned", Number(coverage.queued_pages_not_scanned || 0))}
+                ${metric("Discovered links omitted", Number(coverage.discovered_links_not_queued || 0))}
+            </div>
+            ${details.length
+                ? `<p class="muted">Known crawl gaps are listed below. These routes were not analysed.</p><ul class="recommendation-list">${details.join("")}</ul>`
+                : status === "completed"
+                    ? '<p class="muted">All pages discovered within the configured crawl scope were visited successfully.</p>'
+                    : '<p class="muted">Coverage details are incomplete for this scan.</p>'}
+            ${Number(coverage.truncated_links_omitted || 0)
+                ? `<p class="muted">${Number(coverage.truncated_links_omitted)} additional omitted links are not displayed.</p>`
+                : ""}
+        </section>
+    `;
+}
+
+
 function technologyList(technologies) {
     if (!technologies.length) {
         return '<p class="muted">No technology confidently detected.</p>';
@@ -690,17 +726,19 @@ function render(application, statistics, system, findings, objectiveRecords, tar
 
     const security = application.security || {};
 
-    const partial = application.status === "certificate_rejected";
+    const partial = ["partial", "certificate_rejected"].includes(application.status);
 
     view.innerHTML = `
         ${pageHeading("SYSTEM / SUMMARY", application.name || "System summary", "Review the latest scan and system details.")}
-        ${partial
+        ${application.status === "certificate_rejected"
             ? `<div class="notice notice--warning">
                     Only the TLS findings were recorded: the certificate of
                     ${escapeHtml(application.final_url)} was rejected, so no
                     HTTP response was ever observed.
                 </div>`
-            : ""}
+            : partial
+                ? '<div class="notice notice--warning">This URL scan is partial. Known crawl failures and routes omitted by the page limit are shown in URL crawl coverage below; do not treat this result as fully analysed.</div>'
+                : ""}
 
         ${summaryTop(application, findings, system, objectiveRecords)}
         ${hybridTargetsCard(application, targetData)}
@@ -768,6 +806,8 @@ function render(application, statistics, system, findings, objectiveRecords, tar
                 ${metric("Grade", security.risk_grade || "-")}
             </div>
         </section>
+
+        ${crawlCoverageCard(surface.coverage)}
 
         <div class="grid-two">
 
