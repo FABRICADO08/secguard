@@ -40,7 +40,7 @@ The schema is created and upgraded automatically on first use. Core schema chang
 
 ### Scan retention
 
-Set `SECGUARD_SCAN_RETENTION_DAYS` to delete scans not updated for that many days. Each system (repository or URL) always keeps its newest scan, and deleting a scan also deletes its findings. The default, `0`, keeps everything. Inspect the effective settings with `GET /api/retention/policy` (administrator API key). Pruning runs only when invoked: `POST /api/retention/prune` (administrator API key; `?dry_run=1` lists without deleting) or `python -m backend.storage.retention [--days N] [--dry-run]`. To schedule it with GitHub Actions, copy [`integrations/github/secguard-retention-worker.yml`](integrations/github/secguard-retention-worker.yml) to `.github/workflows/secguard-retention-worker.yml` in the deployment repository and configure `SECGUARD_URL` and an administrator-scoped `SECGUARD_API_TOKEN` secret. It runs daily at 02:17 UTC; manual runs default to a dry run. GitHub schedules can be delayed, so use a server-side scheduler where precise timing is required. Keep the default `0` until the data owner approves the retention period.
+Set `SECGUARD_SCAN_RETENTION_DAYS` to delete scans not updated for that many days. Each system (repository or URL) always keeps its newest scan, and deleting a scan also deletes its findings. The default, `0`, keeps everything. Inspect the effective settings with `GET /api/retention/policy` (administrator API key). Pruning runs only when invoked: `POST /api/retention/prune` (administrator API key; `?dry_run=1` lists without deleting) or `python -m backend.storage.retention [--days N] [--dry-run]`. Active legal holds are checked under the per-application privacy lock and prevent deletion; held scans are reported separately. Each enabled prune run, including CLI and scheduled-worker runs, writes a `retention.prune` audit event with aggregate counts. To schedule it with GitHub Actions, copy [`integrations/github/secguard-retention-worker.yml`](integrations/github/secguard-retention-worker.yml) to `.github/workflows/secguard-retention-worker.yml` in the deployment repository and configure `SECGUARD_URL` and an administrator-scoped `SECGUARD_API_TOKEN` secret. It runs daily at 02:17 UTC; manual runs default to a dry run. GitHub schedules can be delayed, so use a server-side scheduler where precise timing is required. Keep the default `0` until the data owner approves the retention period.
 
 ## Logging and request IDs
 
@@ -51,8 +51,15 @@ To send requests, dependencies and errors to Azure Application Insights, run `pi
 ## Audit log
 
 SecGuard records security- and business-significant state changes, denied operations, GitHub sign-in callbacks and audit exports. Events use the `secguard.audit.v1` schema with actor, action, target, timestamp, outcome, request/correlation ID and allow-listed metadata. Request bodies, query strings, authorization headers, tokens, webhook secrets and raw scanner evidence are never stored. Postgres rejects row UPDATE/DELETE and table TRUNCATE; the file backend is append-only through the application.
+Plain-text and JSON telemetry formatters additionally redact common bearer credentials, token/password assignments, URL user-info and exception-stack occurrences before log output.
 
 Administrators can search `GET /api/audit` or export `GET /api/audit.json` and `GET /api/audit.csv`. All support ISO-8601 `from`/`to`, actor/action/target/outcome filters and bounded limit/offset pagination. JSON exports include schema, filters, pagination totals and SHA-256 integrity metadata; CSV exports include equivalent `X-SecGuard-Audit-*` headers and neutralize spreadsheet formulas. Export requests are themselves audited. See the [audit event matrix](docs/security/audit-event-matrix.md) for event coverage, schema, redaction and access policy.
+
+## Scan coverage and limitations
+
+SecGuard reports analysis coverage separately from findings. A `completed` result is limited to the explicitly supported input and analyzer scope; unsupported formats, unresolved dependency versions, unavailable advisory data, inaccessible inputs and safety-limit skips must not be interpreted as clean. Review the [versioned application scan coverage matrix](docs/scan-coverage-matrix.md) and its linked package, source-security, IaC, Mendix, OutSystems and hybrid-platform specifications before relying on a scan result. The matrix documents current exclusions and semantic boundaries; comprehensive per-input coverage accounting remains tracked in [Phase 5 issue #458](https://github.com/FABRICADO08/secguard/issues/458).
+
+URL scans expose `application.attack_surface.coverage`: failed pages, queued pages left unscanned and discovered links omitted by the crawl budget are reported, and known gaps mark the scan `partial` rather than fully analysed.
 
 ## Tests
 
@@ -91,6 +98,7 @@ To require SecGuard on pull requests, install the separate [SecGuard PR workflow
 - [Production deployment and rollback](docs/deployment.md)
 - [Operations: backup, restore, retention and deletion](docs/operations.md)
 - [Production observability indicators, health semantics and alert response](docs/operations/observability.md)
+The observability guide documents starting alert thresholds, owner roles and response steps; Azure Monitor alert provisioning and named deployment on-call contacts remain explicit rollout tasks.
 - [UI accessibility and responsive review](docs/ui/accessibility-review.md)
 - [Advisory cache freshness and invalidation](docs/operations/advisory-cache.md)
 - [Test and coverage matrix](docs/testing-matrix.md)
