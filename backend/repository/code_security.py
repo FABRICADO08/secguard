@@ -132,6 +132,7 @@ def _record_source_coverage(source_coverage: dict[str, Any], ledger: dict[str, A
         "status": "partial" if skipped or errors or archive["archive_errors"] else "completed",
         "source_files_eligible": ledger["source_files_eligible"],
         "source_files_analysed": ledger["source_files_analysed"],
+        "source_files_skipped": ledger["source_files_skipped"],
         "source_files_not_applicable": max(
             0, files_visited - ledger["source_files_eligible"] - ledger["archive_inputs"]
         ),
