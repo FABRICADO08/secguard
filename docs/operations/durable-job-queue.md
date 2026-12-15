@@ -4,7 +4,7 @@
 
 `backend/storage/jobs.py` provides the PostgreSQL persistence layer. The first runnable integration now includes:
 
-- `POST /api/jobs/url-scan` to enqueue a URL discovery job. Callers must provide an `Idempotency-Key`; credential-like URL query parameters are rejected so tokens are not stored in queue payloads.
+- `POST /api/jobs/url-scan` to enqueue a URL discovery job. Callers must provide an `Idempotency-Key`; only its SHA-256 digest is stored. Credential/PII-like query parameters and fragments are rejected so tokens and personal data are not stored in queue payloads.
 - `GET /api/jobs/{job_id}` for safe job status, progress and filtered lifecycle events.
 - `POST /api/jobs/{job_id}/cancel` for queued cancellation and cooperative cancellation requests.
 - `python -m backend.jobs.worker` as a separately deployable worker process. It revalidates target policy at execution time, renews leases, runs URL discovery through the existing analyzer, persists the application result before marking the job terminal, and retries transient failures with bounded attempts/backoff.
@@ -23,7 +23,7 @@ The queue and worker require PostgreSQL. The API does not silently fall back to 
 - Configurable global and per-target active-job ceilings.
 - Worker-owned leases and heartbeat renewal; stale leases can be recovered after process loss.
 - Bounded attempts, exponential retry delay capped at one hour, safe error codes and lifecycle event records.
-- Immediate cancellation for queued work; running jobs accept cancellation requests. Running jobs accept cancellation requests; the worker observes cancellation after a handler returns. The URL handler does not yet interrupt an in-flight HTTP crawl.
+- Immediate cancellation for queued work; running jobs accept cancellation requests. The worker observes cancellation after a handler returns; the URL handler does not yet interrupt an in-flight HTTP crawl.
 - Safe status and event retrieval; raw exception text and secret-bearing payloads are not used as event metadata.
 
 ## Required integration before production enablement
