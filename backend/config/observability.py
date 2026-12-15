@@ -26,6 +26,27 @@ _QUIET_PATHS = frozenset({"/api/health", "/api/health/ready"})
 
 _HANDLER_NAME = "secguard"
 
+_SECRET_ASSIGNMENT = re.compile(
+    r"""(?i)(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password|passwd|secret|token)\b\s*[:=]\s*)(["\']?)([^"\']\s,;&]+)"""
+)
+_BEARER_CREDENTIAL = re.compile(r"(?i)(\bauthorization\s*[:=]\s*bearer\s+)[^\s,;]+")
+_URL_CREDENTIAL = re.compile(r"(?i)(https?://)[^/@\s:]+:[^/@\s]+@")
+
+
+def _redact_sensitive_text(value: str) -> str:
+    """Remove common credential forms before log text reaches local or cloud sinks."""
+    value = _BEARER_CREDENTIAL.sub(r"\1[REDACTED]", value)
+    value = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", value)
+    return _URL_CREDENTIAL.sub(r"\1[REDACTED]@", value)
+
+
+class RedactingFormatter(logging.Formatter):
+    """Apply credential redaction to the complete rendered plain-text log line."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return _redact_sensitive_text(super().format(record))
+
+
 
 def current_request_id() -> str:
     return getattr(g, "request_id", "") if has_request_context() else ""
@@ -47,21 +68,21 @@ class JsonFormatter(logging.Formatter):
             "time": datetime.fromtimestamp(record.created, tz=UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "logger": record.name,
-            "message": record.getMessage(),
+            "message": _redact_sensitive_text(record.getMessage()),
         }
         if getattr(record, "request_id", ""):
             entry["request_id"] = record.request_id
         entry.update({name: getattr(record, name) for name in self.EXTRAS if hasattr(record, name)})
         if record.exc_info:
             entry["exception"] = record.exc_info[0].__name__
-            entry["stack"] = "".join(traceback.format_exception(*record.exc_info))
+            entry["stack"] = _redact_sensitive_text("".join(traceback.format_exception(*record.exc_info)))
         return json.dumps(entry, default=str)
 
 
 def _formatter() -> logging.Formatter:
     if settings.LOG_FORMAT == "json":
         return JsonFormatter()
-    return logging.Formatter("%(asctime)s %(levelname)s %(name)s [%(request_id)s] %(message)s")
+    return RedactingFormatter("%(asctime)s %(levelname)s %(name)s [%(request_id)s] %(message)s")
 
 
 def configure_logging() -> None:
