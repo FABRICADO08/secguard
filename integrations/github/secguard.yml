@@ -30,13 +30,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-    with:
-      ref: ${{ github.ref }}
-      fetch-depth: 0
-      submodules: recursive
         with:
-          # Full history, so secrets removed from the code but still in git are found.
-          fetch-depth: 0
+          ref: ${{ github.ref }}
+          fetch-depth: 0 # Full history, so removed secrets in git history are still detected.
+          submodules: recursive
 
       - uses: FABRICADO08/secguard@eff9f388e02624ad65529e12b624d9f72fdb615c
         with:
