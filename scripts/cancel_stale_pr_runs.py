@@ -6,6 +6,7 @@ import json
 import os
 from typing import Any, Callable
 from urllib.error import HTTPError
+from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 
@@ -25,7 +26,7 @@ def _github_request(method: str, url: str, token: str) -> dict[str, Any]:
         },
     )
     try:
-        with urlopen(request, timeout=20) as response:
+        with urlopen(request, timeout=10) as response:
             if method == "GET":
                 return json.loads(response.read().decode("utf-8"))
             return {"status": response.status}
@@ -87,9 +88,12 @@ def _cancel_stale_runs_on_page(
     root: str,
     token: str,
     request_json: Callable[[str, str, str], dict[str, Any]],
+    max_cancellations: int,
 ) -> list[int]:
     cancelled = []
     for run in runs:
+        if len(cancelled) >= max_cancellations:
+            break
         run_id = _cancel_one_stale_run(
             run, pull_number, head_sha, root, token, request_json
         )
@@ -102,41 +106,43 @@ def cancel_stale_pr_runs(
     repository: str,
     pull_number: int,
     head_sha: str,
+    head_ref: str,
     token: str,
     *,
     request_json: Callable[[str, str, str], dict[str, Any]] = _github_request,
-    max_pages: int = 20,
+    max_cancellations: int = 10,
 ) -> list[int]:
-    """Cancel only older active runs explicitly associated with this PR."""
+    """Cancel a bounded number of stale runs for this PR's branch only."""
     if not repository or "/" not in repository:
         raise ValueError("repository must use owner/name form.")
-    if pull_number <= 0 or not head_sha or not token:
-        raise ValueError("pull_number, head_sha and token are required.")
+    if pull_number <= 0 or not head_sha or not head_ref or not token:
+        raise ValueError("pull_number, head_sha, head_ref and token are required.")
+    if max_cancellations <= 0:
+        raise ValueError("max_cancellations must be positive.")
 
     root = f"https://api.github.com/repos/{repository}/actions/runs"
-    cancelled: list[int] = []
-    for page in range(1, max_pages + 1):
-        url = f"{root}?per_page=100&page={page}"
-        payload = request_json("GET", url, token)
-        if payload.get("_cleanup_skipped"):
-            break
-        runs = payload.get("workflow_runs") or []
-        cancelled.extend(
-            _cancel_stale_runs_on_page(
-                runs, pull_number, head_sha, root, token, request_json
-            )
-        )
-        if len(runs) < 100:
-            break
-    return cancelled
+    query = urlencode({"branch": head_ref, "per_page": 100})
+    payload = request_json("GET", f"{root}?{query}", token)
+    if payload.get("_cleanup_skipped"):
+        return []
+    return _cancel_stale_runs_on_page(
+        payload.get("workflow_runs") or [],
+        pull_number,
+        head_sha,
+        root,
+        token,
+        request_json,
+        max_cancellations,
+    )
 
 
 def main() -> int:
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     pull_number = int(os.environ.get("PR_NUMBER", "0"))
     head_sha = os.environ.get("PR_HEAD_SHA", "")
+    head_ref = os.environ.get("PR_HEAD_REF", "")
     token = os.environ.get("GH_TOKEN", "")
-    cancelled = cancel_stale_pr_runs(repository, pull_number, head_sha, token)
+    cancelled = cancel_stale_pr_runs(repository, pull_number, head_sha, head_ref, token)
     if cancelled:
         print(f"Cancelled {len(cancelled)} stale run(s) for PR #{pull_number}.")
     else:
