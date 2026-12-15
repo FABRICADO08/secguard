@@ -114,7 +114,8 @@ def register_routes(app):
                 "error": "Provide an Idempotency-Key header for this scan request.",
             }), 400
 
-        target_key = hashlib.sha256(url.encode("utf-8")).hexdigest()
+        target_host = (urlsplit(url).hostname or "").lower()
+        target_key = hashlib.sha256(target_host.encode("utf-8")).hexdigest()
         try:
             job = jobs.enqueue(
                 "url_discovery",
@@ -129,6 +130,12 @@ def register_routes(app):
             return jsonify({"success": False, "error": str(error)}), 400
         except Exception:
             return _unavailable()
+        if job.get("target_key") != target_key:
+            return jsonify({
+                "success": False,
+                "error": "This Idempotency-Key was already used for a different target.",
+                "code": "idempotency_key_conflict",
+            }), 409
         response = jsonify({"success": True, "job": _public_job(job)})
         response.status_code = 202 if job["state"] in {"queued", "retry_wait", "running"} else 200
         response.headers["Location"] = f"/api/jobs/{job['id']}"
@@ -140,6 +147,8 @@ def register_routes(app):
     def get_scan_job(job_id):
         try:
             job = jobs.get(job_id, include_events=True)
+        except jobs.JobNotFound:
+            return _not_found()
         except Exception:
             return _unavailable()
         if job is None:
