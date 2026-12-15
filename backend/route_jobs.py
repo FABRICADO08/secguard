@@ -117,8 +117,9 @@ def register_routes(app):
             }), 400
         idempotency_key = hashlib.sha256(raw_idempotency_key.encode("utf-8")).hexdigest()
 
-        target_host = (urlsplit(url).hostname or "").lower()
-        target_key = hashlib.sha256(target_host.encode("utf-8")).hexdigest()
+        # The complete canonical URL is the queue target identity so an idempotency key
+        # cannot silently alias two different paths on the same host.
+        target_key = hashlib.sha256(url.encode("utf-8")).hexdigest()
         try:
             job = jobs.enqueue(
                 "url_discovery",
