@@ -29,19 +29,29 @@ def _assert_oidc_upload_and_main_checkout():
     assert "ref: ${{ github.ref }}" in WORKFLOW_TEMPLATE
 
 
-def _assert_non_default_branch_uploads_are_server_gated():
+def _assert_template_does_not_embed_branch_metadata():
     assert "GITHUB_SHA=" not in WORKFLOW_TEMPLATE
     assert "GITHUB_REF=" not in WORKFLOW_TEMPLATE
     assert "pull_request:" not in WORKFLOW_TEMPLATE
-    action = __import__("pathlib").Path("action.yml").read_text(encoding="utf-8")
-    assert "github.event.repository.default_branch" in action
-    assert "github.event_name == 'schedule'" in action
-    assert "push:\n" in WORKFLOW_TEMPLATE
+    assert "push:\\n" in WORKFLOW_TEMPLATE
     assert "branches: [main]" not in WORKFLOW_TEMPLATE
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
+
+
+def _assert_action_uses_repository_default_branch():
+    from pathlib import Path
+
+    action = Path("action.yml").read_text(encoding="utf-8")
+    assert "github.event.repository.default_branch" in action
+    assert "github.event_name == 'schedule'" in action
     assert "format('refs/heads/{0}', github.event.repository.default_branch)" in action
     assert "github.event_name != 'pull_request' && (github.event_name == 'schedule' ||" in action
     assert "github.ref != 'refs/heads/main'" not in action
+
+
+def _assert_non_default_branch_uploads_are_server_gated():
+    _assert_template_does_not_embed_branch_metadata()
+    _assert_action_uses_repository_default_branch()
 
 
 def _assert_workflow_trigger_status(status):
