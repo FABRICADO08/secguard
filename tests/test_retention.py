@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from backend.config import settings
+from backend.notifications import alerts
 from backend.storage import audit, retention, scans
 
 NOW = datetime(2026, 10, 26, tzinfo=UTC)
@@ -244,3 +245,16 @@ def test_session_cleanup_failure_is_reported_in_retention_history(monkeypatch):
     assert events[0]["outcome"] == "partial"
     assert events[0]["status"] == 207
     assert events[0]["metadata"]["session_cleanup_error"] == "OSError"
+
+
+
+def test_retention_failure_alert_is_queued_only_for_partial_runs(monkeypatch):
+    queued = []
+    monkeypatch.setattr(alerts, "notify_retention_failure", lambda result: queued.append(result))
+    completed = {"status": "completed"}
+    partial = {"status": "partial", "failed": [{"error": "OSError"}]}
+
+    retention._queue_retention_alert(completed)
+    retention._queue_retention_alert(partial)
+
+    assert queued == [partial]
