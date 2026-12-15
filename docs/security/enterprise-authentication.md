@@ -65,6 +65,8 @@ The current random server-side session ID is a sound basis, but the identity mod
 - Persist immutable subject ID, provider, issued-at, last-seen, expiry and revocation state alongside the session.
 - Rotate the session ID after authentication, account linking and privilege-affecting changes.
 - Provide per-session and all-session revocation. Delete or revoke the server-side session record immediately; do not rely only on cookie expiry.
+
+The GitHub OAuth path now exposes `POST /auth/github/sessions/revoke-all` for the authenticated subject. It revokes all shared-store sessions keyed by the immutable numeric GitHub user ID, clears the current cookie and records an identity lifecycle audit event. Legacy sessions without an immutable subject can revoke only their current session; the application never guesses identity from a mutable login name.
 - Revoke GitHub OAuth grants or installation access where supported, but treat server-side session invalidation as the immediate control.
 - Recheck membership/installation state on sensitive operations; do not trust a stale repository list for long-running work.
 - Expire idle and absolute sessions, and clear cookies on logout.
