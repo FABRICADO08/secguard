@@ -48,6 +48,10 @@ Every response carries an `X-Request-ID` header. A caller's own ID is reused if 
 
 To send requests, dependencies and errors to Azure Application Insights, run `pip install azure-monitor-opentelemetry` and enable Application Insights on the App Service. Enabling it sets `APPLICATIONINSIGHTS_CONNECTION_STRING`, and SecGuard then calls `configure_azure_monitor` at startup. If the connection string is set but the package is missing, SecGuard logs a warning and keeps running.
 
+## Privacy deletion status
+
+Application deletion accepts an idempotency request ID. Administrators can inspect its durable lifecycle with `GET /api/privacy/deletions/{request_id}`, including the affected application, current state, failed cleanup steps and event timeline. Export the complete append-only tombstone register with `GET /api/privacy/deletions/export` for backup and restore replay.
+
 ## Audit log
 
 SecGuard records security- and business-significant state changes, denied operations, GitHub sign-in callbacks and audit exports. Events use the `secguard.audit.v1` schema with actor, action, target, timestamp, outcome, request/correlation ID and allow-listed metadata. Request bodies, query strings, authorization headers, tokens, webhook secrets and raw scanner evidence are never stored. Postgres rejects row UPDATE/DELETE and table TRUNCATE; the file backend is append-only through the application.

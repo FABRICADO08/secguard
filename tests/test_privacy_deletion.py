@@ -192,3 +192,52 @@ def test_duplicate_legal_hold_returns_safe_conflict(client, privacy_store):
 def test_malformed_legal_hold_body_returns_bad_request(client, privacy_store):
     response = client.post("/api/privacy/legal-holds", json=["invalid"])
     assert response.status_code == 400
+
+
+
+def test_deletion_status_endpoint_reports_partial_failure(client, privacy_store, monkeypatch):
+    application, _ = _seed("app-privacy-status")
+    monkeypatch.setattr(teams, "remove_application_keys", lambda keys: (_ for _ in ()).throw(OSError()))
+
+    response = client.delete(
+        f"/api/applications/{application['id']}",
+        json={"request_id": "privacy-status-0001"},
+    )
+    assert response.status_code == 207
+    payload = client.get("/api/privacy/deletions/privacy-status-0001").get_json()
+    assert payload["status"] == "partial"
+    assert payload["application_id"] == application["id"]
+    assert payload["failures"][0]["step"] == "team_assignments"
+    assert [event["event"] for event in payload["events"]] == ["started", "partial"]
+    assert payload["success"] is False
+
+
+def test_deletion_status_endpoint_reports_resolved_failures_after_retry(client, privacy_store, monkeypatch):
+    application, _ = _seed("app-privacy-status-retry")
+    original = teams.remove_application_keys
+    monkeypatch.setattr(teams, "remove_application_keys", lambda keys: (_ for _ in ()).throw(OSError()))
+    client.delete(
+        f"/api/applications/{application['id']}",
+        json={"request_id": "privacy-status-retry-01"},
+    )
+    monkeypatch.setattr(teams, "remove_application_keys", original)
+
+    response = client.delete(
+        f"/api/applications/{application['id']}",
+        json={"request_id": "privacy-status-retry-01"},
+    )
+    assert response.status_code == 200
+    payload = client.get("/api/privacy/deletions/privacy-status-retry-01").get_json()
+    assert payload["status"] == "completed"
+    assert payload["success"] is True
+    assert payload["failures"] == []
+    assert payload["previous_failures"][0]["step"] == "team_assignments"
+    assert payload["previous_failures"][0]["error"] == "OSError"
+    assert [event["event"] for event in payload["events"]] == ["started", "partial", "started", "completed"]
+
+
+def test_deletion_status_endpoint_validates_and_handles_unknown_requests(client, privacy_store):
+    invalid = client.get("/api/privacy/deletions/bad")
+    missing = client.get("/api/privacy/deletions/privacy-missing-0001")
+    assert invalid.status_code == 400
+    assert missing.status_code == 404
