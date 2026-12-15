@@ -80,6 +80,8 @@ def iter_files(
     root: Path,
     exclude_paths: tuple[str, ...] = (),
     coverage: dict[str, Any] | None = None,
+    max_files: int = MAX_REPOSITORY_FILES,
+    max_depth: int = MAX_REPOSITORY_DEPTH,
 ):
     """Yield repository files and optionally record every traversal policy exclusion."""
     root = Path(root).resolve()
@@ -107,7 +109,7 @@ def iter_files(
             count += 1
             if count > max_files:
                 raise RepositoryScanLimitError(
-                    f"Repository exceeds the maximum of {MAX_REPOSITORY_FILES} files.",
+                    f"Repository exceeds the maximum of {max_files} files.",
                 )
             if coverage is not None:
                 coverage["files_visited"] = count
