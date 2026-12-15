@@ -1,41 +1,19 @@
 """Focused tests for immutable-subject GitHub session revocation."""
 
-import time
+from tests.test_github_auth import sign_in
 
-import pytest
-
-from backend import app as app_module
 from backend.security import github_auth
-from backend.storage import audit, db, sessions
+from backend.storage import audit, sessions
 
 
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(db, "use_database", lambda: False)
-    monkeypatch.setattr(sessions, "SESSIONS_DIR", tmp_path / "sessions")
-    monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
-    app_module.app.config.update(TESTING=True)
-    return app_module.app.test_client()
-
-
-def _user_payload():
-    user = github_auth.GitHubUser(
-        login="octo",
-        name="Octo Cat",
-        avatar_url="",
-        token="gho-test",
-        user_id=1234567,
-        expires=time.time() + 3600,
-    )
-    return github_auth._encode(user)
-
-
-def test_revoke_all_github_sessions_invalidates_every_session_and_audits(client):
+def test_revoke_all_github_sessions_invalidates_every_session_and_audits(client, github):
     with client:
-        sessions.put("user", "current-session", _user_payload())
-        sessions.put("user", "second-session", _user_payload())
+        sign_in(client)
         with client.session_transaction() as cookie:
-            cookie["sid"] = "current-session"
+            current_sid = cookie["sid"]
+        current_user = sessions.get("user", current_sid)
+        assert current_user["user_id"] == 1234567
+        sessions.put("user", "second-session", current_user)
 
         response = client.post("/auth/github/sessions/revoke-all")
 

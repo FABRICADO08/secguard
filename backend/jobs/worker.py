@@ -43,18 +43,8 @@ class WorkerConfig:
     heartbeat_seconds: int = 30
 
     def validate(self) -> None:
-        limits = (
-            ("concurrency", self.concurrency, 1, 16),
-            ("global_limit", self.global_limit, 1, 64),
-            ("poll_seconds", self.poll_seconds, 1, 60),
-            ("lease_seconds", self.lease_seconds, 15, 3600),
-        )
-        for name, value, minimum, maximum in limits:
-            _require_integer_range(name, value, minimum, maximum)
-        _require_integer_range("per_target_limit", self.per_target_limit, 1, self.global_limit)
-        _require_integer_range(
-            "heartbeat_seconds", self.heartbeat_seconds, 1, self.lease_seconds // 2
-        )
+        _validate_worker_limits(self)
+        _validate_worker_timing(self)
 
     @classmethod
     def from_settings(cls) -> "WorkerConfig":
@@ -68,6 +58,27 @@ class WorkerConfig:
         )
 
 
+def _validate_worker_limits(config: WorkerConfig) -> None:
+    limits = (
+        ("concurrency", config.concurrency, 1, 16),
+        ("global_limit", config.global_limit, 1, 64),
+        ("poll_seconds", config.poll_seconds, 1, 60),
+        ("lease_seconds", config.lease_seconds, 15, 3600),
+        ("per_target_limit", config.per_target_limit, 1, config.global_limit),
+    )
+    for name, value, minimum, maximum in limits:
+        _require_integer_range(name, value, minimum, maximum)
+
+
+def _validate_worker_timing(config: WorkerConfig) -> None:
+    _require_integer_range(
+        "heartbeat_seconds",
+        config.heartbeat_seconds,
+        1,
+        config.lease_seconds // 2,
+    )
+
+
 @dataclass
 class HeartbeatControl:
     job_id: str
@@ -77,6 +88,64 @@ class HeartbeatControl:
     stop: threading.Event = field(default_factory=threading.Event)
     cancel_requested: threading.Event = field(default_factory=threading.Event)
     lease_lost: threading.Event = field(default_factory=threading.Event)
+
+
+def _invoke_url_discovery(url: str, request_id: str):
+    from backend.app import app, compatibility
+    from backend.route_discovery import _discover_application
+
+    with app.test_request_context("/", headers={"X-Request-ID": request_id}):
+        observability._start_request()
+        return app.make_response(_discover_application(url, compatibility))
+
+
+def _url_discovery_is_transient(response) -> bool:
+    return response.status_code >= 500 or response.status_code == 429
+
+
+def _url_discovery_is_partial(response, result: dict[str, Any]) -> bool:
+    scan = result.get("scan") or {}
+    return (
+        response.headers.get("X-SecGuard-Scan-Outcome") == "partial"
+        or result.get("status") == "partial"
+        or scan.get("status") == "partial"
+    )
+
+
+def _url_discovery_application_id(result: dict[str, Any]) -> str:
+    application_id = str(result.get("application_id") or "")
+    if not application_id:
+        raise RuntimeError("url_discovery_result_missing_application")
+    return application_id
+
+
+def _url_discovery_result(response) -> dict[str, Any]:
+    result = response.get_json(silent=True) or {}
+    if _url_discovery_is_transient(response):
+        raise RuntimeError("url_discovery_transient_error")
+    if response.status_code >= 400:
+        raise PermanentJobError("url_discovery_rejected")
+    application_id = _url_discovery_application_id(result)
+    partial = _url_discovery_is_partial(response, result)
+    return {
+        "application_id": application_id,
+        "scan_status": "partial" if partial else "completed",
+        "errors": 1 if partial else 0,
+    }
+
+
+def _url_discovery_handler(job: dict[str, Any]) -> dict[str, Any]:
+    """Run the existing URL discovery pipeline from a durable worker."""
+    from backend.route_jobs import _scan_url
+    from backend.security.targets import BlockedTargetError
+
+    payload = job.get("payload") or {}
+    try:
+        url = _scan_url(payload.get("url"))
+    except (ValueError, BlockedTargetError) as error:
+        raise PermanentJobError("url_discovery_target_rejected") from error
+    request_id = str(payload.get("origin_request_id") or job.get("id") or "")
+    return _url_discovery_result(_invoke_url_discovery(url, request_id))
 
 
 def _ticket_sync_handler(job: dict[str, Any]) -> dict[str, int]:
@@ -91,7 +160,7 @@ def _ticket_sync_handler(job: dict[str, Any]) -> dict[str, int]:
     return sync_application(application, findings)
 
 
-JOB_HANDLERS = {"ticket_sync": _ticket_sync_handler}
+JOB_HANDLERS = {"ticket_sync": _ticket_sync_handler, "url_discovery": _url_discovery_handler}
 
 
 def _job_context(job: dict[str, Any], worker_id: str) -> dict[str, str]:
