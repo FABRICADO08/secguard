@@ -385,16 +385,85 @@ def _repository_low_code_health(mendix: dict[str, Any] | None) -> dict[str, Any]
     return _multiple_mendix_project_health(incomplete, project_summaries)
 
 
+def _clean_mendix_text_list(value: Any, limit: int = 100) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item[:500] for item in value[:limit] if isinstance(item, str)]
+
+
+def _clean_mendix_model_areas(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        return {}
+    clean: dict[str, Any] = {}
+    allowed = {"analysed", "partial", "inventory_only", "not_present"}
+    for name, details in list(value.items())[:50]:
+        if not isinstance(name, str) or not isinstance(details, dict):
+            continue
+        status = str(details.get("status") or "unknown").lower()
+        area = {"status": status if status in allowed else "unknown"}
+        elements = details.get("elements")
+        if type(elements) is int and 0 <= elements <= 1_000_000:
+            area["elements"] = elements
+        limitations = _clean_mendix_text_list(details.get("limitations"))
+        if limitations:
+            area["limitations"] = limitations
+        action_types = _clean_mendix_text_list(details.get("unparsed_action_types"))
+        if action_types:
+            area["unparsed_action_types"] = action_types
+        clean[name[:80]] = area
+    return clean
+
+
+def _clean_mendix_count_map(value: Any) -> dict[str, int]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(name)[:120]: count
+        for name, count in list(value.items())[:500]
+        if isinstance(name, str) and type(count) is int and 0 <= count <= 1_000_000
+    }
+
+
+def _clean_mendix_field_inventory(value: Any) -> dict[str, list[str]]:
+    if not isinstance(value, dict):
+        return {}
+    clean = {}
+    for name, fields in list(value.items())[:500]:
+        if isinstance(name, str) and isinstance(fields, list):
+            values = [item[:120] for item in fields[:100] if isinstance(item, str)]
+            clean[name[:120]] = values
+    return clean
+
+
 def _clean_mendix_project(entry: Any) -> dict[str, Any]:
     if not isinstance(entry, dict) or not isinstance(entry.get("path"), str):
         raise InvalidReportError("Every Mendix project must be an object with a path.")
 
     clean: dict[str, Any] = {"path": entry["path"][:300], "analyzed": entry.get("analyzed") is True}
+    coverage_status = str(entry.get("coverage_status") or "unknown").lower()
+    clean["coverage_status"] = coverage_status if coverage_status in {"complete", "partial"} else "unknown"
 
     if isinstance(entry.get("reason"), str):
         clean["reason"] = entry["reason"][:500]
 
-    clean.update({key: entry[key] for key in ("modules", "entities", "findings") if type(entry.get(key)) is int})
+    for key in ("modules", "entities", "pages", "microflows", "nanoflows", "java_action_calls", "findings"):
+        value = entry.get(key)
+        if type(value) is int and 0 <= value <= 1_000_000:
+            clean[key] = value
+
+    limitations = _clean_mendix_text_list(entry.get("coverage_limitations"))
+    if limitations:
+        clean["coverage_limitations"] = limitations
+    model_areas = _clean_mendix_model_areas(entry.get("model_area_coverage"))
+    if model_areas:
+        clean["model_area_coverage"] = model_areas
+    inventory = _clean_mendix_count_map(entry.get("element_type_inventory"))
+    if inventory:
+        clean["element_type_inventory"] = inventory
+    fields = _clean_mendix_field_inventory(entry.get("element_type_field_inventory"))
+    if fields:
+        clean["element_type_field_inventory"] = fields
+
     health = _clean_project_health(entry.get("health"))
     if health:
         clean["health"] = health
@@ -411,7 +480,17 @@ def _clean_mendix(raw: Any) -> dict[str, Any] | None:
     if not projects:
         return None
 
-    return {"analyzed": all(item["analyzed"] for item in projects), "projects": projects}
+    analyzed = all(item["analyzed"] for item in projects)
+    coverage_status = (
+        "complete"
+        if analyzed and all(item["coverage_status"] == "complete" for item in projects)
+        else "partial"
+    )
+    return {
+        "analyzed": analyzed,
+        "coverage_status": coverage_status,
+        "projects": projects,
+    }
 
 
 def _check_mendix_findings(findings: list[dict[str, Any]], mendix: dict[str, Any] | None) -> None:
@@ -473,7 +552,7 @@ def _application_repository(
 def _application_status(
     scan_status: str, mendix: dict[str, Any] | None
 ) -> str:
-    incomplete_mendix = bool(mendix and not mendix["analyzed"])
+    incomplete_mendix = bool(mendix and (not mendix["analyzed"] or mendix.get("coverage_status") != "complete"))
     return "partial" if scan_status == "partial" or incomplete_mendix else "analyzed"
 
 
