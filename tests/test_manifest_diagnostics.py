@@ -1,7 +1,14 @@
 import json
 
 from backend.repository.manifests import discover_dependencies_with_limitations
-from backend.repository.scanner import scan_repository
+from backend.repository.scanner import scan_repository as _scan_repository
+
+
+def scan_repository(*args, **kwargs):
+    # These synthetic fixtures have no Git history; explicitly request history
+    # analysis so the test asserts the intended scanner result, not an opt-out.
+    kwargs.setdefault("secret_history", True)
+    return _scan_repository(*args, **kwargs)
 
 
 def test_invalid_pyproject_is_reported_as_partial_coverage(tmp_path):
