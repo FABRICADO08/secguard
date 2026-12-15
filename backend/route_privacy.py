@@ -13,6 +13,51 @@ from backend.storage.scans import application_exists
 _SAFE_ID = re.compile(r"[A-Za-z0-9._-]{8,80}")
 
 
+def _deletion_status(event: str) -> str:
+    return {
+        "completed": "completed",
+        "partial": "partial",
+        "blocked_by_legal_hold": "held",
+        "started": "in_progress",
+    }.get(event, "unknown")
+
+
+def _deletion_failures(history: list[dict], latest: dict, status: str) -> tuple[list, list]:
+    details = latest.get("details") or {}
+    current = details.get("failures", []) if status == "partial" else []
+    previous = [
+        failure
+        for item in history[:-1]
+        if item["event"] == "partial"
+        for failure in (item.get("details") or {}).get("failures", [])
+    ]
+    return current, previous
+
+
+def _deletion_timeline(history: list[dict]) -> list[dict]:
+    return [
+        {"event": item["event"], "actor": item["actor"], "at": item["at"]}
+        for item in history
+    ]
+
+
+def _deletion_status_payload(request_id: str, history: list[dict]) -> dict:
+    latest = history[-1]
+    status = _deletion_status(latest["event"])
+    details = latest.get("details") or {}
+    failures, previous_failures = _deletion_failures(history, latest, status)
+    return {
+        "success": status == "completed",
+        "request_id": request_id,
+        "application_id": latest["application_id"],
+        "status": status,
+        "failures": failures,
+        "previous_failures": previous_failures,
+        "hold_id": details.get("hold_id"),
+        "removed": details.get("removed", []),
+        "events": _deletion_timeline(history),
+    }
+
 def _validated_hold(payload: dict) -> tuple[str, str, str, str]:
     if not isinstance(payload, dict):
         return "", "", "", "The legal-hold request body must be a JSON object."
@@ -63,35 +108,8 @@ def register_routes(app):
         history = privacy.events(request_id)
         if not history:
             return jsonify({"success": False, "error": "Deletion request not found."}), 404
-        latest = history[-1]
-        event = latest["event"]
-        status = {
-            "completed": "completed",
-            "partial": "partial",
-            "blocked_by_legal_hold": "held",
-            "started": "in_progress",
-        }.get(event, "unknown")
         g.audit_target = f"privacy-deletion:{request_id}"
-        details = latest.get("details") or {}
-        return jsonify({
-            "success": status == "completed",
-            "request_id": request_id,
-            "application_id": latest["application_id"],
-            "status": status,
-            "failures": details.get("failures", []) if event == "partial" else [],
-            "previous_failures": [
-                failure
-                for item in history[:-1]
-                if item["event"] == "partial"
-                for failure in (item.get("details") or {}).get("failures", [])
-            ],
-            "hold_id": details.get("hold_id"),
-            "removed": details.get("removed", []),
-            "events": [
-                {"event": item["event"], "actor": item["actor"], "at": item["at"]}
-                for item in history
-            ],
-        }), 200
+        return jsonify(_deletion_status_payload(request_id, history)), 200
 
     @app.get("/api/privacy/deletions/export")
     @require_api_token
