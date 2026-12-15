@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from backend.notifications import channels, service
+from backend.notifications import alerts, channels, service
 from backend.notifications.channels import Message
 from backend.storage import db, notification_deliveries
 
