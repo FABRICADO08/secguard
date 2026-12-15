@@ -1,7 +1,5 @@
 """Tests for the narrowly-scoped stale pull-request workflow cleanup."""
 
-from urllib.parse import parse_qs, urlsplit
-
 from scripts.cancel_stale_pr_runs import cancel_stale_pr_runs
 
 
@@ -35,13 +33,13 @@ def test_cancels_only_active_older_runs_for_the_same_pull_request():
         return payload if method == "GET" else {"status": 202}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 421, "current-sha", "test-token",
+        "FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token",
         request_json=request_json,
     )
 
     assert cancelled == [101]
     assert calls == [
-        ("GET", "https://api.github.com/repos/FABRICADO08/secguard/actions/runs?per_page=100&page=1", "test-token"),
+        ("GET", "https://api.github.com/repos/FABRICADO08/secguard/actions/runs?branch=phase5%2Fux&per_page=100", "test-token"),
         ("POST", "https://api.github.com/repos/FABRICADO08/secguard/actions/runs/101/cancel", "test-token"),
     ]
 
@@ -65,7 +63,7 @@ def test_keeps_run_when_pull_request_payload_identifies_current_head():
         } if method == "GET" else {"status": 202}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 421, "current-sha", "test-token",
+        "FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token",
         request_json=request_json,
     )
 
@@ -73,32 +71,35 @@ def test_keeps_run_when_pull_request_payload_identifies_current_head():
     assert calls == ["GET"]
 
 
-def test_paginates_until_all_workflow_runs_are_examined():
-    pages = []
+def test_lists_only_the_current_branch_and_caps_cancellations():
+    calls = []
+    payload = {
+        "workflow_runs": [
+            _run(index, 421, f"old-sha-{index}")
+            for index in range(1, 15)
+        ]
+    }
 
     def request_json(method, url, token):
-        pages.append(url)
-        if method == "POST":
-            return {"status": 202}
-        if parse_qs(urlsplit(url).query).get("page") == ["1"]:
-            return {"workflow_runs": [_run(i, 999, "unrelated") for i in range(100)]}
-        return {"workflow_runs": [_run(301, 421, "older")]}
+        calls.append((method, url, token))
+        return payload if method == "GET" else {"status": 202}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 421, "current-sha", "test-token",
+        "FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token",
         request_json=request_json,
+        max_cancellations=3,
     )
 
-    assert cancelled == [301]
-    assert any("page=1" in url for url in pages)
-    assert any("page=2" in url for url in pages)
+    assert cancelled == [1, 2, 3]
+    assert len(calls) == 4
+    assert calls[0][1].endswith("?branch=phase5%2Fux&per_page=100")
 
 
 def test_refuses_to_cancel_runs_without_scoped_identifiers():
     import pytest
 
     with pytest.raises(ValueError):
-        cancel_stale_pr_runs("", 421, "current-sha", "test-token")
+        cancel_stale_pr_runs("", 421, "current-sha", "phase5/ux", "test-token")
 
 
 def test_skips_cleanup_when_actions_api_denies_run_listing():
@@ -109,7 +110,7 @@ def test_skips_cleanup_when_actions_api_denies_run_listing():
         return {"workflow_runs": [], "status": 403, "_cleanup_skipped": True}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 424, "current-sha", "test-token",
+        "FABRICADO08/secguard", 424, "current-sha", "phase5/ux", "test-token",
         request_json=request_json,
     )
 
@@ -127,7 +128,7 @@ def test_does_not_report_a_run_cancelled_when_api_rejects_cancel_request():
         return {"status": 403, "_cleanup_skipped": True}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 424, "current-sha", "test-token",
+        "FABRICADO08/secguard", 424, "current-sha", "phase5/ux", "test-token",
         request_json=request_json,
     )
 
