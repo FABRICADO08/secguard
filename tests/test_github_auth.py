@@ -949,3 +949,13 @@ def test_legacy_github_session_without_subject_id_remains_readable():
     })
     assert user.login == "legacy-user"
     assert user.user_id == 0
+
+
+
+def test_new_github_session_rejects_missing_immutable_subject_id():
+    with pytest.raises(ValueError, match="immutable numeric user ID"):
+        github_auth._store_github_session(
+            {"login": "octo", "name": "Octo Cat", "avatar_url": ""},
+            "token",
+            {},
+        )
