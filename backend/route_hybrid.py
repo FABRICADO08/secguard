@@ -660,7 +660,8 @@ def _register_scheduled_scans(app, compatibility):
         })
         statuses = [item.get("target_status") for item in results]
         outcome = (
-            "completed" if statuses and all(status in {"completed", "analyzed"} for status in statuses)
+            "skipped" if not statuses
+            else "completed" if all(status in {"completed", "analyzed"} for status in statuses)
             else "partial" if any(status in {"completed", "analyzed", "partial"} for status in statuses)
             else "failed"
         )
