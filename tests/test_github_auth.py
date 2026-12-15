@@ -787,3 +787,71 @@ def test_workflow_scan_status_uses_the_repository_default_branch(monkeypatch):
 
     assert run["head_branch"] == "trunk"
     assert calls[0][2] == {"branch": "trunk", "per_page": 1}
+
+def test_manual_scan_inspects_and_refreshes_workflow_before_dispatch(client, github, monkeypatch):
+    from backend.security import github_workflow
+
+    sign_in(client)
+    calls = []
+
+    workflow = {
+        **github_workflow._status(github_workflow.WORKFLOW_TEMPLATE),
+        "workflow_created": False,
+        "workflow_updated": True,
+        "workflow_path": github_workflow.WORKFLOW_PATH,
+    }
+
+    def inspect_and_update(_auth, _user, _repository):
+        calls.append("inspect-and-update")
+        return workflow
+
+    def dispatch(_user, _repository):
+        calls.append("dispatch")
+        return FakeResponse(204)
+
+    monkeypatch.setattr(route_repositories.github_workflow, "ensure_workflow", inspect_and_update)
+    monkeypatch.setattr(github_auth, "dispatch_workflow", dispatch)
+
+    response = client.post("/api/repositories/acme/api/scan")
+
+    assert response.status_code == 202
+    assert calls == ["inspect-and-update", "dispatch"]
+    assert response.json["workflow_updated"] is True
+    assert response.json["workflow_path"] == ".github/workflows/secguard.yml"
+    assert response.json["workflow_status"]["secguard_action_current"] is True
+
+
+def test_manual_scan_refuses_to_dispatch_incomplete_legacy_workflow(client, github, monkeypatch):
+    from backend.security import github_workflow
+
+    sign_in(client)
+    calls = []
+    stale_workflow = github_workflow.WORKFLOW_TEMPLATE.replace(
+        f"FABRICADO08/secguard@{github_workflow.SECGUARD_ACTION_SHA}",
+        "FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777",
+    ).replace("  workflow_dispatch:\\n", "")
+
+    def inspect_legacy_workflow(_auth, _user, _repository):
+        calls.append("inspect")
+        return {
+            **github_workflow._status(stale_workflow),
+            "workflow_created": False,
+            "workflow_updated": False,
+            "workflow_path": github_workflow.WORKFLOW_PATH,
+        }
+
+    def dispatch(_user, _repository):
+        calls.append("dispatch")
+        return FakeResponse(204)
+
+    monkeypatch.setattr(route_repositories.github_workflow, "ensure_workflow", inspect_legacy_workflow)
+    monkeypatch.setattr(github_auth, "dispatch_workflow", dispatch)
+
+    response = client.post("/api/repositories/acme/api/scan")
+
+    assert response.status_code == 409
+    assert response.json["code"] == "workflow_not_ready"
+    assert "daily schedule trigger is missing" in response.json["workflow_issues"]
+    assert "workflow_dispatch trigger is missing" in response.json["workflow_issues"]
+    assert "SecGuard action pin is not the current validated release" in response.json["workflow_issues"]
+    assert calls == ["inspect"]
