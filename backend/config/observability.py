@@ -152,7 +152,7 @@ def _scan_outcome(endpoint: str, status: int, reported_outcome: str = "") -> str
     if status >= 400:
         return "failure"
     outcome = str(reported_outcome or "").lower()
-    if outcome in {"completed", "partial", "failed", "unsupported", "cancelled", "accepted"}:
+    if outcome in {"completed", "partial", "failed", "unsupported", "cancelled", "accepted", "skipped"}:
         return outcome
     return "success"
 
