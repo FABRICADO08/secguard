@@ -309,6 +309,8 @@ class OutSystemsModelParser:
             value = raw.get(source_key) if source_key else None
             if source_key is None:
                 status, count, invalid = "not_provided", 0, 0
+            elif collection == "roles" and isinstance(value, str):
+                status, count, invalid = "complete", 1, 0
             elif not isinstance(value, (list, dict)):
                 status, count, invalid = "malformed", 0, 0
             else:
