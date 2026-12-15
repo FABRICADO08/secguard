@@ -17,6 +17,7 @@ Playwright browser smoke tests assert that the skip link is the first keyboard s
 - The primary route smoke matrix checks 360, 768, 1024 and 1440 CSS-pixel widths; the large Findings table also checks 390px and keyboard pagination.
 - Shared loading states use a polite status announcement; failed loads use alert semantics; success, warning and informational notices are announced politely.
 - The shared shell names scrollable table regions, gives tables accessible names when they lack captions/labels, and assigns column scope to table headers.
+- A primary-route browser audit checks accessible names on all visible inputs, selects and textareas, and on every chart SVG exposed as an image. Production routes use no custom HTML dialog; destructive confirmations use the browser's native confirmation dialog.
 
 ## Required verification before closing Phase 5 UI acceptance criteria
 The code changes and automated checks are a baseline, not a claim of WCAG conformance. The route-level manual matrix below remains outstanding. Complete and record these checks on Portfolio, Manage systems, system Summary, Security, Findings, New scan and Settings:
