@@ -14,7 +14,7 @@ The queue is available only when SecGuard's Postgres storage is configured. It d
 - Transaction-scoped advisory lock plus `FOR UPDATE SKIP LOCKED` for atomic multi-worker claims.
 - Configurable global and per-target active-job ceilings.
 - Worker-owned leases and heartbeat renewal; stale leases can be recovered after process loss.
-- Bounded attempts, exponential retry delay, safe error codes and lifecycle event records.
+- Bounded attempts, exponential retry delay capped at one hour, safe error codes and lifecycle event records.
 - Cooperative cancellation for running work and immediate cancellation for queued work.
 - Safe status and event retrieval; raw exception text and secret-bearing payloads are not used as event metadata.
 
