@@ -91,11 +91,23 @@ jobs:
           ]
           if coverage.get("unsupported_manifests") != 0 or fixture_dependencies:
               print("Self-scan included excluded parser fixtures or their unsupported manifests.")
+              print("Coverage:", json.dumps(coverage, sort_keys=True))
+              print("Fixture dependencies:", json.dumps(fixture_dependencies, sort_keys=True))
+              print("Scan limitations:", json.dumps(report.get("scan", {}).get("limitations", []), sort_keys=True))
               sys.exit(1)
           for item in quality + findings:
               print(item.get("location", ""), item.get("title") or item.get("evidence", {}).get("message", ""))
           sys.exit(1 if quality or findings else 0)
           EOF
+
+      - name: Upload self-scan report for CI diagnosis
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: secguard-self-scan-report
+          path: ${{ runner.temp }}/self.json
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload secret detection benchmark
         if: always()
