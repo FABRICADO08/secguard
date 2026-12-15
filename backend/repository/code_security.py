@@ -84,7 +84,11 @@ def _history_eligible(root: Path, relative: str, searched: set[str]) -> bool:
 
 def _is_source_analysis_target(path: Path, relative: str) -> bool:
     language = SOURCE_SUFFIXES.get(path.suffix.lower(), "")
-    return bool(language or scans_for_secrets(relative, SUFFIXES) or is_infrastructure_file(relative))
+    return bool(
+        (language and not is_test_path(relative))
+        or scans_for_secrets(relative, SUFFIXES)
+        or is_infrastructure_file(relative)
+    )
 
 
 def _scan_repository_file(
@@ -118,22 +122,102 @@ def _scan_repository_file(
     return _scan_file(path, relative, current, searched, secret_config), [], 0
 
 
-def _record_source_coverage(
-    source_coverage: dict[str, Any],
-    skipped_paths: list[str],
-    source_files_skipped: int,
-    archive_coverage: dict[str, Any],
-    traversal_coverage: dict[str, Any],
-) -> None:
+def _record_source_coverage(source_coverage: dict[str, Any], ledger: dict[str, Any]) -> None:
+    traversal = ledger["traversal_coverage"]
+    archive = ledger["archive_coverage"]
+    skipped = ledger["skipped_paths"]
+    errors = ledger["source_analysis_errors"]
+    files_visited = int(traversal.get("files_visited") or 0)
     source_coverage.update({
-        "status": "partial" if skipped_paths or archive_coverage["archive_errors"] else "completed",
-        "files_skipped": source_files_skipped + archive_coverage["archive_files_skipped"],
+        "status": "partial" if skipped or errors or archive["archive_errors"] else "completed",
+        "source_files_eligible": ledger["source_files_eligible"],
+        "source_files_analysed": ledger["source_files_analysed"],
+        "source_files_not_applicable": max(
+            0, files_visited - ledger["source_files_eligible"] - ledger["archive_inputs"]
+        ),
+        "source_analysis_errors": errors[:100],
+        "source_analysis_errors_omitted": max(0, len(errors) - 100),
+        "files_skipped": ledger["source_files_skipped"] + archive["archive_files_skipped"],
         "max_file_bytes": MAX_SOURCE_BYTES,
-        "skipped_paths": skipped_paths[:100],
-        "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
-        **archive_coverage,
-        "repository_traversal": traversal_coverage,
+        "skipped_paths": skipped[:100],
+        "skipped_paths_omitted": max(0, len(skipped) - 100),
+        **archive,
+        "repository_traversal": traversal,
     })
+
+
+def _scan_repository_input(
+    root: Path,
+    path: Path,
+    current: set[str],
+    searched: set[str],
+    secret_config: Any,
+    archive_coverage: dict[str, Any],
+) -> tuple[list[SecurityIssue], list[str], int, bool, bool, str]:
+    relative = path.relative_to(root).as_posix()
+    is_archive = path.suffix.lower() == ".mpk"
+    eligible = not is_archive and _is_source_analysis_target(path, relative)
+    try:
+        found, skipped, skipped_count = _scan_repository_file(
+            root, path, current, searched, secret_config, archive_coverage
+        )
+    except OSError as error:
+        if not (eligible or is_archive):
+            return [], [], 0, False, False, ""
+        return [], [relative], 0, eligible, is_archive, type(error).__name__
+    return found, skipped, skipped_count, eligible, is_archive, ""
+
+
+def _scan_repository_inputs(
+    root: Path,
+    exclude_paths: tuple[str, ...],
+    current: set[str],
+    searched: set[str],
+    secret_config: Any,
+) -> tuple[list[SecurityIssue], list[str], int, int, int, int, list[dict[str, str]], dict[str, Any], dict[str, Any]]:
+    issues: list[SecurityIssue] = []
+    skipped_paths: list[str] = []
+    source_files_eligible = 0
+    source_files_analysed = 0
+    source_files_skipped = 0
+    archive_inputs = 0
+    source_analysis_errors: list[dict[str, str]] = []
+    traversal_coverage: dict[str, Any] = {}
+    archive_coverage = {
+        "archives_scanned": 0,
+        "archive_members_scanned": 0,
+        "archive_files_skipped": 0,
+        "archive_errors": [],
+    }
+    for path in iter_files(root, exclude_paths=exclude_paths, coverage=traversal_coverage):
+        found, skipped, skipped_count, eligible, is_archive, error = _scan_repository_input(
+            root, path, current, searched, secret_config, archive_coverage
+        )
+        issues.extend(found)
+        skipped_paths.extend(skipped)
+        source_files_skipped += skipped_count
+        source_files_eligible += int(eligible)
+        archive_inputs += int(is_archive)
+        source_files_analysed += int(eligible and skipped_count == 0 and not error)
+        if error:
+            relative = path.relative_to(root).as_posix()
+            source_analysis_errors.append({"path": relative, "error": error})
+            if is_archive:
+                archive_coverage["archive_files_skipped"] += 1
+                archive_coverage["archive_errors"].append(f"{relative}: {error}")
+            else:
+                source_files_skipped += 1
+    return {
+        "issues": issues,
+        "skipped_paths": skipped_paths,
+        "source_files_eligible": source_files_eligible,
+        "source_files_analysed": source_files_analysed,
+        "source_files_skipped": source_files_skipped,
+        "archive_inputs": archive_inputs,
+        "source_analysis_errors": source_analysis_errors,
+        "traversal_coverage": traversal_coverage,
+        "archive_coverage": archive_coverage,
+    }
 
 
 def analyse_code_security(
@@ -145,24 +229,10 @@ def analyse_code_security(
 ) -> list[SecurityIssue]:
     current: set[str] = set()
     searched: set[str] = set()
-    skipped_paths: list[str] = []
-    source_files_skipped = 0
-    traversal_coverage: dict[str, Any] = {}
-    archive_coverage = {
-        "archives_scanned": 0,
-        "archive_members_scanned": 0,
-        "archive_files_skipped": 0,
-        "archive_errors": [],
-    }
     secret_config = load_secret_config(root)
-    issues: list[SecurityIssue] = []
-    for path in iter_files(root, exclude_paths=exclude_paths, coverage=traversal_coverage):
-        found, skipped, skipped_count = _scan_repository_file(
-            root, path, current, searched, secret_config, archive_coverage
-        )
-        issues.extend(found)
-        skipped_paths.extend(skipped)
-        source_files_skipped += skipped_count
+    ledger = _scan_repository_inputs(root, exclude_paths, current, searched, secret_config)
+    issues = ledger["issues"]
+
     history_enabled = secret_config.history_enabled if history is None else history
     if history_enabled:
         issues.extend(history_secrets(
@@ -181,7 +251,5 @@ def analyse_code_security(
             "shallow_repository": False,
         })
     if source_coverage is not None:
-        _record_source_coverage(
-            source_coverage, skipped_paths, source_files_skipped, archive_coverage, traversal_coverage
-        )
+        _record_source_coverage(source_coverage, ledger)
     return issues

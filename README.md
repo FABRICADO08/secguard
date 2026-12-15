@@ -65,7 +65,7 @@ SecGuard reports analysis coverage separately from findings. A `completed` resul
 
 The scheduled retention operation also purges expired sessions and records persisted run history; administrators can inspect the latest executions through `GET /api/retention/runs`.
 
-URL scans expose `application.attack_surface.coverage`: failed pages, queued pages left unscanned and discovered links omitted by the crawl budget are reported, and known gaps mark the scan `partial` rather than fully analysed.
+URL scans expose `application.attack_surface.coverage`: failed pages, queued pages left unscanned and discovered links omitted by the crawl budget are reported, and known gaps mark the scan `partial` rather than fully analysed. Repository source coverage reports eligible, analysed, not-applicable and skipped file counts, unreadable-input errors, MPK archive-member coverage and intentional traversal exclusions; the Scan coverage panel shows bounded path-level diagnostics.
 
 ## Tests
 

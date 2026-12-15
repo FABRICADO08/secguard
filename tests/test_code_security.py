@@ -582,6 +582,11 @@ def test_oversized_source_skip_is_exposed_in_coverage(tmp_path, monkeypatch):
     assert analyse_code_security(tmp_path, source_coverage=coverage) == []
     assert coverage == {
         "status": "partial",
+        "source_files_eligible": 1,
+        "source_files_analysed": 0,
+        "source_files_not_applicable": 0,
+        "source_analysis_errors": [],
+        "source_analysis_errors_omitted": 0,
         "files_skipped": 1,
         "max_file_bytes": 10,
         "skipped_paths": ["settings.env"],
@@ -655,3 +660,43 @@ private IMendixObject retrieveSingleObject(IContext context, String entityName, 
     assert issue.details["analysis"] == "same-file source-to-method-parameter-to-XPath-sink"
     assert issue.details["source_line"] == 1
     assert issue.details["sink_line"] == 5
+
+
+
+def test_source_coverage_accounts_for_analysed_and_non_applicable_files(tmp_path):
+    (tmp_path / "app.py").write_text("print('safe')\n")
+    (tmp_path / "README.md").write_text("# Documentation\n")
+    coverage = {}
+
+    analyse_code_security(tmp_path, history=False, source_coverage=coverage)
+
+    assert coverage["status"] == "completed"
+    assert coverage["source_files_eligible"] == 1
+    assert coverage["source_files_analysed"] == 1
+    assert coverage["source_files_not_applicable"] == 1
+    assert coverage["files_skipped"] == 0
+    assert coverage["source_analysis_errors"] == []
+
+
+def test_unreadable_eligible_source_file_is_reported_as_partial(tmp_path, monkeypatch):
+    (tmp_path / "broken.py").write_text("print('not readable')\n")
+    (tmp_path / "README.md").write_text("# Documentation\n")
+    original = Path.read_text
+
+    def read_text(path, *args, **kwargs):
+        if path.name == "broken.py":
+            raise OSError("permission denied")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", read_text)
+    coverage = {}
+
+    analyse_code_security(tmp_path, history=False, source_coverage=coverage)
+
+    assert coverage["status"] == "partial"
+    assert coverage["source_files_eligible"] == 1
+    assert coverage["source_files_analysed"] == 0
+    assert coverage["source_files_not_applicable"] == 1
+    assert coverage["files_skipped"] == 1
+    assert coverage["source_analysis_errors"] == [{"path": "broken.py", "error": "OSError"}]
+    assert coverage["skipped_paths"] == ["broken.py"]
