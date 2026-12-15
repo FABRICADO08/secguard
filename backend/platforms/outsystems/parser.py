@@ -313,7 +313,11 @@ class OutSystemsModelParser:
                 status, count, invalid = "malformed", 0, 0
             else:
                 items = list(value.values()) if isinstance(value, dict) else value
-                invalid = sum(not isinstance(item, dict) for item in items)
+                invalid = sum(
+                    not isinstance(item, dict)
+                    and not (collection == "roles" and isinstance(item, str))
+                    for item in items
+                )
                 count = len(items) - invalid
                 status = "partial" if invalid else "complete"
             coverage[collection] = {
