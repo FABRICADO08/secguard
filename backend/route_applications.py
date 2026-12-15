@@ -198,7 +198,7 @@ def _register_deletion_route(app):
         return jsonify({"success": result["status"] == "completed", **result}), _deletion_http_status(result)
 
 
-def _register_finding_routes(app):
+def _register_retention_routes(app):
     @app.get("/api/retention/policy")
     @require_api_token
     def retention_policy():
@@ -227,6 +227,8 @@ def _register_finding_routes(app):
         status_code = 207 if result["status"] == "partial" else 200
         return jsonify({"success": result["status"] != "partial", **result}), status_code
 
+
+def _register_finding_routes(app):
     @app.get("/api/applications/<application_id>/findings")
     def application_findings(application_id: str):
         """List an application's findings with optional filters."""
@@ -407,5 +409,6 @@ def register_routes(app):
     _register_open_source_route(app)
     _register_application_detail_routes(app)
     _register_finding_routes(app)
+    _register_retention_routes(app)
     _register_workflow_route(app)
     _register_rules_route(app)
