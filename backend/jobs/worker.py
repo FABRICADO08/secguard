@@ -197,7 +197,7 @@ def _record_failure(
     started: float,
     context: dict[str, str],
 ) -> None:
-    error_code = str(error)[:80] if isinstance(error, PermanentJobError) else type(error).__name__
+    error_code = str(getattr(error, "code", type(error).__name__))[:80]
     try:
         failed = jobs.fail(job["id"], worker_id, error_code, retryable=retryable)
         outcome = "retried" if failed["state"] == "retry_wait" else failed["state"]
