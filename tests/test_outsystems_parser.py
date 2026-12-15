@@ -339,6 +339,8 @@ def test_versioned_json_export_fixtures_are_recognized(fixture_name, expected_ve
     assert model.export_version == expected_version
     assert model.modules
     assert model.export_diagnostics == []
+    assert model.modules[0].coverage_status == "complete"
+    assert model.modules[0].collection_coverage["roles"]["status"] == "complete"
 
 
 def test_scalar_roles_and_inline_parameters_are_preserved():
