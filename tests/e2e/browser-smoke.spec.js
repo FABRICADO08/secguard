@@ -759,7 +759,7 @@ test("manual Run scan reports the secguard.yml preflight and legacy workflow upd
           manual_dispatch: true,
           oidc_upload: true,
           default_branch_checkout: true,
-          secguard_action_sha: "5586b3ff7ab8c69edcc3a5619974021fb3229b26",
+          secguard_action_sha: "cbb72843b72ac2259704e7991353bfbda96eb695",
         },
       };
     } else if (path === "/api/repositories/owner/api/scan-status") {
@@ -792,7 +792,7 @@ test("manual Run scan reports the secguard.yml preflight and legacy workflow upd
   const notice = page.locator("#scanNotice");
   await expect(notice).toContainText("Updated legacy .github/workflows/secguard.yml to the current SecGuard action before dispatch.");
   await expect(notice).toContainText("Preflight verified: daily schedule, manual dispatch, OIDC report upload, default-branch checkout.");
-  await expect(notice).toContainText("Validated action pin: 5586b3ff7ab8c69edcc3a5619974021fb3229b26");
+  await expect(notice).toContainText("Validated action pin: cbb72843b72ac2259704e7991353bfbda96eb695");
 });
 
 
