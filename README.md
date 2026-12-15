@@ -543,3 +543,6 @@ CI self-scan failures upload a short-lived `secguard-self-scan-report` artifact 
 - Browser accessibility checks now audit visible form-control names and chart image names across the primary route set; the deployment authorization smoke check retries transient production HTTP timeouts rather than weakening authorization expectations.
 
 - The shared navigation uses a high-contrast navy enterprise treatment with explicit hover/active states; horizontally scrollable tables receive a visible keyboard-focus outline.
+
+Coverage status badges are fail-safe: only explicit completed outcomes use the success treatment; partial, failed, unsupported, cancelled and unknown states remain visibly incomplete.
+Repository source-security coverage also reconciles eligible, analysed and explicitly skipped source-file counts; an input-ledger mismatch is reported as a partial scan and displayed as unaccounted input.
