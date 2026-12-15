@@ -5,8 +5,6 @@ import pytest
 from backend.security import github_auth
 from backend.storage import audit, sessions as session_store
 
-pytest_plugins = ["tests.test_github_auth"]
-
 from tests.test_github_auth import FakeResponse, sign_in
 
 
