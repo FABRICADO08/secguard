@@ -84,7 +84,11 @@ def _history_eligible(root: Path, relative: str, searched: set[str]) -> bool:
 
 def _is_source_analysis_target(path: Path, relative: str) -> bool:
     language = SOURCE_SUFFIXES.get(path.suffix.lower(), "")
-    return bool(language or scans_for_secrets(relative, SUFFIXES) or is_infrastructure_file(relative))
+    return bool(
+        (language and not is_test_path(relative))
+        or scans_for_secrets(relative, SUFFIXES)
+        or is_infrastructure_file(relative)
+    )
 
 
 def _scan_repository_file(
