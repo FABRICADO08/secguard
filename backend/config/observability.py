@@ -137,39 +137,52 @@ def _metric_instruments():
     return _METRIC_INSTRUMENTS
 
 
+def _route_label() -> str:
+    rule = request.url_rule
+    if rule is None or rule.rule == "/<path:path>":
+        return "unmatched"
+    return rule.rule
+
+
+def _scan_outcome(endpoint: str, status: int) -> str:
+    if endpoint == "notify_scan_failure":
+        return "failure"
+    if endpoint == "trigger_repository_scan" and status < 400:
+        return "accepted"
+    return "success" if status < 400 else "failure"
+
+
+def _record_scan_metrics(instruments, duration_ms: float, status: int, endpoint: str) -> None:
+    scan_type = _SCAN_ENDPOINTS.get(endpoint)
+    if not scan_type:
+        return
+    attributes = {"scan.type": scan_type, "scan.outcome": _scan_outcome(endpoint, status)}
+    instruments["scans"].add(1, attributes)
+    timed_endpoints = {
+        "discover", "analyze_mendix_model", "analyze_outsystems",
+        "scan_application_target", "scan_all_application_targets", "run_scheduled_url_targets",
+    }
+    if endpoint in timed_endpoints:
+        instruments["scan_duration"].record(duration_ms, attributes)
+
+
 def _record_metrics(duration_ms: float, status: int) -> None:
     instruments = _metric_instruments()
     if not instruments:
         return
-    route = request.url_rule.rule if request.url_rule is not None else "unmatched"
-    if route == "/<path:path>":
-        route = "unmatched"
+    route = _route_label()
     method = request.method
     status_class = str(status // 100) + "xx"
-    instruments["requests"].add(1, {"http.route": route, "http.request.method": method, "http.response.status_class": status_class})
-    instruments["request_duration"].record(duration_ms, {"http.route": route, "http.request.method": method})
-    endpoint = request.endpoint or ""
-    scan_type = _SCAN_ENDPOINTS.get(endpoint)
-    if not scan_type:
-        return
-    if endpoint == "notify_scan_failure":
-        outcome = "failure"
-    elif endpoint == "trigger_repository_scan" and status < 400:
-        # Dispatch means accepted by GitHub, not that the scan completed successfully.
-        outcome = "accepted"
-    else:
-        outcome = "success" if status < 400 else "failure"
-    instruments["scans"].add(1, {"scan.type": scan_type, "scan.outcome": outcome})
-    if endpoint in {"discover", "analyze_mendix_model", "analyze_outsystems", "scan_application_target", "scan_all_application_targets", "run_scheduled_url_targets"}:
-        instruments["scan_duration"].record(duration_ms, {"scan.type": scan_type, "scan.outcome": outcome})
+    attributes = {"http.route": route, "http.request.method": method}
+    instruments["requests"].add(1, {**attributes, "http.response.status_class": status_class})
+    instruments["request_duration"].record(duration_ms, attributes)
+    _record_scan_metrics(instruments, duration_ms, status, request.endpoint or "")
 
 
 def _finish_request(response):
     response.headers[REQUEST_ID_HEADER] = current_request_id()
     duration_ms = round((time.perf_counter() - g.get("request_started", time.perf_counter())) * 1000, 1)
-    route = request.url_rule.rule if request.url_rule is not None else "unmatched"
-    if route == "/<path:path>":
-        route = "unmatched"
+    route = _route_label()
     quiet = request.path in _QUIET_PATHS and response.status_code < 400
     level = logging.DEBUG if quiet else logging.INFO
     # Use Flask's route template, never the raw URL path: repository owner/name
