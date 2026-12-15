@@ -26,7 +26,7 @@ from backend.storage import application_names
 from backend.storage import objectives as objective_store
 from backend.storage import sessions as session_store
 from backend.storage import teams as team_store
-from backend.storage.repository_upload_lock import report_upload_lock
+from backend.storage.repository_upload_lock import ReportUploadLockUnavailable, report_upload_lock
 from backend.storage.findings import save_findings
 from backend.storage.scans import (
     application_exists,
@@ -323,10 +323,10 @@ def _ingest_repository_scan(max_bytes: int):
                 response.headers["Retry-After"] = "10"
                 return response, 503
             return _process_repository_scan_upload(payload)
-    except Exception as error:
+    except ReportUploadLockUnavailable as error:
         log.warning(
             "SecGuard repository upload lock unavailable: exception_type=%s",
-            type(error).__name__,
+            type(error.__cause__).__name__ if error.__cause__ else type(error).__name__,
         )
         response = jsonify({
             "success": False,
