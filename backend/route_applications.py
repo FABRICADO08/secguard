@@ -209,7 +209,9 @@ def _register_finding_routes(app):
     @require_api_token
     def prune_scans():
         """Delete scans past the retention window; ``?dry_run=1`` only lists them."""
-        return jsonify({"success": True, **retention.prune(dry_run=request.args.get("dry_run") == "1")})
+        result = retention.prune(dry_run=request.args.get("dry_run") == "1")
+        status_code = 207 if result["status"] == "partial" else 200
+        return jsonify({"success": result["status"] != "partial", **result}), status_code
 
     @app.get("/api/applications/<application_id>/findings")
     def application_findings(application_id: str):

@@ -158,3 +158,45 @@ def test_retention_policy_endpoint_disables_malformed_environment_configuration(
     assert payload["enabled"] is False
     assert payload["configuration_valid"] is False
     assert "integer" in payload["configuration_error"]
+
+
+def test_prune_continues_after_one_record_fails_and_reports_partial_result(client, monkeypatch):
+    _scan("first-fails", "2026-01-01T00:00:00+00:00", repository="acme/one")
+    _scan("second-succeeds", "2026-01-02T00:00:00+00:00", repository="acme/two")
+    _scan("newest-one", "2026-10-25T00:00:00+00:00", repository="acme/one")
+    _scan("newest-two", "2026-10-25T00:00:00+00:00", repository="acme/two")
+    original = scans.delete_application
+
+    def fail_one(application_id):
+        if application_id == "first-fails":
+            raise OSError("temporary storage failure")
+        return original(application_id)
+
+    monkeypatch.setattr(scans, "delete_application", fail_one)
+    result = retention.prune(days=30, now=NOW)
+
+    assert result["status"] == "partial"
+    assert result["candidate_count"] == 2
+    assert result["deleted"] == ["second-succeeds"]
+    assert result["failed"] == [{"application_id": "first-fails", "error": "OSError"}]
+    assert scans.application_exists("first-fails")
+    assert not scans.application_exists("second-succeeds")
+    events, _ = audit.search({"action": "retention.prune"}, limit=10)
+    assert events[0]["outcome"] == "partial"
+    assert events[0]["metadata"]["failed_count"] == 1
+
+
+def test_prune_endpoint_returns_multi_status_for_partial_cleanup(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
+    monkeypatch.setattr(settings, "SCAN_RETENTION_DAYS", 30)
+    _scan("partial-api-fails", "2000-01-01T00:00:00+00:00", repository="acme/partial")
+    _scan("partial-api-newest", "2099-01-01T00:00:00+00:00", repository="acme/partial")
+    monkeypatch.setattr(scans, "delete_application", lambda application_id: (_ for _ in ()).throw(OSError()))
+
+    response = client.post("/api/retention/prune", headers={"Authorization": "Bearer t0ken"},
+                           environ_base={"REMOTE_ADDR": "203.0.113.9"})
+
+    assert response.status_code == 207
+    assert response.get_json()["success"] is False
+    assert response.get_json()["status"] == "partial"
+    assert response.get_json()["failed"][0]["application_id"] == "partial-api-fails"
