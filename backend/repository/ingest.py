@@ -509,6 +509,76 @@ def _scan_history(existing: dict[str, Any] | None) -> list[dict[str, Any]]:
     return history[-50:]
 
 
+def _completed_report_replay(
+    existing: dict[str, Any] | None,
+    fingerprint: str,
+    findings: list[dict[str, Any]],
+):
+    if not existing:
+        return None
+    previous_repository = existing.get("repository") or {}
+    same_report = previous_repository.get("upload_fingerprint") == fingerprint
+    if not same_report or previous_repository.get("upload_complete") is not True:
+        return None
+    application = Application.from_dict(existing)
+    application.repository["_upload_replay"] = True
+    return application, findings
+
+
+def _application_for_report(
+    repository: dict[str, Any],
+    name: str,
+    existing: dict[str, Any] | None,
+    requested_url: str,
+    final_url: str,
+) -> Application:
+    label = _application_label(repository, name)
+    if not existing:
+        return Application.create(
+            requested_url=requested_url,
+            final_url=final_url,
+            name=label,
+        )
+
+    application = Application.from_dict(existing)
+    if not repository.get("application_name") and not application_names.name_for(name):
+        label = application.name or label
+    application.name = label
+    application.requested_url = requested_url
+    application.final_url = final_url
+    return application
+
+
+def _repository_report_state(
+    report: dict[str, Any],
+    quality: dict[str, Any],
+    mendix: dict[str, Any] | None,
+    existing: dict[str, Any] | None,
+    fingerprint: str,
+) -> dict[str, Any]:
+    previous_repository = (existing or {}).get("repository") or {}
+    retrying = bool(
+        existing
+        and previous_repository.get("upload_fingerprint") == fingerprint
+        and previous_repository.get("upload_complete") is not True
+    )
+    history = (
+        list(previous_repository.get("scan_history") or [])
+        if retrying else _scan_history(existing)
+    )
+    scan_id = (
+        str(previous_repository.get("scan_id") or existing.get("id"))
+        if retrying else str(uuid4())
+    )
+    return {
+        **_application_repository(report, quality, mendix),
+        "scan_history": history,
+        "scan_id": scan_id,
+        "upload_fingerprint": fingerprint,
+        "upload_complete": False,
+    }
+
+
 def application_from_report(
     report: Any,
     existing: dict[str, Any] | None = None,
@@ -516,6 +586,10 @@ def application_from_report(
     """Validate a scanner report and update the stable application for its repository."""
     repository, name, findings, quality = _validated_report(report)
     fingerprint = report_fingerprint(report)
+    replay = _completed_report_replay(existing, fingerprint, findings)
+    if replay is not None:
+        return replay
+
     mendix = _clean_mendix(report.get("mendix"))
     _check_mendix_findings(findings, mendix)
     scan_status = _validated_scan_status(report)
@@ -523,53 +597,15 @@ def application_from_report(
     requested_url = f"{provider}://{name}"
     final_url = str(repository.get("url") or requested_url)
 
-    # A read timeout can happen after Postgres has committed the first upload.
-    # Replaying the exact same report must return the stored result without
-    # appending scan history or re-running notifications and ticket side effects.
-    previous_repository = (existing or {}).get("repository") or {}
-    retrying_incomplete_report = bool(
-        existing
-        and previous_repository.get("upload_fingerprint") == fingerprint
-        and previous_repository.get("upload_complete") is not True
+    application = _application_for_report(
+        repository, name, existing, requested_url, final_url
     )
-    if (
-        existing
-        and previous_repository.get("upload_fingerprint") == fingerprint
-        and previous_repository.get("upload_complete") is True
-    ):
-        application = Application.from_dict(existing)
-        application.repository["_upload_replay"] = True
-        return application, findings
-
-    label = _application_label(repository, name)
-    if existing:
-        application = Application.from_dict(existing)
-        if not repository.get("application_name") and not application_names.name_for(name):
-            label = application.name or label
-        application.name = label
-        application.requested_url = requested_url
-        application.final_url = final_url
-    else:
-        application = Application.create(
-            requested_url=requested_url,
-            final_url=final_url,
-            name=label,
-        )
     application.platform = PLATFORM
     application.status = _application_status(scan_status, mendix)
     application.security = _application_security(findings)
-    current_repository = _application_repository(report, quality, mendix)
-    current_repository["scan_history"] = (
-        list(previous_repository.get("scan_history") or [])
-        if retrying_incomplete_report else _scan_history(existing)
+    application.repository = _repository_report_state(
+        report, quality, mendix, existing, fingerprint
     )
-    current_repository["scan_id"] = (
-        str(previous_repository.get("scan_id") or uuid4())
-        if retrying_incomplete_report else str(uuid4())
-    )
-    current_repository["upload_fingerprint"] = fingerprint
-    current_repository["upload_complete"] = False
-    application.repository = current_repository
     application.health = {
         "low_code": _repository_low_code_health(mendix)
     } if mendix else {}
