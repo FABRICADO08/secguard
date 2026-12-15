@@ -89,6 +89,22 @@ def _enqueue_response(job: dict):
     return response
 
 
+def _public_job_events(job: dict) -> list[dict]:
+    events = job.get("events") if isinstance(job.get("events"), list) else []
+    return [
+        {
+            "event": str(item.get("event") or ""),
+            "created_at": item.get("created_at"),
+            "metadata": {
+                key: value
+                for key, value in (item.get("metadata") or {}).items()
+                if key in _PUBLIC_EVENT_FIELDS or key == "request_id"
+            },
+        }
+        for item in events
+    ]
+
+
 def _public_job(job: dict, include_events: bool = False) -> dict:
     result = job.get("result") if isinstance(job.get("result"), dict) else {}
     progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
@@ -98,16 +114,8 @@ def _public_job(job: dict, include_events: bool = False) -> dict:
         "status": str(job.get("state") or "unknown"),
         "attempts": int(job.get("attempts") or 0),
         "max_attempts": int(job.get("max_attempts") or 0),
-        "progress": {
-            key: progress[key]
-            for key in ("stage", "completed", "total")
-            if key in progress
-        },
-        "result": {
-            key: result[key]
-            for key in ("application_id", "scan_status", "error_code")
-            if key in result
-        },
+        "progress": {key: progress[key] for key in ("stage", "completed", "total") if key in progress},
+        "result": {key: result[key] for key in _PUBLIC_RESULT_FIELDS if key in result},
         "error_code": str(job.get("error_code") or ""),
         "created_at": job.get("created_at"),
         "started_at": job.get("started_at"),
@@ -115,19 +123,7 @@ def _public_job(job: dict, include_events: bool = False) -> dict:
         "updated_at": job.get("updated_at"),
     }
     if include_events:
-        events = job.get("events") if isinstance(job.get("events"), list) else []
-        public["events"] = [
-            {
-                "event": str(item.get("event") or ""),
-                "created_at": item.get("created_at"),
-                "metadata": {
-                    key: value
-                    for key, value in (item.get("metadata") or {}).items()
-                    if key in {"worker_id", "attempt", "error_code", "kind", "request_id"}
-                },
-            }
-            for item in events
-        ]
+        public["events"] = _public_job_events(job)
     return public
 
 
