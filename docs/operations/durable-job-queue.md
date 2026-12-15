@@ -5,6 +5,7 @@
 `backend/storage/jobs.py` provides the PostgreSQL persistence layer. The first runnable integration now includes:
 
 - `POST /api/jobs/url-scan` to enqueue a URL discovery job. Callers must provide an `Idempotency-Key`; only its SHA-256 digest is stored. Credential/PII-like query parameters and fragments are rejected so tokens and personal data are not stored in queue payloads.
+- Canonical URL identity is hashed for idempotency and per-target concurrency; reusing an idempotency key for another canonical URL returns `409`.
 - `GET /api/jobs/{job_id}` for safe job status, progress and filtered lifecycle events.
 - `POST /api/jobs/{job_id}/cancel` for queued cancellation and cooperative cancellation requests.
 - `python -m backend.jobs.worker` as a separately deployable worker process. It revalidates target policy at execution time, renews leases, runs URL discovery through the existing analyzer, persists the application result before marking the job terminal, and retries transient failures with bounded attempts/backoff.
