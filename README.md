@@ -481,3 +481,5 @@ Phase 5: [observability and scan metrics](docs/operations/observability.md), [ad
 ### Licence compliance policies
 
 SecGuard supports allow, deny and review-required rules at portfolio, system, repository and package scope. Manage shared portfolio/system policies with `GET/PUT /api/portfolio/license-policy`; repository-specific rules live in `.secguard/license-policy.json`. Time-bound exceptions require an owner, rationale and expiry and are retained in the policy change history. See [licence compliance policy documentation](docs/security/license-compliance.md) for the schema, SPDX expression handling and CI gate configuration.
+
+New Scan upload guide: [docs/ui/new-scan-upload.md](docs/ui/new-scan-upload.md).

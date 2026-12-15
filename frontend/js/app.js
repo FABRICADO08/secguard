@@ -54,10 +54,13 @@ view.innerHTML = `
         </p>
         <div class="field">
             <label for="outsystemsModel">Model export (JSON)</label>
-            <div class="file-picker">
-                <input type="file" id="outsystemsModel" accept=".json,application/json">
-                <label class="button button--ghost" for="outsystemsModel">Choose file</label>
-                <span class="file-picker__name muted" id="outsystemsFileName">No file chosen</span>
+            <p class="field__hint" id="outsystemsFileHelp">Choose a valid JSON export from OutSystems. Your file is checked before it is uploaded.</p>
+            <div class="file-picker" id="outsystemsFilePicker">
+                <input type="file" id="outsystemsModel" accept=".json,application/json"
+                    aria-describedby="outsystemsFileHelp outsystemsFileName">
+                <label class="button button--ghost" for="outsystemsModel">Choose JSON file</label>
+                <button class="button button--ghost" id="clearOutsystemsFile" type="button" disabled>Remove file</button>
+                <span class="file-picker__name muted" id="outsystemsFileName" aria-live="polite">No file chosen</span>
             </div>
         </div>
         <button class="button" id="outsystemsButton" type="button" disabled>
@@ -65,6 +68,10 @@ view.innerHTML = `
         </button>
         <div id="outsystemsStatus" class="muted" role="status"
             aria-live="polite" style="margin-top:10px"></div>
+        <div id="outsystemsProgress" class="upload-progress" role="status" aria-live="polite" hidden>
+            <span class="upload-progress__bar" aria-hidden="true"></span>
+            <span>Uploading and analyzing your model… This may take a moment.</span>
+        </div>
     </section>
 
     <section class="card hidden" id="results"></section>
@@ -77,6 +84,9 @@ const results = document.getElementById("results");
 const outsystemsInput = document.getElementById("outsystemsModel");
 const outsystemsButton = document.getElementById("outsystemsButton");
 const outsystemsStatusBox = document.getElementById("outsystemsStatus");
+const outsystemsClearButton = document.getElementById("clearOutsystemsFile");
+const outsystemsProgress = document.getElementById("outsystemsProgress");
+const outsystemsCard = outsystemsInput.closest(".card");
 
 
 function setStatus(box, message, type) {
@@ -102,8 +112,10 @@ let requestInFlight = false;
 
 function setBusy(busy) {
     requestInFlight = busy;
-
-    outsystemsButton.disabled = busy || !(outsystemsInput.files || []).length;
+    outsystemsButton.disabled = busy || !outsystemsInput.dataset.validated;
+    outsystemsButton.textContent = busy ? "Analyzing model…" : "Analyze OutSystems model";
+    outsystemsProgress.hidden = !busy;
+    outsystemsCard.setAttribute("aria-busy", String(busy));
 }
 
 
@@ -711,15 +723,47 @@ async function analyzePlatformModel(platform, endpoint, input, box) {
 }
 
 
-outsystemsInput.addEventListener("change", () => {
-    const file = (outsystemsInput.files || [])[0];
-
-    document.getElementById("outsystemsFileName").textContent = file
-        ? `${file.name} (${Math.max(1, Math.round(file.size / 1024))} KB)`
-        : "No file chosen";
-
-    outsystemsButton.disabled = !file;
+async function validateOutsystemsFile(file) {
+    delete outsystemsInput.dataset.validated;
+    outsystemsButton.disabled = true;
+    outsystemsClearButton.disabled = !file;
     setStatus(outsystemsStatusBox, "");
+
+    if (!file) {
+        document.getElementById("outsystemsFileName").textContent = "No file chosen";
+        return;
+    }
+
+    document.getElementById("outsystemsFileName").textContent =
+        `${file.name} · ${Math.max(1, Math.round(file.size / 1024))} KB`;
+
+    if (!file.name.toLowerCase().endsWith(".json")) {
+        setStatus(outsystemsStatusBox, "Choose a .json model export. Other file types are not supported.", "error");
+        return;
+    }
+
+    setStatus(outsystemsStatusBox, "Checking JSON file…");
+    try {
+        const parsed = JSON.parse(await file.text());
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+            throw new Error("The JSON root must be an object.");
+        }
+        outsystemsInput.dataset.validated = "true";
+        outsystemsButton.disabled = requestInFlight;
+        setStatus(outsystemsStatusBox, "JSON file looks valid and is ready to analyze.", "success");
+    } catch (error) {
+        setStatus(outsystemsStatusBox, `This file is not a valid OutSystems JSON export: ${error.message}`, "error");
+    }
+}
+
+outsystemsInput.addEventListener("change", () => {
+    validateOutsystemsFile((outsystemsInput.files || [])[0]);
+});
+
+outsystemsClearButton.addEventListener("click", () => {
+    outsystemsInput.value = "";
+    validateOutsystemsFile(null);
+    outsystemsInput.focus();
 });
 
 
