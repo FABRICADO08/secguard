@@ -252,7 +252,7 @@ def _audit_identity_event(action: str, user: GitHubUser, method: str, path: str)
             "target": f"github-user:{subject_id}" if subject_id else "github-session",
             "method": method,
             "path": path,
-            "status": 200 if action == "auth.github.logout" else 302,
+            "status": 200 if action in {"auth.github.logout", "auth.github.sessions.revoke_all"} else 302,
             "outcome": "success",
             "address": "",
             "request_id": current_request_id(),
@@ -443,6 +443,31 @@ def logout():
     session.clear()
 
     return jsonify({"success": True})
+
+
+@blueprint.post("/auth/github/sessions/revoke-all")
+def revoke_all_sessions():
+    """Revoke every server-side session for the authenticated GitHub subject."""
+    user = current_user()
+    session_id = session.get("sid")
+    if user is None or not session_id:
+        return jsonify({"success": False, "error": "Sign in before revoking sessions."}), 401
+
+    _audit_identity_event(
+        "auth.github.sessions.revoke_all",
+        user,
+        "POST",
+        "/auth/github/sessions/revoke-all",
+    )
+    if user.user_id > 0:
+        revoked = session_store.delete_user_sessions(user.user_id)
+    else:
+        # Legacy sessions without an immutable provider subject can only
+        # revoke the current session; never guess identity from a login name.
+        session_store.delete("user", session_id)
+        revoked = 1
+    session.clear()
+    return jsonify({"success": True, "revoked_sessions": revoked})
 
 
 @blueprint.get("/api/auth/me")

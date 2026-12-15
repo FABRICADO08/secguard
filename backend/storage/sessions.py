@@ -220,6 +220,31 @@ def get(kind: str, key: str) -> dict[str, Any] | None:
 
 
 
+def delete_user_sessions(user_id: int) -> int:
+    """Revoke every persisted GitHub session for one immutable provider subject."""
+    if type(user_id) is not int or user_id <= 0:
+        raise ValueError("user_id must be a positive immutable provider subject")
+    if db.use_database():
+        with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
+            cursor.execute(
+                "DELETE FROM sessions WHERE kind = 'user' AND data->>'user_id' = %s",
+                (str(user_id),),
+            )
+            return int(cursor.rowcount)
+    removed = 0
+    with _LOCK:
+        if not SESSIONS_DIR.is_dir():
+            return 0
+        for path in SESSIONS_DIR.glob("user-*.json"):
+            payload = _read_file(path)
+            if payload is None:
+                continue
+            if type(payload.get("user_id")) is int and payload["user_id"] == user_id:
+                path.unlink(missing_ok=True)
+                removed += 1
+    return removed
+
+
 def prune_expired() -> int:
     """Delete expired pending and signed-in sessions and return the removed count."""
     now = time.time()
@@ -242,6 +267,7 @@ __all__ = [
     "PENDING_TTL_SECONDS",
     "SESSIONS_DIR",
     "delete",
+    "delete_user_sessions",
     "get",
     "pop",
     "prune_expired",
