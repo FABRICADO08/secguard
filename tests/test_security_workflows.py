@@ -116,7 +116,7 @@ def test_ci_stale_run_cleanup_is_branch_scoped_and_non_blocking():
     assert "PR_HEAD_REF" in ci
     assert "max_cancellations: int = 10" in cleanup
     assert "class CleanupConfig" in cleanup and "class CleanupContext" in cleanup
-    assert 'urlencode({"branch": head_ref, "per_page": 100})' in cleanup
+    assert 'urlencode({"branch": config.head_ref, "per_page": 100})' in cleanup
     assert "max_pages" not in cleanup
 
 
