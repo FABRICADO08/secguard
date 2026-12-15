@@ -810,32 +810,37 @@ test("New Scan validates the OutSystems JSON picker and shows upload progress an
 });
 
 
-test("System Summary has one accessible linkable domain tab strip at 360px", async ({ page }) => {
+test("System pages list their own quality aspects in the left rail at 360px", async ({ page }) => {
   await mockApi(page, false, null, null, { targets: [], summary: {} });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/application.html?application=smoke-app", { waitUntil: "networkidle" });
 
-  const tablist = page.getByRole("group", { name: "System Summary domains" });
-  await expect(tablist.getByRole("link")).toHaveCount(5);
-  await expect(tablist.getByRole("link", { name: "Summary" })).toHaveAttribute("aria-current", "page");
-  await expect(tablist.getByRole("link", { name: "Maintainability" })).toHaveAttribute("href", "/application-health.html?application=smoke-app");
-  await expect(tablist.getByRole("link", { name: "Architecture" })).toHaveAttribute("href", "/attack-surface.html?application=smoke-app");
-  await expect(tablist.getByRole("link", { name: "Open source" })).toHaveAttribute("href", "/portfolio-open-source.html?application=smoke-app");
-  await expect(page.locator("#navDrawer")).not.toContainText("This system");
-  await expect(page.locator("#navDrawer .nav__link.is-active")).toContainText("Portfolio");
+  const rail = page.locator("#navDrawer");
+  await expect(page.locator(".system-tabs")).toHaveCount(0);
+  await expect(rail.getByRole("link", { name: "System Overview" })).toHaveAttribute("aria-current", "page");
+  await expect(rail.getByRole("link", { name: "Maintainability" })).toHaveAttribute("href", "/application-health.html?application=smoke-app");
+  await expect(rail.getByRole("link", { name: "Architecture" })).toHaveAttribute("href", "/attack-surface.html?application=smoke-app");
+  await expect(rail.getByRole("link", { name: "Open Source Health" })).toHaveAttribute("href", "/portfolio-open-source.html?application=smoke-app");
+  await expect(rail.getByRole("link", { name: "Security" })).toHaveAttribute("href", "/system-security.html?application=smoke-app");
+  await expect(rail.getByRole("link", { name: "Back to Portfolio" })).toHaveAttribute("href", "/dashboard.html");
 
-  await tablist.getByRole("link", { name: "Summary" }).focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(tablist.getByRole("link", { name: "Security" })).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/system-security\.html\?application=smoke-app$/);
-  await expect(page.getByRole("group", { name: "System Summary domains" }).getByRole("link", { name: "Security" })).toHaveAttribute("aria-current", "page");
+  await page.goto("/system-security.html?application=smoke-app", { waitUntil: "networkidle" });
+  await expect(page.locator("#navDrawer").getByRole("link", { name: "Security" })).toHaveAttribute("aria-current", "page");
 
-  await page.getByRole("group", { name: "System Summary domains" }).getByRole("link", { name: "Open source" }).click();
-  await expect(page).toHaveURL(/\/portfolio-open-source\.html\?application=smoke-app$/);
-  await expect(page.getByRole("group", { name: "System Summary domains" }).getByRole("link", { name: "Open source" })).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("#navDrawer .nav__link.is-active")).toContainText("Portfolio");
+  await page.goto("/portfolio-open-source.html?application=smoke-app", { waitUntil: "networkidle" });
+  await expect(page.locator("#navDrawer").getByRole("link", { name: "Open Source Health" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 360);
+});
+
+
+test("Portfolio pages list portfolio quality aspects and settings in the left rail", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/dashboard.html", { waitUntil: "networkidle" });
+
+  const rail = page.locator("#navDrawer");
+  await expect(rail.getByRole("link", { name: "Portfolio Overview" })).toHaveAttribute("aria-current", "page");
+  await expect(rail.getByRole("link", { name: "All Systems" })).toHaveAttribute("href", "/manage-systems.html");
+  await expect(rail.getByRole("link", { name: "Back to Portfolio" })).toHaveCount(0);
 });
 
 

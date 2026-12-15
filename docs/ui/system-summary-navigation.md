@@ -1,6 +1,6 @@
-# System Summary navigation and accessibility
+# System navigation and accessibility
 
-The System Summary is the single system-level navigation context. The global left rail contains Portfolio and Workspace destinations; system domains are presented in one horizontal tab strip beneath the top bar.
+**Updated 2026-12-15 after review against Sigrid.** The left rail is context-aware. Portfolio pages list Portfolio Overview, the portfolio quality aspects (Open Source Health, Security) and All Systems. Once a system is open, the rail lists that system's own pages: System Overview and the quality aspects Maintainability, Architecture, Open Source Health and Security, each on its own page, with Back to Portfolio at the top. There is no horizontal system tab strip. The table below keeps the routes; read "tab" as "rail entry".
 
 ## Domains and routes
 
@@ -18,11 +18,9 @@ The Findings route remains available from Security finding links and is treated 
 
 ## Navigation behaviour
 
-- The global left rail is shared across the product; system pages highlight Portfolio as the current workspace.
-- Exactly one System Summary tab strip is rendered for a system context.
-- The selected domain uses `aria-current="page"`; the tab-like links retain native link and keyboard semantics.
-- The tab list supports ArrowLeft/ArrowRight and Home/End focus movement. Enter activates the focused link (manual activation).
-- On narrow screens the tab strip scrolls horizontally within its own container; the document itself does not gain horizontal overflow.
+- The rail shows the portfolio links on portfolio pages and the system links on system pages.
+- The current page uses `aria-current="page"`; the entries are plain links with native keyboard behaviour.
+- Maintainability opens the health page for repository systems; other platforms are sent to Security because they have no repository health data.
 - The global navigation drawer retains its existing focus trap and Escape behaviour.
 
 ## Accessibility checks
