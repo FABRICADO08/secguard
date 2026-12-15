@@ -17,7 +17,7 @@ from backend.portfolio.applications import application_name
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.summary import portfolio_summary
 from backend.reports.digest import digest_message, digest_rows
-from backend.reports.evidence import build_evidence_package, build_portfolio_evidence_package
+from backend.reports.evidence import PortfolioEvidenceData, build_evidence_package, build_portfolio_evidence_package
 from backend.reports.documents import application_report, portfolio_report
 from backend.route_objectives import _signed_out, can_edit
 from backend.route_audit import actor as audit_actor
