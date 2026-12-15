@@ -190,7 +190,7 @@ def test_manual_scan_preflight_rejects_old_action_pin_and_missing_capabilities()
     stale = WORKFLOW_TEMPLATE.replace(
         f"FABRICADO08/secguard@{SECGUARD_ACTION_SHA}",
         "FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777",
-    ).replace("  workflow_dispatch:\\n", "")
+    ).replace("  workflow_dispatch:", "")
     status = _status(stale)
     issues = manual_scan_issues(status)
 
