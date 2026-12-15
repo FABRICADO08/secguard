@@ -138,6 +138,7 @@ def _status(content: str) -> dict:
 def manual_scan_issues(status: dict) -> list[str]:
     """Explain why a repository workflow cannot safely upload a manual scan."""
     required = (
+        ("daily_schedule", "daily schedule trigger is missing"),
         ("manual_dispatch", "workflow_dispatch trigger is missing"),
         ("oidc_upload", "id-token: write or the SecGuard upload endpoint is missing"),
         ("default_branch_checkout", "checkout does not target the repository default branch"),
