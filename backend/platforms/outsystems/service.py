@@ -38,6 +38,10 @@ def _modules_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
                 method.protocol == "SOAP" for method in module.rest_methods
             ),
             "role_count": len(module.roles),
+            "coverage_status": module.coverage_status,
+            "coverage_limitations": list(module.coverage_limitations),
+            "collection_coverage": module.collection_coverage,
+            "construct_counts": module.construct_counts,
         }
         for module in model.modules
     ]
@@ -136,6 +140,22 @@ def _queries_summary(model: OutSystemsModel) -> list[dict[str, Any]]:
     ]
 
 
+def _coverage_summary(model: OutSystemsModel) -> dict[str, Any]:
+    construct_counts: dict[str, int] = {}
+    for module in model.modules:
+        for name, count in module.construct_counts.items():
+            construct_counts[name] = construct_counts.get(name, 0) + count
+    complete = sum(module.coverage_status == "complete" for module in model.modules)
+    partial = len(model.modules) - complete
+    return {
+        "status": "partial" if partial or model.export_diagnostics else "complete",
+        "modules_total": len(model.modules),
+        "modules_complete": complete,
+        "modules_partial": partial,
+        "construct_counts": construct_counts,
+    }
+
+
 def model_summary(model: OutSystemsModel) -> dict[str, Any]:
     """
     JSON-safe projection of the parsed model.
@@ -146,6 +166,7 @@ def model_summary(model: OutSystemsModel) -> dict[str, Any]:
 
     return {
         "name": model.name,
+        "coverage": _coverage_summary(model),
         "modules": _modules_summary(model),
         "entities": _entities_summary(model),
         "screens": _screens_summary(model),
