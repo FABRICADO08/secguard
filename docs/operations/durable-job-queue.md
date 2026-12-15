@@ -39,4 +39,4 @@ The queue is available only when SecGuard's Postgres storage is configured. It d
 
 ## Validation
 
-The unit tests cover argument validation before database access and decoding of driver-returned JSONB values. The CI PostgreSQL integration test exercises idempotent enqueue, atomic claims, per-target concurrency, heartbeat, cooperative cancellation, retry exhaustion, expired-lease recovery and lifecycle-event retrieval. A hard process-kill/restart drill, mixed-portfolio staging load test, real worker handlers and production deployment remain outstanding. The benchmark and rollout criteria are documented in [scan performance baseline](scan-performance-baseline.md).
+The unit tests cover argument validation before database access and decoding of driver-returned JSONB values. The CI PostgreSQL integration test exercises idempotent enqueue, atomic claims, per-target concurrency, heartbeat, cooperative cancellation, retry exhaustion, expired-lease recovery and lifecycle-event retrieval. A hard process-kill/restart drill, mixed-portfolio staging load test, real worker handlers and production deployment remain outstanding.
