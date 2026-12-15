@@ -268,21 +268,25 @@ def test_partial_module_exports_are_diagnosed():
     assert module.collection_coverage["entities"]["status"] == "not_provided"
 
 
+def _complete_module_payload(**overrides):
+    module = {
+        "name": "Core",
+        "roles": [],
+        "entities": [],
+        "screens": [],
+        "exposedRestApis": [],
+        "exposedSoapApis": [],
+        "consumedRestApis": [],
+        "consumedSoapApis": [],
+        "siteProperties": [],
+        "queries": [],
+    }
+    module.update(overrides)
+    return {"modules": [module]}
+
+
 def test_complete_module_reports_construct_and_collection_coverage():
-    model = parse({
-        "modules": [{
-            "name": "Core",
-            "roles": [],
-            "entities": [],
-            "screens": [],
-            "exposedRestApis": [],
-            "exposedSoapApis": [],
-            "consumedRestApis": [],
-            "consumedSoapApis": [],
-            "siteProperties": [],
-            "queries": [],
-        }]
-    })
+    model = parse(_complete_module_payload())
 
     module = model.modules[0]
     assert module.coverage_status == "complete"
@@ -302,27 +306,13 @@ def test_complete_module_reports_construct_and_collection_coverage():
 
 
 def test_non_object_collection_entries_are_counted_as_partial_coverage():
-    model = parse({
-        "modules": [{
-            "name": "Core",
-            "roles": [],
-            "entities": [{"name": "Customer"}, "invalid"],
-            "screens": [],
-            "exposedRestApis": [],
-            "exposedSoapApis": [],
-            "consumedRestApis": [],
-            "consumedSoapApis": [],
-            "siteProperties": [],
-            "queries": [],
-        }]
-    })
+    model = parse(_complete_module_payload(entities=[{"name": "Customer"}, "invalid"]))
 
     coverage = model.modules[0].collection_coverage["entities"]
     assert model.modules[0].coverage_status == "partial"
     assert coverage["status"] == "partial"
     assert coverage["items"] == 1
     assert coverage["invalid_entries"] == 1
-
 
 
 @pytest.mark.parametrize(
