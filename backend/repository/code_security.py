@@ -122,31 +122,27 @@ def _scan_repository_file(
     return _scan_file(path, relative, current, searched, secret_config), [], 0
 
 
-def _record_source_coverage(
-    source_coverage: dict[str, Any],
-    skipped_paths: list[str],
-    source_files_eligible: int,
-    source_files_analysed: int,
-    source_files_skipped: int,
-    archive_inputs: int,
-    source_analysis_errors: list[dict[str, str]],
-    archive_coverage: dict[str, Any],
-    traversal_coverage: dict[str, Any],
-) -> None:
-    files_visited = int(traversal_coverage.get("files_visited") or 0)
+def _record_source_coverage(source_coverage: dict[str, Any], ledger: dict[str, Any]) -> None:
+    traversal = ledger["traversal_coverage"]
+    archive = ledger["archive_coverage"]
+    skipped = ledger["skipped_paths"]
+    errors = ledger["source_analysis_errors"]
+    files_visited = int(traversal.get("files_visited") or 0)
     source_coverage.update({
-        "status": "partial" if skipped_paths or source_analysis_errors or archive_coverage["archive_errors"] else "completed",
-        "source_files_eligible": source_files_eligible,
-        "source_files_analysed": source_files_analysed,
-        "source_files_not_applicable": max(0, files_visited - source_files_eligible - archive_inputs),
-        "source_analysis_errors": source_analysis_errors[:100],
-        "source_analysis_errors_omitted": max(0, len(source_analysis_errors) - 100),
-        "files_skipped": source_files_skipped + archive_coverage["archive_files_skipped"],
+        "status": "partial" if skipped or errors or archive["archive_errors"] else "completed",
+        "source_files_eligible": ledger["source_files_eligible"],
+        "source_files_analysed": ledger["source_files_analysed"],
+        "source_files_not_applicable": max(
+            0, files_visited - ledger["source_files_eligible"] - ledger["archive_inputs"]
+        ),
+        "source_analysis_errors": errors[:100],
+        "source_analysis_errors_omitted": max(0, len(errors) - 100),
+        "files_skipped": ledger["source_files_skipped"] + archive["archive_files_skipped"],
         "max_file_bytes": MAX_SOURCE_BYTES,
-        "skipped_paths": skipped_paths[:100],
-        "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
-        **archive_coverage,
-        "repository_traversal": traversal_coverage,
+        "skipped_paths": skipped[:100],
+        "skipped_paths_omitted": max(0, len(skipped) - 100),
+        **archive,
+        "repository_traversal": traversal,
     })
 
 
@@ -211,11 +207,17 @@ def _scan_repository_inputs(
                 archive_coverage["archive_errors"].append(f"{relative}: {error}")
             else:
                 source_files_skipped += 1
-    return (
-        issues, skipped_paths, source_files_eligible, source_files_analysed,
-        source_files_skipped, archive_inputs, source_analysis_errors,
-        traversal_coverage, archive_coverage,
-    )
+    return {
+        "issues": issues,
+        "skipped_paths": skipped_paths,
+        "source_files_eligible": source_files_eligible,
+        "source_files_analysed": source_files_analysed,
+        "source_files_skipped": source_files_skipped,
+        "archive_inputs": archive_inputs,
+        "source_analysis_errors": source_analysis_errors,
+        "traversal_coverage": traversal_coverage,
+        "archive_coverage": archive_coverage,
+    }
 
 
 def analyse_code_security(
@@ -228,11 +230,8 @@ def analyse_code_security(
     current: set[str] = set()
     searched: set[str] = set()
     secret_config = load_secret_config(root)
-    (
-        issues, skipped_paths, source_files_eligible, source_files_analysed,
-        source_files_skipped, archive_inputs, source_analysis_errors,
-        traversal_coverage, archive_coverage,
-    ) = _scan_repository_inputs(root, exclude_paths, current, searched, secret_config)
+    ledger = _scan_repository_inputs(root, exclude_paths, current, searched, secret_config)
+    issues = ledger["issues"]
 
     history_enabled = secret_config.history_enabled if history is None else history
     if history_enabled:
@@ -252,15 +251,5 @@ def analyse_code_security(
             "shallow_repository": False,
         })
     if source_coverage is not None:
-        _record_source_coverage(
-            source_coverage,
-            skipped_paths,
-            source_files_eligible,
-            source_files_analysed,
-            source_files_skipped,
-            archive_inputs,
-            source_analysis_errors,
-            archive_coverage,
-            traversal_coverage,
-        )
+        _record_source_coverage(source_coverage, ledger)
     return issues
