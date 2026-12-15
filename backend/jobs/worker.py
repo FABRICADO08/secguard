@@ -24,6 +24,15 @@ class PermanentJobError(RuntimeError):
     """A job cannot succeed by retrying with the same persisted input."""
 
 
+def _require_integer_range(name: str, value: object, minimum: int, maximum: int) -> None:
+    if type(value) is not int or not minimum <= value <= maximum:
+        if name == "heartbeat_seconds":
+            raise ValueError("heartbeat_seconds must be between 1 and half the lease duration")
+        if name == "per_target_limit":
+            raise ValueError("per_target_limit must be between 1 and global_limit")
+        raise ValueError(f"{name} must be between {minimum} and {maximum}")
+
+
 @dataclass(frozen=True)
 class WorkerConfig:
     concurrency: int = 2
@@ -34,18 +43,18 @@ class WorkerConfig:
     heartbeat_seconds: int = 30
 
     def validate(self) -> None:
-        if type(self.concurrency) is not int or not 1 <= self.concurrency <= 16:
-            raise ValueError("concurrency must be between 1 and 16")
-        if type(self.global_limit) is not int or not 1 <= self.global_limit <= 64:
-            raise ValueError("global_limit must be between 1 and 64")
-        if type(self.per_target_limit) is not int or not 1 <= self.per_target_limit <= self.global_limit:
-            raise ValueError("per_target_limit must be between 1 and global_limit")
-        if type(self.poll_seconds) is not int or not 1 <= self.poll_seconds <= 60:
-            raise ValueError("poll_seconds must be between 1 and 60")
-        if type(self.lease_seconds) is not int or not 15 <= self.lease_seconds <= 3600:
-            raise ValueError("lease_seconds must be between 15 and 3600")
-        if type(self.heartbeat_seconds) is not int or not 1 <= self.heartbeat_seconds <= self.lease_seconds // 2:
-            raise ValueError("heartbeat_seconds must be between 1 and half the lease duration")
+        limits = (
+            ("concurrency", self.concurrency, 1, 16),
+            ("global_limit", self.global_limit, 1, 64),
+            ("poll_seconds", self.poll_seconds, 1, 60),
+            ("lease_seconds", self.lease_seconds, 15, 3600),
+        )
+        for name, value, minimum, maximum in limits:
+            _require_integer_range(name, value, minimum, maximum)
+        _require_integer_range("per_target_limit", self.per_target_limit, 1, self.global_limit)
+        _require_integer_range(
+            "heartbeat_seconds", self.heartbeat_seconds, 1, self.lease_seconds // 2
+        )
 
     @classmethod
     def from_settings(cls) -> "WorkerConfig":
