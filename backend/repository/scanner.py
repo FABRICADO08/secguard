@@ -816,8 +816,20 @@ def _scan_coverage_metrics(
         "ecosystem_coverage": _ecosystem_coverage(records, advisory_state),
         "mendix_projects": len(projects),
         "mendix_projects_analyzed": sum(bool(item.get("analyzed")) for item in projects),
+        "mendix_projects_exported": sum(bool(item.get("analyzed")) for item in projects),
+        "mendix_projects_fully_covered": sum(
+            bool(item.get("analyzed")) and item.get("coverage_status") == "complete"
+            for item in projects
+        ),
+        "mendix_projects_partial_model_coverage": sum(
+            item.get("coverage_status") == "partial" for item in projects
+        ),
+        "mendix_projects_coverage_unknown": sum(
+            bool(item.get("analyzed")) and item.get("coverage_status") == "unknown"
+            for item in projects
+        ),
         "mendix_projects_incomplete": sum(
-            not item.get("analyzed") or item.get("coverage_status") == "partial"
+            not item.get("analyzed") or item.get("coverage_status") != "complete"
             for item in projects
         ),
         "advisory_source": advisory.get("source", "OSV"),
