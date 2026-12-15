@@ -60,23 +60,35 @@ def policy() -> dict[str, Any]:
     }
 
 
-def _prune_candidates(candidates: list[str], dry_run: bool) -> tuple[list[str], list[str]]:
+def _prune_candidates(
+    candidates: list[str], dry_run: bool
+) -> tuple[list[str], list[str], list[dict[str, str]]]:
     deleted: list[str] = []
     held: list[str] = []
+    failed: list[dict[str, str]] = []
     for application_id in candidates:
         # Serialize the hold check and deletion so a concurrent legal-hold
-        # creation cannot race a retention cleanup.
-        with privacy.application_lock(application_id):
-            if privacy.active_hold(application_id):
-                held.append(application_id)
-                continue
-            if dry_run or scans.delete_application(application_id):
-                deleted.append(application_id)
-    return deleted, held
+        # creation cannot race a retention cleanup. A single broken record
+        # must not prevent later candidates from being processed.
+        try:
+            with privacy.application_lock(application_id):
+                if privacy.active_hold(application_id):
+                    held.append(application_id)
+                    continue
+                if dry_run:
+                    deleted.append(application_id)
+                elif scans.delete_application(application_id):
+                    deleted.append(application_id)
+                else:
+                    failed.append({"application_id": application_id, "error": "DeletionNotConfirmed"})
+        except Exception as error:  # noqa: BLE001 - retain per-record failure and continue
+            failed.append({"application_id": application_id, "error": type(error).__name__})
+    return deleted, held, failed
 
 
 def _record_prune_audit(days: int, dry_run: bool, candidate_count: int,
-                        deleted_count: int, held_count: int, now: datetime) -> None:
+                        deleted_count: int, held_count: int, failed_count: int,
+                        now: datetime) -> None:
     # Record CLI and scheduled-worker executions as well as API operations.
     audit.record({
         "at": now.timestamp(),
@@ -95,6 +107,7 @@ def _record_prune_audit(days: int, dry_run: bool, candidate_count: int,
             "candidate_count": candidate_count,
             "deleted_count": deleted_count,
             "held_count": held_count,
+            "failed_count": failed_count,
         },
     })
 
@@ -103,14 +116,27 @@ def prune(days: int | None = None, dry_run: bool = False, now: datetime | None =
     """Delete expired scans; ``days`` of 0 or less keeps everything."""
     days = settings.SCAN_RETENTION_DAYS if days is None else days
     if days <= 0:
-        return {"days": days, "cutoff": None, "dry_run": dry_run, "deleted": [], "held": []}
+        return {"status": "disabled", "days": days, "cutoff": None, "dry_run": dry_run,
+                "candidate_count": 0, "deleted": [], "held": [], "failed": []}
 
     current = now or datetime.now(UTC)
     cutoff = (current - timedelta(days=days)).isoformat()
     candidates = expired(scans.list_applications(), cutoff)
-    deleted, held = _prune_candidates(candidates, dry_run)
-    _record_prune_audit(days, dry_run, len(candidates), 0 if dry_run else len(deleted), len(held), current)
-    return {"days": days, "cutoff": cutoff, "dry_run": dry_run, "deleted": deleted, "held": held}
+    deleted, held, failed = _prune_candidates(candidates, dry_run)
+    _record_prune_audit(
+        days, dry_run, len(candidates), 0 if dry_run else len(deleted),
+        len(held), len(failed), current,
+    )
+    return {
+        "status": "partial" if failed else "completed",
+        "days": days,
+        "cutoff": cutoff,
+        "dry_run": dry_run,
+        "candidate_count": len(candidates),
+        "deleted": deleted,
+        "held": held,
+        "failed": failed,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
