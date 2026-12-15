@@ -1,6 +1,6 @@
 # Copy to .github/workflows/secguard.yml in each repository to scan.
 #
-# Runs every day at 06:00 UTC, on pushes to branches (only the default
+# Runs every day at 06:00 UTC, on pushes to branches (only the repository default
 # branch uploads to SecGuard), on pull requests, and on demand from
 # Actions > SecGuard > Run workflow. GitHub schedules are in UTC; for
 # 06:00 in UTC+2 use "0 4 * * *".
@@ -27,14 +27,18 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+    with:
+      ref: ${{ github.ref }}
+      fetch-depth: 0
+      submodules: recursive
         with:
           # Full history, so secrets removed from the code but still in git are found.
           fetch-depth: 0
 
-      - uses: FABRICADO08/secguard@42b41922c77c4652be47528f30f0d805bb9c7777
+      - uses: FABRICADO08/secguard@a5ef21c4236285de57b1f6543899f1bd45d63371
         with:
           # Registered repositories use GitHub OIDC; no API-token secret is required.
           # Override SECGUARD_URL when using a different SecGuard deployment.
