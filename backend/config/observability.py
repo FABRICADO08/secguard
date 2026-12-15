@@ -75,7 +75,7 @@ class JsonFormatter(logging.Formatter):
         entry.update({name: getattr(record, name) for name in self.EXTRAS if hasattr(record, name)})
         if record.exc_info:
             entry["exception"] = record.exc_info[0].__name__
-            entry["stack"] = "".join(traceback.format_exception(*record.exc_info))
+            entry["stack"] = _redact_sensitive_text("".join(traceback.format_exception(*record.exc_info)))
         return json.dumps(entry, default=str)
 
 
