@@ -11,7 +11,14 @@ from backend.reports.__main__ import main as reports_main
 from backend.reports.digest import digest_message, digest_rows
 from backend.reports.documents import application_report, portfolio_report
 from backend.reports.pdf import Document
-from backend.repository.scanner import scan_repository
+from backend.repository.scanner import scan_repository as _scan_repository
+
+
+def scan_repository(*args, **kwargs):
+    # These synthetic fixtures have no Git history; explicitly request history
+    # analysis so the test asserts the intended scanner result, not an opt-out.
+    kwargs.setdefault("secret_history", True)
+    return _scan_repository(*args, **kwargs)
 from backend.storage.scans import load_application, save_application
 from tests import test_github_auth as auth_tests
 
