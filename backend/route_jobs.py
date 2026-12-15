@@ -17,9 +17,9 @@ from backend.security.targets import BlockedTargetError, assert_target_allowed
 from backend.storage import jobs
 
 _SECRET_QUERY_KEY = re.compile(
-    r"(?:access_token|refresh_token|id_token|token|secret|client_secret|password|passwd|"
-    r"authorization|auth|session|signature|(?:x_)?api_key|access_key|key|code|email|"
-    r"phone|mobile|user|account|address|customer)",
+    r".*(?:token|secret|password|passwd|authorization|auth|session|signature|"
+    r"api[_-]?key|access[_-]?key|key|code|email|phone|mobile|user|account|"
+    r"address|customer).*",
     re.IGNORECASE,
 )
 _PUBLIC_RESULT_FIELDS = ("application_id", "scan_status", "error_code")
