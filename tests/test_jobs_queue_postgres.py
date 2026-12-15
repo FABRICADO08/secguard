@@ -34,7 +34,7 @@ def test_postgres_job_lifecycle_idempotency_fair_claim_and_retry(postgres_queue)
     target_b = f"queue-test-b-{suffix}"
     first = jobs.enqueue("scan-test", target_a, f"idem-a-{suffix}", {"application_id": "app-a"}, max_attempts=2)
     duplicate = jobs.enqueue("scan-test", target_a, f"idem-a-{suffix}", {"application_id": "ignored"})
-    second = jobs.enqueue("scan-test", target_a, f"idem-b-{suffix}", {"application_id": "app-a"})
+    second = jobs.enqueue("scan-test", target_a, f"idem-b-{suffix}", {"application_id": "app-a"}, max_attempts=2)
     other_target = jobs.enqueue("scan-test", target_b, f"idem-c-{suffix}", {"application_id": "app-b"})
 
     assert duplicate["id"] == first["id"]
