@@ -209,3 +209,13 @@ def test_manual_scan_preflight_rejects_old_action_pin_and_missing_capabilities()
     assert status["secguard_action_current"] is False
     assert "workflow_dispatch trigger is missing" in issues
     assert "SecGuard action pin is not the current validated release" in issues
+
+
+def test_composite_action_scans_git_history_by_default_and_marks_opt_out():
+    from pathlib import Path
+
+    action = Path("action.yml").read_text(encoding="utf-8")
+    assert 'skip-history:' in action
+    assert 'default: "false"' in action[action.index("skip-history:"):]
+    assert 'args+=(--history)' in action
+    assert 'args+=(--no-history)' in action
