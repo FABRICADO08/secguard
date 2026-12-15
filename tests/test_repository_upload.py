@@ -253,6 +253,17 @@ def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
     assert first.status_code == 201
     application_id = first.json["application_id"]
     created_at = records[application_id]["created_at"]
+    first_scan_id = records[application_id]["repository"]["scan_id"]
+    first_updated_at = records[application_id]["updated_at"]
+    assert records[application_id]["repository"]["scan_history"] == []
+
+    # A retry after a lost response is the same report, not a new scan.
+    replay = app.test_client().post("/api/repository/scans", json=report)
+    assert replay.status_code == 201
+    assert replay.json["application_id"] == application_id
+    assert records[application_id]["repository"]["scan_id"] == first_scan_id
+    assert records[application_id]["updated_at"] == first_updated_at
+    assert records[application_id]["repository"]["scan_history"] == []
 
     updated = {
         **report,
@@ -369,3 +380,24 @@ def test_upload_exhausted_timeouts_explain_that_report_artifact_is_retained(monk
     assert len(calls) == 7
     assert calls == [(15, 180)] * 7
     assert delays == [5, 10, 20, 30, 30, 30]
+
+def test_identical_upload_is_reported_as_replay_without_history_side_effects(monkeypatch):
+    from backend.repository.ingest import application_from_report
+
+    report = {
+        "schema": "secguard.repository-report/1",
+        "repository": {"name": "acme/replay", "provider": "github", "url": "https://github.com/acme/replay"},
+        "scan": {"status": "completed"},
+        "findings": [],
+        "quality": {"findings": []},
+        "generated_at": "2026-12-15T05:00:00Z",
+    }
+
+    first, _ = application_from_report(report)
+    stored = first.to_dict()
+    replay, _ = application_from_report(report, stored)
+
+    assert replay.repository["_upload_replay"] is True
+    assert replay.repository["scan_id"] == stored["repository"]["scan_id"]
+    assert replay.repository["scan_history"] == stored["repository"]["scan_history"]
+    assert replay.repository["upload_fingerprint"] == stored["repository"]["upload_fingerprint"]
