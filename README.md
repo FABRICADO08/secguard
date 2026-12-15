@@ -63,6 +63,8 @@ Administrators can search `GET /api/audit` or export `GET /api/audit.json` and `
 
 SecGuard reports analysis coverage separately from findings. A `completed` result is limited to the explicitly supported input and analyzer scope; unsupported formats, unresolved dependency versions, unavailable advisory data, inaccessible inputs and safety-limit skips must not be interpreted as clean. Review the [versioned application scan coverage matrix](docs/scan-coverage-matrix.md) and its linked package, source-security, IaC, Mendix, OutSystems and hybrid-platform specifications before relying on a scan result. The matrix documents current exclusions and semantic boundaries; comprehensive per-input coverage accounting remains tracked in [Phase 5 issue #458](https://github.com/FABRICADO08/secguard/issues/458).
 
+The scheduled retention operation also purges expired sessions and records persisted run history; administrators can inspect the latest executions through `GET /api/retention/runs`.
+
 URL scans expose `application.attack_surface.coverage`: failed pages, queued pages left unscanned and discovered links omitted by the crawl budget are reported, and known gaps mark the scan `partial` rather than fully analysed.
 
 ## Tests
