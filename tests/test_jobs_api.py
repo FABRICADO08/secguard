@@ -45,7 +45,7 @@ def _mock_enqueue_capture(monkeypatch):
     return captured
 
 
-def _assert_safe_enqueue_response(response, captured):
+def _assert_safe_enqueue_metadata(response, captured):
     assert response.status_code == 202
     assert response.headers["Location"] == "/api/jobs/job-12345678"
     assert captured["kind"] == "url_discovery"
@@ -53,11 +53,19 @@ def _assert_safe_enqueue_response(response, captured):
     assert captured["idempotency_key"] != "scan-request-123"
     assert captured["target_key"] == hashlib.sha256(b"https://example.test/path").hexdigest()
     assert captured["payload"]["url"] == "https://example.test/path"
+
+
+def _assert_enqueue_response_redacts_private_fields(response):
     body = response.get_json()["job"]
     assert body["status"] == "queued"
     assert "payload" not in body
     assert "target_key" not in body
     assert "idempotency_key" not in body
+
+
+def _assert_safe_enqueue_response(response, captured):
+    _assert_safe_enqueue_metadata(response, captured)
+    _assert_enqueue_response_redacts_private_fields(response)
 
 
 def test_enqueue_url_scan_requires_idempotency_and_returns_safe_job(client, monkeypatch):
