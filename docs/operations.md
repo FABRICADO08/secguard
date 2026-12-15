@@ -155,7 +155,7 @@ The audit API records state-changing requests with actor, action/endpoint, targe
 
 ## Retention
 
-`SECGUARD_SCAN_RETENTION_DAYS` (default `0`, keep everything) sets how many days a scan is kept after its last update. Each system's newest scan is always kept. Prune once a day:
+`SECGUARD_SCAN_RETENTION_DAYS` (default `0`, keep everything) sets how many days a scan is kept after its last update. Each system's newest scan is always kept. Inspect the effective, validated value and safeguards through `GET /api/retention/policy` with administrator credentials. A malformed or negative setting is reported as invalid and remains disabled. Prune once a day:
 
 ```bash
 curl -fsS -X POST -H "Authorization: Bearer $SECGUARD_API_TOKEN" https://<host>/api/retention/prune
