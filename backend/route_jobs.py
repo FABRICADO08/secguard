@@ -128,7 +128,7 @@ def register_routes(app):
         except Exception:
             return _unavailable()
         response = jsonify({"success": True, "job": _public_job(job)})
-        response.status_code = 202
+        response.status_code = 202 if job["state"] in {"queued", "retry_wait", "running"} else 200
         response.headers["Location"] = f"/api/jobs/{job['id']}"
         return response
 
