@@ -59,17 +59,57 @@ def policy() -> dict[str, Any]:
     }
 
 
+def _prune_candidates(candidates: list[str], dry_run: bool) -> tuple[list[str], list[str]]:
+    deleted: list[str] = []
+    held: list[str] = []
+    for application_id in candidates:
+        # Serialize the hold check and deletion so a concurrent legal-hold
+        # creation cannot race a retention cleanup.
+        with privacy.application_lock(application_id):
+            if privacy.active_hold(application_id):
+                held.append(application_id)
+                continue
+            if dry_run or scans.delete_application(application_id):
+                deleted.append(application_id)
+    return deleted, held
+
+
+def _record_prune_audit(days: int, dry_run: bool, candidate_count: int,
+                        deleted_count: int, held_count: int, now: datetime) -> None:
+    # Record CLI and scheduled-worker executions as well as API operations.
+    audit.record({
+        "at": now.timestamp(),
+        "actor": "system:retention",
+        "action": "retention.prune",
+        "target": "scan-history",
+        "method": "SYSTEM",
+        "path": "retention.prune",
+        "status": 200,
+        "outcome": "preview" if dry_run else "success",
+        "address": "",
+        "request_id": uuid.uuid4().hex,
+        "metadata": {
+            "retention_days": days,
+            "dry_run": dry_run,
+            "candidate_count": candidate_count,
+            "deleted_count": deleted_count,
+            "held_count": held_count,
+        },
+    })
+
+
 def prune(days: int | None = None, dry_run: bool = False, now: datetime | None = None) -> dict[str, Any]:
     """Delete expired scans; ``days`` of 0 or less keeps everything."""
     days = settings.SCAN_RETENTION_DAYS if days is None else days
     if days <= 0:
-        return {"days": days, "cutoff": None, "dry_run": dry_run, "deleted": []}
+        return {"days": days, "cutoff": None, "dry_run": dry_run, "deleted": [], "held": []}
 
-    cutoff = ((now or datetime.now(UTC)) - timedelta(days=days)).isoformat()
-    ids = expired(scans.list_applications(), cutoff)
-    if not dry_run:
-        ids = [application_id for application_id in ids if scans.delete_application(application_id)]
-    return {"days": days, "cutoff": cutoff, "dry_run": dry_run, "deleted": ids}
+    current = now or datetime.now(UTC)
+    cutoff = (current - timedelta(days=days)).isoformat()
+    candidates = expired(scans.list_applications(), cutoff)
+    deleted, held = _prune_candidates(candidates, dry_run)
+    _record_prune_audit(days, dry_run, len(candidates), 0 if dry_run else len(deleted), len(held), current)
+    return {"days": days, "cutoff": cutoff, "dry_run": dry_run, "deleted": deleted, "held": held}
 
 
 def main(argv: list[str] | None = None) -> int:
