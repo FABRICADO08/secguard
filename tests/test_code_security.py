@@ -584,6 +584,7 @@ def test_oversized_source_skip_is_exposed_in_coverage(tmp_path, monkeypatch):
         "status": "partial",
         "source_files_eligible": 1,
         "source_files_analysed": 0,
+        "source_files_skipped": 1,
         "source_files_not_applicable": 0,
         "source_analysis_errors": [],
         "source_analysis_errors_omitted": 0,

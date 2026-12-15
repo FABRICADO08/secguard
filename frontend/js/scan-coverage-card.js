@@ -86,7 +86,8 @@ function scanCoverageCard(scan) {
         ? `
             <dt>Source files analysed</dt><dd>${Number(source.source_files_analysed || 0)} / ${Number(source.source_files_eligible || 0)}</dd>
             <dt>Source files not applicable</dt><dd>${Number(source.source_files_not_applicable || 0)}</dd>
-            <dt>Source files skipped</dt><dd>${Number(source.files_skipped || 0)}</dd>
+            <dt>Source files skipped</dt><dd>${Number(source.source_files_skipped ?? source.files_skipped ?? 0)}</dd>
+            <dt>Source files not accounted for</dt><dd>${Math.max(0, Number(source.source_files_eligible || 0) - Number(source.source_files_analysed || 0) - Number(source.source_files_skipped || 0))}</dd>
             <dt>Source analysis errors</dt><dd>${sourceErrors.length + Number(source.source_analysis_errors_omitted || 0)}</dd>
             <dt>MPK archive members</dt><dd>${Number(source.archive_members_scanned || 0)} scanned · ${Number(source.archive_files_skipped || 0)} skipped</dd>
             <dt>Repository files visited</dt><dd>${Number(traversal.files_visited || 0)}</dd>
@@ -123,7 +124,7 @@ function scanCoverageCard(scan) {
         <section class="card" id="scan-coverage">
             <div class="card__head">
                 <h2>Scan coverage</h2>
-                <span class="pill ${scan.status === "partial" ? "pill--missed" : "pill--met"}">${escapeHtml(scan.status || "unknown")}</span>
+                <span class="pill ${["completed", "complete", "analyzed", "success"].includes(String(scan.status || "").toLowerCase()) ? "pill--met" : "pill--missed"}">${escapeHtml(scan.status || "unknown")}</span>
             </div>
             <dl class="pairs">
                 <dt>Dependencies discovered</dt><dd>${Number(coverage.dependencies || 0)}</dd>

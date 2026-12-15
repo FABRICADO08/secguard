@@ -732,12 +732,21 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
 def _source_security_reasons(coverage: dict[str, Any]) -> list[str]:
     reasons = []
     skipped = int(coverage.get("files_skipped") or 0)
+    eligible = int(coverage.get("source_files_eligible") or 0)
+    analysed = int(coverage.get("source_files_analysed") or 0)
+    source_skipped = int(coverage.get("source_files_skipped") or 0)
     source_errors = coverage.get("source_analysis_errors") or []
     archive_errors = coverage.get("archive_errors") or []
     if skipped:
         reasons.append(
             f"{skipped} source file or MPK archive member(s) were skipped because of "
             "file-size limits, archive safety limits or input read errors."
+        )
+    if eligible != analysed + source_skipped:
+        reasons.append(
+            f"Source input ledger mismatch: {eligible} eligible file(s), "
+            f"{analysed} analysed and {source_skipped} explicitly skipped; "
+            "unaccounted inputs keep the scan partial."
         )
     if source_errors:
         reasons.append(
