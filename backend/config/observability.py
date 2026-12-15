@@ -164,13 +164,26 @@ def _metric_instruments():
 
 
 def record_background_job_event(
-    job_type: str, event: str, duration_ms: int | None = None
+    job_type: str,
+    event: str,
+    duration_ms: int | None = None,
+    *,
+    job_id: str = "",
+    origin_request_id: str = "",
 ) -> None:
-    """Record bounded background-job lifecycle telemetry without customer data."""
+    """Record bounded background-job metrics and correlated structured lifecycle logs."""
     if job_type not in {"ticket_sync", "report_export", "scan_worker"}:
         return
     if event not in {"started", "completed", "partial", "failed", "retried"}:
         return
+    extra = {"job_type": job_type, "job_status": event}
+    if isinstance(job_id, str) and _VALID_REQUEST_ID.fullmatch(job_id):
+        extra["job_id"] = job_id
+    if isinstance(origin_request_id, str) and _VALID_REQUEST_ID.fullmatch(origin_request_id):
+        extra["origin_request_id"] = origin_request_id
+    logging.getLogger("secguard.jobs").info(
+        "Background job lifecycle event", extra=extra
+    )
     instruments = _metric_instruments()
     if not instruments or "background_jobs" not in instruments:
         return
