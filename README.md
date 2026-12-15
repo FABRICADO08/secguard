@@ -51,7 +51,7 @@ To send requests, dependencies and errors to Azure Application Insights, run `pi
 ## Audit log
 
 SecGuard records security- and business-significant state changes, denied operations, GitHub sign-in callbacks and audit exports. Events use the `secguard.audit.v1` schema with actor, action, target, timestamp, outcome, request/correlation ID and allow-listed metadata. Request bodies, query strings, authorization headers, tokens, webhook secrets and raw scanner evidence are never stored. Postgres rejects row UPDATE/DELETE and table TRUNCATE; the file backend is append-only through the application.
-Plain-text and JSON telemetry formatters additionally redact common bearer credentials, token/password assignments, URL user-info and exception-stack occurrences before log output.
+Plain-text and JSON telemetry formatters additionally redact common bearer credentials, token/password assignments, contact and identity fields, direct email addresses, URL user-info and exception-stack occurrences before log output.
 
 Administrators can search `GET /api/audit` or export `GET /api/audit.json` and `GET /api/audit.csv`. All support ISO-8601 `from`/`to`, actor/action/target/outcome filters and bounded limit/offset pagination. JSON exports include schema, filters, pagination totals and SHA-256 integrity metadata; CSV exports include equivalent `X-SecGuard-Audit-*` headers and neutralize spreadsheet formulas. Export requests are themselves audited. See the [audit event matrix](docs/security/audit-event-matrix.md) for event coverage, schema, redaction and access policy.
 

@@ -224,3 +224,19 @@ def test_plain_telemetry_formatter_redacts_passwords_and_url_credentials():
     assert "plain-secret" not in rendered
     assert "pass-secret" not in rendered
     assert "[REDACTED]" in rendered
+
+
+def test_telemetry_redacts_contact_and_identity_fields():
+    formatter = observability.RedactingFormatter("%(message)s")
+    record = logging.LogRecord(
+        "secguard.test", logging.INFO, __file__, 1,
+        "Contact alice@example.com email=bob@example.com phone=+27821234567 user_id=account-123",
+        (), None,
+    )
+
+    rendered = formatter.format(record)
+
+    for sensitive in ("alice@example.com", "bob@example.com", "+27821234567", "account-123"):
+        assert sensitive not in rendered
+    assert "[REDACTED_EMAIL]" in rendered
+    assert "[REDACTED]" in rendered
