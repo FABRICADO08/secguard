@@ -122,6 +122,7 @@ def test_previous_published_action_pins_are_migrated_to_current_release():
         "42b41922c77c4652be47528f30f0d805bb9c7777",
         "36e5fcc221820517a488e8f4cc25c28c27919077",
         "a5ef21c4236285de57b1f6543899f1bd45d63371",
+        "ebef263c0cd57e5cf342e3c124f8facade01caaa",
         "eff9f388e02624ad65529e12b624d9f72fdb615c",
         "052110c15f8c5142eb75764e04d25aabf4644981",
         "5586b3ff7ab8c69edcc3a5619974021fb3229b26",
