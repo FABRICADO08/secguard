@@ -242,3 +242,13 @@ def check_production() -> None:
     problems = production_problems() if PRODUCTION else []
     if problems:
         raise RuntimeError("SECGUARD_PRODUCTION is set but these settings are missing or unsafe: " + "; ".join(problems))
+
+
+# Durable background worker process. Keep worker concurrency bounded and
+# configure the global ceiling from measured staging load.
+BACKGROUND_WORKER_CONCURRENCY = _int_env("SECGUARD_WORKER_CONCURRENCY", 2)
+BACKGROUND_WORKER_GLOBAL_LIMIT = _int_env("SECGUARD_WORKER_GLOBAL_LIMIT", 4)
+BACKGROUND_WORKER_PER_TARGET_LIMIT = _int_env("SECGUARD_WORKER_PER_TARGET_LIMIT", 1)
+BACKGROUND_WORKER_POLL_SECONDS = _int_env("SECGUARD_WORKER_POLL_SECONDS", 3)
+BACKGROUND_WORKER_LEASE_SECONDS = _int_env("SECGUARD_WORKER_LEASE_SECONDS", 120)
+BACKGROUND_WORKER_HEARTBEAT_SECONDS = _int_env("SECGUARD_WORKER_HEARTBEAT_SECONDS", 30)
