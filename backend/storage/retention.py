@@ -5,11 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from backend.config import settings
-from backend.storage import scans
+from backend.storage import audit, privacy, scans
 
 
 def _system(application: dict[str, Any]) -> str:
@@ -66,10 +67,42 @@ def prune(days: int | None = None, dry_run: bool = False, now: datetime | None =
         return {"days": days, "cutoff": None, "dry_run": dry_run, "deleted": []}
 
     cutoff = ((now or datetime.now(UTC)) - timedelta(days=days)).isoformat()
-    ids = expired(scans.list_applications(), cutoff)
-    if not dry_run:
-        ids = [application_id for application_id in ids if scans.delete_application(application_id)]
-    return {"days": days, "cutoff": cutoff, "dry_run": dry_run, "deleted": ids}
+    candidates = expired(scans.list_applications(), cutoff)
+    deleted: list[str] = []
+    held: list[str] = []
+    for application_id in candidates:
+        # Serialize the hold check and deletion so a concurrent legal-hold
+        # creation cannot race a retention cleanup.
+        with privacy.application_lock(application_id):
+            if privacy.active_hold(application_id):
+                held.append(application_id)
+                continue
+            if dry_run or scans.delete_application(application_id):
+                deleted.append(application_id)
+
+    # Record the operation independently of the HTTP access audit so CLI and
+    # scheduled-worker executions have the same durable evidence.
+    audit.record({
+        "at": (now or datetime.now(UTC)).timestamp(),
+        "actor": "system:retention",
+        "action": "retention.prune",
+        "target": "scan-history",
+        "method": "SYSTEM",
+        "path": "retention.prune",
+        "status": 200,
+        "outcome": "preview" if dry_run else "success",
+        "address": "",
+        "request_id": uuid.uuid4().hex,
+        "metadata": {
+            "retention_days": days,
+            "dry_run": dry_run,
+            "candidate_count": len(candidates),
+            "deleted_count": 0 if dry_run else len(deleted),
+            "held_count": len(held),
+        },
+    })
+    return {"days": days, "cutoff": cutoff, "dry_run": dry_run,
+            "deleted": deleted, "held": held}
 
 
 def main(argv: list[str] | None = None) -> int:

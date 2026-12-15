@@ -24,7 +24,8 @@
 - A positive value establishes the age cutoff.
 - `GET /api/retention/policy` exposes the effective value, enabled state, configuration validity, newest-scan safeguard, dependent finding deletion and audit action to administrators. Malformed or negative settings are reported as invalid and resolve to a disabled effective value.
 - The newest scan for each system is always retained, even when older than the configured window.
-- Expired scans are deleted together with their findings.
+- Expired scans are deleted together with their findings. Every candidate is checked against the legal-hold register while holding the per-application privacy lock; an active hold prevents pruning and is returned separately as `held`.
+- Each prune execution (including CLI and scheduled-worker runs) writes a durable `retention.prune` audit event with the policy window, dry-run flag and aggregate counts. It does not put application identifiers or finding evidence in audit metadata.
 - The prune command supports dry-run; the API requires an administrative API token.
 - Pruning is an explicit scheduled operation. Operators must schedule it and monitor its result; configuration alone does not run a cleanup job.
 - A deployment-ready GitHub Actions template is provided at [`integrations/github/secguard-retention-worker.yml`](../../integrations/github/secguard-retention-worker.yml). Copy it to `.github/workflows/secguard-retention-worker.yml` in the deployment repository and configure `SECGUARD_URL` plus an administrator-scoped `SECGUARD_API_TOKEN`. It runs at 02:17 UTC daily; manual runs default to dry-run. The endpoint is protected by the administrative token and every POST is captured by the append-only audit hook. The workflow output contains only the retention window, dry-run state and count, not application identifiers.
