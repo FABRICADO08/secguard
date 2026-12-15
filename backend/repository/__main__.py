@@ -103,6 +103,8 @@ def _refresh_upload_token(attempt: int, retry_delays) -> str | None:
     try:
         token = _oidc_token(GITHUB_OIDC_AUDIENCE)
     except (requests.Timeout, requests.ConnectionError) as error:
+        if attempt >= len(retry_delays):
+            raise _upload_retry_exhausted(attempt, error) from error
         _retry_upload_network(error, attempt - 1, retry_delays, "OIDC refresh")
         return None
     if not token:
