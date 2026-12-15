@@ -117,26 +117,40 @@ def _outsystems_warnings(model: dict[str, Any], diagnostics: dict[str, Any]) -> 
     return warnings, len(modules)
 
 
-def _outsystems_coverage(model: dict[str, Any]) -> dict[str, Any]:
+def _outsystems_diagnostic_state(model: dict[str, Any]):
     diagnostics = model.get("export_diagnostics")
     if not isinstance(diagnostics, dict):
+        return None
+    warnings, module_count = _outsystems_warnings(model, diagnostics)
+    complete = str(diagnostics.get("status") or "") == "complete" and not warnings
+    return diagnostics, warnings, module_count, complete
+
+
+def _outsystems_coverage_counts(model: dict[str, Any]) -> dict[str, Any]:
+    coverage = model.get("coverage") if isinstance(model.get("coverage"), dict) else {}
+    return {
+        "modules_complete": int(coverage.get("modules_complete") or 0),
+        "modules_partial": int(coverage.get("modules_partial") or 0),
+        "construct_counts": coverage.get("construct_counts") or {},
+    }
+
+
+def _outsystems_coverage(model: dict[str, Any]) -> dict[str, Any]:
+    state = _outsystems_diagnostic_state(model)
+    if state is None:
         return _unavailable_coverage(
             "No OutSystems export diagnostics were supplied.",
             ["The export did not identify its format or completeness."],
         )
-    warnings, module_count = _outsystems_warnings(model, diagnostics)
-    complete = str(diagnostics.get("status") or "") == "complete" and not warnings
+    diagnostics, warnings, module_count, complete = state
     score = 100 if complete else 60 if module_count else None
-    coverage = model.get("coverage") if isinstance(model.get("coverage"), dict) else {}
     return {
         "score": score,
         "status": "measured" if complete else "partial" if module_count else "unavailable",
         "formula": "A complete, version-identified export with every supported module collection accounted for scores 100; missing/malformed collections score 60; exports without analyzable modules are unavailable.",
         "format_version": str(diagnostics.get("format_version") or ""),
         "modules": module_count,
-        "modules_complete": int(coverage.get("modules_complete") or 0),
-        "modules_partial": int(coverage.get("modules_partial") or 0),
-        "construct_counts": coverage.get("construct_counts") or {},
+        **_outsystems_coverage_counts(model),
         "limitations": warnings,
     }
 
