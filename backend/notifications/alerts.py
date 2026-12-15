@@ -106,3 +106,25 @@ def notify_new_findings(
     if message is None:
         return False
     return bool(_dispatch(message))
+
+
+
+def notify_retention_failure(result: dict[str, Any]) -> bool:
+    """Queue a redacted alert when scheduled retention leaves work incomplete."""
+    failed = len(result.get("failed") or [])
+    session_error = str(result.get("session_cleanup_error") or "")
+    lines = ["A scheduled retention run returned a partial result."]
+    if failed:
+        lines.append(f"Failed scan deletions: {failed}.")
+    if session_error:
+        lines.append(f"Expired-session cleanup error: {session_error}.")
+    lines.append("Review the authenticated GET /api/retention/runs history.")
+    message = Message(title="SecGuard: retention cleanup requires attention", lines=lines)
+    dedupe_key = hashlib.sha256(
+        json.dumps({"failed": failed, "session_error": session_error}, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+    try:
+        return bool(service.enqueue_event("retention_failure", message, dedupe_key=dedupe_key))
+    except Exception as error:
+        log.warning("SecGuard retention alert enqueue failed: %s", type(error).__name__)
+        return False
