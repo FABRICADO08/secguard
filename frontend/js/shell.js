@@ -214,6 +214,24 @@ async function fillUserSlot() {
 }
 
 
+/*
+ * A table that scrolls sideways has to be reachable by keyboard. Pages fill
+ * the view after it renders, so watch for tables as they appear.
+ */
+function keepScrollRegionsReachable(view) {
+    const mark = () => {
+        view.querySelectorAll(".table-wrap:not([tabindex])").forEach(region => {
+            region.tabIndex = 0;
+            region.setAttribute("role", "region");
+            region.setAttribute("aria-label", "Table, scrolls sideways when narrow");
+        });
+    };
+
+    new MutationObserver(mark).observe(view, { childList: true, subtree: true });
+    mark();
+}
+
+
 /**
  * Render the shell and return the element pages should fill.
  *
@@ -370,6 +388,7 @@ function renderShell(options) {
 
     wireNavDrawer();
     wireSearch();
+    keepScrollRegionsReachable(document.getElementById("view"));
     wireSystemTabs();
 
     const period = document.getElementById("periodSelect");
