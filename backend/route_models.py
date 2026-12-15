@@ -4,6 +4,8 @@ import json
 
 from flask import jsonify, request
 
+from backend.config.observability import current_request_id
+
 from backend.model.application import Application
 from backend.model.normalized import platform_model_statistics
 from backend.platforms.errors import EmptyModelError, UnsupportedModelVersionError
@@ -160,7 +162,7 @@ def _analysis_response(application, platform):
     response.headers["X-SecGuard-Scan-Outcome"] = (
         "partial" if application.status == "partial" else "completed"
     )
-    response.headers["X-SecGuard-Scan-ID"] = application.id
+    response.headers["X-SecGuard-Scan-ID"] = current_request_id() or application.id
     return response
 
 
