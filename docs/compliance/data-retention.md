@@ -41,7 +41,7 @@ The API equivalent is `POST /api/retention/prune?dry_run=1` with the configured 
 
 ## Deletion and legal-hold safeguards
 
-Application deletion uses a caller-supplied idempotency request ID, records started/partial/completed events, and retries cleanup after partial failures. An active legal hold blocks deletion. The append-only deletion register is deliberately retained so backup restoration can replay completed deletions and prevent deleted data from silently reappearing.
+Application deletion uses a caller-supplied idempotency request ID, records started/partial/completed events, and retries cleanup after partial failures. The administrator endpoint `GET /api/privacy/deletions/{request_id}` returns the affected application, latest status (`in_progress`, `partial`, `held` or `completed`), failed cleanup steps and a timestamped lifecycle timeline; `GET /api/privacy/deletions/export` remains the complete backup/replay register. An active legal hold blocks deletion. The append-only deletion register is deliberately retained so backup restoration can replay completed deletions and prevent deleted data from silently reappearing.
 
 Deletion covers the SecGuard-owned application record, findings, scan files/evidence, finding triage, team assignments and display-name overrides. External source repositories and third-party provider records are not deleted by SecGuard.
 
