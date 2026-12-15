@@ -1,10 +1,9 @@
-"""Durable PostgreSQL job worker.
+"""Durable PostgreSQL background worker for explicitly registered job handlers."""
 
-Run as a separate process with: python -m backend.jobs.worker
-"""
 from __future__ import annotations
 
 from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
 import logging
 import os
 import signal
@@ -14,7 +13,6 @@ import time
 from typing import Any
 
 from backend.config import observability, settings
-from backend.config.observability import record_background_job_event
 from backend.storage import db, jobs, findings as finding_store, scans
 from backend.tickets.providers import active
 from backend.tickets.sync import sync_application
@@ -24,6 +22,52 @@ LOG = logging.getLogger(__name__)
 
 class PermanentJobError(RuntimeError):
     """A job cannot succeed by retrying with the same persisted input."""
+
+
+@dataclass(frozen=True)
+class WorkerConfig:
+    concurrency: int = 2
+    global_limit: int = 4
+    per_target_limit: int = 1
+    poll_seconds: int = 3
+    lease_seconds: int = 120
+    heartbeat_seconds: int = 30
+
+    def validate(self) -> None:
+        if type(self.concurrency) is not int or not 1 <= self.concurrency <= 16:
+            raise ValueError("concurrency must be between 1 and 16")
+        if type(self.global_limit) is not int or not 1 <= self.global_limit <= 64:
+            raise ValueError("global_limit must be between 1 and 64")
+        if type(self.per_target_limit) is not int or not 1 <= self.per_target_limit <= self.global_limit:
+            raise ValueError("per_target_limit must be between 1 and global_limit")
+        if type(self.poll_seconds) is not int or not 1 <= self.poll_seconds <= 60:
+            raise ValueError("poll_seconds must be between 1 and 60")
+        if type(self.lease_seconds) is not int or not 15 <= self.lease_seconds <= 3600:
+            raise ValueError("lease_seconds must be between 15 and 3600")
+        if type(self.heartbeat_seconds) is not int or not 1 <= self.heartbeat_seconds <= self.lease_seconds // 2:
+            raise ValueError("heartbeat_seconds must be between 1 and half the lease duration")
+
+    @classmethod
+    def from_settings(cls) -> "WorkerConfig":
+        return cls(
+            concurrency=settings.BACKGROUND_WORKER_CONCURRENCY,
+            global_limit=settings.BACKGROUND_WORKER_GLOBAL_LIMIT,
+            per_target_limit=settings.BACKGROUND_WORKER_PER_TARGET_LIMIT,
+            poll_seconds=settings.BACKGROUND_WORKER_POLL_SECONDS,
+            lease_seconds=settings.BACKGROUND_WORKER_LEASE_SECONDS,
+            heartbeat_seconds=settings.BACKGROUND_WORKER_HEARTBEAT_SECONDS,
+        )
+
+
+@dataclass
+class HeartbeatControl:
+    job_id: str
+    worker_id: str
+    lease_seconds: int
+    interval_seconds: int
+    stop: threading.Event = field(default_factory=threading.Event)
+    cancel_requested: threading.Event = field(default_factory=threading.Event)
+    lease_lost: threading.Event = field(default_factory=threading.Event)
 
 
 def _ticket_sync_handler(job: dict[str, Any]) -> dict[str, int]:
@@ -51,37 +95,98 @@ def _job_context(job: dict[str, Any], worker_id: str) -> dict[str, str]:
     }
 
 
-def _heartbeat_loop(
-    job_id: str,
-    worker_id: str,
-    lease_seconds: int,
-    interval_seconds: int,
-    stop: threading.Event,
-    cancel_requested: threading.Event,
-    lease_lost: threading.Event,
-) -> None:
-    while not stop.wait(interval_seconds):
+def _heartbeat_loop(control: HeartbeatControl) -> None:
+    while not control.stop.wait(control.interval_seconds):
         try:
-            job = jobs.heartbeat(job_id, worker_id, lease_seconds, {"stage": "working"})
+            job = jobs.heartbeat(
+                control.job_id,
+                control.worker_id,
+                control.lease_seconds,
+                {"stage": "working"},
+            )
             if job.get("state") == "cancel_requested":
-                cancel_requested.set()
+                control.cancel_requested.set()
         except jobs.JobLeaseLost:
-            lease_lost.set()
+            control.lease_lost.set()
             return
         except Exception as error:
             LOG.warning("Job heartbeat failed (%s).", type(error).__name__)
 
 
-def _record_terminal_event(job: dict[str, Any], outcome: str, started: float, context: dict[str, str]) -> None:
+def _record_terminal_event(
+    job: dict[str, Any], outcome: str, started: float, context: dict[str, str]
+) -> None:
     duration_ms = max(0, int((time.monotonic() - started) * 1000))
-    record_background_job_event(
-        str(job.get("kind") or "ticket_sync"), outcome, duration_ms,
-        job_id=context["job_id"], origin_request_id=context["origin_request_id"],
+    observability.record_background_job_event(
+        str(job.get("kind") or "ticket_sync"),
+        outcome,
+        duration_ms,
+        job_id=context["job_id"],
+        origin_request_id=context["origin_request_id"],
     )
     LOG.info(
         "Background job finished.",
         extra={**context, "job_status": outcome, "duration_ms": duration_ms},
     )
+
+
+def _record_success(
+    job: dict[str, Any],
+    worker_id: str,
+    result: dict[str, Any],
+    control: HeartbeatControl,
+    started: float,
+    context: dict[str, str],
+) -> None:
+    if control.lease_lost.is_set():
+        LOG.warning("Job lease was lost before completion.", extra=context)
+        return
+    if control.cancel_requested.is_set():
+        terminal = jobs.finish(job["id"], worker_id, "cancelled", {"cancelled": True})
+    else:
+        outcome = result.get("scan_status")
+        if outcome not in {"completed", "partial"}:
+            outcome = "partial" if result.get("errors", 0) or result.get("dead_lettered", 0) else "completed"
+        terminal = jobs.finish(job["id"], worker_id, outcome, result)
+    _record_terminal_event(job, terminal["state"], started, context)
+
+
+def _record_failure(
+    job: dict[str, Any],
+    worker_id: str,
+    error: Exception,
+    retryable: bool,
+    started: float,
+    context: dict[str, str],
+) -> None:
+    error_code = str(error)[:80] if isinstance(error, PermanentJobError) else type(error).__name__
+    try:
+        failed = jobs.fail(job["id"], worker_id, error_code, retryable=retryable)
+        outcome = "retried" if failed["state"] == "retry_wait" else failed["state"]
+        _record_terminal_event(job, outcome, started, context)
+    except jobs.JobLeaseLost:
+        LOG.warning("Job failure could not be recorded because the lease was lost.", extra=context)
+
+
+def _execute_and_persist(
+    job: dict[str, Any],
+    worker_id: str,
+    control: HeartbeatControl,
+    started: float,
+    context: dict[str, str],
+) -> None:
+    handler = JOB_HANDLERS.get(str(job.get("kind") or ""))
+    if handler is None:
+        _record_failure(job, worker_id, PermanentJobError("unsupported_job_kind"), False, started, context)
+        return
+    try:
+        result = handler(job)
+    except PermanentJobError as error:
+        _record_failure(job, worker_id, error, False, started, context)
+    except Exception as error:
+        _record_failure(job, worker_id, error, True, started, context)
+    else:
+        _record_success(job, worker_id, result, control, started, context)
 
 
 def execute_job(
@@ -91,54 +196,29 @@ def execute_job(
     heartbeat_seconds: int = 30,
 ) -> None:
     """Run one allow-listed handler and persist its terminal or retry state."""
-    job_id = str(job["id"])
-    context = _job_context(job, worker_id)
     started = time.monotonic()
-    stop = threading.Event()
-    cancel_requested = threading.Event()
-    lease_lost = threading.Event()
+    context = _job_context(job, worker_id)
+    control = HeartbeatControl(job["id"], worker_id, lease_seconds, heartbeat_seconds)
     heartbeat = threading.Thread(
         target=_heartbeat_loop,
-        args=(job_id, worker_id, lease_seconds, heartbeat_seconds, stop, cancel_requested, lease_lost),
+        args=(control,),
         daemon=True,
+        name=f"secguard-heartbeat-{job['id'][:8]}",
     )
-    record_background_job_event(
-        str(job.get("kind") or "ticket_sync"), "started",
-        job_id=context["job_id"], origin_request_id=context["origin_request_id"],
+    observability.record_background_job_event(
+        str(job.get("kind") or "ticket_sync"),
+        "started",
+        job_id=context["job_id"],
+        origin_request_id=context["origin_request_id"],
     )
     LOG.info("Background job started.", extra={**context, "job_status": "running"})
     heartbeat.start()
     try:
-        handler = JOB_HANDLERS.get(str(job.get("kind") or ""))
-        if handler is None:
-            raise PermanentJobError("unsupported_job_kind")
-        result = handler(job)
-        if lease_lost.is_set():
-            LOG.warning("Job lease was lost before completion.", extra=context)
-            return
-        if cancel_requested.is_set():
-            terminal = jobs.finish(job_id, worker_id, "cancelled", {"cancelled": True})
-            _record_terminal_event(job, terminal["state"], started, context)
-            return
-        outcome = "partial" if result.get("errors", 0) or result.get("dead_lettered", 0) else "completed"
-        jobs.finish(job_id, worker_id, outcome, result)
-        _record_terminal_event(job, outcome, started, context)
-    except PermanentJobError as error:
-        try:
-            failed = jobs.fail(job_id, worker_id, type(error).__name__, retryable=False)
-            _record_terminal_event(job, failed["state"], started, context)
-        except jobs.JobLeaseLost:
-            LOG.warning("Permanent job failure could not be recorded because the lease was lost.", extra=context)
+        _execute_and_persist(job, worker_id, control, started, context)
     except Exception as error:
-        try:
-            failed = jobs.fail(job_id, worker_id, type(error).__name__, retryable=True)
-            outcome = "retried" if failed["state"] == "retry_wait" else failed["state"]
-            _record_terminal_event(job, outcome, started, context)
-        except jobs.JobLeaseLost:
-            LOG.warning("Job failure could not be recorded because the lease was lost.", extra=context)
-        LOG.error("Background job handler failed (%s).", type(error).__name__, extra=context)
+        LOG.exception("Worker lifecycle persistence failed (%s).", type(error).__name__, extra=context)
     finally:
-        stop.set()
+        control.stop.set()
         heartbeat.join(timeout=2)
 
 
@@ -146,84 +226,82 @@ def _worker_id(slot: int) -> str:
     return f"{socket.gethostname()}-{os.getpid()}-{slot}"[:120]
 
 
-def run(
-    stop_event: threading.Event | None = None,
-    concurrency: int = 2,
-    global_limit: int = 4,
-    per_target_limit: int = 1,
-    poll_seconds: int = 3,
-    lease_seconds: int = 120,
-    heartbeat_seconds: int = 30,
-) -> None:
+def _active_futures(futures: set[Future]) -> set[Future]:
+    return {future for future in futures if not future.done()}
+
+
+def _available_slot(futures: set[Future], concurrency: int) -> int:
+    occupied = {getattr(future, "_secguard_slot", None) for future in futures}
+    return next(slot for slot in range(concurrency) if slot not in occupied)
+
+
+def _claim_next(worker_id: str, config: WorkerConfig) -> dict[str, Any] | None:
+    try:
+        return jobs.claim(
+            worker_id,
+            lease_seconds=config.lease_seconds,
+            global_limit=config.global_limit,
+            per_target_limit=config.per_target_limit,
+        )
+    except Exception as error:
+        LOG.error("Job claim failed (%s).", type(error).__name__)
+        return None
+
+
+def _recover_expired(last_recovery: float) -> float:
+    now = time.monotonic()
+    if now - last_recovery < 30:
+        return last_recovery
+    try:
+        jobs.recover_expired()
+    except Exception as error:
+        LOG.warning("Expired job recovery failed (%s).", type(error).__name__)
+    return now
+
+
+def run(stop_event: threading.Event | None = None, config: WorkerConfig | None = None) -> None:
     """Poll the durable queue and execute jobs with bounded local concurrency."""
     if not db.use_database():
         raise RuntimeError("The durable job worker requires PostgreSQL storage.")
-    if type(concurrency) is not int or not 1 <= concurrency <= 16:
-        raise ValueError("concurrency must be between 1 and 16")
-    if type(poll_seconds) is not int or not 1 <= poll_seconds <= 60:
-        raise ValueError("poll_seconds must be between 1 and 60")
-    if type(global_limit) is not int or not 1 <= global_limit <= 64:
-        raise ValueError("global_limit must be between 1 and 64")
-    if type(per_target_limit) is not int or not 1 <= per_target_limit <= global_limit:
-        raise ValueError("per_target_limit must be between 1 and global_limit")
-    if type(lease_seconds) is not int or not 15 <= lease_seconds <= 3600:
-        raise ValueError("lease_seconds must be between 15 and 3600")
-    if type(heartbeat_seconds) is not int or not 1 <= heartbeat_seconds <= lease_seconds // 2:
-        raise ValueError("heartbeat_seconds must be between 1 and half the lease duration")
+    worker_config = config or WorkerConfig.from_settings()
+    worker_config.validate()
     stop = stop_event or threading.Event()
     futures: set[Future] = set()
     last_recovery = 0.0
-    with ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix="secguard-job") as executor:
+    with ThreadPoolExecutor(
+        max_workers=worker_config.concurrency, thread_name_prefix="secguard-job"
+    ) as executor:
         while not stop.is_set():
-            futures = {future for future in futures if not future.done()}
-            if len(futures) >= concurrency:
+            futures = _active_futures(futures)
+            if len(futures) >= worker_config.concurrency:
                 stop.wait(0.25)
                 continue
-            if time.monotonic() - last_recovery >= 30:
-                try:
-                    jobs.recover_expired()
-                except Exception as error:
-                    LOG.warning("Expired job recovery failed (%s).", type(error).__name__)
-                last_recovery = time.monotonic()
-            slot = next(index for index in range(concurrency) if all(
-                not getattr(future, "_secguard_slot", None) == index for future in futures
-            ))
+            last_recovery = _recover_expired(last_recovery)
+            slot = _available_slot(futures, worker_config.concurrency)
             worker_id = _worker_id(slot)
-            try:
-                job = jobs.claim(
-                    worker_id,
-                    lease_seconds=lease_seconds,
-                    global_limit=global_limit,
-                    per_target_limit=per_target_limit,
-                )
-            except Exception as error:
-                LOG.error("Job claim failed (%s).", type(error).__name__)
-                stop.wait(poll_seconds)
-                continue
+            job = _claim_next(worker_id, worker_config)
             if job is None:
-                stop.wait(poll_seconds)
+                stop.wait(worker_config.poll_seconds)
                 continue
-            future = executor.submit(execute_job, job, worker_id, lease_seconds, heartbeat_seconds)
+            future = executor.submit(
+                execute_job,
+                job,
+                worker_id,
+                worker_config.lease_seconds,
+                worker_config.heartbeat_seconds,
+            )
             setattr(future, "_secguard_slot", slot)
+            futures.add(future)
     for future in futures:
         future.result()
 
 
 def main() -> None:
     observability.configure_logging()
-    logging.basicConfig(level=os.environ.get("SECGUARD_LOG_LEVEL", "INFO"))
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    run(
-        stop_event=stop,
-        concurrency=getattr(settings, "BACKGROUND_WORKER_CONCURRENCY", 2),
-        global_limit=getattr(settings, "BACKGROUND_WORKER_GLOBAL_LIMIT", 4),
-        per_target_limit=getattr(settings, "BACKGROUND_WORKER_PER_TARGET_LIMIT", 1),
-        poll_seconds=getattr(settings, "BACKGROUND_WORKER_POLL_SECONDS", 3),
-        lease_seconds=getattr(settings, "BACKGROUND_WORKER_LEASE_SECONDS", 120),
-        heartbeat_seconds=getattr(settings, "BACKGROUND_WORKER_HEARTBEAT_SECONDS", 30),
-    )
+    run(stop_event=stop)
 
 
 if __name__ == "__main__":
