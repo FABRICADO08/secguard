@@ -277,3 +277,25 @@ def test_background_job_metrics_use_bounded_dimensions(monkeypatch):
     assert duration.calls == [
         (125, {"job.type": "ticket_sync", "job.outcome": "partial"})
     ]
+
+
+
+def test_background_job_lifecycle_logs_carry_validated_correlation_ids(caplog, monkeypatch):
+    caplog.set_level(logging.INFO, logger="secguard.jobs")
+    monkeypatch.setattr(observability, "_metric_instruments", lambda: None)
+
+    observability.record_background_job_event(
+        "scan_worker", "started", job_id="job-123", origin_request_id="request-456"
+    )
+    observability.record_background_job_event(
+        "scan_worker", "completed", 250, job_id="bad id", origin_request_id="request-456"
+    )
+
+    records = [item for item in caplog.records if item.name == "secguard.jobs"]
+    assert len(records) == 2
+    assert records[0].job_id == "job-123"
+    assert records[0].origin_request_id == "request-456"
+    assert records[0].job_type == "scan_worker"
+    assert records[0].job_status == "started"
+    assert not hasattr(records[1], "job_id")
+    assert records[1].origin_request_id == "request-456"
