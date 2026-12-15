@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import fnmatch
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -917,7 +918,11 @@ def scan_repository(root: Path, repository: dict[str, Any] | None = None, **opti
     root = Path(root).resolve()
     config = load_config(root)
     scanner = _configure_scanner(root, options, config)
+    started = time.perf_counter()
     report = scanner.run(repository)
+    duration_ms = max(0, int((time.perf_counter() - started) * 1000))
+    scan = report.setdefault("scan", {})
+    scan["duration_ms"] = duration_ms
     _apply_config_owners(report, config["owners"])
     report["configuration"] = _config_report(root, config)
     return report
