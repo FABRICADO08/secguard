@@ -365,6 +365,7 @@ def test_scalar_roles_and_inline_parameters_are_preserved():
     })
 
     assert model.roles == ["Agent"]
+    assert model.modules[0].collection_coverage["roles"]["status"] == "complete"
     assert model.screens[0].roles == ["Agent"]
     assert model.queries[0].inline_parameters == ["OrderBy"]
     assert model.queries[1].inline_parameters == ["SortColumn"]
