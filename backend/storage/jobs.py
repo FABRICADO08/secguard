@@ -157,7 +157,7 @@ def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
                    WHERE active.target_key = j.target_key
                      AND active.state IN ('running','cancel_requested')) < %s
             ORDER BY j.created_at, j.id
-            FOR UPDATE SKIP LOCKED LIMIT 1
+            LIMIT 1 FOR UPDATE SKIP LOCKED
         """, (per_target_limit,))
         candidate = cursor.fetchone()
         if candidate is None:
