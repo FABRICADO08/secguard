@@ -54,6 +54,39 @@ def register_routes(app):
             return jsonify({"success": False, "error": "Active legal hold not found."}), 404
         return jsonify({"success": True, "hold_id": hold_id, "released": True})
 
+    @app.get("/api/privacy/deletions/<request_id>")
+    @require_api_token
+    def get_deletion_status(request_id: str):
+        """Return the latest durable outcome and timeline for one deletion request."""
+        if not _SAFE_ID.fullmatch(request_id or ""):
+            return jsonify({"success": False, "error": "Invalid deletion request ID."}), 400
+        history = privacy.events(request_id)
+        if not history:
+            return jsonify({"success": False, "error": "Deletion request not found."}), 404
+        latest = history[-1]
+        event = latest["event"]
+        status = {
+            "completed": "completed",
+            "partial": "partial",
+            "blocked_by_legal_hold": "held",
+            "started": "in_progress",
+        }.get(event, "unknown")
+        g.audit_target = f"privacy-deletion:{request_id}"
+        details = latest.get("details") or {}
+        return jsonify({
+            "success": status == "completed",
+            "request_id": request_id,
+            "application_id": latest["application_id"],
+            "status": status,
+            "failures": details.get("failures", []),
+            "hold_id": details.get("hold_id"),
+            "removed": details.get("removed", []),
+            "events": [
+                {"event": item["event"], "actor": item["actor"], "at": item["at"]}
+                for item in history
+            ],
+        }), 200
+
     @app.get("/api/privacy/deletions/export")
     @require_api_token
     def export_deletion_register():
