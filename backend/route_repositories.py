@@ -857,7 +857,7 @@ def _register_refresh_workflows_route(app):
             issues = github_workflow.manual_scan_issues(workflow)
             if issues:
                 incomplete.append({"repository": repository_key, "issues": issues})
-            elif workflow.get("workflow_updated"):
+            elif workflow.get("workflow_updated") or workflow.get("workflow_created"):
                 updated.append(repository_key)
             else:
                 current.append(repository_key)
