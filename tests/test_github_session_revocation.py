@@ -1,5 +1,7 @@
 """Focused tests for immutable-subject GitHub session revocation."""
 
+import time
+
 import pytest
 
 from backend import app as app_module
@@ -23,6 +25,7 @@ def _user_payload():
         avatar_url="",
         token="gho-test",
         user_id=1234567,
+        expires=time.time() + 3600,
     )
     return github_auth._encode(user)
 
