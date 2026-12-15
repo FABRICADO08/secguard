@@ -835,6 +835,52 @@ def _register_refresh_route(app):
         return jsonify({"success": True, "repositories": len(user.repositories)})
 
 
+def _refresh_one_registered_workflow(user, repository_key):
+    repository = user.repositories.get(repository_key.lower())
+    if repository is None:
+        return "skipped", {"repository": repository_key, "reason": "not accessible to the signed-in GitHub account"}
+    if not repository.get("can_trigger"):
+        return "skipped", {"repository": repository_key, "reason": "write access is required to update workflow files"}
+    try:
+        workflow = github_workflow.ensure_workflow(github_auth, user, repository)
+    except github_workflow.WorkflowInstallError as error:
+        reason = (
+            "GitHub denied workflow access; reconnect SecGuard and approve the GitHub workflow permission."
+            if error.status_code in (403, 404)
+            else "SecGuard could not safely update this workflow."
+        )
+        return "failed", {"repository": repository_key, "reason": reason}
+    except github_auth.requests.RequestException:
+        return "failed", {"repository": repository_key, "reason": "GitHub could not be reached while checking this workflow"}
+
+    issues = github_workflow.manual_scan_issues(workflow)
+    if issues:
+        return "incomplete", {"repository": repository_key, "issues": issues}
+    if workflow.get("workflow_updated") or workflow.get("workflow_created"):
+        return "updated", repository_key
+    return "current", repository_key
+
+
+def _refresh_workflow_batch(user, offset: int, page_size: int = 25) -> dict:
+    registered = sorted(_managed_repositories(user))
+    batch = registered[offset:offset + page_size]
+    results = {key: [] for key in ("updated", "current", "incomplete", "skipped", "failed")}
+    for repository_key in batch:
+        outcome, value = _refresh_one_registered_workflow(user, repository_key)
+        results[outcome].append(value)
+    next_offset = offset + len(batch)
+    remaining = max(0, len(registered) - next_offset)
+    return {
+        "success": True,
+        "offset": offset,
+        "checked": len(batch),
+        "total_registered": len(registered),
+        **results,
+        "next_offset": next_offset if remaining else None,
+        "remaining": remaining,
+    }
+
+
 def _register_refresh_workflows_route(app):
     @app.post("/api/repositories/refresh-workflows")
     @rate_limited
@@ -843,68 +889,13 @@ def _register_refresh_workflows_route(app):
         user = github_auth.current_user()
         if user is None:
             return jsonify({"success": False, "error": "Sign in with GitHub first."}), 401
-
         try:
             offset = int(request.args.get("offset", "0"))
         except (TypeError, ValueError):
-            return jsonify({"success": False, "error": "offset must be a non-negative integer."}), 400
+            offset = -1
         if offset < 0:
             return jsonify({"success": False, "error": "offset must be a non-negative integer."}), 400
-
-        registered = sorted(_managed_repositories(user))
-        page_size = 25
-        batch = registered[offset:offset + page_size]
-        updated = []
-        current = []
-        incomplete = []
-        skipped = []
-        failed = []
-
-        for repository_key in batch:
-            repository = user.repositories.get(repository_key.lower())
-            if repository is None:
-                skipped.append({"repository": repository_key, "reason": "not accessible to the signed-in GitHub account"})
-                continue
-            if not repository.get("can_trigger"):
-                skipped.append({"repository": repository_key, "reason": "write access is required to update workflow files"})
-                continue
-            try:
-                workflow = github_workflow.ensure_workflow(github_auth, user, repository)
-            except github_workflow.WorkflowInstallError as error:
-                reason = (
-                    "GitHub denied workflow access; reconnect SecGuard and approve the GitHub workflow permission."
-                    if error.status_code in (403, 404)
-                    else "SecGuard could not safely update this workflow."
-                )
-                failed.append({"repository": repository_key, "reason": reason})
-                continue
-            except github_auth.requests.RequestException:
-                failed.append({"repository": repository_key, "reason": "GitHub could not be reached while checking this workflow"})
-                continue
-
-            issues = github_workflow.manual_scan_issues(workflow)
-            if issues:
-                incomplete.append({"repository": repository_key, "issues": issues})
-            elif workflow.get("workflow_updated") or workflow.get("workflow_created"):
-                updated.append(repository_key)
-            else:
-                current.append(repository_key)
-
-        next_offset = offset + len(batch)
-        remaining = max(0, len(registered) - next_offset)
-        return jsonify({
-            "success": True,
-            "offset": offset,
-            "checked": len(batch),
-            "total_registered": len(registered),
-            "updated": updated,
-            "current": current,
-            "incomplete": incomplete,
-            "skipped": skipped,
-            "failed": failed,
-            "next_offset": next_offset if remaining else None,
-            "remaining": remaining,
-        })
+        return jsonify(_refresh_workflow_batch(user, offset))
 
 
 def _register_scan_route(app):
