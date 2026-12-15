@@ -48,6 +48,10 @@ Every response carries an `X-Request-ID` header. A caller's own ID is reused if 
 
 To send requests, dependencies and errors to Azure Application Insights, run `pip install azure-monitor-opentelemetry` and enable Application Insights on the App Service. Enabling it sets `APPLICATIONINSIGHTS_CONNECTION_STRING`, and SecGuard then calls `configure_azure_monitor` at startup. If the connection string is set but the package is missing, SecGuard logs a warning and keeps running.
 
+## Durable background job queue
+
+The PostgreSQL-backed queue foundation persists job state and lifecycle events, enforces idempotent enqueue, atomic multi-worker claims, bounded global/per-target concurrency, leases, heartbeats, cancellation and bounded retries. Its integration tests run against an ephemeral PostgreSQL service in CI. This is the storage foundation only: scan routes are not yet dispatched to dedicated workers, and the production worker/API/UI rollout remains gated. See [queue implementation and rollout gates](docs/operations/durable-job-queue.md) and [scan performance baseline](docs/operations/scan-performance-baseline.md).
+
 ## Privacy deletion status
 
 Application deletion accepts an idempotency request ID. Administrators can inspect its durable lifecycle with `GET /api/privacy/deletions/{request_id}`, including the affected application, current state, failed cleanup steps and event timeline. Export the complete append-only tombstone register with `GET /api/privacy/deletions/export` for backup and restore replay.
