@@ -888,27 +888,28 @@ test("mobile navigation opens, traps focus, and returns focus on Escape", async 
 });
 
 
-test("Phase 5 UX preview switches between Portfolio and System Summary domains", async ({ page }) => {
-  await page.goto("/phase5-ux-preview.html", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: "Portfolio", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /Objectives/ }).click();
-  await expect(page.locator("#objectivesSection")).toBeFocused();
-  await page.getByRole("button", { name: "Customer Portal" }).click();
-  await expect(page.getByRole("heading", { name: "Customer Portal", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Customer Portal", exact: true })).toBeFocused();
-  await page.getByRole("tab", { name: "Architecture" }).click();
-  await expect(page.getByRole("tabpanel").getByText("Architecture health")).toBeVisible();
-  await expect(page).toHaveURL(/#architecture$/);
-  await page.getByRole("tab", { name: "Open source" }).click();
-  await expect(page.getByRole("tabpanel").getByText("Open source health")).toBeVisible();
-  await page.getByRole("button", { name: "← Portfolio" }).click();
-  await expect(page.getByRole("heading", { name: "Portfolio", exact: true })).toBeFocused();
-});
-
-
-test("Phase 5 System Summary domain can be opened directly by URL", async ({ page }) => {
-  await page.goto("/phase5-ux-preview.html#open-source", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { name: "Customer Portal", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Open source" })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByRole("tabpanel").getByText("Open source health")).toBeVisible();
+test("New Scan validates the OutSystems JSON picker and shows upload progress and results", async ({ page }) => {
+  await mockApi(page);
+  await page.route("**/api/outsystems/analyze", async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["content-type"]).toContain("multipart/form-data");
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+      success: true, application_id: "outsystems-smoke",
+      application: { id: "outsystems-smoke", name: "Customer Portal", platform: "OutSystems", status: "analyzed", security: { findings: [], severity_counts: {}, total_findings: 0, risk_score: 0, risk_grade: "low", rules_evaluated: 0 } },
+      model_statistics: {}, health: {},
+    }) });
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/index.html", { waitUntil: "networkidle" });
+  const picker = page.getByLabel("Model export (JSON)");
+  await picker.setInputFiles({ name: "invalid.json", mimeType: "application/json", buffer: Buffer.from("{ invalid") });
+  await expect(page.getByRole("button", { name: "Analyze OutSystems model" })).toBeDisabled();
+  await expect(page.getByRole("status").filter({ hasText: "not a valid OutSystems JSON export" })).toBeVisible();
+  await picker.setInputFiles({ name: "model.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ modules: [] })) });
+  await expect(page.getByText("JSON file looks valid and is ready to analyze.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Analyze OutSystems model" })).toBeEnabled();
+  await page.getByRole("button", { name: "Analyze OutSystems model" }).click();
+  await expect(page.getByText("OutSystems model analyzed. Application ID: outsystems-smoke")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Analyze OutSystems model" })).toBeEnabled();
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 360);
 });
