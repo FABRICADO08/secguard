@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
@@ -169,6 +170,10 @@ class Module:
     site_properties: list[SiteProperty] = field(default_factory=list)
     queries: list[Query] = field(default_factory=list)
     roles: list[str] = field(default_factory=list)
+    coverage_status: str = "unknown"
+    coverage_limitations: list[str] = field(default_factory=list)
+    collection_coverage: dict[str, dict[str, Any]] = field(default_factory=dict)
+    construct_counts: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
