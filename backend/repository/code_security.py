@@ -168,7 +168,7 @@ def _scan_repository_input(
     except OSError as error:
         if not (eligible or is_archive):
             return [], [], 0, False, False, ""
-        return [], [relative], int(eligible), eligible, is_archive, type(error).__name__
+        return [], [relative], 0, eligible, is_archive, type(error).__name__
     return found, skipped, skipped_count, eligible, is_archive, ""
 
 
