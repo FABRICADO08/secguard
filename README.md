@@ -81,6 +81,7 @@ To require SecGuard on pull requests, install the separate [SecGuard PR workflow
 - [SecGuard CLI](docs/cli.md) documents local scanning, baseline gates, secure upload, installation and release verification.
 
 - [Architecture and scan data flow](docs/architecture.md)
+- [Versioned application scan coverage matrix](docs/scan-coverage-matrix.md)
 - [Live rule catalogue and rule-authoring guidance](docs/rule-catalogue.md)
 - [Source-security language coverage and analysis limits](docs/security/code-analysis-coverage.md)
 - [Repository scan coverage and completeness contract](docs/security/code-analysis-coverage.md)
