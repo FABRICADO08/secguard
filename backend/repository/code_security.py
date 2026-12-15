@@ -123,6 +123,7 @@ def _record_source_coverage(
     skipped_paths: list[str],
     source_files_skipped: int,
     archive_coverage: dict[str, Any],
+    traversal_coverage: dict[str, Any],
 ) -> None:
     source_coverage.update({
         "status": "partial" if skipped_paths or archive_coverage["archive_errors"] else "completed",
@@ -131,6 +132,7 @@ def _record_source_coverage(
         "skipped_paths": skipped_paths[:100],
         "skipped_paths_omitted": max(0, len(skipped_paths) - 100),
         **archive_coverage,
+        "repository_traversal": traversal_coverage,
     })
 
 
@@ -145,6 +147,7 @@ def analyse_code_security(
     searched: set[str] = set()
     skipped_paths: list[str] = []
     source_files_skipped = 0
+    traversal_coverage: dict[str, Any] = {}
     archive_coverage = {
         "archives_scanned": 0,
         "archive_members_scanned": 0,
@@ -153,7 +156,7 @@ def analyse_code_security(
     }
     secret_config = load_secret_config(root)
     issues: list[SecurityIssue] = []
-    for path in iter_files(root, exclude_paths=exclude_paths):
+    for path in iter_files(root, exclude_paths=exclude_paths, coverage=traversal_coverage):
         found, skipped, skipped_count = _scan_repository_file(
             root, path, current, searched, secret_config, archive_coverage
         )
@@ -179,6 +182,6 @@ def analyse_code_security(
         })
     if source_coverage is not None:
         _record_source_coverage(
-            source_coverage, skipped_paths, source_files_skipped, archive_coverage
+            source_coverage, skipped_paths, source_files_skipped, archive_coverage, traversal_coverage
         )
     return issues
