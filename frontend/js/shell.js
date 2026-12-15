@@ -227,7 +227,7 @@ function keepScrollRegionsReachable(view) {
             const heading = region.closest(".card")?.querySelector("h2")
                 || view.querySelector("h1");
             const label = table?.getAttribute("aria-label")
-                || heading?.textContent?.trim().replace(/\\s+/g, " ")
+                || heading?.textContent?.trim().replace(/\s+/g, " ")
                 || "Data";
 
             if (!region.hasAttribute("tabindex")) region.tabIndex = 0;
@@ -240,7 +240,7 @@ function keepScrollRegionsReachable(view) {
         view.querySelectorAll(".table-wrap table, table.data").forEach(table => {
             const heading = table.closest(".card")?.querySelector("h2")
                 || view.querySelector("h1");
-            const label = heading?.textContent?.trim().replace(/\\s+/g, " ") || "Data";
+            const label = heading?.textContent?.trim().replace(/\s+/g, " ") || "Data";
             if (
                 !table.hasAttribute("aria-label")
                 && !table.hasAttribute("aria-labelledby")
@@ -263,7 +263,8 @@ function keepScrollRegionsReachable(view) {
             }
         });
 
-        view.querySelectorAll(".empty:not(td .empty):not(th .empty)").forEach(empty => {
+        view.querySelectorAll(".empty").forEach(empty => {
+            if (empty.closest("td, th")) return;
             if (!empty.hasAttribute("role")) empty.setAttribute("role", "status");
             if (!empty.hasAttribute("aria-live")) empty.setAttribute("aria-live", "polite");
         });
