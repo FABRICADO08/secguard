@@ -12,7 +12,7 @@
 | Audit events | Append-only Postgres `audit_log` or JSONL file | Application code cannot update/delete Postgres rows or truncate the table | No in-app purge setting by design; production log/database archival retention requires an approved operator policy |
 | Privacy deletion events | Append-only Postgres `privacy_deletion_events` or JSONL register | Kept as deletion tombstones and partial/completed lifecycle evidence | No automatic purge; preserve long enough for backup restore and deletion replay |
 | Legal holds | Postgres `privacy_legal_holds` or local JSON | Active holds block deletion; released holds retain release metadata | No automatic purge; retain hold history under the approved legal policy |
-| Sign-in sessions | Postgres `sessions` or local session JSON | Absolute expiry from `SECGUARD_SESSION_HOURS`; expired Postgres sessions are purged on session writes | Session lifetime is configurable; a separate scheduled cleanup is not currently provided |
+| Sign-in sessions | Postgres `sessions` or local session JSON | Absolute expiry from `SECGUARD_SESSION_HOURS`; expired sessions are purged on session writes and scheduled retention runs | Session lifetime is configurable; a separate scheduled cleanup is not currently provided |
 | Pending OAuth state | Same session store | Single-use state, 10-minute TTL | Fixed `PENDING_TTL_SECONDS`; expired records are purged on writes |
 | Advisory cache | Postgres `advisory_cache` or local cache JSON | TTL, explicit invalidation and pruning | Source-specific TTL; default six hours for OSV lookups |
 | Generated evidence packages | Generated in memory for download | Not persisted by the export endpoint | No retained server-side archive unless an operator/customer separately stores the downloaded package |
@@ -22,7 +22,9 @@
 
 - `SECGUARD_SCAN_RETENTION_DAYS=0` keeps all scan records.
 - A positive value establishes the age cutoff.
-- `GET /api/retention/policy` exposes the effective value, enabled state, configuration validity, newest-scan safeguard, dependent finding deletion and audit action to administrators. Malformed or negative settings are reported as invalid and resolve to a disabled effective value.
+- `GET /api/retention/policy` exposes the effective value, enabled state, configuration validity, newest-scan safeguard, dependent finding deletion and audit action to administrators.
+- Every scheduled retention run also purges expired signed-in sessions and pending OAuth state from Postgres or the file store. `expired_sessions_deleted` is included in the run result and append-only audit metadata; a cleanup failure is returned as a partial result instead of being hidden.
+- `GET /api/retention/runs` exposes bounded, paginated execution history from the append-only audit log to administrators, including outcome, aggregate counts, request ID and session-cleanup result without exposing application identifiers. Malformed or negative settings are reported as invalid and resolve to a disabled effective value.
 - The newest scan for each system is always retained, even when older than the configured window.
 - Expired scans are deleted together with their findings. Every candidate is checked against the legal-hold register while holding the per-application privacy lock; an active hold prevents pruning and is returned separately as `held`.
 - Each prune execution (including CLI and scheduled-worker runs) writes a durable `retention.prune` audit event with the policy window, dry-run flag and aggregate counts. It does not put application identifiers or finding evidence in audit metadata.
@@ -64,8 +66,8 @@ A downloaded evidence package is outside SecGuard's server-side retention bounda
 
 - Retention policies are not yet independently configurable by data category or organisation.
 - Audit and privacy-register archival/retention schedules require an approved operational policy; no automatic purge is implemented.
-- Session cleanup is opportunistic rather than a dedicated scheduled task.
-- Retention does not yet run as a durable background job with a persisted run history and alert on failure.
+- Session cleanup is coupled to the scheduled retention invocation; a deployment that has not installed the retention workflow still relies on opportunistic cleanup during session writes.
+- Retention run history is persisted in the append-only audit log and available through `GET /api/retention/runs`; scheduled GitHub Actions execution remains best-effort and automatic alert delivery on failed/missed runs is not yet configured.
 - Organisation-scoped retention and deletion are blocked on the tenant isolation work in #120.
 
 Do not mark Phase 5 retention acceptance complete until these gaps are resolved, tested for partial failures and backup/restore interactions, and reviewed by the data owner.
