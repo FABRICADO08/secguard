@@ -127,12 +127,16 @@ def _outsystems_coverage(model: dict[str, Any]) -> dict[str, Any]:
     warnings, module_count = _outsystems_warnings(model, diagnostics)
     complete = str(diagnostics.get("status") or "") == "complete" and not warnings
     score = 100 if complete else 60 if module_count else None
+    coverage = model.get("coverage") if isinstance(model.get("coverage"), dict) else {}
     return {
         "score": score,
         "status": "measured" if complete else "partial" if module_count else "unavailable",
-        "formula": "A complete, version-identified export with recognized modules scores 100; partial diagnostics score 60; exports without analyzable modules are unavailable.",
+        "formula": "A complete, version-identified export with every supported module collection accounted for scores 100; missing/malformed collections score 60; exports without analyzable modules are unavailable.",
         "format_version": str(diagnostics.get("format_version") or ""),
         "modules": module_count,
+        "modules_complete": int(coverage.get("modules_complete") or 0),
+        "modules_partial": int(coverage.get("modules_partial") or 0),
+        "construct_counts": coverage.get("construct_counts") or {},
         "limitations": warnings,
     }
 
