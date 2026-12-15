@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import zipfile
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -119,72 +120,89 @@ def build_evidence_package(
     return _zip_bytes(evidence, _manifest_bytes(payload, evidence))
 
 
-def build_portfolio_evidence_package(
-    applications: list[dict[str, Any]],
-    findings_by_application: dict[str, list[dict[str, Any]]],
-    audit_events_by_application: dict[str, list[dict[str, Any]]],
-    portfolio_audit_events: list[dict[str, Any]],
-    objectives: dict[str, Any],
-    time_window: dict[str, str],
-    generated_at: datetime | None = None,
-) -> bytes:
+
+@dataclass(frozen=True)
+class PortfolioEvidenceData:
+    applications: list[dict[str, Any]]
+    findings_by_application: dict[str, list[dict[str, Any]]]
+    audit_events_by_application: dict[str, list[dict[str, Any]]]
+    portfolio_audit_events: list[dict[str, Any]]
+    objectives: dict[str, Any]
+    time_window: dict[str, str]
+    generated_at: datetime | None = None
+
+
+def _created_at(data: PortfolioEvidenceData) -> str:
+    created = data.generated_at or datetime.now(UTC)
+    return created.astimezone(UTC).isoformat(timespec="seconds")
+
+
+def _archive_json(archive, filename, payload, file_manifest):
+    content = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    archive.writestr(filename, content)
+    file_manifest[filename] = {"sha256": hashlib.sha256(content).hexdigest(), "size_bytes": len(content)}
+
+
+def _system_evidence_entry(archive, application, data, file_manifest):
+    system_id = _text(application.get("id"), 160)
+    if not system_id:
+        return None
+    safe_id = "".join(char if char.isalnum() or char in "._-" else "_" for char in system_id).strip("._")
+    filename = f"systems/{safe_id or 'system'}.json"
+    payload = _evidence_payload(
+        application,
+        data.findings_by_application.get(system_id, []),
+        data.audit_events_by_application.get(system_id, []),
+        data.objectives,
+        _created_at(data),
+    )
+    payload["time_window"] = dict(data.time_window)
+    _archive_json(archive, filename, payload, file_manifest)
+    return {
+        "id": system_id,
+        "name": payload["system"]["name"],
+        "platform": payload["system"]["platform"],
+        "file": filename,
+    }
+
+
+def _portfolio_index(data, systems):
+    return {
+        "schema_version": "secguard.portfolio-evidence.v1",
+        "generated_at": _created_at(data),
+        "time_window": dict(data.time_window),
+        "system_count": len(systems),
+        "systems": systems,
+        "limitations": [
+            "Only systems visible to the requesting SecGuard identity are included.",
+            "Finding source evidence, source-code snippets, raw locations, credentials and arbitrary metadata are intentionally excluded.",
+            "The archive is an export of records available at generation time, not a legal certification.",
+        ],
+    }
+
+
+def build_portfolio_evidence_package(data: PortfolioEvidenceData) -> bytes:
     """Build one integrity-verifiable evidence archive for a selected portfolio."""
-    created = (generated_at or datetime.now(UTC)).astimezone(UTC).isoformat(timespec="seconds")
+    data = replace(data, generated_at=data.generated_at or datetime.now(UTC))
     output = io.BytesIO()
     file_manifest: dict[str, dict[str, Any]] = {}
-    index_systems = []
-
+    systems = []
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for position, application in enumerate(applications, 1):
-            system_id = _text(application.get("id"), 160)
-            if not system_id:
-                continue
-            safe_id = "".join(character if character.isalnum() or character in "._-" else "_" for character in system_id).strip("._") or f"system-{position}"
-            filename = f"systems/{safe_id}.json"
-            payload = _evidence_payload(
-                application,
-                findings_by_application.get(system_id, []),
-                audit_events_by_application.get(system_id, []),
-                objectives,
-                created,
-            )
-            payload["time_window"] = dict(time_window)
-            content = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
-            archive.writestr(filename, content)
-            file_manifest[filename] = {"sha256": hashlib.sha256(content).hexdigest(), "size_bytes": len(content)}
-            index_systems.append({"id": system_id, "name": payload["system"]["name"], "platform": payload["system"]["platform"], "file": filename})
-
-        portfolio_events = [_audit_record(item) for item in portfolio_audit_events if isinstance(item, dict)]
-        portfolio_audit = json.dumps(
-            {"schema_version": "secguard.portfolio-audit.v1", "events": portfolio_events},
-            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
-        ).encode("utf-8")
-        archive.writestr("portfolio-audit.json", portfolio_audit)
-        file_manifest["portfolio-audit.json"] = {"sha256": hashlib.sha256(portfolio_audit).hexdigest(), "size_bytes": len(portfolio_audit)}
-
-        index = {
-            "schema_version": "secguard.portfolio-evidence.v1",
-            "generated_at": created,
-            "time_window": dict(time_window),
-            "system_count": len(index_systems),
-            "systems": index_systems,
-            "limitations": [
-                "Only systems visible to the requesting SecGuard identity are included.",
-                "Finding source evidence, source-code snippets, raw locations, credentials and arbitrary metadata are intentionally excluded.",
-                "The archive is an export of records available at generation time, not a legal certification.",
-            ],
-        }
-        index_bytes = json.dumps(index, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
-        archive.writestr("index.json", index_bytes)
-        file_manifest["index.json"] = {"sha256": hashlib.sha256(index_bytes).hexdigest(), "size_bytes": len(index_bytes)}
-
+        for application in data.applications:
+            entry = _system_evidence_entry(archive, application, data, file_manifest)
+            if entry:
+                systems.append(entry)
+        audit = {"schema_version": "secguard.portfolio-audit.v1", "events": [
+            _audit_record(item) for item in data.portfolio_audit_events if isinstance(item, dict)
+        ]}
+        _archive_json(archive, "portfolio-audit.json", audit, file_manifest)
+        _archive_json(archive, "index.json", _portfolio_index(data, systems), file_manifest)
         manifest = {
             "schema_version": "secguard.portfolio-evidence-manifest.v1",
-            "generated_at": created,
-            "time_window": dict(time_window),
-            "system_count": len(index_systems),
+            "generated_at": _created_at(data),
+            "time_window": dict(data.time_window),
+            "system_count": len(systems),
             "files": file_manifest,
         }
         archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8"))
-
     return output.getvalue()
