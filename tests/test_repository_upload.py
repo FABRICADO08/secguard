@@ -312,6 +312,28 @@ def _repository_upload_client(monkeypatch, records):
     return app.test_client()
 
 
+def _assert_replayed_upload_is_idempotent(client, records, report, application_id, scan_id, updated_at):
+    replay = client.post("/api/repository/scans", json=report)
+    assert replay.status_code == 201
+    assert replay.json["application_id"] == application_id
+    assert records[application_id]["repository"]["scan_id"] == scan_id
+    assert records[application_id]["updated_at"] == updated_at
+    assert records[application_id]["repository"]["scan_history"] == []
+
+
+def _assert_new_upload_updates_existing_application(client, records, application_id, created_at):
+    second = client.post(
+        "/api/repository/scans",
+        json=_repository_upload_report("2026-12-14T09:00:00Z", 5),
+    )
+    assert second.status_code == 201
+    assert second.json["application_id"] == application_id
+    assert len(records) == 1
+    assert records[application_id]["created_at"] == created_at
+    assert records[application_id]["repository"]["generated_at"] == "2026-12-14T09:00:00Z"
+    assert records[application_id]["repository"]["statistics"]["files_scanned"] == 5
+
+
 def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
     records = {}
     client = _repository_upload_client(monkeypatch, records)
@@ -324,23 +346,8 @@ def test_repeated_scan_upload_updates_the_same_application_record(monkeypatch):
     scan_id = records[application_id]["repository"]["scan_id"]
     updated_at = records[application_id]["updated_at"]
 
-    replay = client.post("/api/repository/scans", json=report)
-    assert replay.status_code == 201
-    assert replay.json["application_id"] == application_id
-    assert records[application_id]["repository"]["scan_id"] == scan_id
-    assert records[application_id]["updated_at"] == updated_at
-    assert records[application_id]["repository"]["scan_history"] == []
-
-    second = client.post(
-        "/api/repository/scans",
-        json=_repository_upload_report("2026-12-14T09:00:00Z", 5),
-    )
-    assert second.status_code == 201
-    assert second.json["application_id"] == application_id
-    assert len(records) == 1
-    assert records[application_id]["created_at"] == created_at
-    assert records[application_id]["repository"]["generated_at"] == "2026-12-14T09:00:00Z"
-    assert records[application_id]["repository"]["statistics"]["files_scanned"] == 5
+    _assert_replayed_upload_is_idempotent(client, records, report, application_id, scan_id, updated_at)
+    _assert_new_upload_updates_existing_application(client, records, application_id, created_at)
 
 def test_repository_scan_summary_reads_persisted_scan_and_security_fields():
     application = {
