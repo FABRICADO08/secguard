@@ -19,7 +19,7 @@ def _rule(selector):
 
 def _color(rule, property_name):
     match = re.search(
-        rf"{re.escape(property_name)}\s*:\s*(#[0-9a-fA-F]{6})",
+        rf"{re.escape(property_name)}\s*:\s*(#[0-9a-fA-F]{{6}})",
         rule,
         re.IGNORECASE,
     )
