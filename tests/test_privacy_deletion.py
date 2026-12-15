@@ -224,6 +224,8 @@ def test_deletion_status_endpoint_reports_partial_failure_and_completion(client,
     assert completed["success"] is True
     assert completed["status"] == "completed"
     assert completed["failures"] == []
+    assert completed["previous_failures"][0]["step"] == "team_assignments"
+    assert completed["previous_failures"][0]["error"] == "OSError"
     assert [event["event"] for event in completed["events"]] == ["started", "partial", "started", "completed"]
 
 
