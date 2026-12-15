@@ -147,6 +147,7 @@ The implementation status in this section is backed by the closed Phase 4 issue 
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/health` | Service status. |
+| `GET /api/reports/portfolio-evidence.zip` | Integrity-verifiable evidence archive for visible portfolio systems (optional `application_id`, `from` and `to` filters). |
 | `POST /api/discover` | Discover, analyze and store an authorized application. Authenticated, rate limited. |
 | `POST /api/mendix/analyze` | Analyze a Mendix model export. Authenticated, rate limited. |
 | `POST /api/outsystems/analyze` | Analyze an OutSystems application export. Authenticated, rate limited. |
@@ -491,3 +492,5 @@ Organisation tenancy architecture: [docs/security/multi-tenancy-architecture.md]
 Enterprise authentication and GitHub App design: [docs/security/enterprise-authentication.md](docs/security/enterprise-authentication.md) — proposed design only.
 
 The Portfolio dashboard is the single portfolio overview; [Manage systems](frontend/manage-systems.html) remains the operational administration view for system registration, team assignments and governed objectives.
+
+- [Data inventory and retention policy](docs/compliance/data-retention.md) — current controls and outstanding Phase 5 gaps.

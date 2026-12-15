@@ -117,3 +117,74 @@ def build_evidence_package(
     payload = _evidence_payload(application, findings, audit_events, objectives, created)
     evidence = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return _zip_bytes(evidence, _manifest_bytes(payload, evidence))
+
+
+def build_portfolio_evidence_package(
+    applications: list[dict[str, Any]],
+    findings_by_application: dict[str, list[dict[str, Any]]],
+    audit_events_by_application: dict[str, list[dict[str, Any]]],
+    portfolio_audit_events: list[dict[str, Any]],
+    objectives: dict[str, Any],
+    time_window: dict[str, str],
+    generated_at: datetime | None = None,
+) -> bytes:
+    """Build one integrity-verifiable evidence archive for a selected portfolio."""
+    created = (generated_at or datetime.now(UTC)).astimezone(UTC).isoformat(timespec="seconds")
+    output = io.BytesIO()
+    file_manifest: dict[str, dict[str, Any]] = {}
+    index_systems = []
+
+    with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for position, application in enumerate(applications, 1):
+            system_id = _text(application.get("id"), 160)
+            if not system_id:
+                continue
+            safe_id = "".join(character if character.isalnum() or character in "._-" else "_" for character in system_id).strip("._") or f"system-{position}"
+            filename = f"systems/{safe_id}.json"
+            payload = _evidence_payload(
+                application,
+                findings_by_application.get(system_id, []),
+                audit_events_by_application.get(system_id, []),
+                objectives,
+                created,
+            )
+            payload["time_window"] = dict(time_window)
+            content = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            archive.writestr(filename, content)
+            file_manifest[filename] = {"sha256": hashlib.sha256(content).hexdigest(), "size_bytes": len(content)}
+            index_systems.append({"id": system_id, "name": payload["system"]["name"], "platform": payload["system"]["platform"], "file": filename})
+
+        portfolio_events = [_audit_record(item) for item in portfolio_audit_events if isinstance(item, dict)]
+        portfolio_audit = json.dumps(
+            {"schema_version": "secguard.portfolio-audit.v1", "events": portfolio_events},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+        archive.writestr("portfolio-audit.json", portfolio_audit)
+        file_manifest["portfolio-audit.json"] = {"sha256": hashlib.sha256(portfolio_audit).hexdigest(), "size_bytes": len(portfolio_audit)}
+
+        index = {
+            "schema_version": "secguard.portfolio-evidence.v1",
+            "generated_at": created,
+            "time_window": dict(time_window),
+            "system_count": len(index_systems),
+            "systems": index_systems,
+            "limitations": [
+                "Only systems visible to the requesting SecGuard identity are included.",
+                "Finding source evidence, source-code snippets, raw locations, credentials and arbitrary metadata are intentionally excluded.",
+                "The archive is an export of records available at generation time, not a legal certification.",
+            ],
+        }
+        index_bytes = json.dumps(index, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8")
+        archive.writestr("index.json", index_bytes)
+        file_manifest["index.json"] = {"sha256": hashlib.sha256(index_bytes).hexdigest(), "size_bytes": len(index_bytes)}
+
+        manifest = {
+            "schema_version": "secguard.portfolio-evidence-manifest.v1",
+            "generated_at": created,
+            "time_window": dict(time_window),
+            "system_count": len(index_systems),
+            "files": file_manifest,
+        }
+        archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2).encode("utf-8"))
+
+    return output.getvalue()
