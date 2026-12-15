@@ -56,13 +56,28 @@ from backend.repository.versions import (
     PYPI,
     is_exact,
 )
+from backend.repository import traversal as _traversal
 from backend.repository.traversal import (
     MAX_REPOSITORY_DEPTH,
     MAX_REPOSITORY_FILES,
     RepositoryScanLimitError,
     SKIPPED_DIRECTORIES,
-    iter_files,
 )
+
+def iter_files(
+    root: Path,
+    exclude_paths: tuple[str, ...] = (),
+    coverage: dict[str, Any] | None = None,
+):
+    """Keep traversal limits patchable at the manifest-scanner boundary."""
+    return _traversal.iter_files(
+        root,
+        exclude_paths=exclude_paths,
+        coverage=coverage,
+        max_files=MAX_REPOSITORY_FILES,
+        max_depth=MAX_REPOSITORY_DEPTH,
+    )
+
 
 __all__ = [
     "MAX_REPOSITORY_DEPTH",
