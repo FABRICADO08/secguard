@@ -957,7 +957,23 @@ async function triggerRepositoryScan(fullName) {
     const data = await readJson(response);
 
     if (!response.ok) {
-        throw new Error(failureMessage(response, data, "Could not start the scan."));
+        let message = failureMessage(response, data, "Could not start the scan.");
+        if (data.code === "workflow_not_ready") {
+            const status = data.workflow_status || {};
+            const issues = (data.workflow_issues || []).join("; ");
+            const pin = status.secguard_action_sha || "not detected";
+            const migration = data.workflow_updated
+                ? "The known legacy workflow changes were saved, but validation still failed."
+                : "No workflow change was made because the installed file needs a manual update.";
+            message = [
+                message,
+                migration,
+                issues ? `Requirements not met: ${issues}.` : "",
+                `Detected SecGuard action pin: ${pin}.`,
+                data.actions_url ? `Inspect the workflow at ${data.actions_url}.` : "",
+            ].filter(Boolean).join(" ");
+        }
+        throw new Error(message);
     }
 
     return data;
