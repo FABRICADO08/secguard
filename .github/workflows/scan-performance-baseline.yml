@@ -48,6 +48,7 @@ jobs:
       - name: Run deterministic offline benchmark
         env:
           SECGUARD_TESTING: "true"
+          PYTHONPATH: "."
         run: |
           python scripts/benchmark_scan_pipeline.py --repeat "${{ github.event.inputs.repeat || '3' }}" --output artifacts/scan-performance.json
       - name: Upload benchmark evidence
