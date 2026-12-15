@@ -159,7 +159,8 @@ def _record_failure(
     started: float,
     context: dict[str, str],
 ) -> None:
-    error_code = str(error)[:80] if isinstance(error, PermanentJobError) else type(error).__name__
+    # Persist only a stable classification; never store handler exception text in job metadata.
+    error_code = type(error).__name__
     try:
         failed = jobs.fail(job["id"], worker_id, error_code, retryable=retryable)
         outcome = "retried" if failed["state"] == "retry_wait" else failed["state"]
