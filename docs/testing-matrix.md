@@ -1,6 +1,6 @@
 # SecGuard test and coverage matrix
 
-This matrix maps the current deterministic test suite to the production-critical parts of SecGuard. CI runs the complete suite on every pull request and push to `main`; it also runs the offline repository self-scan. Backend branch coverage is printed in CI so uncovered branches can be prioritised from measured evidence rather than guessed.
+The versioned [application scan coverage matrix](scan-coverage-matrix.md) is the top-level input/analyzer/limitation contract. This document maps the current deterministic test suite to the production-critical parts of SecGuard. CI runs the complete suite on every pull request and push to `main`; it also runs the offline repository self-scan. Backend branch coverage is printed in CI so uncovered branches can be prioritised from measured evidence rather than guessed.
 
 ## Analysis and platform coverage
 
