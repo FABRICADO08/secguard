@@ -163,26 +163,50 @@ def _metric_instruments():
 
 
 
-def record_background_job_event(
-    job_type: str, event: str, duration_ms: int | None = None
-) -> None:
-    """Record bounded background-job lifecycle telemetry without customer data."""
-    if job_type not in {"ticket_sync", "report_export", "scan_worker"}:
-        return
-    if event not in {"started", "completed", "partial", "failed", "retried"}:
-        return
+def _background_job_log_fields(job_type: str, event: str, job_id: str, origin_request_id: str) -> dict:
+    fields = {"job_type": job_type, "job_status": event}
+    for name, value in (("job_id", job_id), ("origin_request_id", origin_request_id)):
+        if isinstance(value, str) and _VALID_REQUEST_ID.fullmatch(value):
+            fields[name] = value
+    return fields
+
+
+def _record_background_job_metrics(job_type: str, event: str, duration_ms: int | None) -> None:
     instruments = _metric_instruments()
     if not instruments or "background_jobs" not in instruments:
         return
     attributes = {"job.type": job_type, "job.event": event}
     instruments["background_jobs"].add(1, attributes)
-    if (
-        event in {"completed", "partial", "failed"}
-        and type(duration_ms) is int
-        and 0 <= duration_ms <= 86_400_000
-        and "background_job_duration" in instruments
-    ):
-        instruments["background_job_duration"].record(duration_ms, {"job.type": job_type, "job.outcome": event})
+    _record_background_job_duration(instruments, job_type, event, duration_ms)
+
+
+def _record_background_job_duration(instruments, job_type: str, event: str, duration_ms: int | None) -> None:
+    valid_outcome = event in {"completed", "partial", "failed"}
+    valid_duration = type(duration_ms) is int and 0 <= duration_ms <= 86_400_000
+    if valid_outcome and valid_duration and "background_job_duration" in instruments:
+        instruments["background_job_duration"].record(
+            duration_ms, {"job.type": job_type, "job.outcome": event}
+        )
+
+
+def record_background_job_event(
+    job_type: str,
+    event: str,
+    duration_ms: int | None = None,
+    *,
+    job_id: str = "",
+    origin_request_id: str = "",
+) -> None:
+    """Record bounded background-job metrics and correlated structured lifecycle logs."""
+    if job_type not in {"ticket_sync", "report_export", "scan_worker"}:
+        return
+    if event not in {"started", "completed", "partial", "failed", "retried"}:
+        return
+    logging.getLogger("secguard.jobs").info(
+        "Background job lifecycle event",
+        extra=_background_job_log_fields(job_type, event, job_id, origin_request_id),
+    )
+    _record_background_job_metrics(job_type, event, duration_ms)
 
 
 def _route_label() -> str:
