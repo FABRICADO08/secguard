@@ -175,3 +175,95 @@ def test_worker_does_not_retry_invalid_queued_target(monkeypatch):
 
     assert worker.run_once(app, object(), "worker-1") is True
     assert failure == {"error_code": "invalid_job_target", "retryable": False}
+
+
+def test_enqueue_requires_idempotency_key(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
+    monkeypatch.setattr(
+        "backend.route_jobs.jobs.enqueue",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not enqueue")),
+    )
+
+    response = client.post(
+        "/api/jobs/url-scan",
+        json={"url": "https://example.test"},
+        headers={"Authorization": "Bearer test-master-token"},
+    )
+
+    assert response.status_code == 400
+    assert "Idempotency-Key" in response.get_json()["error"]
+
+
+def test_enqueue_rejects_url_fragments(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
+    monkeypatch.setattr(
+        "backend.route_jobs.jobs.enqueue",
+        lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not enqueue")),
+    )
+
+    response = client.post(
+        "/api/jobs/url-scan",
+        json={"url": "https://example.test/#session-secret"},
+        headers={
+            "Authorization": "Bearer test-master-token",
+            "Idempotency-Key": "scan-request-125",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "fragments" in response.get_json()["error"]
+
+
+def test_cancel_job_returns_filtered_lifecycle(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
+    record = _job(state="cancelled", events=[{
+        "event": "cancelled",
+        "created_at": "2026-12-15T10:00:02Z",
+        "metadata": {"worker_id": "worker-1", "raw_payload": "must-not-return"},
+    }])
+    monkeypatch.setattr("backend.route_jobs.jobs.cancel", lambda job_id: record)
+    monkeypatch.setattr("backend.route_jobs.jobs.get", lambda *args, **kwargs: record)
+
+    response = client.post(
+        "/api/jobs/job-12345678/cancel",
+        headers={"Authorization": "Bearer test-master-token"},
+    )
+
+    assert response.status_code == 200
+    job = response.get_json()["job"]
+    assert job["status"] == "cancelled"
+    assert job["events"][0]["metadata"] == {"worker_id": "worker-1"}
+
+
+def test_worker_retries_transient_discovery_failure(monkeypatch):
+    app = Flask("worker-retry-test")
+    claimed = _job(state="running")
+    failure = {}
+    monkeypatch.setattr(worker.jobs, "claim", lambda *args, **kwargs: claimed)
+    monkeypatch.setattr(worker.jobs, "heartbeat", lambda *args, **kwargs: claimed)
+
+    def discover(url, compatibility):
+        response = app.response_class(
+            json.dumps({"success": False, "reason": "unreachable"}),
+            status=502,
+            mimetype="application/json",
+        )
+        return response
+
+    monkeypatch.setattr("backend.route_discovery._discover_application", discover)
+
+    def fail(job_id, worker_id, error_code, retryable=True, **kwargs):
+        failure.update({"error_code": error_code, "retryable": retryable})
+        return {"state": "retry_wait"}
+
+    monkeypatch.setattr(worker.jobs, "fail", fail)
+    telemetry = []
+    monkeypatch.setattr(
+        worker.observability,
+        "record_background_job_event",
+        lambda *args, **kwargs: telemetry.append(args),
+    )
+
+    assert worker.run_once(app, object(), "worker-1") is True
+    assert failure == {"error_code": "url_discovery_transient_error", "retryable": True}
+    assert telemetry[-1][1] == "retried"
