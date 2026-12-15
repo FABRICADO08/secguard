@@ -1,3 +1,4 @@
+# Retry-safe uploads mint a fresh short-lived GitHub OIDC token for every retry.
 name: SecGuard repository scan
 description: >-
   Scan a repository's dependencies (known vulnerabilities, licences,
