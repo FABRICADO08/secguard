@@ -71,8 +71,16 @@ def _transient_upload_response(response) -> bool:
     return not getattr(response, "text", "") and not headers.get("Content-Type")
 
 
-def _upload_retry_delay(retry_delays, attempt: int) -> int:
-    return retry_delays[attempt]
+def _upload_retry_delay(retry_delays, attempt: int, response=None) -> int:
+    """Use a bounded server Retry-After hint, falling back to local backoff."""
+    fallback = retry_delays[attempt]
+    headers = getattr(response, "headers", {}) or {}
+    value = headers.get("Retry-After")
+    try:
+        requested = int(str(value).strip())
+    except (TypeError, ValueError):
+        return fallback
+    return min(max(requested, 1), 60)
 
 
 def _upload_retry_exhausted(attempt: int, error: Exception) -> SystemExit:
@@ -170,7 +178,7 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
         if response.status_code < 400:
             return response.json()
         if _transient_upload_response(response) and attempt < len(retry_delays):
-            delay = retry_delays[attempt]
+            delay = _upload_retry_delay(retry_delays, attempt, response)
             print(
                 f"SecGuard upload temporarily unavailable (HTTP {response.status_code}); "
                 f"retrying in {delay}s.",
