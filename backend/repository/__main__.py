@@ -149,6 +149,38 @@ def _upload_http_failure(response, attempt: int) -> SystemExit:
     )
 
 
+def _upload_attempt(
+    url: str,
+    report: dict[str, Any],
+    bearer: str,
+    timeout: tuple[int, int],
+    attempt: int,
+    retry_delays: tuple[int, ...],
+    use_oidc: bool,
+) -> dict[str, Any] | None:
+    try:
+        response = _post_report(url, report, bearer, timeout)
+    except (requests.Timeout, requests.ConnectionError) as error:
+        _retry_upload_network(error, attempt, retry_delays, "upload")
+        return None
+
+    if response.status_code == 401 and use_oidc:
+        raise _oidc_upload_rejected(response)
+    if response.status_code < 400:
+        return response.json()
+    if _transient_upload_response(response) and attempt < len(retry_delays):
+        delay = _upload_retry_delay(retry_delays, attempt, response)
+        print(
+            f"SecGuard upload temporarily unavailable (HTTP {response.status_code}); "
+            f"retrying in {delay}s.",
+            file=sys.stderr,
+            flush=True,
+        )
+        time.sleep(delay)
+        return None
+    raise _upload_http_failure(response, attempt)
+
+
 def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any]:
     server = server.rstrip("/")
     oidc_bearer = _oidc_token(GITHUB_OIDC_AUDIENCE)
@@ -159,36 +191,15 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
     url = f"{server}/api/repository/scans"
     retry_delays = (5, 10, 20, 30, 30, 30)
     timeout = (15, 180)
-
     for attempt in range(len(retry_delays) + 1):
         if use_oidc and attempt:
             oidc_bearer = _refresh_upload_token(attempt, retry_delays)
             if oidc_bearer is None:
                 continue
-
         bearer = oidc_bearer if use_oidc else api_token
-        try:
-            response = _post_report(url, report, bearer, timeout)
-        except (requests.Timeout, requests.ConnectionError) as error:
-            _retry_upload_network(error, attempt, retry_delays, "upload")
-            continue
-
-        if response.status_code == 401 and use_oidc:
-            raise _oidc_upload_rejected(response)
-        if response.status_code < 400:
-            return response.json()
-        if _transient_upload_response(response) and attempt < len(retry_delays):
-            delay = _upload_retry_delay(retry_delays, attempt, response)
-            print(
-                f"SecGuard upload temporarily unavailable (HTTP {response.status_code}); "
-                f"retrying in {delay}s.",
-                file=sys.stderr,
-                flush=True,
-            )
-            time.sleep(delay)
-            continue
-        raise _upload_http_failure(response, attempt)
-
+        result = _upload_attempt(url, report, bearer, timeout, attempt, retry_delays, use_oidc)
+        if result is not None:
+            return result
     raise SystemExit("Upload failed after the configured transient-error retries.")
 
 def _configure_secret_history(arguments: argparse.Namespace, options: dict[str, Any]) -> None:
