@@ -1,6 +1,6 @@
 """Tests for the narrowly-scoped stale pull-request workflow cleanup."""
 
-from scripts.cancel_stale_pr_runs import cancel_stale_pr_runs
+from scripts.cancel_stale_pr_runs import CleanupConfig, cancel_stale_pr_runs
 
 
 def _run(run_id, pull_number, head_sha, status="queued", event="pull_request"):
@@ -33,7 +33,7 @@ def test_cancels_only_active_older_runs_for_the_same_pull_request():
         return payload if method == "GET" else {"status": 202}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token",
+        CleanupConfig("FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token"),
         request_json=request_json,
     )
 
@@ -63,7 +63,7 @@ def test_keeps_run_when_pull_request_payload_identifies_current_head():
         } if method == "GET" else {"status": 202}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token",
+        CleanupConfig("FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token"),
         request_json=request_json,
     )
 
@@ -85,7 +85,7 @@ def test_lists_only_the_current_branch_and_caps_cancellations():
         return payload if method == "GET" else {"status": 202}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token",
+        CleanupConfig("FABRICADO08/secguard", 421, "current-sha", "phase5/ux", "test-token"),
         request_json=request_json,
         max_cancellations=3,
     )
@@ -99,7 +99,7 @@ def test_refuses_to_cancel_runs_without_scoped_identifiers():
     import pytest
 
     with pytest.raises(ValueError):
-        cancel_stale_pr_runs("", 421, "current-sha", "phase5/ux", "test-token")
+        cancel_stale_pr_runs(CleanupConfig("", 421, "current-sha", "phase5/ux", "test-token"))
 
 
 def test_skips_cleanup_when_actions_api_denies_run_listing():
@@ -110,7 +110,7 @@ def test_skips_cleanup_when_actions_api_denies_run_listing():
         return {"workflow_runs": [], "status": 403, "_cleanup_skipped": True}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 424, "current-sha", "phase5/ux", "test-token",
+        CleanupConfig("FABRICADO08/secguard", 424, "current-sha", "phase5/ux", "test-token"),
         request_json=request_json,
     )
 
@@ -128,7 +128,7 @@ def test_does_not_report_a_run_cancelled_when_api_rejects_cancel_request():
         return {"status": 403, "_cleanup_skipped": True}
 
     cancelled = cancel_stale_pr_runs(
-        "FABRICADO08/secguard", 424, "current-sha", "phase5/ux", "test-token",
+        CleanupConfig("FABRICADO08/secguard", 424, "current-sha", "phase5/ux", "test-token"),
         request_json=request_json,
     )
 
