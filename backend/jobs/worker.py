@@ -70,6 +70,44 @@ class HeartbeatControl:
     lease_lost: threading.Event = field(default_factory=threading.Event)
 
 
+def _url_discovery_handler(job: dict[str, Any]) -> dict[str, Any]:
+    """Run the existing URL discovery pipeline from a durable worker."""
+    from backend.app import app, compatibility
+    from backend.route_discovery import _discover_application
+    from backend.route_jobs import _scan_url
+    from backend.security.targets import BlockedTargetError
+
+    payload = job.get("payload") or {}
+    try:
+        url = _scan_url(payload.get("url"))
+    except (ValueError, BlockedTargetError) as error:
+        raise PermanentJobError("url_discovery_target_rejected") from error
+
+    request_id = str(payload.get("origin_request_id") or job.get("id") or "")
+    with app.test_request_context("/", headers={"X-Request-ID": request_id}):
+        observability._start_request()
+        response = app.make_response(_discover_application(url, compatibility))
+
+    result = response.get_json(silent=True) or {}
+    if response.status_code >= 500 or response.status_code == 429:
+        raise RuntimeError("url_discovery_transient_error")
+    if response.status_code >= 400:
+        raise PermanentJobError("url_discovery_rejected")
+    application_id = str(result.get("application_id") or "")
+    if not application_id:
+        raise RuntimeError("url_discovery_result_missing_application")
+    partial = (
+        response.headers.get("X-SecGuard-Scan-Outcome") == "partial"
+        or result.get("status") == "partial"
+        or (result.get("scan") or {}).get("status") == "partial"
+    )
+    return {
+        "application_id": application_id,
+        "scan_status": "partial" if partial else "completed",
+        "errors": 1 if partial else 0,
+    }
+
+
 def _ticket_sync_handler(job: dict[str, Any]) -> dict[str, int]:
     payload = job.get("payload") or {}
     application_id = str(payload.get("application_id") or "")
@@ -82,7 +120,7 @@ def _ticket_sync_handler(job: dict[str, Any]) -> dict[str, int]:
     return sync_application(application, findings)
 
 
-JOB_HANDLERS = {"ticket_sync": _ticket_sync_handler}
+JOB_HANDLERS = {"ticket_sync": _ticket_sync_handler, "url_discovery": _url_discovery_handler}
 
 
 def _job_context(job: dict[str, Any], worker_id: str) -> dict[str, str]:
