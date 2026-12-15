@@ -60,6 +60,14 @@ paths:
           description: The caller is not an administrator.
         "404":
           description: No such key.
+  /api/retention/policy:
+    get:
+      summary: Return the effective scan-retention policy (administrators only)
+      responses:
+        "200":
+          description: Effective days, validation state and retention safeguards.
+        "401":
+          description: Missing or invalid administrator credentials.
   /api/retention/prune:
     post:
       summary: Delete scans older than SECGUARD_SCAN_RETENTION_DAYS, keeping each system's newest scan
