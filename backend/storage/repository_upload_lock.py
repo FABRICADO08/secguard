@@ -23,57 +23,64 @@ def _postgres_lock_id(fingerprint: str) -> int:
     return int.from_bytes(digest, byteorder="big", signed=True)
 
 
-@contextmanager
-def report_upload_lock(fingerprint: str) -> Iterator[bool]:
-    """Acquire a non-blocking lock for one report, shared across app instances.
-
-    Production uses a session-level PostgreSQL advisory lock. Local file-store
-    development uses a process lock. A duplicate request never waits while
-    holding a web worker; callers return a retryable response instead.
-    """
+def _database_enabled() -> bool:
     try:
-        use_database = db.use_database()
+        return db.use_database()
     except Exception as error:
         raise ReportUploadLockUnavailable("Could not select the report-lock backend.") from error
 
-    if use_database:
-        try:
-            connection = db._connect()
-        except Exception as error:
-            raise ReportUploadLockUnavailable("Could not connect to the report-lock backend.") from error
 
-        acquired = False
-        try:
-            cursor = connection.cursor()
-            cursor.execute("SELECT pg_try_advisory_lock(%s)", (_postgres_lock_id(fingerprint),))
-            row = cursor.fetchone()
-            acquired = bool(row and row[0])
-            if acquired:
-                connection.commit()
-        except Exception as error:
-            try:
-                connection.close()
-            except Exception:
-                pass
-            raise ReportUploadLockUnavailable("Could not acquire the PostgreSQL report lock.") from error
+def _open_database_connection():
+    try:
+        return db._connect()
+    except Exception as error:
+        raise ReportUploadLockUnavailable("Could not connect to the report-lock backend.") from error
 
-        try:
-            yield acquired
-        finally:
-            if acquired:
-                try:
-                    cursor.execute("SELECT pg_advisory_unlock(%s)", (_postgres_lock_id(fingerprint),))
-                    connection.commit()
-                except Exception:
-                    # Closing the session also releases its session-level locks.
-                    pass
-            try:
-                connection.close()
-            except Exception:
-                # Do not turn a completed report persistence into a retryable upload.
-                pass
+
+def _try_postgres_lock(connection, fingerprint: str):
+    try:
+        cursor = connection.cursor()
+        cursor.execute("SELECT pg_try_advisory_lock(%s)", (_postgres_lock_id(fingerprint),))
+        row = cursor.fetchone()
+        acquired = bool(row and row[0])
+        if acquired:
+            connection.commit()
+        return cursor, acquired
+    except Exception as error:
+        raise ReportUploadLockUnavailable("Could not acquire the PostgreSQL report lock.") from error
+
+
+def _release_postgres_lock(connection, cursor, fingerprint: str, acquired: bool) -> None:
+    if not acquired:
         return
+    try:
+        cursor.execute("SELECT pg_advisory_unlock(%s)", (_postgres_lock_id(fingerprint),))
+        connection.commit()
+    except Exception:
+        # Closing the session also releases its session-level lock.
+        pass
 
+
+@contextmanager
+def _postgres_report_upload_lock(fingerprint: str) -> Iterator[bool]:
+    connection = _open_database_connection()
+    cursor = None
+    acquired = False
+    try:
+        cursor, acquired = _try_postgres_lock(connection, fingerprint)
+        yield acquired
+    finally:
+        if cursor is not None:
+            _release_postgres_lock(connection, cursor, fingerprint, acquired)
+        try:
+            connection.close()
+        except Exception:
+            # Do not turn a completed report persistence into a retryable upload.
+            pass
+
+
+@contextmanager
+def _local_report_upload_lock(fingerprint: str) -> Iterator[bool]:
     with _LOCK_GUARD:
         lock = _LOCAL_LOCKS.setdefault(fingerprint, threading.Lock())
     acquired = lock.acquire(blocking=False)
@@ -82,3 +89,19 @@ def report_upload_lock(fingerprint: str) -> Iterator[bool]:
     finally:
         if acquired:
             lock.release()
+
+
+@contextmanager
+def report_upload_lock(fingerprint: str) -> Iterator[bool]:
+    """Acquire a non-blocking lock for one report, shared across app instances.
+
+    Production uses a session-level PostgreSQL advisory lock. Local file-store
+    development uses a process lock. A duplicate request never waits while
+    holding a web worker; callers return a retryable response instead.
+    """
+    if _database_enabled():
+        with _postgres_report_upload_lock(fingerprint) as acquired:
+            yield acquired
+        return
+    with _local_report_upload_lock(fingerprint) as acquired:
+        yield acquired
