@@ -363,10 +363,12 @@ function render(data, settings) {
                     <p>Configure connected systems, teams and objectives. Use Portfolio for ranked systems, health trends and portfolio-wide progress.</p>
                 </div>
                 <div class="applications-heading__actions">
+                    <button class="button button--ghost" id="refreshScanWorkflows" type="button">Refresh scan workflows</button>
                     <a class="button button--ghost" href="/dashboard.html">Return to Portfolio</a>
                 </div>
             </header>
 
+            <div id="workflowRefreshNotice" aria-live="polite"></div>
             <div id="scanNotice" aria-live="polite"></div>
 
             <section class="card add-application-card">
@@ -475,6 +477,61 @@ function render(data, settings) {
     const search = document.getElementById("applicationSearch");
     const filter = document.getElementById("teamFilter");
     const pdf = document.getElementById("portfolioPdf");
+    const refreshWorkflowsButton = document.getElementById("refreshScanWorkflows");
+    const refreshWorkflowsNotice = document.getElementById("workflowRefreshNotice");
+
+    refreshWorkflowsButton.addEventListener("click", async () => {
+        refreshWorkflowsButton.disabled = true;
+        refreshWorkflowsNotice.innerHTML = '<div class="notice notice--info" role="status">Checking registered repositories and refreshing known legacy SecGuard workflow pins…</div>';
+        const totals = {
+            checked: 0,
+            updated: [],
+            current: [],
+            incomplete: [],
+            skipped: [],
+            failed: [],
+        };
+        let offset = 0;
+
+        try {
+            while (true) {
+                const response = await apiFetch(
+                    `/api/repositories/refresh-workflows?offset=${offset}`,
+                    { method: "POST" }
+                );
+                const result = await readJson(response);
+                if (!response.ok || !result.success) {
+                    throw new Error(failureMessage(response, result, "Could not refresh registered scan workflows."));
+                }
+                totals.checked += Number(result.checked || 0);
+                for (const key of ["updated", "current", "incomplete", "skipped", "failed"]) {
+                    totals[key].push(...(result[key] || []));
+                }
+                if (result.next_offset === null || result.next_offset === undefined) break;
+                offset = result.next_offset;
+            }
+
+            const problems = totals.incomplete.length + totals.skipped.length + totals.failed.length;
+            const detail = [
+                ...totals.incomplete.map(item => `${item.repository}: ${(item.issues || []).join(", ")}`),
+                ...totals.skipped.map(item => `${item.repository}: skipped (${item.reason})`),
+                ...totals.failed.map(item => `${item.repository}: ${item.reason}`),
+            ];
+            const message = `Checked ${totals.checked} registered workflows. Updated ${totals.updated.length}; already current ${totals.current.length}; needs attention ${problems}.`;
+            refreshWorkflowsNotice.innerHTML = `
+                <div class="notice ${problems ? "notice--warning" : "notice--success"}" role="status">
+                    <strong>${escapeHtml(message)}</strong>
+                    ${detail.length ? `<ul>${detail.map(item => `<li>${escapeHtml(item)}</li>`).join("")}</ul>` : ""}
+                </div>
+            `;
+        } catch (error) {
+            refreshWorkflowsNotice.innerHTML = `
+                <div class="notice notice--error" role="alert">${escapeHtml(error.message || "Could not refresh registered scan workflows.")}</div>
+            `;
+        } finally {
+            refreshWorkflowsButton.disabled = false;
+        }
+    });
 
     const hybridForm = document.getElementById("createHybridApplicationForm");
     hybridForm.addEventListener("submit", async event => {
