@@ -6,7 +6,6 @@ from flask import Flask
 
 from backend.config import settings
 from backend.jobs import worker
-from backend.storage import jobs
 
 
 def _job(**overrides):
@@ -121,6 +120,7 @@ def test_worker_persists_partial_discovery_result_and_correlates_lifecycle(monke
 
     monkeypatch.setattr(worker.jobs, "claim", lambda *args, **kwargs: claimed)
     monkeypatch.setattr(worker.jobs, "heartbeat", lambda *args, **kwargs: claimed)
+    monkeypatch.setattr(worker, "assert_target_allowed", lambda url: None)
 
     def discover(url, compatibility):
         assert url == "https://example.test"
@@ -241,6 +241,7 @@ def test_worker_retries_transient_discovery_failure(monkeypatch):
     failure = {}
     monkeypatch.setattr(worker.jobs, "claim", lambda *args, **kwargs: claimed)
     monkeypatch.setattr(worker.jobs, "heartbeat", lambda *args, **kwargs: claimed)
+    monkeypatch.setattr(worker, "assert_target_allowed", lambda url: None)
 
     def discover(url, compatibility):
         response = app.response_class(
