@@ -30,6 +30,7 @@ from backend.route_objectives import register_routes as register_objective_route
 from backend.route_license_policies import register_routes as register_license_policy_routes
 from backend.route_reports import register_report_routes
 from backend.route_privacy import register_routes as register_privacy_routes
+from backend.route_jobs import register_routes as register_job_routes
 from backend.route_repositories import register_routes as register_repository_routes
 from backend.route_teams import register_routes as register_team_routes
 from backend.route_tickets import register_routes as register_ticket_routes
@@ -160,6 +161,7 @@ register_audit_routes(app)
 register_privacy_routes(app)
 register_access_control_routes(app)
 register_api_key_routes(app)
+register_job_routes(app)
 
 
 if __name__ == "__main__":
