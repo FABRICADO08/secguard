@@ -7,7 +7,7 @@
 SecGuard currently uses a GitHub OAuth authorization-code flow with PKCE:
 
 - `/auth/github/login` creates a one-time state value and PKCE verifier and stores them server-side.
-- The callback consumes the pending state once, exchanges the code and retrieves the GitHub profile and repository permissions.
+- The callback consumes the pending state once, exchanges the code and retrieves the GitHub profile and repository permissions. Successful sign-in and logout events are written to the append-only audit log using the immutable numeric subject ID and request ID; access tokens and mutable login names are not included.
 - The browser cookie stores only a random session ID; the GitHub access token is stored in the server-side session store.
 - New sign-ins persist the immutable numeric GitHub user ID alongside the mutable login name; legacy sessions without this field remain readable with an explicit `user_id=0` until the next sign-in. This is groundwork only: account linking and migration to a provider-subject identity are not implemented.
 - Repository permissions are refreshed at sign-in and used for repository actions.
