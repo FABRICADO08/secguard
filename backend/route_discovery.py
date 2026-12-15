@@ -1,5 +1,7 @@
 from flask import current_app, jsonify
 
+from backend.config.observability import current_request_id
+
 from backend.discovery.fingerprint import (
     CertificateRejectedError,
     TargetUnreachableError,
