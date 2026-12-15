@@ -79,7 +79,6 @@ def _execute_locked(application_id: str, request_id: str, actor: str) -> dict[st
         privacy.record_event(request_id, application_id, "partial", actor, {"failures": failures, **details})
         return {"status": "partial", "request_id": request_id, "application_id": application_id, "failures": failures}
 
-    details.pop("failures", None)
     privacy.record_event(request_id, application_id, "completed", actor, {
         "removed": ["application", "findings", "scan files and evidence", "finding triage",
                     "team assignments", "application display name"],
