@@ -52,6 +52,10 @@ To send requests, dependencies and errors to Azure Application Insights, run `pi
 
 Run the separate PostgreSQL-backed worker with `python -m backend.jobs.worker`. The initial handler moves ticket synchronisation out of web request processes when Postgres is enabled; configure the bounded `SECGUARD_WORKER_*` settings and supervise the worker as a separate process. See the [worker runtime and deployment gates](docs/operations/background-worker.md). URL, Mendix, OutSystems, hybrid and repository scans are not yet dispatched to this worker; do not treat the queue foundation as completion of Phase 5 issue #124.
 
+## Durable scan job queue
+
+The PostgreSQL-backed queue exposes authenticated `POST /api/jobs/url-scan`, `GET /api/jobs/{job_id}` and `POST /api/jobs/{job_id}/cancel` endpoints. Run the separate URL-discovery worker with `python -m backend.jobs.worker`; it renews leases, revalidates target policy, retries transient failures and persists scan results before marking a job terminal. Credential-like query parameters are rejected from queued URLs. The worker currently handles URL discovery only; model-worker integration, GitHub Actions handoff, UI progress and staging load/restart gates remain open. See [durable queue operations](docs/operations/durable-job-queue.md).
+
 ## Privacy deletion status
 
 Application deletion accepts an idempotency request ID. Administrators can inspect its durable lifecycle with `GET /api/privacy/deletions/{request_id}`, including the affected application, current state, failed cleanup steps and event timeline. Export the complete append-only tombstone register with `GET /api/privacy/deletions/export` for backup and restore replay.
