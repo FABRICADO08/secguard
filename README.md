@@ -510,3 +510,5 @@ The Portfolio dashboard is the single portfolio overview; [Manage systems](front
 CI self-scan failures upload a short-lived `secguard-self-scan-report` artifact with coverage and exclusion diagnostics to help investigate parser fixture leakage.
 
 - Shared shell accessibility now names scrollable table regions and data tables, scopes column headers, and announces notices consistently; automated checks cover these semantics and failed-load alerts.
+
+- CI stale-run cleanup is now scoped to the current PR branch, bounded to ten cancellations and capped at two minutes; workflow concurrency remains the primary superseded-run cancellation mechanism.
