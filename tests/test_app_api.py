@@ -170,7 +170,7 @@ def test_application_list_includes_risk(client, stored_application):
 
 @pytest.fixture
 def stubbed_discovery(monkeypatch):
-    def stub_discovery(technologies):
+    def stub_discovery(technologies, crawl_coverage=None):
         monkeypatch.setattr(
             app_module,
             "fetch_application",
@@ -198,6 +198,7 @@ def stubbed_discovery(monkeypatch):
                 "forms": [],
                 "scripts": [],
                 "pages_scanned": 1,
+                "coverage": crawl_coverage or {"status": "completed", "page_limit": 20, "pages_attempted": 1, "pages_scanned": 1, "page_failures": [], "queued_pages_not_scanned": 0, "discovered_links_not_queued": 0, "truncated_links": [], "truncated_links_omitted": 0},
             },
         )
         monkeypatch.setattr(
@@ -232,6 +233,31 @@ def test_discovery_without_mendix_is_labelled_generic(
     ).get_json()
 
     assert payload["application"]["platform"] == "Generic"
+
+
+def test_discovery_with_incomplete_crawl_is_marked_partial(
+    client,
+    stubbed_discovery,
+    allow_local_targets,
+):
+    stubbed_discovery([], {
+        "status": "partial",
+        "page_limit": 20,
+        "pages_attempted": 20,
+        "pages_scanned": 18,
+        "page_failures": [{"url": "http://127.0.0.1:8099/private", "reason": "Timeout"}],
+        "queued_pages_not_scanned": 1,
+        "discovered_links_not_queued": 1,
+        "truncated_links": [],
+        "truncated_links_omitted": 0,
+    })
+
+    response = client.post("/api/discover", json={"url": "http://127.0.0.1:8099"})
+    payload = response.get_json()
+
+    assert payload["application"]["status"] == "partial"
+    assert payload["application"]["attack_surface"]["coverage"]["status"] == "partial"
+    assert response.headers["X-SecGuard-Scan-Outcome"] == "partial"
 
 
 def test_discovery_of_a_mendix_target_is_labelled_mendix(
