@@ -205,6 +205,57 @@ paths:
                   success: { type: boolean, const: true }
                   revoked_sessions: { type: integer, minimum: 1 }
         "401": { $ref: "#/components/responses/Error" }
+  /api/jobs/url-scan:
+    post:
+      summary: Queue an asynchronous URL discovery scan
+      description: Validates the public HTTP(S) target, requires an Idempotency-Key and persists a durable URL discovery job. Returns the current job representation without exposing its payload or target key.
+      security:
+        - apiKey: []
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url: { type: string, format: uri }
+      responses:
+        "202": { $ref: "#/components/responses/Success" }
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/jobs/{job_id}:
+    parameters:
+      - { name: job_id, in: path, required: true, schema: { type: string } }
+    get:
+      summary: Read asynchronous scan job status and lifecycle history
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /api/jobs/{job_id}/cancel:
+    parameters:
+      - { name: job_id, in: path, required: true, schema: { type: string } }
+    post:
+      summary: Request cancellation of an asynchronous scan job
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
   /api/discover:
     post:
       summary: Discover and analyze an authorized application
