@@ -54,6 +54,10 @@ SecGuard records security- and business-significant state changes, denied operat
 
 Administrators can search `GET /api/audit` or export `GET /api/audit.json` and `GET /api/audit.csv`. All support ISO-8601 `from`/`to`, actor/action/target/outcome filters and bounded limit/offset pagination. JSON exports include schema, filters, pagination totals and SHA-256 integrity metadata; CSV exports include equivalent `X-SecGuard-Audit-*` headers and neutralize spreadsheet formulas. Export requests are themselves audited. See the [audit event matrix](docs/security/audit-event-matrix.md) for event coverage, schema, redaction and access policy.
 
+## Scan coverage and limitations
+
+SecGuard reports analysis coverage separately from findings. A `completed` result is limited to the explicitly supported input and analyzer scope; unsupported formats, unresolved dependency versions, unavailable advisory data, inaccessible inputs and safety-limit skips must not be interpreted as clean. Review the [versioned application scan coverage matrix](docs/scan-coverage-matrix.md) and its linked package, source-security, IaC, Mendix, OutSystems and hybrid-platform specifications before relying on a scan result. The matrix documents current exclusions and semantic boundaries; comprehensive per-input coverage accounting remains tracked in [Phase 5 issue #458](https://github.com/FABRICADO08/secguard/issues/458).
+
 ## Tests
 
 ```bash
