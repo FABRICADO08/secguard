@@ -188,6 +188,7 @@ def test_prune_continues_after_one_record_fails_and_reports_partial_result(clien
 
 def test_prune_endpoint_returns_multi_status_for_partial_cleanup(client, monkeypatch):
     monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
+    monkeypatch.setattr(settings, "SCAN_RETENTION_DAYS", 30)
     _scan("partial-api-fails", "2000-01-01T00:00:00+00:00", repository="acme/partial")
     _scan("partial-api-newest", "2099-01-01T00:00:00+00:00", repository="acme/partial")
     monkeypatch.setattr(scans, "delete_application", lambda application_id: (_ for _ in ()).throw(OSError()))
