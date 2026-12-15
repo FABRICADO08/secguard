@@ -187,6 +187,24 @@ paths:
         - cookieAuth: []
       responses:
         "200": { $ref: "#/components/responses/Success" }
+  /auth/github/sessions/revoke-all:
+    post:
+      summary: Revoke all sessions for the authenticated GitHub subject
+      description: Revokes every server-side session keyed by the immutable numeric GitHub user ID, clears the current cookie and records an identity lifecycle audit event. Legacy sessions without an immutable subject can revoke only themselves.
+      security:
+        - cookieAuth: []
+      responses:
+        "200":
+          description: All sessions for the authenticated subject were revoked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, revoked_sessions]
+                properties:
+                  success: { type: boolean, const: true }
+                  revoked_sessions: { type: integer, minimum: 1 }
+        "401": { $ref: "#/components/responses/Error" }
   /api/discover:
     post:
       summary: Discover and analyze an authorized application
