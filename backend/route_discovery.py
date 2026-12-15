@@ -100,6 +100,16 @@ def _certificate_attack_surface(tls_result):
         "potential_api_paths": [],
         "exposed_paths": [],
         "pages_scanned": 0,
+        "coverage": {
+            "status": "partial",
+            "page_limit": 0,
+            "pages_attempted": 0,
+            "pages_scanned": 0,
+            "page_failures": [],
+            "queued_pages_not_scanned": 0,
+            "discovered_links_not_queued": 0,
+            "reason": "TLS-only analysis; HTTP crawling was blocked by certificate validation.",
+        },
         "tls": tls_result,
     }
 
@@ -186,6 +196,7 @@ def _attack_surface(discovered):
         "potential_api_paths": discovered["potential_api_paths"],
         "exposed_paths": discovered["exposed_paths"],
         "pages_scanned": crawl["pages_scanned"],
+        "coverage": crawl["coverage"],
         "tls": discovered["tls"],
     }
 
@@ -216,7 +227,8 @@ def _discover_application(url, compatibility):
         discovered = _discover_surface(compatibility, response)
         application = _create_application(response, discovered)
         _analyze_and_save(
-            application, response, discovered["technologies"], "analyzed"
+            application, response, discovered["technologies"],
+            "partial" if discovered["crawl"]["coverage"]["status"] == "partial" else "analyzed"
         )
         result = jsonify(
             {
