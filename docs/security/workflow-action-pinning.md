@@ -1,17 +1,26 @@
 # Generated repository workflow action pinning
 
-SecGuard installs `.github/workflows/secguard.yml` into registered repositories. The generated workflow uses immutable 40-character commit SHAs for both `actions/checkout` and `FABRICADO08/secguard`; it does not execute either action from a moving branch or tag.
+SecGuard installs `.github/workflows/secguard.yml` into registered repositories. The generated workflow uses immutable 40-character commit SHAs for `actions/checkout` and `FABRICADO08/secguard`; it does not execute either action from a moving branch or tag.
 
-## Existing installations
+## Existing installations and manual scan preflight
 
-When a repository is registered again, SecGuard reads the existing workflow. It updates only these exact default-generated references when present:
+When a repository is registered or a user selects **Run scan**, SecGuard reads `.github/workflows/secguard.yml` from that repository's configured default branch. It updates only recognised generated defaults:
 
 - `actions/checkout@v4` to the reviewed checkout commit SHA.
-- `FABRICADO08/secguard@main` to the reviewed SecGuard action commit SHA.
+- A known legacy `FABRICADO08/secguard` action pin (including `main` and previously published SecGuard SHAs) to the current reviewed action SHA.
 
-The update uses the file SHA returned by GitHub's contents API and commits only the changed workflow file. All other content is preserved byte-for-byte, including custom steps, comments, inputs, permissions and user-specific settings. Custom action references are not rewritten. SecGuard never replaces the complete workflow merely to pin these two defaults.
+The update uses the file SHA returned by GitHub's contents API and commits only the changed workflow file. All other content is preserved, including customer-added steps, comments, inputs, permissions and repository-specific settings. Custom action references are not rewritten. SecGuard never replaces the whole workflow simply to refresh its own action pin.
 
-If GitHub does not return the current file SHA or refuses the targeted update, registration reports a controlled error and does not overwrite the workflow.
+Before a manual dispatch, SecGuard verifies that the workflow has:
+- a daily `schedule` trigger;
+- a `workflow_dispatch` trigger;
+- `id-token: write` and the SecGuard server upload input;
+- checkout of the repository's configured default branch; and
+- the current SecGuard action SHA.
+
+If any required capability remains missing, the API returns `workflow_not_ready` with the exact missing capabilities and does not dispatch a scan. A failed or unavailable GitHub contents request also prevents dispatch; SecGuard does not report that a scan started when it could not inspect the workflow.
+
+If GitHub does not return the current file SHA or refuses a targeted update, SecGuard reports a controlled error and does not overwrite the workflow.
 
 ## Custom action references
 
@@ -19,4 +28,4 @@ The repository status endpoint reports `immutable_actions`. A value of `false` m
 
 ## Updating the pinned revisions
 
-A SecGuard maintainer must review the upstream release/commit, update the SHA constants in `backend/security/github_workflow.py`, update the workflow contract tests, and run the complete CI/self-scan before merging. Never move an existing SHA to a different commit.
+A SecGuard maintainer must review the upstream release/commit, update the SHA constants in `backend/security/github_workflow.py`, update the workflow contract tests and standalone `integrations/github/secguard.yml` template, and run the complete CI/self-scan before merging. Never move an existing SHA to a different commit.
