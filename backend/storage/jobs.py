@@ -225,6 +225,7 @@ def claim(worker_id: str, lease_seconds: int = 120, global_limit: int = 4,
 def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
               progress: dict[str, Any] | None = None) -> dict[str, Any]:
     """Renew an owned lease and publish bounded progress metadata."""
+    worker_id = _bounded_text(worker_id, "worker_id", 120)
     _validate_lease_seconds(lease_seconds)
     progress = _validate_progress(progress)
     with db._connection(init=_init_schema) as connection, connection.cursor() as cursor:
