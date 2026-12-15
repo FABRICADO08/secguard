@@ -37,6 +37,37 @@ for (const [path] of pages) {
   }
 }
 
+test("primary routes expose accessible names for visible form controls and charts", async ({ page }) => {
+  await mockApi(page);
+  for (const [path] of pages) {
+    await page.goto(path, { waitUntil: "networkidle" });
+    const unnamedControls = await page.locator("input:visible, select:visible, textarea:visible").evaluateAll(elements =>
+      elements.filter(element =>
+        !element.labels?.length
+        && !element.getAttribute("aria-label")
+        && !element.getAttribute("aria-labelledby")
+        && !element.getAttribute("title")
+      ).map(element => ({
+        tag: element.tagName.toLowerCase(),
+        type: element.getAttribute("type"),
+        id: element.id,
+        name: element.getAttribute("name"),
+        placeholder: element.getAttribute("placeholder"),
+      }))
+    );
+    expect(unnamedControls, `${path} has visible form controls without accessible names`).toEqual([]);
+
+    const unnamedCharts = await page.locator('svg[role="img"]:visible').evaluateAll(elements =>
+      elements.filter(element =>
+        !element.getAttribute("aria-label")
+        && !element.getAttribute("aria-labelledby")
+        && !element.querySelector("title")
+      ).map(element => element.outerHTML.slice(0, 240))
+    );
+    expect(unnamedCharts, `${path} has charts without accessible names`).toEqual([]);
+  }
+});
+
 test("shared shell labels table regions, tables and column headers", async ({ page }) => {
   await mockApi(page);
   await page.goto("/manage-systems.html");
