@@ -496,3 +496,10 @@ The Portfolio dashboard is the single portfolio overview; [Manage systems](front
 - [Data inventory and retention policy](docs/compliance/data-retention.md) — current controls and outstanding Phase 5 gaps.
 
 - [System Summary navigation and accessibility](docs/ui/system-summary-navigation.md) — domain routes, keyboard behaviour and contrast checks.
+
+
+## Phase 5 interface improvements
+
+- The shared shell uses the approved navy navigation palette, with visible active states and underlined external links so link affordances do not rely on colour alone.
+- Horizontally scrollable table regions receive keyboard focus, a region role and an accessible name as pages render.
+- System Summary domain links remain in the single Portfolio navigation model; the mobile drawer and responsive layout are covered by browser smoke and accessibility checks.

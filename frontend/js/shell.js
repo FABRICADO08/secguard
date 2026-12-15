@@ -183,6 +183,26 @@ function wireSystemTabs() {
 }
 
 
+/*
+ * Horizontally scrollable data regions must be keyboard reachable and named.
+ * Pages render their tables asynchronously, so observe the shared view.
+ */
+function keepScrollRegionsReachable(view) {
+    if (!view || typeof MutationObserver === "undefined") return;
+    const mark = () => {
+        view.querySelectorAll(".table-wrap").forEach(region => {
+            if (!region.hasAttribute("tabindex")) region.tabIndex = 0;
+            if (!region.hasAttribute("role")) region.setAttribute("role", "region");
+            if (!region.hasAttribute("aria-label")) {
+                region.setAttribute("aria-label", "Table, scrolls sideways when narrow");
+            }
+        });
+    };
+    new MutationObserver(mark).observe(view, { childList: true, subtree: true });
+    mark();
+}
+
+
 function breadcrumbMarkup(trail) {
     return trail
         .map((crumb, position) => {
@@ -371,6 +391,7 @@ function renderShell(options) {
     wireNavDrawer();
     wireSearch();
     wireSystemTabs();
+    keepScrollRegionsReachable(document.getElementById("view"));
 
     const period = document.getElementById("periodSelect");
 
