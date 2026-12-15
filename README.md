@@ -50,7 +50,7 @@ To send requests, dependencies and errors to Azure Application Insights, run `pi
 
 ## Durable background job queue
 
-The PostgreSQL-backed queue foundation persists job state and lifecycle events, enforces idempotent enqueue, atomic multi-worker claims, bounded global/per-target concurrency, leases, heartbeats, cancellation and bounded retries. Its integration tests run against an ephemeral PostgreSQL service in CI. This is the storage foundation only: scan routes are not yet dispatched to dedicated workers, and the production worker/API/UI rollout remains gated. See [queue implementation and rollout gates](docs/operations/durable-job-queue.md) and [scan performance baseline](docs/operations/scan-performance-baseline.md).
+The PostgreSQL-backed queue foundation persists job state and lifecycle events, enforces idempotent enqueue, atomic multi-worker claims, bounded global/per-target concurrency, leases, heartbeats, cancellation and bounded retries. Its integration tests run against an ephemeral PostgreSQL service in CI. This is the storage foundation only: scan routes are not yet dispatched to dedicated workers, and the production worker/API/UI rollout remains gated. See [queue implementation and rollout gates](docs/operations/durable-job-queue.md).
 
 ## Privacy deletion status
 
