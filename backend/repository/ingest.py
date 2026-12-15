@@ -23,7 +23,7 @@ class InvalidReportError(ValueError):
     """The uploaded document is not a usable repository report."""
 
 
-def _report_fingerprint(report: dict[str, Any]) -> str:
+def report_fingerprint(report: dict[str, Any]) -> str:
     """Stable SHA-256 identity for one exact scanner report payload."""
     try:
         canonical = json.dumps(
