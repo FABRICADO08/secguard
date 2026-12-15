@@ -205,6 +205,14 @@ def _persist_repository_scan(application, findings):
         save_findings(application.id, findings)
     except Exception as error:
         return "persist_findings", error
+    # The upload receipt becomes replay-safe only after both the application
+    # record and its findings have been persisted successfully.
+    application.repository["upload_complete"] = True
+    try:
+        save_application(application.to_dict())
+    except Exception as error:
+        application.repository["upload_complete"] = False
+        return "persist_upload_receipt", error
     return "", None
 
 
