@@ -206,7 +206,7 @@ function findingsCsvRows(findings, columnNames) {
 
 function renderLoadError(view, error, fallback) {
     view.innerHTML = `
-        <div class="notice notice--error">
+        <div class="notice notice--error" role="alert">
             ${escapeHtml(error.message || fallback)}
         </div>
     `;
@@ -224,7 +224,7 @@ function requireApplication(view, applicationId) {
 
 
 function showLoading(view, label) {
-    view.innerHTML = `<div class="card empty">Loading ${escapeHtml(label)}…</div>`;
+    view.innerHTML = `<div class="card empty" role="status" aria-live="polite" aria-busy="true">Loading ${escapeHtml(label)}…</div>`;
 }
 
 

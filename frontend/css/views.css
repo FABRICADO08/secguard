@@ -1645,3 +1645,51 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { border-color
     #outsystemsFilePicker label.button, #outsystemsFilePicker button { justify-content: center; width: 100%; }
     #outsystemsFilePicker .file-picker__name { flex-basis: 100%; }
 }
+
+
+/* Phase 5: accessible pagination for large result sets. */
+.table-footer {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    margin-top: 12px;
+}
+.pagination {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.pagination label,
+.pagination span {
+    color: var(--ink-muted);
+    font-size: 12px;
+}
+.pagination select {
+    width: auto;
+    min-width: 76px;
+    padding: 7px 8px;
+}
+.pagination .button {
+    padding: 7px 10px;
+    font-size: 12px;
+}
+.pagination .button:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+@media (max-width: 640px) {
+    .table-footer,
+    .pagination {
+        justify-content: flex-start;
+        width: 100%;
+    }
+    .pagination .button {
+        flex: 1 1 auto;
+    }
+}
