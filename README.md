@@ -40,7 +40,7 @@ The schema is created and upgraded automatically on first use. Core schema chang
 
 ### Scan retention
 
-Set `SECGUARD_SCAN_RETENTION_DAYS` to delete scans not updated for that many days. Each system (repository or URL) always keeps its newest scan, and deleting a scan also deletes its findings. The default, `0`, keeps everything. Pruning runs only when asked: `POST /api/retention/prune` (API token or admin; `?dry_run=1` lists without deleting) or `python -m backend.storage.retention [--days N] [--dry-run]`. Schedule either one daily.
+Set `SECGUARD_SCAN_RETENTION_DAYS` to delete scans not updated for that many days. Each system (repository or URL) always keeps its newest scan, and deleting a scan also deletes its findings. The default, `0`, keeps everything. Pruning runs only when invoked: `POST /api/retention/prune` (administrator API key; `?dry_run=1` lists without deleting) or `python -m backend.storage.retention [--days N] [--dry-run]`. To schedule it with GitHub Actions, copy [`integrations/github/secguard-retention-worker.yml`](integrations/github/secguard-retention-worker.yml) to `.github/workflows/secguard-retention-worker.yml` in the deployment repository and configure `SECGUARD_URL` and an administrator-scoped `SECGUARD_API_TOKEN` secret. It runs daily at 02:17 UTC; manual runs default to a dry run. GitHub schedules can be delayed, so use a server-side scheduler where precise timing is required. Keep the default `0` until the data owner approves the retention period.
 
 ## Logging and request IDs
 
