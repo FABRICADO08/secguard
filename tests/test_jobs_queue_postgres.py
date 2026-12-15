@@ -20,7 +20,6 @@ def postgres_queue(monkeypatch):
     monkeypatch.setattr(db, "_override", True)
     monkeypatch.setattr(db, "_connector", lambda: pg8000.connect(**db._connection_kwargs(url)))
     monkeypatch.setattr(db, "_ready", set())
-    jobs._init_schema.__name__  # keep the setup function referenced for the fixture lifetime
     yield
     db.reset()
 
@@ -40,6 +39,10 @@ def test_postgres_job_lifecycle_idempotency_fair_claim_and_retry(postgres_queue)
 
     assert duplicate["id"] == first["id"]
     assert duplicate["payload"] == {"application_id": "app-a"}
+    with db._connection(init=jobs._init_schema) as connection, connection.cursor() as cursor:
+        cursor.execute("UPDATE scan_jobs SET created_at = NOW() - INTERVAL '3 seconds' WHERE id = %s", (first["id"],))
+        cursor.execute("UPDATE scan_jobs SET created_at = NOW() - INTERVAL '2 seconds' WHERE id = %s", (second["id"],))
+        cursor.execute("UPDATE scan_jobs SET created_at = NOW() - INTERVAL '1 second' WHERE id = %s", (other_target["id"],))
 
     claimed = jobs.claim(f"worker-{suffix}", global_limit=3, per_target_limit=1)
     assert claimed["id"] == first["id"]
@@ -73,3 +76,5 @@ def test_postgres_job_lifecycle_idempotency_fair_claim_and_retry(postgres_queue)
     assert jobs.recover_expired() == 1
     assert jobs.get(recovered["id"])["state"] == "retry_wait"
     assert jobs.get(recovered["id"], include_events=True)["events"]
+    with db._connection(init=jobs._init_schema) as connection, connection.cursor() as cursor:
+        cursor.execute("DELETE FROM scan_jobs WHERE target_key IN (%s, %s, %s)", (target_a, target_b, f"recovery-{suffix}"))
