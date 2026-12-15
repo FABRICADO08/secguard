@@ -9,7 +9,7 @@ from backend.repository.scanner import scan_repository
 from backend.route_repositories import _repository_from_url
 from backend.security import github_auth
 from backend.storage import scans
-from backend.storage import sessions as session_store
+from backend.storage import audit, sessions as session_store
 
 
 class FakeResponse:
@@ -102,6 +102,7 @@ def github(monkeypatch):
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(scans, "APPLICATIONS_DIR", tmp_path / "applications")
     monkeypatch.setattr(session_store, "SESSIONS_DIR", tmp_path / "sessions")
+    monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
     app_module.app.config.update(TESTING=True)
     return app_module.app.test_client()
 
@@ -959,3 +960,23 @@ def test_new_github_session_rejects_missing_immutable_subject_id():
             "token",
             {},
         )
+
+
+
+def test_github_sign_in_and_logout_write_auditable_identity_events(client, github):
+    with client:
+        sign_in(client)
+        signed_in, sign_in_total = audit.search({"action": "auth.github.sign_in"}, limit=10)
+        assert sign_in_total == 1
+        assert signed_in[0]["actor"] == "github:1234567"
+        assert signed_in[0]["metadata"] == {"provider": "github", "subject_id": 1234567}
+        assert signed_in[0]["request_id"]
+
+        response = client.post("/auth/logout")
+        assert response.status_code == 200
+        assert client.get("/api/auth/me").get_json()["authenticated"] is False
+
+        signed_out, sign_out_total = audit.search({"action": "auth.github.logout"}, limit=10)
+        assert sign_out_total == 1
+        assert signed_out[0]["actor"] == "github:1234567"
+        assert signed_out[0]["metadata"] == {"provider": "github", "subject_id": 1234567}
