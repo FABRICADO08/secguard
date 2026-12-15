@@ -82,6 +82,7 @@ To require SecGuard on pull requests, install the separate [SecGuard PR workflow
 
 - [Architecture and scan data flow](docs/architecture.md)
 - [Versioned application scan coverage matrix](docs/scan-coverage-matrix.md)
+- [Mendix security analysis coverage](docs/mendix-security-coverage.md)
 - [Live rule catalogue and rule-authoring guidance](docs/rule-catalogue.md)
 - [Source-security language coverage and analysis limits](docs/security/code-analysis-coverage.md)
 - [Repository scan coverage and completeness contract](docs/security/code-analysis-coverage.md)
