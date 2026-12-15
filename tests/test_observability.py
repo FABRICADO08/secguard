@@ -152,3 +152,37 @@ def test_unmatched_route_logs_a_constant_label_not_the_requested_path(client, ca
     record = [item for item in caplog.records if item.name == "secguard.request"][-1]
     assert record.path == "unmatched"
     assert "private-customer-path" not in record.path
+
+
+def test_scan_lifecycle_metrics_distinguish_partial_and_record_repository_duration():
+    class Instrument:
+        def __init__(self):
+            self.calls = []
+
+        def add(self, value, attributes=None):
+            self.calls.append((value, attributes or {}))
+
+        def record(self, value, attributes=None):
+            self.calls.append((value, attributes or {}))
+
+    scans = Instrument()
+    durations = Instrument()
+    observability._record_scan_metrics(
+        {"scans": scans, "scan_duration": durations},
+        9.0,
+        201,
+        "ingest_repository_scan",
+        "partial",
+        1234,
+    )
+
+    assert scans.calls == [(1, {"scan.type": "repository", "scan.outcome": "partial"})]
+    assert durations.calls == [(1234, {"scan.type": "repository", "scan.outcome": "partial"})]
+
+
+def test_scan_outcome_uses_terminal_report_state_and_keeps_dispatch_accepted():
+    assert observability._scan_outcome("ingest_repository_scan", 201, "completed") == "completed"
+    assert observability._scan_outcome("ingest_repository_scan", 201, "partial") == "partial"
+    assert observability._scan_outcome("analyze_mendix_model", 200, "partial") == "partial"
+    assert observability._scan_outcome("trigger_repository_scan", 202, "completed") == "accepted"
+    assert observability._scan_outcome("ingest_repository_scan", 400, "completed") == "failure"
