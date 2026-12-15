@@ -62,6 +62,10 @@ def _assert_outsystems_analysis_response(response):
     assert application["model"]["coverage"]["status"] == "complete"
     assert application["model"]["coverage"]["modules_complete"] == 1
     assert application["model"]["coverage"]["modules_partial"] == 0
+    module = application["model"]["modules"][0]
+    assert module["collection_coverage"]["entities"]["status"] == "complete"
+    assert module["collection_coverage"]["queries"]["status"] == "complete"
+    assert module["construct_counts"]["entities"] >= 1
     _assert_outsystems_health(application)
     assert payload["model_statistics"]["entities"] == 2
     assert payload["model_statistics"]["rest_methods"] == 2
