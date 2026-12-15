@@ -11,6 +11,8 @@ from typing import Any
 
 from flask import jsonify, request
 
+from backend.config.observability import current_request_id
+
 from backend.config import settings
 from backend.model.application import Application
 from backend.model.normalized import platform_model_statistics
@@ -580,7 +582,7 @@ def _register_target_scans(app, compatibility):
         })
         response.headers["X-SecGuard-Scan-Outcome"] = _metric_outcome(stored["target_status"])
         if stored.get("application_id"):
-            response.headers["X-SecGuard-Scan-ID"] = str(stored["application_id"])[:64]
+            response.headers["X-SecGuard-Scan-ID"] = current_request_id()
         return response
 
     @app.post("/api/applications/<application_id>/targets/scan")
@@ -601,6 +603,7 @@ def _register_target_scans(app, compatibility):
             "note": "Model targets require an exported JSON model in the 'models' map. Repository results arrive asynchronously through the registered GitHub workflow.",
         })
         response.headers["X-SecGuard-Scan-Outcome"] = _metric_outcome(summary.get("status"))
+        response.headers["X-SecGuard-Scan-ID"] = current_request_id()
         return response
 
 
@@ -666,6 +669,7 @@ def _register_scheduled_scans(app, compatibility):
             else "failed"
         )
         response.headers["X-SecGuard-Scan-Outcome"] = outcome
+        response.headers["X-SecGuard-Scan-ID"] = current_request_id()
         return response
 
 
