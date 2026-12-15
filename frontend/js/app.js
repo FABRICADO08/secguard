@@ -643,6 +643,7 @@ const webScanStatus = document.getElementById("webScanStatus");
 const webScanProgress = document.getElementById("webScanProgress");
 let activeWebScanId = null;
 let webScanPollToken = 0;
+const WEB_SCAN_JOB_KEY = "secguardActiveWebScanJob";
 
 function webScanMessage(message, kind = "") {
     webScanStatus.className = kind ? `notice notice--${kind}` : "muted";
@@ -673,6 +674,7 @@ function renderWebScanJob(job) {
             webScanProgress.append(link);
         }
         activeWebScanId = null;
+        removeStoredValue(WEB_SCAN_JOB_KEY);
         queueWebScanButton.disabled = false;
         return true;
     }
@@ -686,10 +688,31 @@ function renderWebScanJob(job) {
     }
     if (job.status === "cancel_requested") {
         webScanProgress.textContent += " Cancellation requested; waiting for the worker to stop safely.";
+    } else if (["queued", "running", "retry_wait"].includes(job.status)) {
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.className = "button button--ghost";
+        cancel.textContent = "Cancel scan";
+        cancel.addEventListener("click", () => cancelWebScan(job.id, cancel));
+        webScanProgress.append(document.createTextNode(" "));
+        webScanProgress.append(cancel);
     }
     return false;
 }
 
+async function cancelWebScan(jobId, button) {
+    button.disabled = true;
+    try {
+        const response = await apiFetch("/api/jobs/" + encodeURIComponent(jobId) + "/cancel", { method: "POST" });
+        const data = await readJson(response);
+        if (!response.ok || !data.success) throw new Error(failureMessage(response, data, "Could not cancel this scan."));
+        renderWebScanJob(data.job);
+        webScanMessage("Cancellation request recorded.", "success");
+    } catch (error) {
+        button.disabled = false;
+        webScanMessage(error.message || "Could not cancel this scan.", "error");
+    }
+}
 async function pollWebScan(jobId, token) {
     while (activeWebScanId === jobId && token === webScanPollToken) {
         try {
@@ -729,6 +752,7 @@ async function queueWebScan() {
         }
         const job = data.job;
         activeWebScanId = job.id;
+        storeValue(WEB_SCAN_JOB_KEY, job.id);
         webScanPollToken += 1;
         const token = webScanPollToken;
         webScanMessage("Scan accepted and persisted. You can leave this page; the job remains in the queue.", "success");
@@ -738,6 +762,25 @@ async function queueWebScan() {
         queueWebScanButton.disabled = false;
         webScanMessage(error.message || "Could not queue the scan.", "error");
     }
+}
+
+const savedWebScanId = storedValue(WEB_SCAN_JOB_KEY);
+if (savedWebScanId) {
+    activeWebScanId = savedWebScanId;
+    queueWebScanButton.disabled = true;
+    webScanMessage("Restoring your previously queued scan…");
+    getJson("/api/jobs/" + encodeURIComponent(savedWebScanId))
+        .then(data => {
+            if (renderWebScanJob(data.job)) return;
+            webScanPollToken += 1;
+            void pollWebScan(savedWebScanId, webScanPollToken);
+        })
+        .catch(() => {
+            removeStoredValue(WEB_SCAN_JOB_KEY);
+            activeWebScanId = null;
+            queueWebScanButton.disabled = false;
+            webScanMessage("The previous job is no longer available. You can queue a new scan.", "warning");
+        });
 }
 
 queueWebScanButton.addEventListener("click", queueWebScan);
