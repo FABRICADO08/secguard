@@ -352,105 +352,19 @@ function applicationRow(repository) {
 }
 
 
-function portfolioHealthCard(health) {
-    if (!health) {
-        return "";
-    }
-    const dimensions = [
-        ["overall", "Overall health"],
-        ["security", "Security"],
-        ["open_source", "Open source"],
-        ["maintainability", "Maintainability"],
-    ];
-    return `
-        <section class="card" aria-label="Portfolio health scores">
-            <div class="card__head">
-                <h2>Portfolio health</h2>
-                <span class="muted">${Number(health.systems_measured || 0)} of ${Number(health.systems_total || 0)} systems measured</span>
-            </div>
-            <div class="applications-metrics">
-                ${dimensions.map(([key, label]) => {
-                    const aspect = health[key] || {};
-                    const score = aspect.score === null || aspect.score === undefined
-                        ? "Not measured"
-                        : `${Number(aspect.score)}/100 · Grade ${escapeHtml(aspect.grade || "-")}`;
-                    const status = titleCase(aspect.status || "unavailable");
-                    const limitations = (aspect.explanation || {}).limitations || [];
-                    return `
-                        <article class="metric-card">
-                            <span class="metric-card__label">${escapeHtml(label)}</span>
-                            <strong class="metric-card__value">${score}</strong>
-                            <span class="metric-card__hint">${escapeHtml(status)}${limitations.length ? ` · ${limitations.length} limitation(s)` : ""}</span>
-                        </article>
-                    `;
-                }).join("")}
-            </div>
-        </section>
-    `;
-}
-
-
 function render(data, settings) {
-    const scanned = data.repositories.filter(item => item.latest_scan);
-
-    const awaitingScan = data.repositories.length - scanned.length;
-    const measured = scanned.filter(item => item.latest_scan.objectives
-        && item.latest_scan.objectives.met !== null);
-    const meeting = measured.filter(item => item.latest_scan.objectives.met);
-
     view.innerHTML = `
         <div class="applications-page">
             <header class="applications-heading">
                 <div>
-                    <div class="eyebrow">SECURITY POSTURE MANAGEMENT</div>
+                    <div class="eyebrow">WORKSPACE ADMINISTRATION</div>
                     <h1>Manage systems</h1>
-                    <p>Manage connected repositories, scan activity, teams and objectives.</p>
+                    <p>Configure connected systems, teams and objectives. Use Portfolio for ranked systems, health trends and portfolio-wide progress.</p>
                 </div>
                 <div class="applications-heading__actions">
-                    <span class="status-indicator"><i></i> Portfolio overview</span>
-                    <a class="button button--ghost" href="/dashboard.html">View dashboard</a>
+                    <a class="button button--ghost" href="/dashboard.html">Return to Portfolio</a>
                 </div>
             </header>
-
-            <nav class="workflow-steps" aria-label="Application monitoring workflow">
-                <div class="workflow-step ${data.repositories.length ? "is-complete" : "is-current"}">
-                    <span class="workflow-step__number">1</span>
-                    <div><strong>Connect repository</strong><span>Add the GitHub repository you want SecGuard to monitor.</span></div>
-                </div>
-                <div class="workflow-step ${data.repositories.length && !awaitingScan ? "is-complete" : data.repositories.length ? "is-current" : ""}">
-                    <span class="workflow-step__number">2</span>
-                    <div><strong>Run security scan</strong><span>Start a scan now or let the daily schedule run automatically.</span></div>
-                </div>
-                <div class="workflow-step ${data.repositories.length && !awaitingScan ? "is-current" : ""}">
-                    <span class="workflow-step__number">3</span>
-                    <div><strong>Review and improve</strong><span>Track findings, quality scores and objectives over time.</span></div>
-                </div>
-            </nav>
-
-            <div class="applications-metrics" aria-label="Portfolio summary">
-                <article class="metric-card">
-                    <span class="metric-card__label">Total applications</span>
-                    <strong class="metric-card__value">${data.repositories.length}</strong>
-                    <span class="metric-card__hint">Repositories in your portfolio</span>
-                </article>
-                <article class="metric-card">
-                    <span class="metric-card__label">Scanned applications</span>
-                    <strong class="metric-card__value">${scanned.length}</strong>
-                    <span class="metric-card__hint">At least one completed scan</span>
-                </article>
-                <article class="metric-card">
-                    <span class="metric-card__label">Awaiting first scan</span>
-                    <strong class="metric-card__value">${awaitingScan}</strong>
-                    <span class="metric-card__hint">No scan results recorded yet</span>
-                </article>
-                <article class="metric-card">
-                    <span class="metric-card__label">Meeting objectives</span>
-                    <strong class="metric-card__value">${meeting.length}<small> / ${measured.length}</small></strong>
-                    <span class="metric-card__hint">Among applications with measured objectives</span>
-                </article>
-            </div>
-
-            ${portfolioHealthCard(data.health)}
 
             <div id="scanNotice" aria-live="polite"></div>
 

@@ -489,3 +489,5 @@ Organisation tenancy architecture: [docs/security/multi-tenancy-architecture.md]
 
 
 Enterprise authentication and GitHub App design: [docs/security/enterprise-authentication.md](docs/security/enterprise-authentication.md) — proposed design only.
+
+The Portfolio dashboard is the single portfolio overview; [Manage systems](frontend/manage-systems.html) remains the operational administration view for system registration, team assignments and governed objectives.

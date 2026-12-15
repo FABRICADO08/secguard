@@ -913,3 +913,20 @@ test("New Scan validates the OutSystems JSON picker and shows upload progress an
   await expect(page.getByRole("button", { name: "Analyze OutSystems model" })).toBeEnabled();
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 360);
 });
+
+
+test("Manage systems is an administration view, not a second Portfolio overview", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/manage-systems.html", { waitUntil: "networkidle" });
+  await expect(page.getByRole("heading", { name: "Manage systems" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Return to Portfolio" })).toHaveAttribute("href", "/dashboard.html");
+  await expect(page.locator(".applications-metrics")).toHaveCount(0);
+  await expect(page.locator(".workflow-steps")).toHaveCount(0);
+  await expect(page.getByText("Portfolio overview", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Governed objectives" })).toBeVisible();
+
+  await page.goto("/dashboard.html", { waitUntil: "networkidle" });
+  await expect(page.getByRole("heading", { name: "Portfolio" })).toBeVisible();
+  await expect(page.locator("#add-system")).toBeVisible();
+  await expect(page.locator("#portfolioTrend")).toBeVisible();
+});
