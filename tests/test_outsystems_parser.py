@@ -381,7 +381,8 @@ def test_consumed_soap_services_are_parsed_with_protocol():
     assert len(model.consumed_apis) == 1
     assert model.consumed_apis[0].protocol == "SOAP"
     assert model.consumed_apis[0].base_url == "http://soap.internal/service"
-    assert model.export_diagnostics == []
+    assert model.modules[0].coverage_status == "partial"
+    assert "module_Core_collection_entities_not_provided" in model.export_diagnostics
 
 
 def test_inline_parameter_mapping_and_named_object_forms_are_supported():
@@ -418,10 +419,10 @@ def test_malformed_module_entries_are_reported_instead_of_silently_ignored():
     })
 
     assert model.entities[0].qualified_name == "Core.Customer"
-    assert model.export_diagnostics == [
-        "module_at_index_1_is_not_an_object",
-        "module_at_index_2_is_not_an_object",
-    ]
+    assert "module_at_index_1_is_not_an_object" in model.export_diagnostics
+    assert "module_at_index_2_is_not_an_object" in model.export_diagnostics
+    assert "module_Core_collection_screens_not_provided" in model.export_diagnostics
+    assert model.modules[0].coverage_status == "partial"
 
 
 def test_malformed_security_collections_are_reported():
