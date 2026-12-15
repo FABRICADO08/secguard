@@ -84,15 +84,41 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
 
     url = f"{server}/api/repository/scans"
     headers = {"Authorization": f"Bearer {bearer}"}
+    # Read timeouts are expected to be transient when a deployment is restarting
+    # or a report with many findings takes longer to persist. The server stores an
+    # exact-report fingerprint, so retrying the same report cannot create duplicate
+    # scan-history entries if the first response was lost after persistence.
     retry_delays = (5, 10, 20, 30, 30, 30)
+    timeout = (15, 180)  # separate connect and read limits
     for attempt in range(len(retry_delays) + 1):
-        response = requests.post(url, json=report, headers=headers, timeout=120)
+        try:
+            response = requests.post(url, json=report, headers=headers, timeout=timeout)
+        except (requests.Timeout, requests.ConnectionError) as error:
+            if attempt >= len(retry_delays):
+                raise SystemExit(
+                    "SecGuard upload failed after "
+                    f"{attempt + 1} attempts because of a temporary network "
+                    f"{type(error).__name__}. The scan report, SARIF and SBOM were "
+                    "retained in the secguard-report GitHub Actions artifact. "
+                    "Retry the workflow after the SecGuard service is healthy."
+                ) from error
+            delay = retry_delays[attempt]
+            print(
+                "SecGuard upload connection timed out or was interrupted "
+                f"({type(error).__name__}); retrying in {delay}s "
+                f"(attempt {attempt + 1}/{len(retry_delays) + 1}).",
+                file=sys.stderr,
+                flush=True,
+            )
+            time.sleep(delay)
+            continue
         if response.status_code == 401 and oidc_bearer:
             raise SystemExit(
                 "Upload failed with HTTP 401: SecGuard rejected the GitHub Actions identity. "
                 "Register this exact repository in the SecGuard app, verify that its default "
-                "branch is main and that .github/workflows/secguard.yml exists on main, then "
-                "rerun the scan. The report was generated locally but was not saved to SecGuard. "
+                "branch is the repository's configured default branch and that "
+                ".github/workflows/secguard.yml exists there, then rerun the scan. "
+                "The report was generated locally but was not saved to SecGuard. "
                 f"Server response: {response.text[:500]}"
             )
         if response.status_code < 400:
