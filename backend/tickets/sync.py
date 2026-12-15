@@ -5,10 +5,13 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 import threading
+import time
+from uuid import uuid4
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from backend.config import settings
+from backend.config.observability import current_request_id, record_background_job_event
 from backend.portfolio import triage
 from backend.portfolio.objectives import SEVERITY_RANK
 from backend.portfolio.summary import finding_key
@@ -430,9 +433,49 @@ def sync_application(
     return result
 
 
+def _run_background_sync(
+    application: dict[str, Any],
+    findings: list[dict[str, Any]],
+    job_id: str,
+    origin_request_id: str,
+) -> None:
+    started = time.perf_counter()
+    context = {
+        "job_id": job_id,
+        "job_type": "ticket_sync",
+        "origin_request_id": origin_request_id,
+    }
+    record_background_job_event("ticket_sync", "started")
+    LOG.info("Background job started.", extra={**context, "job_status": "running"})
+    try:
+        result = sync_application(application, findings)
+        outcome = "partial" if result.get("errors", 0) or result.get("dead_lettered", 0) else "completed"
+        duration_ms = max(0, int((time.perf_counter() - started) * 1000))
+        record_background_job_event("ticket_sync", outcome, duration_ms)
+        LOG.info(
+            "Background job finished.",
+            extra={**context, "job_status": outcome, "duration_ms": duration_ms},
+        )
+    except Exception as error:
+        duration_ms = max(0, int((time.perf_counter() - started) * 1000))
+        record_background_job_event("ticket_sync", "failed", duration_ms)
+        LOG.error(
+            "Background job failed (%s).",
+            type(error).__name__,
+            extra={**context, "job_status": "failed", "duration_ms": duration_ms},
+        )
+
+
 def sync_in_background(application: dict[str, Any], findings: list[dict[str, Any]]) -> None:
-    if active() is not None:
-        threading.Thread(target=sync_application, args=(application, findings), daemon=True).start()
+    if active() is None:
+        return
+    job_id = uuid4().hex
+    origin_request_id = current_request_id()
+    threading.Thread(
+        target=_run_background_sync,
+        args=(application, findings, job_id, origin_request_id),
+        daemon=True,
+    ).start()
 
 
 def _github_state(issue: dict[str, Any]) -> str:
