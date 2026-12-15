@@ -15,7 +15,8 @@ Playwright browser smoke tests assert that the skip link is the first keyboard s
 - Findings and Manage systems render at most 25 rows by default, provide accessible 25/50/100 row-size controls and first/previous/next/last navigation, and announce the visible range.
 - Findings filter changes and Manage systems search changes reset to page one; the Findings CSV export includes every filtered record, not just the current page.
 - The primary route smoke matrix checks 360, 768, 1024 and 1440 CSS-pixel widths; the large Findings table also checks 390px and keyboard pagination.
-- Shared loading states use a polite status announcement and failed data loads use an alert role.
+- Shared loading states use a polite status announcement; failed loads use alert semantics; success, warning and informational notices are announced politely.
+- The shared shell names scrollable table regions, gives tables accessible names when they lack captions/labels, and assigns column scope to table headers.
 
 ## Required verification before closing Phase 5 UI acceptance criteria
 The code changes and automated checks are a baseline, not a claim of WCAG conformance. The route-level manual matrix below remains outstanding. Complete and record these checks on Portfolio, Manage systems, system Summary, Security, Findings, New scan and Settings:
