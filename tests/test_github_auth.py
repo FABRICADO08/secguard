@@ -980,3 +980,26 @@ def test_github_sign_in_and_logout_write_auditable_identity_events(client, githu
         assert sign_out_total == 1
         assert signed_out[0]["actor"] == "github:1234567"
         assert signed_out[0]["metadata"] == {"provider": "github", "subject_id": 1234567}
+
+
+def test_revoke_all_github_sessions_invalidates_every_session_and_audits(client, github):
+    with client:
+        sign_in(client)
+        user = github_auth.current_user()
+        session_store.put("user", "second-session", github_auth._encode(user))
+
+        response = client.post("/auth/github/sessions/revoke-all")
+
+        assert response.status_code == 200
+        assert response.get_json()["revoked_sessions"] == 2
+        assert github_auth.current_user() is None
+        assert client.get("/api/auth/me").get_json()["authenticated"] is False
+        events, total = audit.search({"action": "auth.github.sessions.revoke_all"}, limit=10)
+        assert total == 1
+        assert events[0]["actor"] == "github:1234567"
+        assert events[0]["metadata"] == {"provider": "github", "subject_id": 1234567}
+
+
+def test_revoke_all_github_sessions_requires_authenticated_subject(client):
+    response = client.post("/auth/github/sessions/revoke-all")
+    assert response.status_code == 401
