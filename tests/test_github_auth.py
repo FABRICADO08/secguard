@@ -857,6 +857,39 @@ def test_manual_scan_refuses_to_dispatch_incomplete_legacy_workflow(client, gith
     assert "SecGuard action pin is not the current validated release" in response.json["workflow_issues"]
     assert calls == ["inspect"]
 
+
+def test_manual_scan_updates_legacy_workflow_before_dispatch(client, github, monkeypatch):
+    from backend import route_repositories
+    from backend.security import github_workflow
+
+    sign_in(client)
+    calls = []
+
+    def inspect_and_update(_auth, _user, _repository):
+        calls.append("inspect")
+        return {
+            **github_workflow._status(github_workflow.WORKFLOW_TEMPLATE),
+            "workflow_created": False,
+            "workflow_updated": True,
+            "workflow_path": github_workflow.WORKFLOW_PATH,
+        }
+
+    def dispatch(_user, _repository):
+        assert calls == ["inspect"]
+        calls.append("dispatch")
+        return FakeResponse(204)
+
+    monkeypatch.setattr(route_repositories.github_workflow, "ensure_workflow", inspect_and_update)
+    monkeypatch.setattr(github_auth, "dispatch_workflow", dispatch)
+
+    response = client.post("/api/repositories/acme/api/scan")
+
+    assert response.status_code == 202
+    assert response.json["workflow_updated"] is True
+    assert response.json["workflow_status"]["secguard_action_current"] is True
+    assert calls == ["inspect", "dispatch"]
+
+
 def test_batch_workflow_refresh_updates_all_registered_writable_repositories(client, github, monkeypatch):
     from backend import route_repositories
     from backend.security import github_workflow
