@@ -83,6 +83,7 @@ To require SecGuard on pull requests, install the separate [SecGuard PR workflow
 - [Architecture and scan data flow](docs/architecture.md)
 - [Live rule catalogue and rule-authoring guidance](docs/rule-catalogue.md)
 - [Source-security language coverage and analysis limits](docs/security/code-analysis-coverage.md)
+- [Repository scan coverage and completeness contract](docs/security/code-analysis-coverage.md)
 - [Recommendation actionability, priority, safe-fix and verification contract](docs/recommendation-quality.md)
 - [Contributor setup and pull-request checklist](docs/contributing.md)
 - [Production deployment and rollback](docs/deployment.md)
