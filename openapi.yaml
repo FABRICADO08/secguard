@@ -962,6 +962,33 @@ paths:
               schema: { type: string, format: binary }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/reports/portfolio-evidence.zip:
+    get:
+      summary: Download an integrity-verifiable evidence package for the visible portfolio or one selected system
+      parameters:
+        - name: application_id
+          in: query
+          required: false
+          schema: { type: string }
+          description: Optional application identifier; when omitted, all visible systems are included (maximum 250).
+        - name: from
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          required: false
+          schema: { type: string, format: date-time }
+      responses:
+        "200":
+          description: ZIP containing per-system evidence JSON, portfolio audit events, an index and SHA-256 manifest.
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
   /api/reports/portfolio.pdf:
     get:
       summary: Download the portfolio security report as PDF

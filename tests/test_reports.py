@@ -650,3 +650,50 @@ def test_application_evidence_export_is_scoped_and_integrity_verifiable(client, 
     assert any(event["action"] == "report.evidence.export" for event in audit.recent(10))
     assert manifest["files"]["evidence.json"]["sha256"] == hashlib.sha256(evidence_bytes).hexdigest()
     _assert_evidence_http_errors(client, application_id)
+
+
+def test_portfolio_evidence_export_includes_selected_systems_time_window_and_checksums(client, tmp_path):
+    import hashlib
+    import io
+    import json
+    import zipfile
+
+    first_id = ingest(client, tmp_path, "acme/portfolio-one", VULNERABLE, "portfolio-evidence-one")
+    second_id = ingest(client, tmp_path, "acme/portfolio-two", VULNERABLE, "portfolio-evidence-two")
+    window = "?from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z"
+    response = client.get("/api/reports/portfolio-evidence.zip" + window)
+    assert response.status_code == 200 and response.mimetype == "application/zip"
+
+    with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+        index = json.loads(archive.read("index.json"))
+        manifest = json.loads(archive.read("manifest.json"))
+        assert index["system_count"] == 2
+        assert {item["id"] for item in index["systems"]} == {first_id, second_id}
+        assert index["time_window"] == {"from": "2026-12-01T00:00:00Z", "to": "2026-12-31T23:59:59Z"}
+        for item in index["systems"]:
+            content = archive.read(item["file"])
+            assert manifest["files"][item["file"]]["sha256"] == hashlib.sha256(content).hexdigest()
+            evidence = json.loads(content)
+            assert evidence["system"]["id"] == item["id"]
+            assert evidence["time_window"] == index["time_window"]
+        assert "portfolio-audit.json" in archive.namelist()
+        audit_content = archive.read("portfolio-audit.json").decode()
+        assert "report.portfolio_evidence.export" in audit_content
+
+
+def test_portfolio_evidence_export_rejects_invalid_window_and_unknown_system(client, tmp_path):
+    application_id = ingest(client, tmp_path, "acme/portfolio-scope", VULNERABLE, "portfolio-evidence-scope")
+    assert client.get("/api/reports/portfolio-evidence.zip?from=bad-date").status_code == 400
+    assert client.get("/api/reports/portfolio-evidence.zip?from=2026-12-31T00:00:00Z&to=2026-12-01T00:00:00Z").status_code == 400
+    assert client.get("/api/reports/portfolio-evidence.zip?application_id=not-visible").status_code == 404
+    assert client.get(f"/api/reports/portfolio-evidence.zip?application_id={application_id}").status_code == 200
+
+
+def test_portfolio_evidence_export_bounds_large_portfolios(client, monkeypatch):
+    monkeypatch.setattr(
+        "backend.route_reports.github_auth.visible",
+        lambda _items: [{"id": f"system-{index}"} for index in range(251)],
+    )
+    response = client.get("/api/reports/portfolio-evidence.zip")
+    assert response.status_code == 413
+    assert "limited to 250 systems" in response.get_json()["error"]
