@@ -636,7 +636,7 @@ async function startRepositoryScan() {
             );
         });
         workflowUrl = run.html_url || workflowUrl;
-        const refreshed = await 
+        const refreshed = await loadGithubScan();
 
         const updatedRepository = (refreshed?.repositories || []).find(
             item => String(item.name || "").toLowerCase() === fullName.toLowerCase()
