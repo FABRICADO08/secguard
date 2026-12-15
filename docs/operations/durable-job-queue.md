@@ -21,13 +21,13 @@ The queue and worker require PostgreSQL. The API does not silently fall back to 
 - Configurable global and per-target active-job ceilings.
 - Worker-owned leases and heartbeat renewal; stale leases can be recovered after process loss.
 - Bounded attempts, exponential retry delay capped at one hour, safe error codes and lifecycle event records.
-- Cooperative cancellation for running work and immediate cancellation for queued work.
+- Immediate cancellation for queued work; running jobs accept cancellation requests. The current URL handler records cancellation when it finalizes but does not interrupt an in-flight HTTP crawl.
 - Safe status and event retrieval; raw exception text and secret-bearing payloads are not used as event metadata.
 
 ## Required integration before production enablement
 
 1. Extend the allow-listed worker registry to Mendix and OutSystems model analysis. Never import a handler name from job payload data.
-2. Keep GitHub repository scans in GitHub Actions and preserve the existing authenticated report-ingestion path. Keep GitHub repository scans in GitHub Actions and preserve the existing authenticated report-ingestion path.
+2. Keep GitHub repository scans in GitHub Actions and preserve the existing authenticated report-ingestion path.
 3. Extend the authenticated job API to all supported scan types and enforce the same application visibility checks as existing scan endpoints.
 4. Add idempotent result ingestion for model/repository jobs before marking jobs terminal; URL discovery already persists the application before completion.
 5. Emit enqueue, queue-wait, claim, heartbeat, retry, timeout, cancellation and terminal metrics with request/scan/job correlation IDs, including queue-wait histograms.
