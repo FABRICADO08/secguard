@@ -4,11 +4,12 @@ import pytest
 
 from backend import app as app_module
 from backend.security import github_auth
-from backend.storage import audit, sessions
+from backend.storage import audit, db, sessions
 
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "use_database", lambda: False)
     monkeypatch.setattr(sessions, "SESSIONS_DIR", tmp_path / "sessions")
     monkeypatch.setattr(audit, "AUDIT_FILE", tmp_path / "audit.jsonl")
     app_module.app.config.update(TESTING=True)
