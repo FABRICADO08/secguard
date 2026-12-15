@@ -788,6 +788,21 @@ paths:
         "200": { $ref: "#/components/responses/Success" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/privacy/deletions/{request_id}:
+    parameters:
+      - name: request_id
+        in: path
+        required: true
+        schema: { type: string, minLength: 8, maxLength: 80, pattern: "^[A-Za-z0-9._-]+$" }
+    get:
+      summary: Read the current state and event history of a privacy deletion request
+      security:
+        - apiKey: []
+      responses:
+        "200": { $ref: "#/components/responses/Success" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/privacy/deletions/export:
     get:
       summary: Export the privacy deletion register for protected recovery workflows
