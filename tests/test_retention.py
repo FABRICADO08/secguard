@@ -82,3 +82,39 @@ def test_retention_cutoff_is_strict_and_keeps_exact_boundary():
         {"id": "newest", "repository": "acme/api", "updated_at": "2026-10-01T00:00:00+00:00"},
     ]
     assert retention.expired(applications, "2026-09-26T00:00:00+00:00") == ["older"]
+
+
+def test_retention_policy_endpoint_reports_effective_validated_settings(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
+    monkeypatch.setattr(settings, "SCAN_RETENTION_DAYS", 45)
+    remote = {"REMOTE_ADDR": "203.0.113.9"}
+
+    denied = client.get("/api/retention/policy", environ_base=remote)
+    assert denied.status_code == 401
+
+    response = client.get(
+        "/api/retention/policy",
+        headers={"X-API-Key": "t0ken"},
+        environ_base=remote,
+    )
+    payload = response.get_json()
+    assert response.status_code == 200
+    assert payload["scan_retention_days"] == 45
+    assert payload["enabled"] is True
+    assert payload["configuration_valid"] is True
+    assert payload["newest_scan_per_system_preserved"] is True
+    assert payload["findings_deleted_with_expired_scan"] is True
+    assert payload["dry_run_supported"] is True
+    assert payload["audit_action"] == "retention.prune"
+
+    monkeypatch.setattr(settings, "SCAN_RETENTION_DAYS", -7)
+    invalid = client.get(
+        "/api/retention/policy",
+        headers={"X-API-Key": "t0ken"},
+        environ_base=remote,
+    ).get_json()
+    assert invalid["scan_retention_days"] == 0
+    assert invalid["enabled"] is False
+    assert invalid["configuration_valid"] is False
+    assert "zero or greater" in invalid["configuration_error"]
+
