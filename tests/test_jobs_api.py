@@ -5,6 +5,7 @@ import hashlib
 
 
 from backend.config import settings
+from backend.storage import jobs
 
 
 def _job(**overrides):
