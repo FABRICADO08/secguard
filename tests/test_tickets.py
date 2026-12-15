@@ -616,7 +616,7 @@ def test_background_ticket_sync_propagates_correlation_and_records_metrics(monke
     with caplog.at_level("INFO", logger=sync.LOG.name):
         sync.sync_in_background({"id": "application-secret-not-logged"}, [])
 
-    records = [record for record in caplog.records if record.message == "Background job finished."]
+    records = [record for record in caplog.records if record.getMessage() == "Background job finished."]
     assert len(records) == 1
     record = records[0]
     assert record.job_type == "ticket_sync"
