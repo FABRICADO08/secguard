@@ -146,31 +146,55 @@ def _should_visit_directory(
     )
 
 
-def iter_files(root: Path, exclude_paths: tuple[str, ...] = ()):
-    """Yield files deterministically with bounded depth/count and no symlink traversal."""
+def iter_files(
+    root: Path,
+    exclude_paths: tuple[str, ...] = (),
+    coverage: dict[str, Any] | None = None,
+):
+    """Yield repository files and optionally record every traversal policy exclusion."""
     root = Path(root).resolve()
     count = 0
+    if coverage is not None:
+        coverage.setdefault("excluded_directories", [])
+        coverage.setdefault("excluded_files", [])
     for current, directories, filenames in os.walk(root, topdown=True, followlinks=False, onerror=_walk_error):
         current_path = Path(current)
         relative_dir = current_path.relative_to(root).as_posix()
         depth = len(current_path.relative_to(root).parts)
-        directories[:] = sorted(
-            name for name in directories
-            if _should_visit_directory(current_path, name, relative_dir, exclude_paths)
-        )
+        visit = []
+        for name in sorted(directories):
+            candidate = (Path(relative_dir) / name).as_posix()
+            directory = current_path / name
+            reason = (
+                "default_policy_directory" if name in SKIPPED_DIRECTORIES
+                else "symlink_directory" if directory.is_symlink()
+                else "configured_exclusion" if _excluded(candidate, exclude_paths)
+                else ""
+            )
+            if reason:
+                if coverage is not None:
+                    coverage["excluded_directories"].append({"path": candidate, "reason": reason})
+                continue
+            visit.append(name)
+        directories[:] = visit
         if depth >= MAX_REPOSITORY_DEPTH and directories:
             raise RepositoryScanLimitError(
                 f"Repository exceeds the maximum directory depth of {MAX_REPOSITORY_DEPTH}.",
             )
         for filename in sorted(filenames):
             path = current_path / filename
+            relative = path.relative_to(root).as_posix()
             if path.is_symlink():
+                if coverage is not None:
+                    coverage["excluded_files"].append({"path": relative, "reason": "symlink_file"})
                 continue
             count += 1
             if count > MAX_REPOSITORY_FILES:
                 raise RepositoryScanLimitError(
                     f"Repository exceeds the maximum of {MAX_REPOSITORY_FILES} files.",
                 )
+            if coverage is not None:
+                coverage["files_visited"] = count
             yield path
 
 
