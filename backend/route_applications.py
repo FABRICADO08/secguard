@@ -28,7 +28,7 @@ from backend.request_validation import json_object_body
 from backend.rules.engine import default_rules
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized, require_api_token
-from backend.storage import retention
+from backend.storage import audit, retention
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
 from backend.storage import triage as triage_store
@@ -198,12 +198,26 @@ def _register_deletion_route(app):
         return jsonify({"success": result["status"] == "completed", **result}), _deletion_http_status(result)
 
 
-def _register_finding_routes(app):
+def _register_retention_routes(app):
     @app.get("/api/retention/policy")
     @require_api_token
     def retention_policy():
         """Return the effective retention policy without exposing application records."""
         return jsonify({"success": True, **retention.policy()})
+
+    @app.get("/api/retention/runs")
+    @require_api_token
+    def retention_runs():
+        """Return persisted retention execution history without exposing resource identifiers."""
+        try:
+            limit = int(request.args.get("limit", "20"))
+            offset = int(request.args.get("offset", "0"))
+        except ValueError:
+            return jsonify({"success": False, "error": "limit and offset must be integers."}), 400
+        if not 1 <= limit <= 100 or offset < 0:
+            return jsonify({"success": False, "error": "limit must be 1–100 and offset must be non-negative."}), 400
+        events, total = audit.search({"action": "retention.prune"}, limit=limit, offset=offset)
+        return jsonify({"success": True, "runs": events, "total": total, "limit": limit, "offset": offset})
 
     @app.post("/api/retention/prune")
     @require_api_token
@@ -213,6 +227,8 @@ def _register_finding_routes(app):
         status_code = 207 if result["status"] == "partial" else 200
         return jsonify({"success": result["status"] != "partial", **result}), status_code
 
+
+def _register_finding_routes(app):
     @app.get("/api/applications/<application_id>/findings")
     def application_findings(application_id: str):
         """List an application's findings with optional filters."""
@@ -393,5 +409,6 @@ def register_routes(app):
     _register_open_source_route(app)
     _register_application_detail_routes(app)
     _register_finding_routes(app)
+    _register_retention_routes(app)
     _register_workflow_route(app)
     _register_rules_route(app)

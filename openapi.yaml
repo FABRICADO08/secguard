@@ -68,6 +68,25 @@ paths:
           description: Effective days, validation state and retention safeguards.
         "401":
           description: Missing or invalid administrator credentials.
+  /api/retention/runs:
+    get:
+      summary: List persisted retention execution history
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Paginated retention run history from the append-only audit log.
+        "400":
+          description: Invalid pagination parameters.
+        "401":
+          description: Administrative credentials required.
   /api/retention/prune:
     post:
       summary: Delete scans older than SECGUARD_SCAN_RETENTION_DAYS, keeping each system's newest scan

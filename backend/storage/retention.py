@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from backend.config import settings
-from backend.storage import audit, privacy, scans
+from backend.storage import audit, privacy, scans, sessions
 
 
 def _system(application: dict[str, Any]) -> str:
@@ -56,6 +56,7 @@ def policy() -> dict[str, Any]:
         "newest_scan_per_system_preserved": True,
         "findings_deleted_with_expired_scan": True,
         "dry_run_supported": True,
+        "expired_sessions_pruned_with_scheduled_run": True,
         "audit_action": "retention.prune",
     }
 
@@ -97,46 +98,70 @@ def _record_prune_audit(days: int, dry_run: bool, counts: dict[str, int],
         "target": "scan-history",
         "method": "SYSTEM",
         "path": "retention.prune",
-        "status": 207 if failed_count and not dry_run else 200,
-        "outcome": "preview" if dry_run else "partial" if failed_count else "success",
+        "status": 207 if (failed_count or counts.get("session_cleanup_error")) and not dry_run else 200,
+        "outcome": "preview" if dry_run else "partial" if (failed_count or counts.get("session_cleanup_error")) else "disabled" if days <= 0 else "success",
         "address": "",
         "request_id": uuid.uuid4().hex,
         "metadata": {"retention_days": days, "dry_run": dry_run, **counts},
     })
 
 
-def prune(days: int | None = None, dry_run: bool = False, now: datetime | None = None) -> dict[str, Any]:
-    """Delete expired scans; ``days`` of 0 or less keeps everything."""
-    days = settings.SCAN_RETENTION_DAYS if days is None else days
-    if days <= 0:
-        return {"status": "disabled", "days": days, "cutoff": None, "dry_run": dry_run,
-                "candidate_count": 0, "deleted": [], "held": [], "failed": []}
+def _cleanup_sessions(dry_run: bool) -> tuple[int, str | None]:
+    if dry_run:
+        return 0, None
+    try:
+        return sessions.prune_expired(), None
+    except Exception as error:  # noqa: BLE001 - report without hiding scan cleanup
+        return 0, type(error).__name__
 
-    current = now or datetime.now(UTC)
-    cutoff = (current - timedelta(days=days)).isoformat()
+
+def _disabled_result(days: int, dry_run: bool, now: datetime,
+                     deleted_sessions: int, session_error: str | None) -> dict[str, Any]:
+    counts = {
+        "candidate_count": 0, "deleted_count": 0, "held_count": 0,
+        "failed_count": 0, "expired_sessions_deleted": deleted_sessions,
+        "session_cleanup_error": session_error,
+    }
+    _record_prune_audit(days, dry_run, counts, now)
+    return {
+        "status": "partial" if session_error else "disabled",
+        "days": days, "cutoff": None, "dry_run": dry_run,
+        "candidate_count": 0, "deleted": [], "held": [], "failed": [],
+        "expired_sessions_deleted": deleted_sessions,
+        "session_cleanup_error": session_error,
+    }
+
+
+def _enabled_result(days: int, dry_run: bool, now: datetime,
+                    deleted_sessions: int, session_error: str | None) -> dict[str, Any]:
+    cutoff = (now - timedelta(days=days)).isoformat()
     candidates = expired(scans.list_applications(), cutoff)
     deleted, held, failed = _prune_candidates(candidates, dry_run)
-    _record_prune_audit(
-        days,
-        dry_run,
-        {
-            "candidate_count": len(candidates),
-            "deleted_count": 0 if dry_run else len(deleted),
-            "held_count": len(held),
-            "failed_count": len(failed),
-        },
-        current,
-    )
-    return {
-        "status": "partial" if failed else "completed",
-        "days": days,
-        "cutoff": cutoff,
-        "dry_run": dry_run,
+    _record_prune_audit(days, dry_run, {
         "candidate_count": len(candidates),
-        "deleted": deleted,
-        "held": held,
-        "failed": failed,
+        "deleted_count": 0 if dry_run else len(deleted),
+        "held_count": len(held), "failed_count": len(failed),
+        "expired_sessions_deleted": deleted_sessions,
+        "session_cleanup_error": session_error,
+    }, now)
+    return {
+        "status": "partial" if failed or session_error else "completed",
+        "days": days, "cutoff": cutoff, "dry_run": dry_run,
+        "candidate_count": len(candidates), "deleted": deleted,
+        "held": held, "failed": failed,
+        "expired_sessions_deleted": deleted_sessions,
+        "session_cleanup_error": session_error,
     }
+
+
+def prune(days: int | None = None, dry_run: bool = False, now: datetime | None = None) -> dict[str, Any]:
+    """Prune expired scan records and purge expired sessions during scheduled runs."""
+    effective_days = settings.SCAN_RETENTION_DAYS if days is None else days
+    current = now or datetime.now(UTC)
+    deleted_sessions, session_error = _cleanup_sessions(dry_run)
+    if effective_days <= 0:
+        return _disabled_result(effective_days, dry_run, current, deleted_sessions, session_error)
+    return _enabled_result(effective_days, dry_run, current, deleted_sessions, session_error)
 
 
 def main(argv: list[str] | None = None) -> int:
