@@ -35,62 +35,9 @@ def _scan_url(value: object) -> str:
         _SECRET_QUERY_KEY.fullmatch(key.strip().replace("-", "_"))
         for key, _ in parse_qsl(parsed.query, keep_blank_values=True)
     ):
-        raise ValueError(
-            "Queued scans do not accept credential-like query parameters. "
-            "Remove the credential and scan a public URL."
-        )
+        raise ValueError("Queued scans do not accept credential-like query parameters.")
     assert_target_allowed(url)
     return url
-
-
-def _public_job(job: dict, include_events: bool = False) -> dict:
-    result = job.get("result")
-    safe_result = (
-        {key: result[key] for key in _PUBLIC_RESULT_FIELDS if key in result}
-        if isinstance(result, dict)
-        else None
-    )
-    response = {
-        "id": job["id"],
-        "kind": job["kind"],
-        "status": job["state"],
-        "attempts": job["attempts"],
-        "max_attempts": job["max_attempts"],
-        "progress": job.get("progress") or {},
-        "result": safe_result,
-        "error_code": job.get("error_code"),
-        "created_at": job.get("created_at"),
-        "started_at": job.get("started_at"),
-        "finished_at": job.get("finished_at"),
-        "updated_at": job.get("updated_at"),
-    }
-    if include_events:
-        response["events"] = [
-            {
-                "event": item["event"],
-                "created_at": item["created_at"],
-                "metadata": {
-                    key: value
-                    for key, value in (item.get("metadata") or {}).items()
-                    if key in _PUBLIC_EVENT_FIELDS
-                },
-            }
-            for item in job.get("events", [])
-        ]
-    return response
-
-
-def _not_found():
-    return jsonify({"success": False, "error": "Job not found."}), 404
-
-
-def _unavailable():
-    current_app.logger.exception("Durable scan queue is unavailable.")
-    return jsonify({
-        "success": False,
-        "error": "Asynchronous scanning is temporarily unavailable. Retry later.",
-        "code": "job_queue_unavailable",
-    }), 503
 
 
 def _validated_url_response(value: object):
