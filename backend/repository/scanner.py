@@ -729,6 +729,25 @@ def _apply_history_coverage(scan: dict[str, Any], history: dict[str, Any] | None
     scan["status"] = "partial"
 
 
+def _source_security_reasons(coverage: dict[str, Any]) -> list[str]:
+    reasons = []
+    skipped = int(coverage.get("files_skipped") or 0)
+    source_errors = coverage.get("source_analysis_errors") or []
+    archive_errors = coverage.get("archive_errors") or []
+    if skipped:
+        reasons.append(
+            f"{skipped} source file or MPK archive member(s) were skipped because of "
+            "file-size limits, archive safety limits or input read errors."
+        )
+    if source_errors:
+        reasons.append(
+            f"{len(source_errors)} source/archive input(s) could not be read; see the exact path and error type in coverage details."
+        )
+    if archive_errors:
+        reasons.append(f"{len(archive_errors)} MPK archive(s) could not be fully inspected.")
+    return reasons
+
+
 def _apply_source_security_coverage(
     scan: dict[str, Any], source_coverage: dict[str, Any] | None
 ) -> None:
@@ -741,20 +760,9 @@ def _apply_source_security_coverage(
     }
     scan["coverage"]["source_security"] = coverage
     scan["coverage"]["repository_traversal"] = coverage.get("repository_traversal") or {}
-    skipped = int(coverage.get("files_skipped") or 0)
-    archive_errors = coverage.get("archive_errors") or []
-    if not skipped and not archive_errors:
+    reasons = _source_security_reasons(coverage)
+    if not reasons:
         return
-    reasons = []
-    if skipped:
-        reasons.append(
-            f"{skipped} source file or MPK archive member(s) were skipped because of "
-            f"the {coverage.get('max_file_bytes', 0)}-byte file limit or archive safety limits."
-        )
-    if archive_errors:
-        reasons.append(
-            f"{len(archive_errors)} MPK archive(s) could not be fully inspected."
-        )
     scan["limitations"].append({
         "platform": "Source security",
         "path": "",

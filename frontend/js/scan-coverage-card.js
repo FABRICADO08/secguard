@@ -69,12 +69,37 @@ function scanCoverageCard(scan) {
     const provenance = scan.provenance || {};
     const ecosystems = coverage.ecosystem_coverage || [];
     const history = coverage.git_history || {};
+    const source = coverage.source_security || {};
+    const traversal = source.repository_traversal || coverage.repository_traversal || {};
+    const sourceErrors = source.source_analysis_errors || [];
+    const skippedPaths = source.skipped_paths || [];
+    const excludedDirectories = traversal.excluded_directories || [];
+    const excludedFiles = traversal.excluded_files || [];
     const mendixTotal = Number(coverage.mendix_projects || 0);
     const mendixCoverageMetrics = mendixTotal
         ? `<dt>Mendix project exports</dt><dd>${Number(coverage.mendix_projects_exported ?? coverage.mendix_projects_analyzed ?? 0)} / ${mendixTotal}</dd>
            <dt>Mendix projects with complete model coverage</dt><dd>${Number(coverage.mendix_projects_fully_covered || 0)}</dd>
            <dt>Mendix projects with partial model coverage</dt><dd>${Number(coverage.mendix_projects_partial_model_coverage || 0)}</dd>
            <dt>Mendix projects with unknown coverage</dt><dd>${Number(coverage.mendix_projects_coverage_unknown || 0)}</dd>`
+        : "";
+    const sourceMetrics = source.source_files_eligible !== undefined
+        ? `
+            <dt>Source files analysed</dt><dd>${Number(source.source_files_analysed || 0)} / ${Number(source.source_files_eligible || 0)}</dd>
+            <dt>Source files not applicable</dt><dd>${Number(source.source_files_not_applicable || 0)}</dd>
+            <dt>Source files skipped</dt><dd>${Number(source.files_skipped || 0)}</dd>
+            <dt>Source analysis errors</dt><dd>${sourceErrors.length + Number(source.source_analysis_errors_omitted || 0)}</dd>
+            <dt>MPK archive members</dt><dd>${Number(source.archive_members_scanned || 0)} scanned · ${Number(source.archive_files_skipped || 0)} skipped</dd>
+            <dt>Repository files visited</dt><dd>${Number(traversal.files_visited || 0)}</dd>
+            <dt>Policy exclusions</dt><dd>${excludedDirectories.length} directories · ${excludedFiles.length} symlink files</dd>
+        `
+        : "";
+    const sourceDetails = skippedPaths.length || sourceErrors.length || excludedDirectories.length || excludedFiles.length
+        ? `<details class="coverage-input-details">
+            <summary>Source input details</summary>
+            ${skippedPaths.length ? `<h4>Skipped paths</h4><ul>${skippedPaths.map(path => `<li class="mono">${escapeHtml(path)}</li>`).join("")}</ul>` : ""}
+            ${sourceErrors.length ? `<h4>Input errors</h4><ul>${sourceErrors.map(item => `<li><span class="mono">${escapeHtml(item.path || "")}</span> · ${escapeHtml(item.error || "Error")}</li>`).join("")}</ul>` : ""}
+            ${excludedDirectories.length || excludedFiles.length ? `<h4>Traversal exclusions</h4><ul>${[...excludedDirectories, ...excludedFiles].slice(0, 100).map(item => `<li><span class="mono">${escapeHtml(item.path || "")}</span> · ${escapeHtml(item.reason || "excluded")}</li>`).join("")}</ul>` : ""}
+        </details>`
         : "";
     const limitations = scan.limitations || [];
     const ecosystemRows = ecosystems.map(item => `
@@ -105,6 +130,7 @@ function scanCoverageCard(scan) {
                 <dt>Versioned dependencies</dt><dd>${Number(coverage.versioned_dependencies || 0)}</dd>
                 <dt>Advisory source</dt><dd>${escapeHtml(coverage.advisory_source || "OSV")} · ${escapeHtml(coverage.advisory_status || "unknown")}</dd>
                 <dt>Unsupported manifests</dt><dd>${Number(coverage.unsupported_manifests || 0)}</dd>
+                ${sourceMetrics}
                 ${mendixCoverageMetrics}
                 <dt>Git-history secrets</dt><dd>${escapeHtml(history.status || "unknown")} · ${Number(history.commits_scanned || 0)} / ${Number(history.commit_limit || 0)} commits</dd>
                 <dt>Provider / trigger</dt><dd>${escapeHtml(provenance.provider || "-")} · ${escapeHtml(provenance.trigger || "-")}</dd>
@@ -113,6 +139,7 @@ function scanCoverageCard(scan) {
             <h3>Coverage by ecosystem</h3>
             ${table(["Ecosystem", "Dependencies", "Versioned", "Unresolved", "Advisories"], ecosystemRows, "No supported dependency ecosystems were detected.")}
             ${limitationRows}
+            ${sourceDetails}
         </section>
     `;
 }
