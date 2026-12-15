@@ -11,8 +11,16 @@
 
 Playwright browser smoke tests assert that the skip link is the first keyboard stop, activates and focuses the main landmark, and that mobile navigation opens, moves focus into the drawer, closes on Escape and returns focus to its trigger. These checks run alongside the existing 360px and desktop route smoke matrix.
 
+## Automated large-table coverage
+- Findings and Manage systems render at most 25 rows by default, provide accessible 25/50/100 row-size controls and first/previous/next/last navigation, and announce the visible range.
+- Findings filter changes and Manage systems search changes reset to page one; the Findings CSV export includes every filtered record, not just the current page.
+- Responsive browser checks cover 360, 390, 768, 1024 and 1440 CSS-pixel widths, plus keyboard activation of pagination.
+- Changing findings filters or Manage systems search resets pagination to the first page.
+- CSV export from Findings continues to include the complete filtered result set, not only the current page.
+- Shared loading states use a polite status announcement and failed data loads use an alert role.
+
 ## Required verification before closing Phase 5 UI acceptance criteria
-The code changes are a baseline, not a claim of WCAG conformance. Complete and record these checks on Portfolio, Manage systems, system Summary, Security, Findings, New scan and Settings:
+The code changes and automated checks are a baseline, not a claim of WCAG conformance. The route-level manual matrix below remains outstanding. Complete and record these checks on Portfolio, Manage systems, system Summary, Security, Findings, New scan and Settings:
 1. Keyboard-only pass for skip link, navigation, global search, forms, tables, dialogs, pagination and destructive actions.
 2. Screen-reader pass for landmarks, page titles, headings, form labels/errors, table headers, status announcements and chart alternatives.
 3. Contrast pass: normal text 4.5:1, large text 3:1, focus indicators and non-text controls 3:1 where applicable.

@@ -171,7 +171,7 @@ function objectiveRecordsCard(data) {
             <p class="card__subtitle">Progress uses complete scan evidence no older than ${Number(data.measurement_window_days || 30)} days. Missing, incomplete or stale evidence is never treated as a pass.</p>
             <p class="row-meta">Portfolio counts are summed across visible systems. Health and maintainability scores use the arithmetic mean of measured systems; portfolio progress is unavailable if any visible system lacks a fresh complete scan.</p>
             ${form}
-            <div class="table-wrap"><table class="data">
+            <div class="table-wrap"><table class="data" aria-describedby="applicationsRange">
                 <thead><tr><th>Objective</th><th>Scope</th><th>Target</th><th>Owner</th><th>Due date</th><th>Progress</th><th>Actions</th></tr></thead>
                 <tbody>${rows || '<tr><td colspan="7" class="empty">No governed objectives have been created.</td></tr>'}</tbody>
             </table></div>
@@ -535,13 +535,22 @@ function render(data, settings) {
                     <tbody id="applicationRows"></tbody>
                 </table>
             </div>
+            <div class="table-footer">
+                <p class="muted" id="applicationsRange" role="status" aria-live="polite"></p>
+                <nav id="applicationsPagination" class="pagination" aria-label="Applications pagination"></nav>
+            </div>
 
         </section>
         </div>
     `;
 
     const rows = document.getElementById("applicationRows");
+    const range = document.getElementById("applicationsRange");
+    const pagination = document.getElementById("applicationsPagination");
     const search = document.getElementById("applicationSearch");
+    const pageSizes = [25, 50, 100];
+    let currentPage = 1;
+    let pageSize = 25;
     const filter = document.getElementById("teamFilter");
     const pdf = document.getElementById("portfolioPdf");
     const refreshWorkflowsButton = document.getElementById("refreshScanWorkflows");
@@ -626,22 +635,59 @@ function render(data, settings) {
             item => (!term || `${item.name} ${item.display_name || ""}`.toLowerCase().includes(term))
                 && inGroup(item, group)
         );
+        const pageCount = Math.max(1, Math.ceil(matching.length / pageSize));
+        currentPage = Math.min(currentPage, pageCount);
+        const first = matching.length ? (currentPage - 1) * pageSize + 1 : 0;
+        const last = Math.min(currentPage * pageSize, matching.length);
+        const pageItems = matching.slice(first - 1, last);
 
         pdf.href = group
             ? `/api/reports/portfolio.pdf?${group.startsWith("team:") ? "team" : "unit"}=${encodeURIComponent(group.slice(5))}`
             : "/api/reports/portfolio.pdf";
 
+        range.textContent = matching.length
+            ? `Showing ${first}-${last} of ${matching.length} matching applications (${data.repositories.length} total).`
+            : `Showing 0 of ${data.repositories.length} applications.`;
         rows.innerHTML = matching.length
-            ? matching.map(applicationRow).join("")
+            ? pageItems.map(applicationRow).join("")
             : `<tr><td colspan="8" class="empty">${
                 data.repositories.length
                     ? "No application matches this search."
                     : "No application scans yet."
             }</td></tr>`;
+        pagination.innerHTML = `
+            <label for="applicationsPageSize">Rows per page</label>
+            <select id="applicationsPageSize" aria-label="Rows per page">
+                ${pageSizes.map(size => `<option value="${size}" ${size === pageSize ? "selected" : ""}>${size}</option>`).join("")}
+            </select>
+            <button class="button button--ghost" type="button" data-page="1" aria-label="First page" ${currentPage === 1 ? "disabled" : ""}>First</button>
+            <button class="button button--ghost" type="button" data-page="${currentPage - 1}" aria-label="Previous page" ${currentPage === 1 ? "disabled" : ""}>Previous</button>
+            <span aria-live="polite">Page ${currentPage} of ${pageCount}</span>
+            <button class="button button--ghost" type="button" data-page="${currentPage + 1}" aria-label="Next page" ${currentPage === pageCount ? "disabled" : ""}>Next</button>
+            <button class="button button--ghost" type="button" data-page="${pageCount}" aria-label="Last page" ${currentPage === pageCount ? "disabled" : ""}>Last</button>
+        `;
     };
 
-    search.addEventListener("input", paint);
-    filter?.addEventListener("change", paint);
+    search.addEventListener("input", () => {
+        currentPage = 1;
+        paint();
+    });
+    filter?.addEventListener("change", () => {
+        currentPage = 1;
+        paint();
+    });
+    pagination.addEventListener("click", event => {
+        const button = event.target.closest("[data-page]");
+        if (!button || button.disabled) return;
+        currentPage = Number(button.dataset.page);
+        paint();
+    });
+    pagination.addEventListener("change", event => {
+        if (event.target.id !== "applicationsPageSize") return;
+        pageSize = pageSizes.includes(Number(event.target.value)) ? Number(event.target.value) : 25;
+        currentPage = 1;
+        paint();
+    });
 
     rows.addEventListener("click", async event => {
         const button = event.target.closest("[data-scan]");

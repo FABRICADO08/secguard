@@ -21,6 +21,17 @@ const view = renderFindingPage(applicationId, [
 ]);
 
 const FILTER_KEYS = ["severity", "category", "platform", "status"];
+const FINDINGS_PAGE_SIZES = [25, 50, 100];
+
+function findingsPageSize() {
+    const requested = Number(queryParameter("page_size") || 25);
+    return FINDINGS_PAGE_SIZES.includes(requested) ? requested : 25;
+}
+
+function findingsPage() {
+    const requested = Number(queryParameter("page") || 1);
+    return Number.isInteger(requested) && requested > 0 ? requested : 1;
+}
 
 
 function filterValue(finding, key) {
@@ -149,6 +160,12 @@ function render(findings) {
             )
         )
     );
+    const pageSize = findingsPageSize();
+    const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+    const currentPage = Math.min(findingsPage(), pageCount);
+    const firstRow = visible.length ? (currentPage - 1) * pageSize + 1 : 0;
+    const lastRow = Math.min(currentPage * pageSize, visible.length);
+    const pageFindings = visible.slice(firstRow - 1, lastRow);
 
     view.innerHTML = `
         ${pageHeading("SYSTEM / FINDINGS", "Findings", "Filter and investigate the findings for this system.")}
@@ -205,12 +222,12 @@ function render(findings) {
                 </div>
             </div>
 
-            <p class="muted">
-                Showing ${visible.length} of ${scoped.length} finding(s).
+            <p class="muted" id="findingsRange" role="status" aria-live="polite">
+                Showing ${firstRow}-${lastRow} of ${visible.length} matching findings (${scoped.length} in this group).
             </p>
 
             <div class="table-wrap">
-                <table class="data">
+                <table class="data" aria-describedby="findingsRange">
                     <thead>
                         <tr>
                             <th>Type</th>
@@ -224,7 +241,7 @@ function render(findings) {
                     </thead>
                     <tbody>
                         ${visible.length
-                            ? visible.map(findingRow).join("")
+                            ? pageFindings.map(findingRow).join("")
                             : `
                                 <tr>
                                     <td colspan="7" class="empty">
@@ -235,9 +252,37 @@ function render(findings) {
                     </tbody>
                 </table>
             </div>
+            <div class="table-footer">
+                <nav class="pagination" aria-label="Findings pagination">
+                    <label for="findingsPageSize">Rows per page</label>
+                    <select id="findingsPageSize" aria-label="Rows per page">
+                        ${FINDINGS_PAGE_SIZES.map(size => `<option value="${size}" ${size === pageSize ? "selected" : ""}>${size}</option>`).join("")}
+                    </select>
+                    <button class="button button--ghost" type="button" data-page="1" aria-label="First page" ${currentPage === 1 ? "disabled" : ""}>First</button>
+                    <button class="button button--ghost" type="button" data-page="${currentPage - 1}" aria-label="Previous page" ${currentPage === 1 ? "disabled" : ""}>Previous</button>
+                    <span aria-live="polite">Page ${currentPage} of ${pageCount}</span>
+                    <button class="button button--ghost" type="button" data-page="${currentPage + 1}" aria-label="Next page" ${currentPage === pageCount ? "disabled" : ""}>Next</button>
+                    <button class="button button--ghost" type="button" data-page="${pageCount}" aria-label="Last page" ${currentPage === pageCount ? "disabled" : ""}>Last</button>
+                </nav>
+            </div>
 
         </section>
     `;
+
+    view.querySelectorAll("[data-page]").forEach(button => {
+        button.addEventListener("click", () => {
+            const parameters = new URLSearchParams(window.location.search);
+            parameters.set("page", button.dataset.page);
+            parameters.set("page_size", String(pageSize));
+            navigateWithParameters(parameters, applicationId);
+        });
+    });
+    document.getElementById("findingsPageSize").addEventListener("change", event => {
+        const parameters = new URLSearchParams(window.location.search);
+        parameters.set("page_size", event.target.value);
+        parameters.delete("page");
+        navigateWithParameters(parameters, applicationId);
+    });
 
     view.querySelectorAll("[data-filter]").forEach(select => {
         select.addEventListener("change", () => {
@@ -250,6 +295,7 @@ function render(findings) {
             } else {
                 parameters.delete(select.dataset.filter);
             }
+            parameters.delete("page");
 
             navigateWithParameters(parameters, applicationId);
         });
