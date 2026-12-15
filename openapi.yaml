@@ -190,7 +190,7 @@ paths:
   /api/mendix/analyze:
     post:
       summary: Analyze a Mendix model export
-      description: Accepts the normalized OutSystems JSON model contract (legacy unversioned, formatVersion 1 or 1.0) in a JSON body or multipart file. Native .oml files are not parsed; partial exports are marked partial and unsupported declared versions are rejected.
+      description: Accepts a supported Mendix model export in a JSON body or multipart file. Incomplete exports are marked partial; unsupported formats are rejected.
       security:
         - apiKey: []
       requestBody:
@@ -211,7 +211,7 @@ paths:
   /api/outsystems/analyze:
     post:
       summary: Analyze an OutSystems model export
-      description: Accepts a JSON body containing model and optional name, or a multipart model file.
+      description: Accepts a normalized OutSystems JSON model export in a JSON body or multipart file. The response includes aggregate model.coverage and per-module collection_coverage/construct_counts. Missing or malformed collections mark the module and application partial; explicit empty arrays represent analysed zero-count collections.
       security:
         - apiKey: []
       requestBody:
@@ -226,7 +226,11 @@ paths:
               properties:
                 model: { type: string, format: binary }
       responses:
-        "200": { $ref: "#/components/responses/ScanSuccess" }
+        "200":
+          description: Application record with OutSystems model.coverage and per-module collection_coverage evidence.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScanSuccess" }
         "400": { $ref: "#/components/responses/Error" }
         "500": { $ref: "#/components/responses/Error" }
   /api/applications:
@@ -1337,6 +1341,49 @@ components:
       required: true
       schema: { type: string }
   schemas:
+    OutSystemsCollectionCoverage:
+      type: object
+      required: [status, items, invalid_entries]
+      properties:
+        status:
+          type: string
+          enum: [complete, not_provided, malformed, partial]
+        source_key:
+          type: [string, "null"]
+        items:
+          type: integer
+          minimum: 0
+        invalid_entries:
+          type: integer
+          minimum: 0
+    OutSystemsModuleCoverage:
+      type: object
+      properties:
+        coverage_status:
+          type: string
+          enum: [complete, partial, unknown]
+        coverage_limitations:
+          type: array
+          items: { type: string }
+        collection_coverage:
+          type: object
+          additionalProperties: { $ref: "#/components/schemas/OutSystemsCollectionCoverage" }
+        construct_counts:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
+    OutSystemsModelCoverage:
+      type: object
+      required: [status, modules_total, modules_complete, modules_partial, construct_counts]
+      properties:
+        status:
+          type: string
+          enum: [complete, partial]
+        modules_total: { type: integer, minimum: 0 }
+        modules_complete: { type: integer, minimum: 0 }
+        modules_partial: { type: integer, minimum: 0 }
+        construct_counts:
+          type: object
+          additionalProperties: { type: integer, minimum: 0 }
     ModelRequest:
       type: object
       required: [model]
