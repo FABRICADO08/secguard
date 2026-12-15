@@ -9,6 +9,7 @@ Command line entry point, used by the SecGuard GitHub Action:
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
 import json
 import os
 import sys
@@ -149,27 +150,32 @@ def _upload_http_failure(response, attempt: int) -> SystemExit:
     )
 
 
+@dataclass(frozen=True)
+class _UploadAttemptContext:
+    timeout: tuple[int, int]
+    attempt: int
+    retry_delays: tuple[int, ...]
+    use_oidc: bool
+
+
 def _upload_attempt(
     url: str,
     report: dict[str, Any],
     bearer: str,
-    timeout: tuple[int, int],
-    attempt: int,
-    retry_delays: tuple[int, ...],
-    use_oidc: bool,
+    context: _UploadAttemptContext,
 ) -> dict[str, Any] | None:
     try:
-        response = _post_report(url, report, bearer, timeout)
+        response = _post_report(url, report, bearer, context.timeout)
     except (requests.Timeout, requests.ConnectionError) as error:
-        _retry_upload_network(error, attempt, retry_delays, "upload")
+        _retry_upload_network(error, context.attempt, context.retry_delays, "upload")
         return None
 
-    if response.status_code == 401 and use_oidc:
+    if response.status_code == 401 and context.use_oidc:
         raise _oidc_upload_rejected(response)
     if response.status_code < 400:
         return response.json()
-    if _transient_upload_response(response) and attempt < len(retry_delays):
-        delay = _upload_retry_delay(retry_delays, attempt, response)
+    if _transient_upload_response(response) and context.attempt < len(context.retry_delays):
+        delay = _upload_retry_delay(context.retry_delays, context.attempt, response)
         print(
             f"SecGuard upload temporarily unavailable (HTTP {response.status_code}); "
             f"retrying in {delay}s.",
@@ -178,7 +184,7 @@ def _upload_attempt(
         )
         time.sleep(delay)
         return None
-    raise _upload_http_failure(response, attempt)
+    raise _upload_http_failure(response, context.attempt)
 
 
 def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any]:
@@ -197,7 +203,8 @@ def upload(report: dict[str, Any], server: str, api_token: str) -> dict[str, Any
             if oidc_bearer is None:
                 continue
         bearer = oidc_bearer if use_oidc else api_token
-        result = _upload_attempt(url, report, bearer, timeout, attempt, retry_delays, use_oidc)
+        context = _UploadAttemptContext(timeout, attempt, retry_delays, use_oidc)
+        result = _upload_attempt(url, report, bearer, context)
         if result is not None:
             return result
     raise SystemExit("Upload failed after the configured transient-error retries.")
