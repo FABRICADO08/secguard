@@ -195,38 +195,46 @@ def test_malformed_legal_hold_body_returns_bad_request(client, privacy_store):
 
 
 
-def test_deletion_status_endpoint_reports_partial_failure_and_completion(client, privacy_store, monkeypatch):
+def test_deletion_status_endpoint_reports_partial_failure(client, privacy_store, monkeypatch):
     application, _ = _seed("app-privacy-status")
     original = teams.remove_application_keys
     monkeypatch.setattr(teams, "remove_application_keys", lambda keys: (_ for _ in ()).throw(OSError()))
 
-    partial = client.delete(
+    response = client.delete(
         f"/api/applications/{application['id']}",
         json={"request_id": "privacy-status-0001"},
     )
-    assert partial.status_code == 207
-    status = client.get("/api/privacy/deletions/privacy-status-0001")
-    payload = status.get_json()
-    assert status.status_code == 200
-    assert payload["success"] is False
-    assert payload["application_id"] == application["id"]
+    assert response.status_code == 207
+    payload = client.get("/api/privacy/deletions/privacy-status-0001").get_json()
     assert payload["status"] == "partial"
+    assert payload["application_id"] == application["id"]
     assert payload["failures"][0]["step"] == "team_assignments"
     assert [event["event"] for event in payload["events"]] == ["started", "partial"]
+    assert payload["success"] is False
 
-    monkeypatch.setattr(teams, "remove_application_keys", original)
-    retry = client.delete(
+
+def test_deletion_status_endpoint_reports_resolved_failures_after_retry(client, privacy_store, monkeypatch):
+    application, _ = _seed("app-privacy-status-retry")
+    original = teams.remove_application_keys
+    monkeypatch.setattr(teams, "remove_application_keys", lambda keys: (_ for _ in ()).throw(OSError()))
+    client.delete(
         f"/api/applications/{application['id']}",
-        json={"request_id": "privacy-status-0001"},
+        json={"request_id": "privacy-status-retry-01"},
     )
-    assert retry.status_code == 200
-    completed = client.get("/api/privacy/deletions/privacy-status-0001").get_json()
-    assert completed["success"] is True
-    assert completed["status"] == "completed"
-    assert completed["failures"] == []
-    assert completed["previous_failures"][0]["step"] == "team_assignments"
-    assert completed["previous_failures"][0]["error"] == "OSError"
-    assert [event["event"] for event in completed["events"]] == ["started", "partial", "started", "completed"]
+    monkeypatch.setattr(teams, "remove_application_keys", original)
+
+    response = client.delete(
+        f"/api/applications/{application['id']}",
+        json={"request_id": "privacy-status-retry-01"},
+    )
+    assert response.status_code == 200
+    payload = client.get("/api/privacy/deletions/privacy-status-retry-01").get_json()
+    assert payload["status"] == "completed"
+    assert payload["success"] is True
+    assert payload["failures"] == []
+    assert payload["previous_failures"][0]["step"] == "team_assignments"
+    assert payload["previous_failures"][0]["error"] == "OSError"
+    assert [event["event"] for event in payload["events"]] == ["started", "partial", "started", "completed"]
 
 
 def test_deletion_status_endpoint_validates_and_handles_unknown_requests(client, privacy_store):
