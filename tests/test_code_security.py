@@ -590,6 +590,11 @@ def test_oversized_source_skip_is_exposed_in_coverage(tmp_path, monkeypatch):
         "archive_members_scanned": 0,
         "archive_files_skipped": 0,
         "archive_errors": [],
+        "repository_traversal": {
+            "excluded_directories": [{"path": ".git", "reason": "default_policy_directory"}],
+            "excluded_files": [],
+            "files_visited": 1,
+        },
     }
 
 
