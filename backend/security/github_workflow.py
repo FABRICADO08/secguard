@@ -15,6 +15,7 @@ PREVIOUS_SECGUARD_ACTION_SHAS = (
     "42b41922c77c4652be47528f30f0d805bb9c7777",
     "36e5fcc221820517a488e8f4cc25c28c27919077",
     "a5ef21c4236285de57b1f6543899f1bd45d63371",
+    "ebef263c0cd57e5cf342e3c124f8facade01caaa",
     "eff9f388e02624ad65529e12b624d9f72fdb615c",
 )
 # Immutable action release with retry-safe uploads and per-attempt OIDC refresh.
