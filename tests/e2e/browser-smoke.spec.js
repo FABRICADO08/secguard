@@ -958,5 +958,5 @@ test("Manage systems remains functional after Portfolio overview cleanup", async
   await page.goto("/dashboard.html", { waitUntil: "networkidle" });
   await expect(page.getByRole("heading", { name: "Portfolio overview" })).toBeVisible();
   await expect(page.locator("#add-system")).toBeVisible();
-  await expect(page.locator("#ratingTrend")).toBeVisible();
+  await expect(page.locator(".portfolio-preview")).toBeVisible();
 });
