@@ -19,7 +19,14 @@
             }
           ]
         }
-      ]
+      ],
+      "screens": [],
+      "exposedRestApis": [],
+      "exposedSoapApis": [],
+      "consumedRestApis": [],
+      "consumedSoapApis": [],
+      "siteProperties": [],
+      "queries": []
     }
   ]
 }
