@@ -121,12 +121,22 @@ def _scan_repository_file(
 def _record_source_coverage(
     source_coverage: dict[str, Any],
     skipped_paths: list[str],
+    source_files_eligible: int,
+    source_files_analysed: int,
     source_files_skipped: int,
+    archive_inputs: int,
+    source_analysis_errors: list[dict[str, str]],
     archive_coverage: dict[str, Any],
     traversal_coverage: dict[str, Any],
 ) -> None:
+    files_visited = int(traversal_coverage.get("files_visited") or 0)
     source_coverage.update({
-        "status": "partial" if skipped_paths or archive_coverage["archive_errors"] else "completed",
+        "status": "partial" if skipped_paths or source_analysis_errors or archive_coverage["archive_errors"] else "completed",
+        "source_files_eligible": source_files_eligible,
+        "source_files_analysed": source_files_analysed,
+        "source_files_not_applicable": max(0, files_visited - source_files_eligible - archive_inputs),
+        "source_analysis_errors": source_analysis_errors[:100],
+        "source_analysis_errors_omitted": max(0, len(source_analysis_errors) - 100),
         "files_skipped": source_files_skipped + archive_coverage["archive_files_skipped"],
         "max_file_bytes": MAX_SOURCE_BYTES,
         "skipped_paths": skipped_paths[:100],
@@ -147,6 +157,10 @@ def analyse_code_security(
     searched: set[str] = set()
     skipped_paths: list[str] = []
     source_files_skipped = 0
+    source_files_eligible = 0
+    source_files_analysed = 0
+    archive_inputs = 0
+    source_analysis_errors: list[dict[str, str]] = []
     traversal_coverage: dict[str, Any] = {}
     archive_coverage = {
         "archives_scanned": 0,
@@ -157,12 +171,29 @@ def analyse_code_security(
     secret_config = load_secret_config(root)
     issues: list[SecurityIssue] = []
     for path in iter_files(root, exclude_paths=exclude_paths, coverage=traversal_coverage):
-        found, skipped, skipped_count = _scan_repository_file(
-            root, path, current, searched, secret_config, archive_coverage
-        )
+        relative = path.relative_to(root).as_posix()
+        is_archive = path.suffix.lower() == ".mpk"
+        eligible = not is_archive and _is_source_analysis_target(path, relative)
+        if is_archive:
+            archive_inputs += 1
+        if eligible:
+            source_files_eligible += 1
+        try:
+            found, skipped, skipped_count = _scan_repository_file(
+                root, path, current, searched, secret_config, archive_coverage
+            )
+        except OSError as error:
+            if not (eligible or is_archive):
+                continue
+            source_analysis_errors.append({"path": relative, "error": type(error).__name__})
+            skipped_paths.append(relative)
+            source_files_skipped += int(eligible)
+            continue
         issues.extend(found)
         skipped_paths.extend(skipped)
         source_files_skipped += skipped_count
+        if eligible and skipped_count == 0:
+            source_files_analysed += 1
     history_enabled = secret_config.history_enabled if history is None else history
     if history_enabled:
         issues.extend(history_secrets(
@@ -182,6 +213,14 @@ def analyse_code_security(
         })
     if source_coverage is not None:
         _record_source_coverage(
-            source_coverage, skipped_paths, source_files_skipped, archive_coverage, traversal_coverage
+            source_coverage,
+            skipped_paths,
+            source_files_eligible,
+            source_files_analysed,
+            source_files_skipped,
+            archive_inputs,
+            source_analysis_errors,
+            archive_coverage,
+            traversal_coverage,
         )
     return issues
