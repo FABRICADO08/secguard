@@ -264,14 +264,22 @@ def _load_portfolio_evidence_applications(visible):
 
 def _portfolio_evidence_context():
     auth_error = _portfolio_evidence_auth_error()
-    if auth_error:
+    if auth_error is not None:
         return None, auth_error
+    return _portfolio_evidence_context_for_window()
+
+
+def _portfolio_evidence_context_for_window():
     window, error = _evidence_time_window()
-    if error:
+    if error is not None:
         return None, error
     visible, error = _portfolio_evidence_visible_systems()
-    if error:
+    if error is not None:
         return None, error
+    return _portfolio_evidence_context_for_visible(window, visible)
+
+
+def _portfolio_evidence_context_for_visible(window, visible):
     applications = _load_portfolio_evidence_applications(visible)
     from_value, to_value, from_at, to_at = window
     return (applications, from_value, to_value, from_at, to_at), None
