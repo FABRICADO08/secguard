@@ -298,40 +298,49 @@ class OutSystemsModelParser:
         return warnings
 
     @staticmethod
+    def _coverage_collection_values(
+        collection: str, value: Any
+    ) -> tuple[str, int, int]:
+        if collection == "roles" and isinstance(value, str):
+            return "complete", 1, 0
+        if not isinstance(value, (list, dict)):
+            return "malformed", 0, 0
+        items = list(value.values()) if isinstance(value, dict) else value
+        invalid = sum(
+            not isinstance(item, dict)
+            and not (collection == "roles" and isinstance(item, str))
+            for item in items
+        )
+        return ("partial" if invalid else "complete"), len(items) - invalid, invalid
+
+    @staticmethod
+    def _coverage_warning(module_name: str, collection: str, status: str) -> str | None:
+        if status == "not_provided":
+            return f"module_{module_name}_collection_{collection}_not_provided"
+        if status == "malformed":
+            return f"module_{module_name}_collection_{collection}_is_malformed"
+        if status == "partial":
+            return f"module_{module_name}_collection_{collection}_contains_non_object_entries"
+        return None
+
+    @staticmethod
     def _collection_coverage_entry(
         raw: dict[str, Any], collection: str, aliases: tuple[str, ...], module_name: str
     ) -> tuple[dict[str, Any], str | None]:
         source_key = next((key for key in aliases if key in raw), None)
-        value = raw.get(source_key) if source_key else None
         if source_key is None:
             status, count, invalid = "not_provided", 0, 0
-        elif collection == "roles" and isinstance(value, str):
-            status, count, invalid = "complete", 1, 0
-        elif not isinstance(value, (list, dict)):
-            status, count, invalid = "malformed", 0, 0
         else:
-            items = list(value.values()) if isinstance(value, dict) else value
-            invalid = sum(
-                not isinstance(item, dict)
-                and not (collection == "roles" and isinstance(item, str))
-                for item in items
+            status, count, invalid = OutSystemsModelParser._coverage_collection_values(
+                collection, raw[source_key]
             )
-            count = len(items) - invalid
-            status = "partial" if invalid else "complete"
         entry = {
             "status": status,
             "source_key": source_key,
             "items": count,
             "invalid_entries": invalid,
         }
-        if status == "not_provided":
-            warning = f"module_{module_name}_collection_{collection}_not_provided"
-        elif status == "malformed":
-            warning = f"module_{module_name}_collection_{collection}_is_malformed"
-        elif status == "partial":
-            warning = f"module_{module_name}_collection_{collection}_contains_non_object_entries"
-        else:
-            warning = None
+        warning = OutSystemsModelParser._coverage_warning(module_name, collection, status)
         return entry, warning
 
     @staticmethod
