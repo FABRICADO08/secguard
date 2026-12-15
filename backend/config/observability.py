@@ -181,7 +181,7 @@ def _record_background_job_metrics(job_type: str, event: str, duration_ms: int |
 
 
 def _record_background_job_duration(instruments, job_type: str, event: str, duration_ms: int | None) -> None:
-    valid_outcome = event in {"completed", "partial", "failed"}
+    valid_outcome = event in {"completed", "partial", "failed", "cancelled"}
     valid_duration = type(duration_ms) is int and 0 <= duration_ms <= 86_400_000
     if valid_outcome and valid_duration and "background_job_duration" in instruments:
         instruments["background_job_duration"].record(
@@ -198,7 +198,7 @@ def record_background_job_event(
     origin_request_id: str = "",
 ) -> None:
     """Record bounded background-job metrics and correlated structured lifecycle logs."""
-    if job_type not in {"ticket_sync", "report_export", "scan_worker"}:
+    if job_type not in {"ticket_sync", "report_export", "scan_worker", "url_discovery"}:
         return
     if event not in {"queued", "started", "completed", "partial", "failed", "retried", "cancelled"}:
         return
