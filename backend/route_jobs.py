@@ -89,6 +89,60 @@ def _enqueue_response(job: dict):
     return response
 
 
+def _public_job(job: dict, include_events: bool = False) -> dict:
+    result = job.get("result") if isinstance(job.get("result"), dict) else {}
+    progress = job.get("progress") if isinstance(job.get("progress"), dict) else {}
+    public = {
+        "id": str(job.get("id") or ""),
+        "kind": str(job.get("kind") or ""),
+        "status": str(job.get("state") or "unknown"),
+        "attempts": int(job.get("attempts") or 0),
+        "max_attempts": int(job.get("max_attempts") or 0),
+        "progress": {
+            key: progress[key]
+            for key in ("stage", "completed", "total")
+            if key in progress
+        },
+        "result": {
+            key: result[key]
+            for key in ("application_id", "scan_status", "error_code")
+            if key in result
+        },
+        "error_code": str(job.get("error_code") or ""),
+        "created_at": job.get("created_at"),
+        "started_at": job.get("started_at"),
+        "finished_at": job.get("finished_at"),
+        "updated_at": job.get("updated_at"),
+    }
+    if include_events:
+        events = job.get("events") if isinstance(job.get("events"), list) else []
+        public["events"] = [
+            {
+                "event": str(item.get("event") or ""),
+                "created_at": item.get("created_at"),
+                "metadata": {
+                    key: value
+                    for key, value in (item.get("metadata") or {}).items()
+                    if key in {"worker_id", "attempt", "error_code", "kind", "request_id"}
+                },
+            }
+            for item in events
+        ]
+    return public
+
+
+def _not_found():
+    return jsonify({"success": False, "error": "Background job not found."}), 404
+
+
+def _unavailable():
+    current_app.logger.exception("Background job storage is unavailable.")
+    return jsonify({
+        "success": False,
+        "error": "Background job storage is temporarily unavailable.",
+    }), 503
+
+
 def _enqueue_url_scan():
     data, error = json_object_body()
     if error:
