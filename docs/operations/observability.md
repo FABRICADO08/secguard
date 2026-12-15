@@ -33,7 +33,7 @@ Never use raw URLs, repository names, user identifiers, finding text, tokens, so
 These are the documented starting thresholds and response owners, not claims that Azure Monitor alert resources are already provisioned. Tune them against a measured baseline. The deployment service register must name a primary and backup person for each owner role before paging is enabled; no individual on-call names are stored in this repository.
 
 | Signal | Initial trigger | Owner role | Operator response |
-| --- | --- | --- |
+| --- | --- | --- | --- |
 | API 5xx rate | > 5% for 5 minutes with at least 20 requests | Platform operator (primary); SecGuard service owner (escalation) | Check App Service health, recent deployment, database readiness and dependency failures |
 | API p95 latency | > 2 seconds for 10 minutes | Platform operator | Inspect slow route/dependency traces and database saturation |
 | Scan failure rate | > 10% over 15 minutes with at least 10 terminal scans | SecGuard service owner (primary); scanner operator (response) | Compare failure classes by scan type; inspect scanner and integration health |
