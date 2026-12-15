@@ -323,7 +323,28 @@ paths:
           application/json:
             schema: { type: object, additionalProperties: true }
       responses:
-        "201": { $ref: "#/components/responses/Success" }
+        "201":
+          description: Repository report stored. The response distinguishes a completed scan from partial coverage and includes the scanner-measured execution duration and stable scan correlation ID.
+          headers:
+            X-SecGuard-Scan-ID:
+              schema: { type: string, maxLength: 64 }
+            X-SecGuard-Scan-Outcome:
+              schema: { type: string, enum: [completed, partial] }
+            X-SecGuard-Scan-Duration-Ms:
+              schema: { type: integer, minimum: 0, maximum: 3600000 }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, application_id, scan_id, scan_status, scan_duration_ms]
+                properties:
+                  success: { type: boolean, const: true }
+                  application_id: { type: string }
+                  scan_id: { type: string, maxLength: 64 }
+                  scan_status: { type: string, enum: [completed, partial] }
+                  scan_duration_ms: { type: integer, minimum: 0, maximum: 3600000, nullable: true }
+                  health: { type: object, additionalProperties: true }
+                  summary: { type: object, additionalProperties: true }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
