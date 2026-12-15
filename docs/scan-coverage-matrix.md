@@ -46,7 +46,7 @@ For repository reports, `scan.coverage` and `scan.limitations` record coverage m
 
 ## Deliberate exclusions and safety boundaries
 
-- Symlinks and generated/vendor/dependency output directories are not traversed. These are policy exclusions, not evidence that their contents are safe.
+- Symlinks are not followed; generated/vendor/dependency output directories are excluded by the repository walker (`.git`, VCS metadata, virtual environments, `node_modules`, `vendor`, `dist`, `build`, `target`, IDE/build caches and other entries in `SKIPPED_DIRECTORIES`). These are policy exclusions, not evidence that their contents are safe. The current walker also enforces a maximum of 50,000 visited files and directory depth 40; an exceeded bound raises a scan-limit failure. Individual dependency manifests are bounded to 10 MiB. These bounds are safety controls, and this inventory does not yet provide a per-excluded-path ledger for every excluded directory or symlink.
 - Encrypted or unreadable inputs, private resources without authorization, unsupported formats and unavailable external advisory services cannot be analysed. They must be explicit exclusions or failures with a reason.
 - File, archive, repository depth/count, network, crawl, history and execution limits are security controls. Raising a limit requires performance and abuse testing; limits must not be silently bypassed.
 - No analyzer executes repository code, Gradle/Ruby scripts, model actions, custom widgets or deployment artifacts to discover behavior.
