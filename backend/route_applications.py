@@ -28,7 +28,7 @@ from backend.request_validation import json_object_body
 from backend.rules.engine import default_rules
 from backend.security import github_auth
 from backend.security.auth import request_is_authorized, require_api_token
-from backend.storage import retention
+from backend.storage import audit, retention
 from backend.storage import objectives as objective_store
 from backend.storage import teams as team_store
 from backend.storage import triage as triage_store
@@ -204,6 +204,20 @@ def _register_finding_routes(app):
     def retention_policy():
         """Return the effective retention policy without exposing application records."""
         return jsonify({"success": True, **retention.policy()})
+
+    @app.get("/api/retention/runs")
+    @require_api_token
+    def retention_runs():
+        """Return persisted retention execution history without exposing resource identifiers."""
+        try:
+            limit = int(request.args.get("limit", "20"))
+            offset = int(request.args.get("offset", "0"))
+        except ValueError:
+            return jsonify({"success": False, "error": "limit and offset must be integers."}), 400
+        if not 1 <= limit <= 100 or offset < 0:
+            return jsonify({"success": False, "error": "limit must be 1–100 and offset must be non-negative."}), 400
+        events, total = audit.search({"action": "retention.prune"}, limit=limit, offset=offset)
+        return jsonify({"success": True, "runs": events, "total": total, "limit": limit, "offset": offset})
 
     @app.post("/api/retention/prune")
     @require_api_token
