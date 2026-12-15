@@ -21,6 +21,8 @@ jobs:
   cancel-stale-pr-runs:
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
+    timeout-minutes: 2
+    continue-on-error: true
     permissions:
       actions: write
       contents: read
@@ -34,6 +36,8 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        continue-on-error: true
         run: python scripts/cancel_stale_pr_runs.py
 
   test:
