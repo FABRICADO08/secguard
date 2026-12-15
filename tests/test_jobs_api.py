@@ -29,9 +29,7 @@ def _job(**overrides):
     return value
 
 
-def test_enqueue_url_scan_requires_idempotency_and_returns_safe_job(client, monkeypatch):
-    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
-    monkeypatch.setattr("backend.route_jobs.assert_target_allowed", lambda url: None)
+def _mock_enqueue_capture(monkeypatch):
     captured = {}
 
     def enqueue(kind, target_key, idempotency_key, payload):
@@ -44,15 +42,10 @@ def test_enqueue_url_scan_requires_idempotency_and_returns_safe_job(client, monk
         return _job(target_key=target_key)
 
     monkeypatch.setattr("backend.route_jobs.jobs.enqueue", enqueue)
-    response = client.post(
-        "/api/jobs/url-scan",
-        json={"url": "https://example.test/path"},
-        headers={
-            "Authorization": "Bearer test-master-token",
-            "Idempotency-Key": "scan-request-123",
-        },
-    )
+    return captured
 
+
+def _assert_safe_enqueue_response(response, captured):
     assert response.status_code == 202
     assert response.headers["Location"] == "/api/jobs/job-12345678"
     assert captured["kind"] == "url_discovery"
@@ -65,6 +58,21 @@ def test_enqueue_url_scan_requires_idempotency_and_returns_safe_job(client, monk
     assert "payload" not in body
     assert "target_key" not in body
     assert "idempotency_key" not in body
+
+
+def test_enqueue_url_scan_requires_idempotency_and_returns_safe_job(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "test-master-token")
+    monkeypatch.setattr("backend.route_jobs.assert_target_allowed", lambda url: None)
+    captured = _mock_enqueue_capture(monkeypatch)
+    response = client.post(
+        "/api/jobs/url-scan",
+        json={"url": "https://example.test/path"},
+        headers={
+            "Authorization": "Bearer test-master-token",
+            "Idempotency-Key": "scan-request-123",
+        },
+    )
+    _assert_safe_enqueue_response(response, captured)
 
 
 def test_enqueue_rejects_credential_query_parameters(client, monkeypatch):
