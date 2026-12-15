@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 
 from backend.config import settings
-from backend.storage import retention, scans
+from backend.storage import audit, retention, scans
 
 NOW = datetime(2026, 10, 26, tzinfo=UTC)
 
@@ -56,6 +56,10 @@ def test_prune_respects_active_legal_holds_and_audits_the_run(client):
     assert result["deleted"] == []
     assert result["held"] == ["held-old"]
     assert scans.application_exists("held-old")
+    events, total = audit.search({"action": "retention.prune"}, limit=10)
+    assert total >= 1
+    assert events[0]["metadata"]["held_count"] == 1
+    assert events[0]["metadata"]["deleted_count"] == 0
 
 
 def test_dry_run_and_disabled_retention_delete_nothing(client, monkeypatch):
