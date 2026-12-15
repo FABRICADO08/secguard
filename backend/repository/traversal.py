@@ -96,16 +96,16 @@ def iter_files(
         directories[:] = _walkable_directories(
             current_path, directories, relative_dir, exclude_paths, coverage
         )
-        if depth >= MAX_REPOSITORY_DEPTH and directories:
+        if depth >= max_depth and directories:
             raise RepositoryScanLimitError(
-                f"Repository exceeds the maximum directory depth of {MAX_REPOSITORY_DEPTH}.",
+                f"Repository exceeds the maximum directory depth of {max_depth}.",
             )
         for filename in sorted(filenames):
             path = current_path / filename
             if _record_symlink_file(path, root, coverage):
                 continue
             count += 1
-            if count > MAX_REPOSITORY_FILES:
+            if count > max_files:
                 raise RepositoryScanLimitError(
                     f"Repository exceeds the maximum of {MAX_REPOSITORY_FILES} files.",
                 )
