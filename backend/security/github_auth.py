@@ -65,6 +65,7 @@ class GitHubUser:
     token: str
     repositories: dict[str, dict[str, Any]] = field(default_factory=dict)
     expires: float = 0.0
+    user_id: int = 0
 
 
 def enabled() -> bool:
@@ -85,6 +86,7 @@ def _encode(user: GitHubUser) -> dict[str, Any]:
         "token": user.token,
         "repositories": user.repositories,
         "expires": user.expires,
+        "user_id": user.user_id,
     }
 
 
@@ -96,6 +98,7 @@ def _decode(payload: dict[str, Any]) -> GitHubUser:
         token=str(payload.get("token") or ""),
         repositories=dict(payload.get("repositories") or {}),
         expires=float(payload.get("expires") or 0),
+        user_id=(payload.get("user_id") if type(payload.get("user_id")) is int and payload.get("user_id") > 0 else 0),
     )
 
 
@@ -309,6 +312,9 @@ def _github_profile_and_repositories(token: str) -> tuple[dict[str, Any], list[d
 def _store_github_session(
     profile: dict[str, Any], token: str, repositories: list[dict[str, Any]]
 ) -> str:
+    user_id = profile.get("id")
+    if type(user_id) is not int or user_id <= 0:
+        raise ValueError("GitHub profile did not include an immutable numeric user ID.")
     session_id = secrets.token_urlsafe(32)
     session_store.put(
         "user",
@@ -321,6 +327,7 @@ def _store_github_session(
                 token=token,
                 repositories=repositories,
                 expires=time.time() + settings.SESSION_HOURS * 3600,
+                user_id=user_id,
             )
         ),
     )
