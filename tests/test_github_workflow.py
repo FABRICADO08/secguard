@@ -40,6 +40,7 @@ def _assert_non_default_branch_uploads_are_server_gated():
     assert "branches: [main]" not in WORKFLOW_TEMPLATE
     assert "branches: [main, master]" not in WORKFLOW_TEMPLATE
     assert "format('refs/heads/{0}', github.event.repository.default_branch)" in action
+    assert "github.event_name != 'pull_request' && (github.event_name == 'schedule' ||" in action
     assert "github.ref != 'refs/heads/main'" not in action
 
 
@@ -110,6 +111,7 @@ def test_previous_published_action_pins_are_migrated_to_current_release():
         "c017a832413f08279bc8c019003b25b67393985b",
         "42b41922c77c4652be47528f30f0d805bb9c7777",
         "36e5fcc221820517a488e8f4cc25c28c27919077",
+        "a5ef21c4236285de57b1f6543899f1bd45d63371",
     )
     for old_pin in old_pins:
         workflow = "\n".join(
