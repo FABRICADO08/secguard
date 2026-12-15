@@ -274,6 +274,19 @@ def test_mendix_model_area_gaps_are_reported_as_partial_repository_coverage(tmp_
     _assert_mendix_area_statuses(project["model_area_coverage"])
     _assert_repository_mendix_coverage(report)
 
+    application, _ = application_from_report(json.loads(json.dumps(report)))
+    stored_mendix = application.repository["mendix"]
+    stored_project = stored_mendix["projects"][0]
+    assert stored_mendix["coverage_status"] == "partial"
+    assert stored_project["coverage_status"] == "partial"
+    assert stored_project["coverage_limitations"]
+    assert stored_project["model_area_coverage"]["java_actions"]["status"] == "inventory_only"
+    assert stored_project["model_area_coverage"]["published_services"]["status"] == "inventory_only"
+    assert application.status == "partial"
+    assert application.repository["scan"]["coverage"]["mendix_projects_exported"] == 1
+    assert application.repository["scan"]["coverage"]["mendix_projects_partial_model_coverage"] == 1
+    assert application.repository["scan"]["coverage"]["mendix_projects_fully_covered"] == 0
+
 
 def test_export_only_repository_accepts_single_dump_mpr_json(tmp_path):
     export = tmp_path / "dump-mpr.json"
