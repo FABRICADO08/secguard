@@ -134,6 +134,7 @@ def test_retention_policy_endpoint_reports_effective_validated_settings(client, 
     assert payload["findings_deleted_with_expired_scan"] is True
     assert payload["dry_run_supported"] is True
     assert payload["audit_action"] == "retention.prune"
+    assert payload["expired_sessions_pruned_with_scheduled_run"] is True
 
 
 def test_retention_policy_endpoint_disables_negative_configuration(client, monkeypatch):
@@ -200,3 +201,31 @@ def test_prune_endpoint_returns_multi_status_for_partial_cleanup(client, monkeyp
     assert response.get_json()["success"] is False
     assert response.get_json()["status"] == "partial"
     assert response.get_json()["failed"][0]["application_id"] == "partial-api-fails"
+
+
+
+def test_retention_runs_endpoint_returns_persisted_audit_history(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
+    retention.prune(days=0, now=NOW)
+
+    response = client.get(
+        "/api/retention/runs?limit=10",
+        headers={"Authorization": "Bearer t0ken"},
+        environ_base={"REMOTE_ADDR": "203.0.113.9"},
+    )
+
+    assert response.status_code == 200
+    payload = response.get_json()
+    assert payload["total"] >= 1
+    assert payload["runs"][0]["action"] == "retention.prune"
+    assert payload["runs"][0]["metadata"]["expired_sessions_deleted"] >= 0
+    assert "application_id" not in payload["runs"][0]["metadata"]
+
+
+def test_retention_runs_endpoint_validates_pagination(client, monkeypatch):
+    monkeypatch.setattr(settings, "API_TOKEN", "t0ken")
+    headers = {"Authorization": "Bearer t0ken"}
+    remote = {"REMOTE_ADDR": "203.0.113.9"}
+
+    assert client.get("/api/retention/runs?limit=0", headers=headers, environ_base=remote).status_code == 400
+    assert client.get("/api/retention/runs?offset=-1", headers=headers, environ_base=remote).status_code == 400
