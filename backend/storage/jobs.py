@@ -243,6 +243,7 @@ def heartbeat(job_id: str, worker_id: str, lease_seconds: int = 120,
 
 def finish(job_id: str, worker_id: str, state: str, result: dict[str, Any] | None = None) -> dict[str, Any]:
     """Persist a terminal outcome only for the worker holding the lease."""
+    worker_id = _bounded_text(worker_id, "worker_id", 120)
     if state not in {"completed", "partial", "failed", "cancelled"}:
         raise ValueError("state must be a terminal job state")
     if result is not None and (not isinstance(result, dict) or len(_json(result).encode("utf-8")) > _MAX_PAYLOAD_BYTES):
@@ -270,6 +271,7 @@ def finish(job_id: str, worker_id: str, state: str, result: dict[str, Any] | Non
 def fail(job_id: str, worker_id: str, error_code: str, retryable: bool = True,
          backoff_seconds: int = 30) -> dict[str, Any]:
     """Retry with bounded exponential backoff, or move to terminal failure."""
+    worker_id = _bounded_text(worker_id, "worker_id", 120)
     safe_code = "".join(ch for ch in str(error_code) if ch.isalnum() or ch in "._-")[:80] or "worker_error"
     if type(backoff_seconds) is not int or not 1 <= backoff_seconds <= 3600:
         raise ValueError("backoff_seconds must be between 1 and 3600")
@@ -279,7 +281,7 @@ def fail(job_id: str, worker_id: str, error_code: str, retryable: bool = True,
                 state = CASE WHEN state = 'cancel_requested' THEN 'cancelled'
                     WHEN %s AND attempts < max_attempts THEN 'retry_wait' ELSE 'failed' END,
                 available_at = CASE WHEN %s AND attempts < max_attempts
-                    THEN NOW() + (%s * POWER(2, GREATEST(attempts - 1, 0)) * INTERVAL '1 second')
+                    THEN NOW() + (LEAST(%s * POWER(2, GREATEST(attempts - 1, 0)), 3600) * INTERVAL '1 second')
                     ELSE available_at END,
                 error_code = %s, lease_owner = NULL, lease_until = NULL,
                 finished_at = CASE WHEN state = 'cancel_requested' OR NOT (%s AND attempts < max_attempts)
@@ -340,7 +342,7 @@ def recover_expired(limit: int = 100) -> int:
                 state = CASE WHEN j.state = 'cancel_requested' THEN 'cancelled'
                     WHEN j.attempts < j.max_attempts THEN 'retry_wait' ELSE 'failed' END,
                 available_at = CASE WHEN j.state = 'cancel_requested' THEN j.available_at
-                    ELSE NOW() + (30 * POWER(2, GREATEST(j.attempts - 1, 0)) * INTERVAL '1 second') END,
+                    ELSE NOW() + (LEAST(30 * POWER(2, GREATEST(j.attempts - 1, 0)), 3600) * INTERVAL '1 second') END,
                 error_code = CASE WHEN j.state = 'cancel_requested' THEN j.error_code ELSE 'worker_lease_expired' END,
                 lease_owner = NULL, lease_until = NULL,
                 finished_at = CASE WHEN j.state = 'cancel_requested' OR j.attempts >= j.max_attempts THEN NOW() ELSE NULL END,
