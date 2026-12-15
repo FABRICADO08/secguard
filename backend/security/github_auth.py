@@ -30,9 +30,10 @@ from flask import (
 )
 
 from backend.config import settings
+from backend.config.observability import current_request_id
 from backend.security.github_checks import REQUIRED_CHECK_NAME, diagnose_required_check
 from backend.portfolio.teams import granted
-from backend.storage import sessions as session_store
+from backend.storage import audit, sessions as session_store
 from backend.storage import teams as team_store
 
 TIMEOUT = 15
@@ -239,6 +240,31 @@ def _sign_in_failed(status: int):
     return send_from_directory(FRONTEND, LOGIN_PAGE), status
 
 
+
+def _audit_identity_event(action: str, user: GitHubUser, method: str, path: str) -> None:
+    """Record a successful identity lifecycle event without storing credentials or login PII."""
+    subject_id = user.user_id if user.user_id > 0 else None
+    try:
+        audit.record({
+            "at": time.time(),
+            "actor": f"github:{subject_id}" if subject_id else "github:legacy-session",
+            "action": action,
+            "target": f"github-user:{subject_id}" if subject_id else "github-session",
+            "method": method,
+            "path": path,
+            "status": 200 if action == "auth.github.logout" else 302,
+            "outcome": "success",
+            "address": "",
+            "request_id": current_request_id(),
+            "metadata": {"provider": "github", "subject_id": subject_id},
+        })
+    except Exception as error:
+        logger.error(
+            "Could not record GitHub identity lifecycle event (%s).",
+            type(error).__name__,
+        )
+
+
 def _not_configured():
     return jsonify({"success": False, "error": "GitHub sign-in is not configured."}), 404
 
@@ -394,6 +420,9 @@ def callback():
         pending = _take_pending(request.args.get("state", ""), code)
         token, profile, repositories = _fetch_profile(code, str(pending.get("verifier") or ""))
         _save_session(profile, token, repositories)
+        signed_in_user = current_user()
+        if signed_in_user is not None:
+            _audit_identity_event("auth.github.sign_in", signed_in_user, "GET", "/auth/github/callback")
     except SignInError as error:
         return _sign_in_failed(error.status)
 
@@ -403,6 +432,9 @@ def callback():
 @blueprint.post("/auth/logout")
 def logout():
     """Remove the current server-side session and clear its cookie."""
+    user = current_user()
+    if user is not None:
+        _audit_identity_event("auth.github.logout", user, "POST", "/auth/logout")
     session_id = session.pop("sid", None)
 
     if session_id:
