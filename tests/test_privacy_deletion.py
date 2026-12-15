@@ -197,7 +197,6 @@ def test_malformed_legal_hold_body_returns_bad_request(client, privacy_store):
 
 def test_deletion_status_endpoint_reports_partial_failure(client, privacy_store, monkeypatch):
     application, _ = _seed("app-privacy-status")
-    original = teams.remove_application_keys
     monkeypatch.setattr(teams, "remove_application_keys", lambda keys: (_ for _ in ()).throw(OSError()))
 
     response = client.delete(
