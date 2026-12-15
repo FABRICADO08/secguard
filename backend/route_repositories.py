@@ -14,7 +14,7 @@ from backend.portfolio.applications import (
 )
 from backend.portfolio.objectives import evaluate
 from backend.portfolio.teams import teams_for
-from backend.repository.ingest import application_from_report
+from backend.repository.ingest import application_from_report, report_fingerprint
 from backend.repository.health import portfolio_health
 from backend.route_license_policies import apply_current_policy
 from backend.request_validation import json_object_body
@@ -26,6 +26,7 @@ from backend.storage import application_names
 from backend.storage import objectives as objective_store
 from backend.storage import sessions as session_store
 from backend.storage import teams as team_store
+from backend.storage.repository_upload_lock import report_upload_lock
 from backend.storage.findings import save_findings
 from backend.storage.scans import (
     application_exists,
@@ -269,11 +270,9 @@ def _repository_scan_success(application):
         }
     ), 201
 
-def _ingest_repository_scan(max_bytes: int):
-    if (request.content_length or 0) > max_bytes:
-        return jsonify({"success": False, "error": "Repository report exceeds the upload limit."}), 413
+def _process_repository_scan_upload(payload):
     try:
-        application, findings = _prepare_repository_scan(request.get_json(silent=True))
+        application, findings = _prepare_repository_scan(payload)
     except ValueError:
         return jsonify({
             "success": False,
@@ -298,6 +297,27 @@ def _ingest_repository_scan(max_bytes: int):
         return _scan_ingest_failure(stage, error)
     _start_repository_scan_side_effects(application, findings, context)
     return _repository_scan_success(application)
+
+
+def _ingest_repository_scan(max_bytes: int):
+    if (request.content_length or 0) > max_bytes:
+        return jsonify({"success": False, "error": "Repository report exceeds the upload limit."}), 413
+
+    payload = request.get_json(silent=True)
+    try:
+        fingerprint = report_fingerprint(payload)
+        with report_upload_lock(fingerprint) as acquired:
+            if not acquired:
+                response = jsonify({
+                    "success": False,
+                    "code": "scan_upload_in_progress",
+                    "error": "An identical report is already being stored. Retry the upload shortly.",
+                })
+                response.headers["Retry-After"] = "10"
+                return response, 503
+            return _process_repository_scan_upload(payload)
+    except Exception as error:
+        return _scan_ingest_failure("upload_lock", error)
 
 
 def _register_ingest_route(app, compatibility):
