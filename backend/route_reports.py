@@ -235,13 +235,13 @@ def _evidence_response(application_id, application, window):
     )
 
 
-def _portfolio_evidence_context():
+def _portfolio_evidence_auth_error():
     if github_auth.enabled() and github_auth.current_user() is None:
-        return None, (jsonify({"success": False, "error": _SIGN_IN}), 401)
-    window, error = _evidence_time_window()
-    if error:
-        return None, error
-    from_value, to_value, from_at, to_at = window
+        return jsonify({"success": False, "error": _SIGN_IN}), 401
+    return None
+
+
+def _portfolio_evidence_visible_systems():
     visible = github_auth.visible(list_applications())
     requested_id = request.args.get("application_id", "").strip()
     if requested_id:
@@ -251,11 +251,29 @@ def _portfolio_evidence_context():
     if len(visible) > 250:
         message = "Portfolio evidence export is limited to 250 systems per request. Select one application or narrow the portfolio."
         return None, (jsonify({"success": False, "error": message}), 413)
-    applications = [
+    return visible, None
+
+
+def _load_portfolio_evidence_applications(visible):
+    return [
         load_application(str(item["id"]))
         for item in visible
         if item.get("id") and application_exists(str(item["id"]))
     ]
+
+
+def _portfolio_evidence_context():
+    auth_error = _portfolio_evidence_auth_error()
+    if auth_error:
+        return None, auth_error
+    window, error = _evidence_time_window()
+    if error:
+        return None, error
+    visible, error = _portfolio_evidence_visible_systems()
+    if error:
+        return None, error
+    applications = _load_portfolio_evidence_applications(visible)
+    from_value, to_value, from_at, to_at = window
     return (applications, from_value, to_value, from_at, to_at), None
 
 
