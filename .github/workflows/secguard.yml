@@ -54,7 +54,7 @@ jobs:
         run: echo "::notice::SECGUARD_URL is unset; using the SecGuard production endpoint. Set the variable to override it."
 
       # Validated SecGuard action release pin (see README's workflow installation guidance).
-      - uses: FABRICADO08/secguard@052110c15f8c5142eb75764e04d25aabf4644981
+      - uses: FABRICADO08/secguard@24d737a3bcd2b16cf5da726430f24ecae3d5628d
         with:
           # Set the SECGUARD_URL repository variable to send results to
           # your SecGuard dashboard; leave it unset to only use GitHub
